@@ -29,7 +29,6 @@ import linux_owned_children as owned
 import offline_admitted_n1 as admitted
 import offline_artifact_validation as validation
 import registered_n1_qualification as qualification
-import registered_provider_network as provider_network
 from registered_finite_input import RegisteredFiniteInput
 import registered_finite_tool_calls as finite_calls
 from cwo_core.protocol_frames import decode_protocol_frame
@@ -42,6 +41,7 @@ from cwo_core.host_records import configured_store
 from cwo_core.host_return_intake import record_received_return
 from cwo_core.process_identity import parse_proc_stat
 from cwo_core.supervision import registered_containment_observations as _containment_observations
+from cwo_core.supervision import registered_provider_network as provider_network
 from cwo_core.supervision.registered_host_roots import require_private_roots
 from cwo_core.supervision.transport.app_server import (
     AppServerError, _PRODUCTION_RPC, _QUALIFICATION_RPC, domain_sha256,

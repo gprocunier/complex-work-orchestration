@@ -56,6 +56,7 @@ _SOURCE_PATHS = (
     "registered_finite_tool_calls.py",
     "registered_server_requests.py",
     "cwo_core/supervision/registered_host_roots.py",
+    "cwo_core/supervision/registered_provider_network.py",
     "cwo_core/supervision/transport/registered_requests.py",
     "cwo_core/supervision/transport/registered_tool_observations.py",
     "cwo_core/native_pool.py",

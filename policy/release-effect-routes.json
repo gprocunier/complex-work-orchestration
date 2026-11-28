@@ -78,7 +78,7 @@
 
 "N7":{"admission":{"$":1},"authority":"The retired activation preview refuses under every availability setting.","earlier_effects":"CLI argument parsing and in-memory error reporting. The compatibility transport constructor retains in-memory bookkeeping.","gate_limits":"The bound call sites and shared refusal describe direct source inspection.","limits":"Direct entries raise LiveActivationUnavailable before using live arguments. The CLI emits the fixed failure on stderr with status 1.","manual_decisions":["retired-preview-activation"],"ordering":"Call the unconditional shared refusal before using live inputs.","trace_files":[{"$":73}]},
 
-"N8":{"admission":{"$":1},"authority":{"$":416},"effect":"Supplied-server adapter turn","gate_limits":{"$":413},"limits":"The selected receiver and callbacks remain external trust. The adapter checks campaign, pool and N1 unless a noncampaign constructor supplies its own admission.","manual_decisions":["d","f","M37"],"review_gates":["eT","gW","gz","gA"],"selector":"An adapter defaults to the campaign checks and supports explicit noncampaign constructors.","trace_files":[{"$":116}]},
+"N8":{"admission":{"$":1},"authority":"The retired entry stays closed under every availability setting.","effect":"Supplied-server adapter turn","gate_limits":"Source review binds the shared refusal helper. The retired entry has no effect to order.","limits":"The selected receiver and callbacks remain external trust. The adapter checks campaign, pool and N1 unless a noncampaign constructor supplies its own admission.","manual_decisions":["d","f","M37"],"review_gates":["eT","gW","gz","gA"],"selector":"An adapter defaults to the campaign checks and supports explicit noncampaign constructors.","trace_files":[{"$":116}]},
 
 "N9":{"admission":{"$":2},"authority":"Exact captured dynamic catalog and args, current epoch/thread/turn/request/call and original factory, intent, config, capture and command. Signed registered production and qualification bind app-server RPC to the finite host tools and original owned pipe.","effect":"Registered finite tool command/validator owned birth and gate release","gate_chains":[{"calls":[{"call":"za","direction":"return","target":"zd"}],"effect":"A","gate":"s"}],"gates":["at","s","bu"],"manual_decisions":["d","k","h","j","g","n","M36","s","m"],"ordering":"Decision, command intent and live/capture/current checks before child; owned birth retained while gate closed; terminal/late faults abort before gate release. Validator output binding, admitted policy and current registered containment before validator child. Trusted bootstrap setup is not tool-command release; post-setup custody and current factory checks precede the original finite-input final gate. Verified namespace cleanup is attempted independently on monitor failure without accepting unresolved output."},
 
@@ -258,9 +258,9 @@
 
 {"$":99},
 
-{"$":18},
+"scripts/browser_action_dispatch.py",
 
-{"$":14},
+"scripts/browser_share_consent.py",
 
 {"$":261},
 
@@ -274,7 +274,7 @@
 
 {"$":62},
 
-{"$":101},
+"tools/check_extended_code_health.py",
 
 {"$":264},
 
@@ -324,7 +324,7 @@
 
 {"$":270},
 
-{"$":107},
+"scripts/cwo_core/native_live_campaign_contracts.py",
 
 {"$":45},
 
@@ -352,7 +352,7 @@
 
 {"$":69},
 
-{"$":111},
+"scripts/launch_chatgpt_cdp_chrome.sh",
 
 {"$":17},
 
@@ -544,7 +544,7 @@
 
 "tests/test_install_script.py",
 
-{"$":329},
+"scripts/cwo_core/supervision/registered_provider_network.py",
 
 "tests/test_registered_provider_network.py",
 
@@ -572,7 +572,7 @@
 
 "tests/test_registered_pool_qualification_calibration_e2e.py",
 
-{"$":359},
+"scripts/registered_pool_qualification_host.py",
 
 "tests/ordinary_pool_test_helpers.py",
 
@@ -586,7 +586,7 @@
 
 {"$":276},
 
-{"$":375},
+"scripts/run_native_pool_qualification.py",
 
 {"$":371},
 
@@ -666,7 +666,7 @@
 
 "tests/test_local_http_admission.py",
 
-{"$":455},
+"tools/verify_affected_historical_contract.py",
 
 "tests/test_registered_native_pool_retry.py",
 
@@ -852,7 +852,7 @@
 
 "a4":[23,"run_bd",262,"t7HWaY4BuU1k-8isHDrbP1NawhEpGFzJ0KKRiD8jqM8"],
 
-"a5":[17,400,{"$":324}],
+"a5":[17,400,"validate_advisory_hook_configuration(existing, context=f\"existing hooks file {hooks_file}\")"],
 
 "a6":[32,"_Runtime.validate",749,"pUyve6hnr0pUy1-2Ago45LWrUGaKNQnNLUFDmyw3gEc"],
 
@@ -870,7 +870,7 @@
 
 "aE":[217,170,"directory.write(reference + \".json\", raw)"],
 
-"aF":[211,{"$":437},88,"PG_geQ5T9hRxVslZPw2rFRihI7MS_oSmuwoD_I-onNE"],
+"aF":[211,"OutboundApprovalTests.test_one_skill_keeps_target_checkout_approvals_separate",88,"PG_geQ5T9hRxVslZPw2rFRihI7MS_oSmuwoD_I-onNE"],
 
 "aG":[23,360,"run_bd(args, directory=directory)",52,360,85],
 
@@ -1086,7 +1086,7 @@
 
 "cN":[136,"example_plan",43,"ibaGSIpq5tH57uhJEMizDUPdIwZQ3xgBxViEc7zkX3I"],
 
-"cO":[9,"main",1034,"cy-QfmQ9fxyd-FqivXSD_Z8lIIc6FdZ8xJTJ9sPbVto"],
+"cO":[9,"main",1035,"cy-QfmQ9fxyd-FqivXSD_Z8lIIc6FdZ8xJTJ9sPbVto"],
 
 "cP":[60,"_ReviewScope.enter",399,"CGo-gOUMPbBGDaUgpWGetZu60g9cXrI8r3FdVxn-VOQ"],
 
@@ -1246,7 +1246,7 @@
 
 "dq":[14,"observe_environment",61,"PiYA-0mlwZB8NgaQHoJYWYdT0CEhSntWSFBNOFU3ov0"],
 
-"dr":[56,46,{"$":312}],
+"dr":[56,46,"server = ThreadingHTTPServer((\"127.0.0.1\", args.port), partial(PagesHandler, directory=str(DOCS)))"],
 
 "ds":[44,"_preflight_local_model",1509,"pUv2XLvOBhBM-22FO6AXQSD0fkiQ0HIN6J9nfpoR9jA"],
 
@@ -1254,7 +1254,7 @@
 
 "du":[38,1625,"if plan_errors:"],
 
-"dv":[77,{"$":208},1355,{"$":154}],
+"dv":[77,"_PrivatePidReuseOwner.run",1355,{"$":154}],
 
 "dw":[44,1839,"with _local_review_scope(envelope, req, preflight, qualified_review, workload, validate_configuration) as gate:"],
 
@@ -1448,7 +1448,7 @@
 
 "fi":[75,408,{"$":256}],
 
-"fj":[9,199,{"$":98}],
+"fj":[9,200,{"$":98}],
 
 "fk":[98,"F1ProductionClosureGuardTests.test_r4_C01_F1_default_gate_refuses_before_setup_and_reads_with_patched_positive_control",23,"qWTl8E_LwD-6wYK-B7MuVG44SnLRtwHC9JImBWISLuo"],
 
@@ -1476,7 +1476,7 @@
 
 "fw":[103,"InstallerProjectionTests.test_missing_required_entry_refuses_install_and_dry_run_without_change",607,"IgYG_0EaCFhEydPeKMkBMAua7ymNBWWP167FMqMm5SM"],
 
-"fx":[9,217,"result = subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)"],
+"fx":[9,218,"result = subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)"],
 
 "fy":[73,"_start_activation_server",95,"5zkEWP1yaB82gP48WkvhOExRL3q37xVSFiN-6tgnjuc"],
 
@@ -1618,7 +1618,7 @@
 
 "h4":[121,"R1ActivationPreviewHoldTests.test_retired_transport_refuses_turn_start_before_intent_or_rpc",104,"WfmU542K_5S7w2fuvgSu3PiJ9qYz3Xxi7-Q5CHi_X6g"],
 
-"h5":[214,{"$":441},63,"xSLX4Nw6gBhMOHm4tnKWJ5G9V9jrVFCpI_Gi5mdLv74"],
+"h5":[214,"AuthorityControlTests.test_documented_authority_commands_under_distinct_uids",63,"xSLX4Nw6gBhMOHm4tnKWJ5G9V9jrVFCpI_Gi5mdLv74"],
 
 "h6":[218,326,"if any(value is not None for value in (args.candidate, args.scope, args.adjudications, args.route)) or args.zero_trust_required:"],
 
@@ -1718,7 +1718,7 @@
 
 "hu":[22,"AtomicChild",43,"35UYEtop-eG3HqVAfE4HDDCvc7e7uB5rLtcf5Qb7o84"],
 
-"hv":[54,189,{"$":230}],
+"hv":[54,189,"child = subprocess.Popen([sys.executable, \"-I\", \"-S\", \"-c\", _CHILD], cwd=worker,"],
 
 "hw":[48,69,"verify_provenance_pin(raw, expected)",8,69,44],
 
@@ -1776,7 +1776,7 @@
 
 "iN":[128,"PoolTests.signed_record",218,"dktJqU4_Y0A-8JsaP18x4LttRjwjmP95ZZA9oaRJ0fc"],
 
-"iO":[200,{"$":438},752,"Fy2yJlv1-6M3zmHkWmCypb5AuICIrsGbfg1q57GBvrQ"],
+"iO":[200,"HostedOrdinaryPoolTests._assert_no_effects",752,"Fy2yJlv1-6M3zmHkWmCypb5AuICIrsGbfg1q57GBvrQ"],
 
 "iR":[156,"PoolWorkerContainmentTests._assert_login_round_trip",575,"y58Z9rqWv-LG7lv1IvenzmDvBVvMNtT9c_SodSWeXSg"],
 
@@ -1924,7 +1924,7 @@
 
 "jg":[153,"WorkflowTests.test_production_refuses_wrong_signed_selection_before_claim",516,"bWd0HRqfHiAjGqL4Rh2OCGCk-stWxvg_fuS3wGkwhOo"],
 
-"jh":[154,"FakeAppServerTransportTests.test_registered_production_rechecks_authority_after_partial_turn_write",898,"kh9lI5ktNgQf1FULZMnWrX3mhyXGNu8MjzcBEw7WHZE"],
+"jh":[154,"FakeAppServerTransportTests.test_registered_production_rechecks_authority_after_partial_turn_write",899,"kh9lI5ktNgQf1FULZMnWrX3mhyXGNu8MjzcBEw7WHZE"],
 
 "ji":[153,"WorkflowTests.test_production_refuses_protected_login_homes_before_claim",440,"by01nAo4Q_Uv1pKcPEMjctqhRskDKDKYY1rFUu_YhNE"],
 
@@ -2048,7 +2048,7 @@
 
 "kl":[23,335,"run_bd(args)",17,335,29],
 
-"km":[9,217,"subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)",13,217,95],
+"km":[9,218,"subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)",13,218,95],
 
 "kn":[76,1378,"create_bead(\n                item[\"title\"],\n                binding=binding,\n                issue_type=\"epic\" if epic else \"task\",\n                parent=created.get(\"epic\"),\n                # One priority rule for direct creation and the Beads graph plan.\n                priority=1 if epic else item_priority(item, index),\n                labels=item[\"labels\"],\n                skills=item[\"skills\"],\n                description=(description or \"Policy-routed complex work epic.\") if epic else planned_description(item, key),\n                acceptance=str(item[\"acceptance\"]),\n                design=str(item[\"design\"]),\n                notes=str(item[\"notes\"]),\n                metadata=item.get(\"metadata\"),\n            )",19,1392,13],
 
@@ -2068,7 +2068,7 @@
 
 "kw":[77,"_PrivatePidReuseOwner._verify_namespace",1262,"_JwylFL_rN8Hjkbmb-IHZFeg1KEIhf76HhDZ2aZwlYk"],
 
-"kx":[137,{"$":204},170,{"$":164}],
+"kx":[137,"PrivatePidReuseContractTests.test_parent_binds_single_helper_birth_and_pid_owner_before_release",170,{"$":164}],
 
 "ky":[32,444,"AppServer(requested_model=plan[\"selected_model\"],\n                                   reasoning_effort=self.context.reasoning_effort,\n                                   tool_surface_proof=self.context.tool_surface_proof,\n                                   operation_metadata={\"cwo_bead\": self.plan[\"children\"][0][\"bead_id\"],\n                                       \"cwo_control_turn\": \"maintenance:\" + self.operation[\"operation_id\"],\n                                       \"cwo_mission\": self.operation[\"mission_id\"]})",26,449,84],
 
@@ -2098,7 +2098,7 @@
 
 "lA":[43,463,"subprocess.Popen(\n        [git.path, \"-C\", str(root), *INERT_GIT_CONFIG, *args],\n        env=environment,\n        stdin=subprocess.DEVNULL,\n        stdout=subprocess.PIPE,\n        stderr=subprocess.PIPE,\n    )",14,469,5],
 
-"lB":[194,"callback_implementation_sha256",105,"-uksq4TQCrzfjDIkO9WvxWu4rSbXRRqwyj3F7TFVzyY"],
+"lB":[194,"callback_implementation_sha256",106,"-uksq4TQCrzfjDIkO9WvxWu4rSbXRRqwyj3F7TFVzyY"],
 
 "lC":[204,"require_ordinary_custody",100,"24bDAfvc_1SMjVLKUQ-7bMr6D5CQurQSagq7C2JjPM8"],
 
@@ -2110,7 +2110,7 @@
 
 "lG":[19,17,{"$":313},4,17,95],
 
-"lH":[9,199,"subprocess.run(\n        [*RUFF_COMMAND, \"--no-respect-gitignore\", *inventory],\n        cwd=root, capture_output=True, text=True, check=False, env=env,\n    )",13,202,5],
+"lH":[9,200,"subprocess.run(\n        [*RUFF_COMMAND, \"--no-respect-gitignore\", *inventory],\n        cwd=root, capture_output=True, text=True, check=False, env=env,\n    )",13,203,5],
 
 "lJ":[54,189,"subprocess.Popen([sys.executable, \"-I\", \"-S\", \"-c\", _CHILD], cwd=worker,\n            env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)",16,190,90],
 
@@ -2958,13 +2958,13 @@
 
 "sb":[200,"HostedOrdinaryPoolTests.test_signed_n2_settles_exact_writes_and_shared_accounting",260,"c2fZsizdfJgMrwU8Ufa0CZCKkoo6IAJKw9WkD1e8PKc"],
 
-"sc":[200,{"$":458},400,"cHP5RuGDv3J5sbEqrN5YiDOnYoY33XKn94VyMRD_oxc"],
+"sc":[200,"HostedOrdinaryPoolTests._exercise_cohort",400,"cHP5RuGDv3J5sbEqrN5YiDOnYoY33XKn94VyMRD_oxc"],
 
-"sd":[200,{"$":459},767,"NqP96n3zn4kNOxqfT32aT4biSCm1PJESz9vUBa0CLog"],
+"sd":[200,"HostedOrdinaryPoolTests._assert_settled",767,"NqP96n3zn4kNOxqfT32aT4biSCm1PJESz9vUBa0CLog"],
 
-"se":[200,{"$":449},804,"wCe5erGbmcqZH3_liqlbpWYl84xHTVazyMQ0bsHEqiI"],
+"se":[200,"HostedOrdinaryPoolTests._assert_login_and_writer_receipts",804,"wCe5erGbmcqZH3_liqlbpWYl84xHTVazyMQ0bsHEqiI"],
 
-"sf":[200,{"$":451},819,"ur2MbSjaMk2EJjrREIMKTMs1WNxlTc4gDz5Km78to6A"],
+"sf":[200,"HostedOrdinaryPoolTests._assert_writer_release_order",819,"ur2MbSjaMk2EJjrREIMKTMs1WNxlTc4gDz5Km78to6A"],
 
 "sg":[200,"HostedOrdinaryPoolTests.test_signed_n3_settles_exact_writes_and_shared_accounting",263,"9Ho3kLqnoESysEvhYRS2Xg2f8i30HY25UovB3W3D8YA"],
 
@@ -3132,7 +3132,7 @@
 
 "vz":[34,883,"_bd(\n            beads_directory,\n            \"show\",\n            \"--json\",\n            \"--\",\n            _bead_id(epic_id),\n            *map(_bead_id, issue_ids),\n        )",8,890,9],
 
-"w":[116,{"$":56},260,{"$":49}],
+"w":[116,"OwnershipProducerTests.run_retained_cleanup",260,{"$":49}],
 
 "x":[76,1219,"add_dependency(\n            blocked,\n            blocker,\n            dependency_type=dependency_type,\n            binding=binding,\n        )",8,1224,9],
 
@@ -3290,7 +3290,7 @@
 
 "yO":[53,"_drive",344,"cHHa_ILz8iRj0Hdmoa-jhlKLDN_aZ-TZLQAOXpDUcyQ"],
 
-"yP":[34,788,{"$":209},4,796,5],
+"yP":[34,788,"_bd(\n        beads_directory,\n        \"init\",\n        \"--non-interactive\",\n        \"--skip-agents\",\n        \"--skip-hooks\",\n        \"-p\",\n        \"nap\",\n    )",4,796,5],
 
 "yQ":[42,3058,"if type(self) is RegisteredAppServer:"],
 
@@ -3412,11 +3412,11 @@
 
 "zb":[126,"RegisteredFiniteToolWiringTests._qualification_terminal_during_poll_write",1941,"w9DenRejWKX2So9OGxgtuDcHJ5HU-1Gnl9OeZYdHHHo"],
 
-"zc":[148,{"$":330},672,{"$":343}],
+"zc":[148,"FactoryQualificationTests.test_started_worker_failure_is_charged_at_release",672,{"$":343}],
 
 "zd":[64,"_Containment._require_launch_command",522,"lTWOR6VsN8RLdFPs6kyd9EsxnuR7KnSLCozYbCCtVEc"],
 
-"ze":[147,{"$":334},49,{"$":335}],
+"ze":[147,"ProviderNetworkTests.test_provider_endpoint_receives_validated_tls_byte_stream",49,{"$":335}],
 
 "zf":[155,442,{"$":148}],
 
@@ -4547,9 +4547,9 @@
 
 [1,216,11,216,56,{"$":59},"p32Wcw9IcsCBNcqZ8kEpQK1m2ScIIaoaCGNaIzGkXE0",[{"$":9},"aw"]],
 
-[2,199,13,202,5,{"$":60},"Vqqyc6cslSRuy_gBcQ2meCuywNgY_WoJRVBpviXLFxo",["route","X6.1","lH"]],
+[2,200,13,203,5,{"$":60},"Vqqyc6cslSRuy_gBcQ2meCuywNgY_WoJRVBpviXLFxo",["route","X6.1","lH"]],
 
-[2,217,13,217,95,{"$":60},"De-OB8tdNxgWygd728zcDVX79HXNPKA1XYcHJMFIv28",["route","X6.1","km"]],
+[2,218,13,218,95,{"$":60},"De-OB8tdNxgWygd728zcDVX79HXNPKA1XYcHJMFIv28",["route","X6.1","km"]],
 
 [4,55,15,55,76,{"$":60},"fa-2EYh9SNhlVa6OzE5EGlBw-HbIc1ul95v7O1_1Wt0",["route","X8.1","p1"]],
 
@@ -4665,7 +4665,7 @@
 
 [14,334,24,334,180,{"$":60},"AxjNxKZ0BQcEICM_lngzuSWTuXSvWcylXmQDFGlWig4",["route","X1.2","kZ"]],
 
-[81,28,22,29,71,"beads","dfa8woc87f2--WwiI78sUJEAL4DozTEfOJm5eki5lDY",["route","B10.6","vp"]],
+[80,28,22,29,71,"beads","dfa8woc87f2--WwiI78sUJEAL4DozTEfOJm5eki5lDY",["route","B10.6","vp"]],
 
 [74,466,8,468,35,{"$":60},"GOvj8d97jCQW4Xz-9C_63dTnnM3UekeO6N-pN_OgJ0Q",["route","N11.4","zk"]],
 
@@ -4737,11 +4737,11 @@
 
 [21,122,27,122,48,{"$":59},{"$":185},[{"$":9},"bB"]],
 
-[82,120,14,120,79,"beads","2OBxTe8L3BXE9ddGMvpYxZ2vHepuWd2JMVvaxCgjlnc",["route","B10.7","un"]],
+[81,120,14,120,79,"beads","2OBxTe8L3BXE9ddGMvpYxZ2vHepuWd2JMVvaxCgjlnc",["route","B10.7","un"]],
 
-[82,203,8,203,60,"beads","Eb-Z9URdnSojmjLoPFOyrEEd8YH8JSwmJETdWy7jAsA",["route","B11.1","vs"]],
+[81,203,8,203,60,"beads","Eb-Z9URdnSojmjLoPFOyrEEd8YH8JSwmJETdWy7jAsA",["route","B11.1","vs"]],
 
-[82,320,8,320,60,"beads","j28taxQfpxIbHKU3eKiT1fWRfFhkfGNIfpLoxH0JwLQ",["route","B12.1","y4"]],
+[81,320,8,320,60,"beads","j28taxQfpxIbHKU3eKiT1fWRfFhkfGNIfpLoxH0JwLQ",["route","B12.1","y4"]],
 
 [75,43,25,43,54,{"$":3},"fQvySbHpikXPijGUlV9zZV4u-U3hiJBeMIPywFQa0RE",[{"$":9},"q"]],
 
@@ -4815,9 +4815,9 @@
 
 [26,1848,12,1848,49,{"$":59},{"$":82},[{"$":9},"bV"]],
 
-[93,34,17,34,36,{"$":59},"9nRHWlymJ4_VgW06VaPnBFWX1xKHFhDbRgH6twO876M",[{"$":9},"p118-stat"]],
+[92,34,17,34,36,{"$":59},"9nRHWlymJ4_VgW06VaPnBFWX1xKHFhDbRgH6twO876M",[{"$":9},"p118-stat"]],
 
-[94,49,26,49,47,{"$":59},"6Udd_Lk_-YdcDSCjV4DMrOOutvv2IFVEU4jXcLiIlf8",[{"$":9},"XPool101-2"]],
+[93,49,26,49,47,{"$":59},"6Udd_Lk_-YdcDSCjV4DMrOOutvv2IFVEU4jXcLiIlf8",[{"$":9},"XPool101-2"]],
 
 [27,1160,36,1160,65,{"$":59},{"$":33},[{"$":9},"bW"]],
 
@@ -4841,9 +4841,9 @@
 
 [29,1300,15,1300,43,{"$":59},{"$":179},[{"$":9},"b6"]],
 
-[90,70,18,70,43,{"$":59},"YgVARizJpusNCqtYtKAl6F1K71gwqcjVDev-gqrjjDU",[{"$":9},"ee"]],
+[89,70,18,70,43,{"$":59},"YgVARizJpusNCqtYtKAl6F1K71gwqcjVDev-gqrjjDU",[{"$":9},"ee"]],
 
-[90,94,16,94,45,{"$":59},"pb2nx5jwhyerpQgShLj2_pyRQbGxnL9M_B8Yei7OHS8",[{"$":9},"eH"]],
+[89,94,16,94,45,{"$":59},"pb2nx5jwhyerpQgShLj2_pyRQbGxnL9M_B8Yei7OHS8",[{"$":9},"eH"]],
 
 [30,802,14,802,47,{"$":59},"7DS_NAz4l7Mjv-gOo-ZYYOu1V8r2cee1JcZ37mf9en4",[{"$":9},"b7"]],
 
@@ -4887,39 +4887,57 @@
 
 [36,229,48,229,88,{"$":59},"WABWXI1ugaJ1ip82WkIZpxY8n1VtfDKP-dAoeUGYiWc",[{"$":9},"co"]],
 
-[87,61,27,61,81,{"$":59},"blXLfMgcHuRF0h2Gz5mJKvmD75G97wl-0Yu0stmPwCc",[{"$":9},"XR385"]],
+[86,61,27,61,81,{"$":59},"blXLfMgcHuRF0h2Gz5mJKvmD75G97wl-0Yu0stmPwCc",[{"$":9},"XR385"]],
 
-[87,76,23,76,76,{"$":59},"wM7l60D0h_Ab8K4L_AvmL79_6j1jKEmIb5DHFqCCQGY",[{"$":9},"XR386"]],
+[86,76,23,76,76,{"$":59},"wM7l60D0h_Ab8K4L_AvmL79_6j1jKEmIb5DHFqCCQGY",[{"$":9},"XR386"]],
 
-[87,143,13,143,55,{"$":59},"Ybynqw2sUHocnFN458gQd057Vs7vTqKveSoinfmGNnM",[{"$":9},"XR399"]],
+[86,143,13,143,55,{"$":59},"Ybynqw2sUHocnFN458gQd057Vs7vTqKveSoinfmGNnM",[{"$":9},"XR399"]],
 
-[87,176,8,176,53,{"$":59},"Gau4K7gkps26vbMtHH-_YhaRQbP-pQ42x1BZobXeR1U",[{"$":9},"XR400"]],
+[86,176,8,176,53,{"$":59},"Gau4K7gkps26vbMtHH-_YhaRQbP-pQ42x1BZobXeR1U",[{"$":9},"XR400"]],
 
-[88,144,27,144,76,{"$":59},{"$":165},[{"$":9},"XR387"]],
+[87,144,27,144,76,{"$":59},{"$":165},[{"$":9},"XR387"]],
 
-[88,292,29,294,9,{"$":59},"G68AY2_rubqUk-8uN4q3LJLl2GaBdldUlbIU3oItbpA",[{"$":9},"XR388"]],
+[87,292,29,294,9,{"$":59},"G68AY2_rubqUk-8uN4q3LJLl2GaBdldUlbIU3oItbpA",[{"$":9},"XR388"]],
 
-[88,312,35,314,17,{"$":59},"ZPn1OQsKgAbOiLyiWZlsIRIzjNGk9EMprT1gt9VF1Vw",[{"$":9},"XR389"]],
+[87,312,35,314,17,{"$":59},"ZPn1OQsKgAbOiLyiWZlsIRIzjNGk9EMprT1gt9VF1Vw",[{"$":9},"XR389"]],
 
-[88,390,26,390,78,{"$":59},{"$":153},[{"$":9},"XR390"]],
+[87,390,26,390,78,{"$":59},{"$":153},[{"$":9},"XR390"]],
 
-[88,707,60,709,21,{"$":59},"dNsuhucs7uHeAvWJtlV0397o9LUMH23ZdgHJQYiPvE0",[{"$":9},"XR391"]],
+[87,707,60,709,21,{"$":59},"dNsuhucs7uHeAvWJtlV0397o9LUMH23ZdgHJQYiPvE0",[{"$":9},"XR391"]],
 
-[88,1390,19,1394,9,{"$":59},"ZDVPXYO4m4mtDySlZM6V3Ud8dk2YY_v_hZbJNxicCak",[{"$":9},"XR392"]],
+[87,1390,19,1394,9,{"$":59},"ZDVPXYO4m4mtDySlZM6V3Ud8dk2YY_v_hZbJNxicCak",[{"$":9},"XR392"]],
 
-[88,1741,26,1741,78,{"$":59},{"$":153},[{"$":9},"XR393"]],
+[87,1741,26,1741,78,{"$":59},{"$":153},[{"$":9},"XR393"]],
 
-[88,1742,27,1742,74,{"$":59},"NNNiwmdaq9MHSIy69kfSofp5jGCKtMxods9F32uNs9M",[{"$":9},"XR394"]],
+[87,1742,27,1742,74,{"$":59},"NNNiwmdaq9MHSIy69kfSofp5jGCKtMxods9F32uNs9M",[{"$":9},"XR394"]],
 
-[91,15,11,15,43,{"$":59},{"$":220},[{"$":9},"en"]],
+[90,15,11,15,43,{"$":59},{"$":220},[{"$":9},"en"]],
 
-[91,17,16,17,48,{"$":59},{"$":220},[{"$":9},"eo"]],
+[90,17,16,17,48,{"$":59},{"$":220},[{"$":9},"eo"]],
 
-[91,58,16,58,38,{"$":59},{"$":52},[{"$":9},"ex"]],
+[90,58,16,58,38,{"$":59},{"$":52},[{"$":9},"ex"]],
 
-[91,59,40,59,72,{"$":59},{"$":88},[{"$":9},"ey"]],
+[90,59,40,59,72,{"$":59},{"$":88},[{"$":9},"ey"]],
 
-[91,60,50,60,82,{"$":59},{"$":83},[{"$":9},"ez"]],
+[90,60,50,60,82,{"$":59},{"$":83},[{"$":9},"ez"]],
+
+[94,193,19,193,60,"network",{"$":348},["route","N3.7","zn"]],
+
+[94,196,12,196,37,"browser","OVe9HaWWZRAAWZ005CYdByPXOiXRPmDIAgE2yA02jXQ",["route","N3.7","zl"]],
+
+[94,301,21,301,40,"network",{"$":349},["route","N3.9","zV"]],
+
+[94,315,15,315,51,"network","FRdBeHjHY5xm4pG_BnHN_w4ffyQ0OIVislgM0UJYO8s",["route","N3.10","zL"]],
+
+[94,330,47,330,88,"network","NV6Rxwyd_CqYq5QCndMwVYN5EmKAbenxqc8O669GI-c",["route","N3.8","zW"]],
+
+[94,333,42,333,61,"network",{"$":349},["route","N3.8","N"]],
+
+[94,439,9,439,41,"network","ojnD4EFUsM2Q8DB-IPJ0zeBnfS5s6WWeYNqgyItZnuQ",["route","N3.11","zB"]],
+
+[94,439,54,439,69,"network",{"$":350},["route","N3.11","zo"]],
+
+[94,467,4,467,33,{"$":60},"urG3eb4FvTvwnR485n2DygqGJ1XCLQSgHMskCyVXyaY",["route","N3.11","zA"]],
 
 [3,384,30,384,57,{"$":59},"prnKiUwHNekJM1zNC31vdO3F5jFteDJWVFQcqCnqso8",[{"$":9},"XR382"]],
 
@@ -5115,9 +5133,9 @@
 
 [38,230,14,230,42,{"$":59},{"$":5},[{"$":9},"XR434"]],
 
-[89,29,13,29,51,{"$":59},"Y0-hKMAtnJzL6feSucDOxSfFVMO2T48_chjzK0vFmF8",[{"$":9},"XR357"]],
+[88,29,13,29,51,{"$":59},"Y0-hKMAtnJzL6feSucDOxSfFVMO2T48_chjzK0vFmF8",[{"$":9},"XR357"]],
 
-[92,588,15,588,57,{"$":59},"YiyIzxAv_U_JDC7uT3WU7te8Ihk8_JkWz1uYxNxzHh4",[{"$":9},"XR361"]],
+[91,588,15,588,57,{"$":59},"YiyIzxAv_U_JDC7uT3WU7te8Ihk8_JkWz1uYxNxzHh4",[{"$":9},"XR361"]],
 
 [39,26,16,26,35,{"$":59},"0Qr0vNfLdP1qJGCfRhHQux8pBaLXp2rQs21hfSle--s",[{"$":9},"dt"]],
 
@@ -5177,9 +5195,9 @@
 
 [42,693,19,693,44,{"$":59},{"$":192},[{"$":9},"dS"]],
 
-[86,330,11,330,84,{"$":3},"BxQXymhrN4ga9Ofy-LQe2k22wNBOFhfkBKy2nxFw14g",[{"$":9},"authority-protected-synthesis-client"]],
+[85,330,11,330,84,{"$":3},"BxQXymhrN4ga9Ofy-LQe2k22wNBOFhfkBKy2nxFw14g",[{"$":9},"authority-protected-synthesis-client"]],
 
-[84,70,4,70,53,"beads","tL-5k4gLzdn43GnJyjbm47nstYqCfzOB5L9s-GCvqN0",["route","B11.2","mz"]],
+[83,70,4,70,53,"beads","tL-5k4gLzdn43GnJyjbm47nstYqCfzOB5L9s-GCvqN0",["route","B11.2","mz"]],
 
 [43,304,13,304,48,{"$":59},"BuoasWQgomyybRk1afw6yeHP5JOrzf4v737SZJwqgv8",[{"$":9},"dT"]],
 
@@ -5327,7 +5345,7 @@
 
 [62,171,14,171,108,{"$":60},"hJmlINBB3jI2ihcAeX-6TuxmARXYQzh6QJoa9GVpjd0",["route","N12.3","lV"]],
 
-[85,99,17,100,110,{"$":60},"CZ5Xiphf3Nnx8t5YKZkz0Rp7x2rrphScK0CSMHjyCIE",["route","N12.1","g"]],
+[84,99,17,100,110,{"$":60},"CZ5Xiphf3Nnx8t5YKZkz0Rp7x2rrphScK0CSMHjyCIE",["route","N12.1","g"]],
 
 [59,752,23,752,65,{"$":59},{"$":151},[{"$":9},"eZ"]],
 
@@ -5377,43 +5395,25 @@
 
 [63,188,25,188,61,{"$":3},"SCvoraezWaK2GCaXGRRrGjG5yPJglr1Qc-K-fsZnoTI",[{"$":9},"XR375"]],
 
-[79,702,23,702,65,"browser","nEhNbuH-IlrkTRYfsQkZIFHIFQe3lQ_IEOWI5zgkzE0",["route","N3.15","zE"]],
+[78,702,23,702,65,"browser","nEhNbuH-IlrkTRYfsQkZIFHIFQe3lQ_IEOWI5zgkzE0",["route","N3.15","zE"]],
 
-[79,805,18,805,98,"browser","2cvH9yz-DIVXIYifvbnRjMWlsMR44wV2FbZyNvUSPlc",["route","N3.16","zm"]],
+[78,805,18,805,98,"browser","2cvH9yz-DIVXIYifvbnRjMWlsMR44wV2FbZyNvUSPlc",["route","N3.16","zm"]],
 
-[80,264,15,264,94,{"$":3},"k9v9TIBzAvfsm4g-p0xcA49hWoxqg8jO4SXZwJ4H1SU",["route","N4.3","zp"]],
+[79,264,15,264,94,{"$":3},"k9v9TIBzAvfsm4g-p0xcA49hWoxqg8jO4SXZwJ4H1SU",["route","N4.3","zp"]],
 
-[80,272,15,272,45,{"$":3},"zn2F8ic2CBXkGOU3-IAm68NPKRDdOD8VOJnhLuG1IWI",["route","N4.3","zz"]],
+[79,272,15,272,45,{"$":3},"zn2F8ic2CBXkGOU3-IAm68NPKRDdOD8VOJnhLuG1IWI",["route","N4.3","zz"]],
 
-[80,484,23,484,60,{"$":59},{"$":193},[{"$":9},"al"]],
+[79,484,23,484,60,{"$":59},{"$":193},[{"$":9},"al"]],
 
-[80,665,22,665,66,{"$":3},"ASrHBvTxXjo6EcL91WNjSV7qP4Up9zNEQrOXC0jRWNU",["route","N4.3","zy"]],
+[79,665,22,665,66,{"$":3},"ASrHBvTxXjo6EcL91WNjSV7qP4Up9zNEQrOXC0jRWNU",["route","N4.3","zy"]],
 
-[80,725,20,725,75,{"$":3},"oetzLYzEwzVftN11UnRUwmTpaRYOodkzp6eSS6H-Pa4",["route","N4.3","zU"]],
+[79,725,20,725,75,{"$":3},"oetzLYzEwzVftN11UnRUwmTpaRYOodkzp6eSS6H-Pa4",["route","N4.3","zU"]],
 
-[80,1016,21,1016,39,{"$":59},"8o02ko4n5rjbbbar2vBXE5907m-ZY1h6PBShG6fxckw",[{"$":9},"aa"]],
+[79,1016,21,1016,39,{"$":59},"8o02ko4n5rjbbbar2vBXE5907m-ZY1h6PBShG6fxckw",[{"$":9},"aa"]],
 
-[80,1233,20,1233,65,{"$":59},"1KWjjW17Ho5bDkj2f1AY46yUzmc10y10wPQA17HL0oc",[{"$":9},"xQadm"]],
+[79,1233,20,1233,65,{"$":59},"1KWjjW17Ho5bDkj2f1AY46yUzmc10y10wPQA17HL0oc",[{"$":9},"xQadm"]],
 
-[80,1241,43,1241,85,{"$":59},"W5j9tGSFmOfGu9eKI1J-FHxIyLLjlAmT-U1WGQ5gLck",[{"$":9},"7"]],
-
-[78,193,19,193,60,"network",{"$":348},["route","N3.7","zn"]],
-
-[78,196,12,196,37,"browser","OVe9HaWWZRAAWZ005CYdByPXOiXRPmDIAgE2yA02jXQ",["route","N3.7","zl"]],
-
-[78,301,21,301,40,"network",{"$":349},["route","N3.9","zV"]],
-
-[78,315,15,315,51,"network","FRdBeHjHY5xm4pG_BnHN_w4ffyQ0OIVislgM0UJYO8s",["route","N3.10","zL"]],
-
-[78,330,47,330,88,"network","NV6Rxwyd_CqYq5QCndMwVYN5EmKAbenxqc8O669GI-c",["route","N3.8","zW"]],
-
-[78,333,42,333,61,"network",{"$":349},["route","N3.8","N"]],
-
-[78,439,9,439,41,"network","ojnD4EFUsM2Q8DB-IPJ0zeBnfS5s6WWeYNqgyItZnuQ",["route","N3.11","zB"]],
-
-[78,439,54,439,69,"network",{"$":350},["route","N3.11","zo"]],
-
-[78,467,4,467,33,{"$":60},"urG3eb4FvTvwnR485n2DygqGJ1XCLQSgHMskCyVXyaY",["route","N3.11","zA"]],
+[79,1241,43,1241,85,{"$":59},"W5j9tGSFmOfGu9eKI1J-FHxIyLLjlAmT-U1WGQ5gLck",[{"$":9},"7"]],
 
 [64,27,17,27,37,{"$":59},"FBNhrvoqqfiTr-afVB5iBZJxBwExa0vWEsiWY5AYFxw",[{"$":9},"ao"]],
 
@@ -5459,7 +5459,7 @@
 
 [69,1356,24,1356,43,"network",{"$":349},["route","N13.6","lo"]],
 
-[83,69,8,70,43,{"$":60},"wGo2gIIIP2SP3Oj3O1FrefhAjPxIQrW2WDKgEYX1GEY",["route","I5.1","p"]],
+[82,69,8,70,43,{"$":60},"wGo2gIIIP2SP3Oj3O1FrefhAjPxIQrW2WDKgEYX1GEY",["route","I5.1","p"]],
 
 [70,207,15,219,9,"beads","-ftN-_vq8xZgZJHXEKdCcbPHvz7n2QC7kc6E7qZ86GQ",["route","B2.1","pb"]],
 
@@ -5637,8 +5637,6 @@
 
 {"$":354},
 
-{"$":329},
-
 {"$":373},
 
 {"$":374},
@@ -5669,7 +5667,9 @@
 
 {"$":473},
 
-"scripts/cwo_core/native_pool_qualification_tasks.py"
+"scripts/cwo_core/native_pool_qualification_tasks.py",
+
+"scripts/cwo_core/supervision/registered_provider_network.py"
 ],
 
 "schema":"bounded-primitives-v2"
@@ -6028,8 +6028,6 @@
 
 "100":"scripts/check_code_health.py",
 
-"101":"tools/check_extended_code_health.py",
-
 "102":"scripts/check_release_filesystem.py",
 
 "103":"scripts/continue_sprint.py",
@@ -6040,8 +6038,6 @@
 
 "106":"scripts/cwo_core/local_invocation.py",
 
-"107":"scripts/cwo_core/native_live_campaign_contracts.py",
-
 "108":"scripts/cwo_core/native_pool_transaction.py",
 
 "109":"scripts/cwo_core/workspace_capture.py",
@@ -6049,8 +6045,6 @@
 "11":"scripts/chatgpt_browser_review.py",
 
 "110":"scripts/guarded_artifact_target.py",
-
-"111":"scripts/launch_chatgpt_cdp_chrome.sh",
 
 "112":"scripts/offline_profile_input.py",
 
@@ -6102,8 +6096,6 @@
 
 "134":"self.assertEqual(persisted[\"state\"], \"invocation-intent\")",
 
-"135":"self.assertEqual(result.returncode, 0, result.stderr)",
-
 "136":"self.assertEqual(result.returncode, 0, result.stdout + result.stderr)",
 
 "137":"self.assertEqual(run.call_args.args[0], expected)",
@@ -6111,8 +6103,6 @@
 "138":"self.assertEqual(self.fake_process_count(process), 1)",
 
 "139":"self.assertEqual(server.mock_calls, [])",
-
-"14":"scripts/browser_share_consent.py",
 
 "140":"self.assertEqual(snapshot(self.target), before)",
 
@@ -6178,8 +6168,6 @@
 
 "179":"7f5893a1e776a1b36a5d61678c43d73b9f76991438f648b6b6ba507403838dd1",
 
-"18":"scripts/browser_action_dispatch.py",
-
 "180":"7fbdb66bda3f6bb418283592016900ca0b5f3fdefcdfccd5e6f3b86e993618fc",
 
 "182":"88b7fa4949777613fa071a683f7356b1f0c230a0c2a897b3a35e129c5b375df0",
@@ -6206,17 +6194,11 @@
 
 "20":"tests.test_release_effect_routes.ReleaseEffectRoutesTests.test_remaining_boundary_pairs_at_actual_effects",
 
-"204":"PrivatePidReuseContractTests.test_parent_binds_single_helper_birth_and_pid_owner_before_release",
-
 "205":"Raw helper has no global local-invocation hold. Refused hostname/literal IP zero DNS; allowed private hostname exactly one getaddrinfo, then address policy. Pinned connect exact addr/port/timeout; TLS wrap_socket is socket/TLS effect, not write. DNS intrinsic deadline absent. Hostname admission guards DNS only. Raw pinned socket/TLS helpers retain their separate trusted-caller manual-program entries and do not inherit a hostname refusal.",
 
 "206":"Registered source-selected request/reply reducers additionally require current locked epoch/request/ticket/deadline/terminal/authority. Raw N10 wire pair is not proof for all accepting/refusing registered replies; M09/M12 external review.",
 
 "207":"The path/type refusal runs in a loop over the two fixed measurement paths. Nonempty-list/loop coverage is not inferred by the static order check; the real driver symlink witness remains required. Interpreter validation is unconditional before measurement. Ruff annotation diagnostics independently require the pinned version; version text does not authenticate executable bytes.",
-
-"208":"_PrivatePidReuseOwner.run",
-
-"209":"_bd(\n        beads_directory,\n        \"init\",\n        \"--non-interactive\",\n        \"--skip-agents\",\n        \"--skip-hooks\",\n        \"-p\",\n        \"nap\",\n    )",
 
 "21":"scripts/cwo_core/beads.py",
 
@@ -6245,10 +6227,6 @@
 "229":"cb8a0bfaee124d51f2eeb0f009d97ee10776cc4b2b3cb69f75542f576297fcb8",
 
 "23":"scripts/cwo_core/ownership_producer.py",
-
-"230":"child = subprocess.Popen([sys.executable, \"-I\", \"-S\", \"-c\", _CHILD], cwd=worker,",
-
-"231":"child.assert_not_called()",
 
 "232":"connect.assert_called_once_with((\"10.2.3.4\", 443), 2, None)",
 
@@ -6372,8 +6350,6 @@
 
 "311":"sent.assert_not_called()",
 
-"312":"server = ThreadingHTTPServer((\"127.0.0.1\", args.port), partial(PagesHandler, directory=str(DOCS)))",
-
 "313":"shutil.copytree(source, destination, ignore=shutil.ignore_patterns(\"__pycache__\", \"*.pyc\"))",
 
 "314":"socket.socket(fileno=int(descriptor))",
@@ -6396,8 +6372,6 @@
 
 "323":"tests.test_workspace_inert_inspection.InertInspectionTests.test_capture_runs_no_repository_configured_code",
 
-"324":"validate_advisory_hook_configuration(existing, context=f\"existing hooks file {hooks_file}\")",
-
 "325":"write_hooks(hooks_file, rendered)",
 
 "326":"scripts/cwo_core/prepared_outbound.py",
@@ -6410,13 +6384,9 @@
 
 "33":"754c23e2320ad3e61cfccb3eef23d5a6808cbdc4b6636056ca7819a858625f82",
 
-"330":"FactoryQualificationTests.test_started_worker_failure_is_charged_at_release",
-
 "332":"self.assertEqual(len(self.fixture.spawned), 1)",
 
 "333":"_require_native_rpc(method, self)",
-
-"334":"ProviderNetworkTests.test_provider_endpoint_receives_validated_tls_byte_stream",
 
 "335":"a3852fc39f572915f0c7f39711ff5acd0aa339aa5e664ed1e3b6010b83821e82",
 
@@ -6458,8 +6428,6 @@
 
 "358":"self.assertTrue(result['validation_complete'])",
 
-"359":"scripts/registered_pool_qualification_host.py",
-
 "36":"scripts/registered_n1_workflow.py",
 
 "360":"socket.socket(family, socket.SOCK_STREAM)",
@@ -6481,8 +6449,6 @@
 "373":"scripts/registered_pool_containment.py",
 
 "374":"scripts/registered_pool_qualification.py",
-
-"375":"scripts/run_native_pool_qualification.py",
 
 "376":"self.assertEqual(json.loads(self.auth.read_bytes()), {\n            'tokens': {'refresh_token': 'EXAMPLE rotated token'}, 'last_refresh': '2026-11-24T00:00:00Z'})",
 
@@ -6566,13 +6532,9 @@
 
 "412":"scripts/registered_pool_ordinary_runtime.py",
 
-"413":"Source review binds the shared refusal helper. The retired entry has no effect to order.",
-
 "414":"scripts/cwo_core/lead_authority.py",
 
 "415":"scripts/cwo_core/outbound_approval.py",
-
-"416":"The retired entry stays closed under every availability setting.",
 
 "417":"scripts/cwo_core/supervision/session_evidence.py",
 
@@ -6614,17 +6576,11 @@
 
 "436":"scripts/generate_manual_dispatch_prompt.py",
 
-"437":"OutboundApprovalTests.test_one_skill_keeps_target_checkout_approvals_separate",
-
-"438":"HostedOrdinaryPoolTests._assert_no_effects",
-
 "439":"self.assertEqual(report[\"execution_route\"], \"registered-contained-pool\")",
 
 "44":"scripts/cleanup_stale_agents.py",
 
 "440":"scripts/lead_authority_host.py",
-
-"441":"AuthorityControlTests.test_documented_authority_commands_under_distinct_uids",
 
 "442":"self.assertEqual(appserver[\"network\"], \"registered-provider-tunnel\")",
 
@@ -6636,13 +6592,9 @@
 
 "448":"77092d9387eadc38a1771895f8133f5afa460db77c59d3b34e4f290874342681",
 
-"449":"HostedOrdinaryPoolTests._assert_login_and_writer_receipts",
-
 "45":"scripts/cwo_core/native_pool_admission.py",
 
 "450":"self.assertEqual(completed.stderr, refusal + \"\\n\")",
-
-"451":"HostedOrdinaryPoolTests._assert_writer_release_order",
 
 "452":"self.assertIs(report['authority_validated'], True)",
 
@@ -6650,15 +6602,9 @@
 
 "454":"self.assertEqual(spies.stdout.getvalue(), \"\")",
 
-"455":"tools/verify_affected_historical_contract.py",
-
 "456":"scripts/cwo_core/audit.py",
 
 "457":"self.assertEqual(host.status(), terminal)",
-
-"458":"HostedOrdinaryPoolTests._exercise_cohort",
-
-"459":"HostedOrdinaryPoolTests._assert_settled",
 
 "46":"scripts/run_admitted_native_pool_transaction.py",
 
@@ -6707,8 +6653,6 @@
 "54":"856eb75a19770aeb93045bde35aa09bcf1619058261664f62c504e27fa0a62e8",
 
 "55":"self.assertTrue(result[\"accepted\"])",
-
-"56":"OwnershipProducerTests.run_retained_cleanup",
 
 "57":"_need(PRODUCTION_CLOSURE_AVAILABLE is True,",
 
@@ -6942,7 +6886,7 @@
 
 "@153":["HXzrKlw_VfNHJtROOZQNuySgGMj1ypRMStqidJMJ0sw",420,62515],
 
-"@154":["NbiKh6uG9DFUvbGSYgOvbtvIG8ty7Wi72fwADZcsstI",420,52719],
+"@154":["t3do_gpIwsA_qhsxAqkp-PUO8B8nmluRvMat0ZN4vpI",420,52798],
 
 "@155":["0IijglTtRa8gBiXMe7VjpAN6u-2fI5dqr8AirhsZp4c",420,45386],
 
@@ -7024,9 +6968,9 @@
 
 "@193":["WXbbB17EFTnhP840btPyepjpIHMsCm1th8Vkq0k6BLk",420,2259],
 
-"@194":["0xIq8pSuESw9K1UMVHpteIBuB34AYDirBR3_XcXE5l0",420,24561],
+"@194":["p_d1Csg85sE68ZFpY1DfEUSYGo2krUgCEmNsEwADUSY",420,24620],
 
-"@195":["l4m9q6HjvZZR1IDnwDvHqLIGhrXKEOOQzzfDsnUaDG4",420,6420],
+"@195":["AzNgRTRAvMmCvoUJEfqPXmLWhWEeyPQszhEMiZIcuEc",420,6487],
 
 "@196":["wa6KLUsoLl1-4uOCRawjk8o3AA1dvpcSYRgPNQhdmBU",420,18575],
 
@@ -7190,7 +7134,7 @@
 
 "@63":["n0_A9uiNmQvIgFo5Pv1MUviIe5qS-MWlNvjryZ_4Zg8",420,38148],
 
-"@64":["-fH_7-w2yCEZsu8mIa9e0E6AM4xl_JPikYa1e2jMPZk",420,127780],
+"@64":["u4k1T-T1AvoVKd7H36m6CORdhlog8e2_p9hb2qSRwUg",420,127806],
 
 "@65":["H11uk4oL-xWXjslK2WtuOK2jaeeyB-5wGI5rh2LOPKU",420,48634],
 
@@ -7238,7 +7182,7 @@
 
 "@87":["vIsueexTEHusnpeWlui4l6CQ0EmLMO7qtQ2AIDezfd8",420,23606],
 
-"@9":["PQ4jTIIAErm1hY9Uw9dYCdSfVM0yD0bthpaWMeZS5ig",420,51901],
+"@9":["-yrc8wRInmqUjQQTU5kymAKqIjAy4X_4ja5dhu9_x0A",420,51990],
 
 "@90":["TLtb5QBhYPmCavz4VT8oulEGQVO8fIpx9kbYVboK62w",420,19192],
 
@@ -7608,6 +7552,8 @@
 
 "scripts/registered_host_root_boundary.py":["w6YrqI2D3soEblwHkaAYQDLx4M0WKsIfLvQSQk-482A",420,239],
 
+"scripts/registered_provider_network.py":["8Z3xT7UjhOt9IVsfdI2waHaMXtQ5jQ88VXwWANsas94",420,194],
+
 "scripts/render_access_profile_status.py":["bStab07ntgVh_ECsRnpgqAYV3hkedtbv7QpWYaj1oCE",493,3319],
 
 "scripts/render_execution_status_report.py":["5G2_RBAeUaF9En7rrt2-fjxvO3KQ4J6KrImZddFs1hU",493,3507],
@@ -7646,7 +7592,7 @@
 
 "scripts/validate_public_copy.py":["Nh2VF3xdNxmpccEZqUMcJTUD9LW-oEhvzOCJKawL4hc",420,62905],
 
-"scripts/validate_repository.py":["_63c7etlgFTYKTLnoirm0A2eWREbsDoWeflw_5Pnpeo",420,88258],
+"scripts/validate_repository.py":["YmjZitnt59mQOChWteZ9h4l7Bqo7YyKcwHboF--3xpo",420,88312],
 
 "scripts/validate_run_readiness_plan.py":["eOh8Jx0MhjjmZlqhcUFpe5E6tYTyKsSuz8Cm0vg8nq8",493,19544],
 
@@ -7658,7 +7604,7 @@
 
 "scripts/workspace_mutation_guard.py":["JP4HVc4FaiQ01dyvaCPPpK59WqIH6CL1BkibvKcnT8Q",493,3115],
 
-"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["hzw9oEVMBHafqWicQChd4wUTa0Pt9PJKT1nipGG_sn0",420,152707],
+"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["DRLsCPDdxhxwTNLk5p2JrEWyfmVevurDedti4ATFVE0",420,153167],
 
 "tests/fixtures/browser-capture-v5/host/audit.jsonl":["_gqR3Q40vhVYoV4og0-Nm0Rm7UQ1kOBh4fuT3wia1CU",420,3656],
 
@@ -7686,7 +7632,7 @@
 
 "tests/test_core_resource_tool_profiles.py":["BLcVQF-zTyYeX3fskFBF-ZnSo4wB5Y5p-rLf7G11O9M",420,16187],
 
-"tests/test_cwo_core_import_contract.py":["EuA3R07CoCOd0GRsWjp7FAdPVkJyxEYGAZ8lkStVGQY",420,27297],
+"tests/test_cwo_core_import_contract.py":["GHg_Lt5AgxKnZl2gNL-PLhkmnfQ-IvvRYWWIPfqr4ZM",420,27351],
 
 "tests/test_registered_startup_publication.py":["ehNz28XVNrM_cMOYcmEZcTZ1r7ioUbzdArV00sy3Zuc",420,13496],
 
@@ -7788,7 +7734,7 @@
 
 "a1":["with self.assertRaises(R.Refused, msg=f\"{name} unrelated selection admitted\"):","rs",{"$":0},"self.assertTrue(self.select(root, output, review)[\"complete_effect_trace\"])",[],"tests.test_release_effect_routes.ReleaseEffectRoutesTests.test_unrelated_review_test_receipt_and_manual_decisions_refuse"],
 
-"a2":[{"$":231},"cE",{"$":0},"self.assertEqual(child.call_args.args[0][:2], [\"ruff\", \"check\"])",[],"tests.test_release_effect_routes.ReleaseEffectRoutesTests.test_annotation_version_refuses_before_subprocess_with_positive"],
+"a2":["child.assert_not_called()","cE",{"$":0},"self.assertEqual(child.call_args.args[0][:2], [\"ruff\", \"check\"])",[],"tests.test_release_effect_routes.ReleaseEffectRoutesTests.test_annotation_version_refuses_before_subprocess_with_positive"],
 
 "a3":["retain.assert_not_called()","fE",{"$":1},"libc.posix_spawnattr_destroy.assert_called_once()",["ha"],"tests.test_atomic_spawn.AtomicSpawnTests.test_native_errno_is_used_and_all_initialized_resources_are_destroyed"],
 
@@ -8218,7 +8164,7 @@
 
 "w0":["self.assertEqual(code, 1, \"check must fail even though a.py is now in .gitignore\")","cS",{"$":12},"self.assertEqual(code, 0, err.getvalue())",[],"tests.test_code_health.ReviewRoundTenTests.test_tracked_file_in_gitignore_with_new_debt_fails"],
 
-"w1":[{"$":135},"fN",{"$":12},"self.assertIn(\"parallel unittest: PASS workers=2 tests=3\", result.stdout)",["el","eu","gK","g8"],"tests.test_run_parallel_unittest.ParallelUnittestTests.test_cli_runs_isolated_shards_and_aggregates_success"],
+"w1":["self.assertEqual(result.returncode, 0, result.stderr)","fN",{"$":12},"self.assertIn(\"parallel unittest: PASS workers=2 tests=3\", result.stdout)",["el","eu","gK","g8"],"tests.test_run_parallel_unittest.ParallelUnittestTests.test_cli_runs_isolated_shards_and_aggregates_success"],
 
 "w2":["self.assertEqual(commits, [])","fK",{"$":0},"self.assertEqual(len(commits), 1)",["gX"],"tests.test_native_pool_admission.NativePoolAdmissionTests.test_public_consumer_revalidates_claims_under_capability_lock"],
 

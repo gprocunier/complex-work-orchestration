@@ -222,6 +222,7 @@ class AdapterImplementationDigestTests(unittest.TestCase):
                 "scripts/cwo_core/native_pool_qualification_tasks.py",
                 "scripts/cwo_core/native_live_availability.py",
                 "scripts/cwo_core/supervision/registered_host_roots.py",
+                "scripts/cwo_core/supervision/registered_provider_network.py",
                 "scripts/cwo_core/supervision/transport/app_server.py",
                 "scripts/cwo_core/supervision/transport/errors.py",
                 "scripts/cwo_core/supervision/transport/private_io.py",

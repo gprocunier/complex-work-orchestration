@@ -208,6 +208,7 @@
     "scripts/cwo_core/supervision/offline_profile_adapter.py": 420,
     "scripts/cwo_core/supervision/registered_containment_observations.py": 420,
     "scripts/cwo_core/supervision/registered_host_roots.py": 420,
+    "scripts/cwo_core/supervision/registered_provider_network.py": 420,
     "scripts/cwo_core/supervision/session_evidence.py": 420,
     "scripts/cwo_core/supervision/transport/__init__.py": 420,
     "scripts/cwo_core/supervision/transport/app_server.py": 420,
@@ -537,12 +538,13 @@
     "scripts/cwo_core/server_request_preparation.py": "88bc3177d835795fdb13426824b133dec5cb2da72cdc0d0cbc72fec0e3cbcf95",
     "scripts/cwo_core/standing_delegation.py": "1a152578ef193a2817e98ebbe1065ab71ae502bba3b3c07f46ce4dccabcefaf6",
     "scripts/cwo_core/supervision/__init__.py": "363ea10aa7f27d5994295188e935330accfa55adb84f6a480f25a4ec6c2d6ee0",
-    "scripts/cwo_core/supervision/callback_timing.py": "9789bdaba1e3bd9651d480e7c03bc7a8b20686b5ca10e390cf37c3b2751a0c6e",
+    "scripts/cwo_core/supervision/callback_timing.py": "033360453440bcc982be850911fa8f5e62d685611ec8f42cce110c89921cb847",
     "scripts/cwo_core/supervision/containment.py": "c1ae8a2d4b282e5d7ee2e38245ac2393ca37000d5dbe971261180f35085d9815",
     "scripts/cwo_core/supervision/live_thread.py": "01be3c23e29ddc9ec692b9eeb4becbe0974dd72a1202b7ed41fe1c7e3eb3e837",
     "scripts/cwo_core/supervision/offline_profile_adapter.py": "1143810e5365b8bf5042bb0574b7ae20356e4b97adc0485928bb879b1f1f4150",
     "scripts/cwo_core/supervision/registered_containment_observations.py": "c0b8c2a3b9b73a94b0ed09619e9fdd4c0a82b0fcf389b6c7cf9649af27b8b072",
     "scripts/cwo_core/supervision/registered_host_roots.py": "25d8a8132c9abb08b45c3f4c3d5708f225ed5e912453bc686b9ab19e13c4ce87",
+    "scripts/cwo_core/supervision/registered_provider_network.py": "01769c5e05bc26def2f6a03ebecbcb6eb2e60292824316155f3798e71f20fa79",
     "scripts/cwo_core/supervision/session_evidence.py": "9a989445b2a63eef515aa3949e66b1ae8ca88c7d81266b97ca4526c29fded6e3",
     "scripts/cwo_core/supervision/transport/__init__.py": "a65e521ee9e997c481559de0e91962f8a0c19d6ba434c8525b3ee8ee8a97190d",
     "scripts/cwo_core/supervision/transport/app_server.py": "c439ae1d1181e56921c13da269aa65297031ef60e4d6ba26f02728660e080fba",
@@ -603,13 +605,13 @@
     "scripts/registered_finite_input.py": "3aac7d45842d2934ef1afcdce4b946ad29f35874d410283c7d4548915c76e866",
     "scripts/registered_finite_tool_calls.py": "9f4fc0f6e88d990bc8805a393efd4c52f8887b9a92f8c5a536f8ebc99ff8660f",
     "scripts/registered_host_root_boundary.py": "c3a62ba88d83deca046e5c0791a0184032f1e0cd162ac21f2ef412424fb8f360",
-    "scripts/registered_n1_factory.py": "f9f1ffefec36c82119b2ef2621af5ed04e80338c65fc93e29186b57b68cc3d99",
+    "scripts/registered_n1_factory.py": "bb89354fe4f502fa1529dec7dfa9ba08e45d865a20f1edbfa7d85bdaa491c148",
     "scripts/registered_n1_qualification.py": "5a614e0d32e5be1f6b54e6d2fb880f5cc1940f434a1d8f97ce8a3a4b5cb9bfbc",
     "scripts/registered_n1_workflow.py": "1f5d6e938a0bfb15978ec94ad96b6e38ada369e7b207ee70188e6b8762ce3ca5",
     "scripts/registered_native_pool_client.py": "ea40866a13c1b0492d9ec095804220f024e43cb9a4f9b711f548e1b2fc2c9b9d",
     "scripts/registered_native_pool_host.py": "db826eb549edf019c503b96334a60ed06148c34a852d8f4c9900a9c54bf84e26",
     "scripts/registered_native_pool_retry.py": "8c4cd9be6f9224384ec9fe15a7c6bde701ffe92bf4c9e600c7adca694de2a48e",
-    "scripts/registered_provider_network.py": "01769c5e05bc26def2f6a03ebecbcb6eb2e60292824316155f3798e71f20fa79",
+    "scripts/registered_provider_network.py": "f19df14fb52384eb7d215b1f748db068768c5ed4398d0f3c557c1600db1ab3de",
     "scripts/registered_server_requests.py": "460d6d9bea49abfb8474666b49041fb524547548189240d3071ada34871912d9",
     "scripts/registered_worker_login_config.py": "dcf89ebfd323b689639f6ec16747f574f2b464660e9ebf4b2340277031d26810",
     "scripts/render_execution_status_report.py": "e46dbf44101e51a17d127eebaeddbe7e3c6f3b7290e09e8aac899975d16cd615",
@@ -1648,6 +1650,7 @@
       "scripts/cwo_core/supervision/transport/__init__.py",
       "scripts/cwo_core/supervision/transport/errors.py"
     ],
+    "scripts/cwo_core/supervision/registered_provider_network.py": [],
     "scripts/cwo_core/supervision/session_evidence.py": [
       "scripts/cwo_core/__init__.py",
       "scripts/cwo_core/codex_tool_surface.py",
@@ -2103,6 +2106,7 @@
       "scripts/cwo_core/supervision/__init__.py",
       "scripts/cwo_core/supervision/registered_containment_observations.py",
       "scripts/cwo_core/supervision/registered_host_roots.py",
+      "scripts/cwo_core/supervision/registered_provider_network.py",
       "scripts/cwo_core/supervision/transport/__init__.py",
       "scripts/cwo_core/supervision/transport/app_server.py",
       "scripts/cwo_core/supervision/transport/registered_requests.py",
@@ -2113,7 +2117,6 @@
       "scripts/registered_finite_input.py",
       "scripts/registered_finite_tool_calls.py",
       "scripts/registered_n1_qualification.py",
-      "scripts/registered_provider_network.py",
       "tests/test_run_native_pool_live_canaries.py"
     ],
     "scripts/registered_n1_qualification.py": [
@@ -2152,7 +2155,11 @@
     "scripts/registered_native_pool_retry.py": [
       "scripts/registered_native_pool_host.py"
     ],
-    "scripts/registered_provider_network.py": [],
+    "scripts/registered_provider_network.py": [
+      "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/supervision/__init__.py",
+      "scripts/cwo_core/supervision/registered_provider_network.py"
+    ],
     "scripts/registered_server_requests.py": [
       "scripts/cwo_core/__init__.py",
       "scripts/cwo_core/supervision/__init__.py",

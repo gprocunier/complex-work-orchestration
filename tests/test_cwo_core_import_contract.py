@@ -71,6 +71,7 @@ ALLOWED_IMPORTS = {
     },
     "supervision.turn_observations": set(),
     "supervision.registered_host_roots": {"supervision.transport.errors"},
+    "supervision.registered_provider_network": set(),
     "supervision.registered_containment_observations": {"protocol_frames", "supervision.transport.errors"},
     "supervision.offline_profile_adapter": {"offline_validation_snapshot", "supervision.live_thread"},
     "supervision.transport": set(),
