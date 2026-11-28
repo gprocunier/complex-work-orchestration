@@ -25,20 +25,39 @@ from .native_pool_contracts import (
     CAPABILITY_SLACK_WARNING_FRACTION,
     CERTIFIED_CALLBACK_MAX_MS,
     CERTIFIED_SCHEDULER_OVERHEAD_MS,
-    COMPLETION_POLICIES,
+    CHILD_CONTRACT_FIELDS_V1,
+    COMPLETION_POLICIES as COMPLETION_POLICIES,
     DEFAULT_COMPLETION_POLICY,
+    POOL_ADMISSION_CHILD_BINDING_FIELDS,
+    POOL_ADMISSION_PROJECTION_BUDGET_FIELDS,
     POOL_ALLOWED_ACTIONS,
+    POOL_CHILD_ID_FIELDS,
+    POOL_CHILD_PATH_FIELDS,
     POOL_CONTRACT_SCHEMA,
     POOL_CONTRACT_TYPE,
     POOL_POLL_INTERVAL_MS,
     POOL_POLL_LAG_TOLERANCE_MS,
+    POOL_RENDER_ENVELOPE_FIELDS,
+    POOL_RESERVATION_SHARED_FIELDS,
     VERSION,
     admission_child_render_hashes,
     canonical_sha256,
     callback_certification_policy_sha256,
+    nonempty_pool_text as _nonempty,
+    pool_admission_record_indexes,
+    pool_datetime,
+    pool_integer as _integer,
+    pool_minimum_tool_calls,
+    pool_sha256 as _sha256,
+    read_pool_hard_budget,
     seal_artifact,
+    strict_pool_record as _strict_fields,
     validate_capability_receipt,
-    validate_completion_evidence_policy,
+    validate_completion_evidence_policy as validate_completion_evidence_policy,
+    validate_matching_pool_fields,
+    validate_pool_budget_totals,
+    validate_pool_child_policy_records,
+    validate_pool_completion_policy,
     validate_pool_contract,
 )
 from .native_pool_admission import validate_reservation_receipt
@@ -49,7 +68,7 @@ from .native_pool_schedulability import (
 from .native_pool_leases import capture_owner_identity, owner_identity_is_live
 from .native_pool_workspace import PoolWorkspaceMonitor, capture_workspace_snapshot
 from .policy import load_policy
-from .native_tool_isolation import contained_pool_child_binding_errors, validate_tool_policy
+from .native_tool_isolation import contained_pool_child_binding_errors, validate_tool_policy as validate_tool_policy
 
 
 RENDER_REQUEST_TYPE = "cwo-native-supervision-pool-render-request"
@@ -57,43 +76,16 @@ RENDER_REQUEST_SCHEMA = "schemas/native-supervision-pool-render-request.schema.j
 ADMITTED_RENDER_REQUEST_SCHEMA = (
     "schemas/native-supervision-pool-render-request-v2.schema.json"
 )
-RENDER_REQUEST_FIELDS_V1 = {
-    "request_type",
-    "version",
-    "schema",
-    "pool_id",
-    "pool_epoch",
-    "control_turn_id",
-    "created_at",
-    "max_active_workers",
-    "aggregate_hard_budget",
-    "integration_root",
-    "children",
-}
+RENDER_REQUEST_FIELDS_V1 = POOL_RENDER_ENVELOPE_FIELDS | {"request_type", "integration_root"}
 RENDER_REQUEST_FIELDS_WITH_POLICY_V1 = RENDER_REQUEST_FIELDS_V1 | {
     "completion_policy"
 }
 RENDER_REQUEST_FIELDS_V2 = RENDER_REQUEST_FIELDS_WITH_POLICY_V1 | {
     "admission_reservation"
 }
-RENDER_CHILD_FIELDS_V1 = {
-    "child_id",
-    "packet_id",
-    "attempt_nonce",
-    "session_id",
-    "agent_id",
-    "control_turn_id",
-    "packet_sha256",
-    "control_contract_file",
-    "state_file",
-    "worktree",
-    "isolation_class",
-    "completion_evidence_policy",
-    "tool_policy",
-    "declared_write_paths",
-    "integration_target_paths",
-    "lease_id",
-}
+RENDER_CHILD_FIELDS_V1 = (
+    CHILD_CONTRACT_FIELDS_V1 - {"ordinal", "control_contract_sha256", "worktree_identity"}
+) | {"control_contract_file", "worktree"}
 RENDER_CHILD_ADMISSION_FIELDS = {
     "bead_id",
     "work_unit_id",
@@ -112,6 +104,7 @@ RENDER_CHILD_FIELDS_V2 = RENDER_CHILD_FIELDS_V1 | RENDER_CHILD_ADMISSION_FIELDS
 # Historical import aliases remain the v1 inspection surface.
 RENDER_REQUEST_FIELDS = RENDER_REQUEST_FIELDS_V1
 RENDER_CHILD_FIELDS = RENDER_CHILD_FIELDS_V1
+# Preserve the render request's diagnostic order for aggregate budget mismatches.
 _BUDGET_FIELDS = {
     "tool_calls",
     "runtime_seconds",
@@ -137,47 +130,6 @@ _STATE_BINDING_FIELDS = {
 
 class NativePoolConfigError(ValueError):
     """Raised when a pool cannot be rendered from complete trusted inputs."""
-
-
-def _nonempty(value: Any) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
-def _integer(value: Any, minimum: int = 0) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
-
-
-def _sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
-
-
-def _aware_datetime(value: Any) -> bool:
-    if not isinstance(value, str):
-        return False
-    try:
-        parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    return parsed.tzinfo is not None
-
-
-def _strict_fields(
-    value: Any, expected: set[str], prefix: str, errors: list[str]
-) -> Mapping[str, Any] | None:
-    if not isinstance(value, Mapping):
-        errors.append(f"{prefix}-must-be-object")
-        return None
-    missing = sorted(expected - set(value))
-    unknown = sorted(set(value) - expected)
-    if missing:
-        errors.append(f"{prefix}-missing-fields:" + ",".join(missing))
-    if unknown:
-        errors.append(f"{prefix}-unknown-fields:" + ",".join(unknown))
-    return value
 
 
 def _validate_paths(
@@ -226,36 +178,14 @@ def _validate_render_admission(
         errors.append("admission-reservation-not-productively-admitted")
     if request.get("max_active_workers") != len(reservation.get("issue_ids", [])):
         errors.append("admission-reservation-capacity-mismatch")
-    bindings = reservation.get("child_bindings")
-    claims = reservation.get("claims")
-    if not isinstance(bindings, list) or not isinstance(claims, list):
+    indexes = pool_admission_record_indexes(reservation)
+    if indexes is None:
         return
-    bindings_by_bead = {
-        item.get("bead_id"): item for item in bindings if isinstance(item, Mapping)
-    }
-    claims_by_bead = {
-        item.get("bead_id"): item
-        for item in claims
-        if isinstance(item, Mapping) and item.get("owned") is True
-    }
+    bindings_by_bead, claims_by_bead = indexes
     if [
         child.get("bead_id") for child in children if isinstance(child, Mapping)
     ] != reservation.get("issue_ids"):
         errors.append("admission-child-order-mismatch")
-    exact_fields = (
-        "bead_id",
-        "work_unit_id",
-        "child_id",
-        "packet_id",
-        "packet_sha256",
-        "candidate_sha256",
-        "work_estimate_sha256",
-        "worker_commitment_sha256",
-        "lease_scope_sha256",
-        "worktree_identity_sha256",
-        "requested_model",
-        "admitted_child_sha256",
-    )
     for index, raw_child in enumerate(children):
         if not isinstance(raw_child, Mapping):
             continue
@@ -264,11 +194,9 @@ def _validate_render_admission(
         if not isinstance(binding, Mapping):
             errors.append(f"admission-child[{index}]-binding-missing")
             continue
-        for field in exact_fields:
-            if child.get(field) != binding.get(field):
-                errors.append(
-                    f"admission-child[{index}]-{field.replace('_', '-')}-mismatch"
-                )
+        validate_matching_pool_fields(
+            child, binding, POOL_ADMISSION_CHILD_BINDING_FIELDS, f"admission-child[{index}]", errors
+        )
         hard_budget = child.get("hard_budget")
         reservation_budget = binding.get("hard_budget")
         if not isinstance(hard_budget, Mapping) or not isinstance(
@@ -277,7 +205,7 @@ def _validate_render_admission(
             errors.append(f"admission-child[{index}]-hard-budget-invalid")
         elif any(
             hard_budget.get(field) != reservation_budget.get(field)
-            for field in ("tool_calls", "runtime_seconds", "compactions")
+            for field in POOL_ADMISSION_PROJECTION_BUDGET_FIELDS
         ):
             errors.append(f"admission-child[{index}]-hard-budget-mismatch")
         claim = claims_by_bead.get(child.get("bead_id"))
@@ -315,13 +243,7 @@ def validate_pool_render_request(
     )
     if request is None:
         return errors
-    completion_policy = request.get(
-        "completion_policy", DEFAULT_COMPLETION_POLICY
-    )
-    if completion_policy not in COMPLETION_POLICIES:
-        errors.append("invalid-completion-policy")
-    elif completion_policy == "best-effort" and not admitted_v2:
-        errors.append("best-effort-requires-admitted-v2")
+    validate_pool_completion_policy(request, admitted_v2, errors)
     if request.get("request_type") != RENDER_REQUEST_TYPE:
         errors.append("invalid-request-type")
     expected_version = ADMITTED_POOL_VERSION if admitted_v2 else VERSION
@@ -335,7 +257,7 @@ def validate_pool_render_request(
     for field in ("pool_id", "pool_epoch", "control_turn_id"):
         if not _nonempty(request.get(field)):
             errors.append(f"invalid-{field.replace('_', '-')}")
-    if not _aware_datetime(request.get("created_at")):
+    if pool_datetime(request.get("created_at")) is None:
         errors.append("invalid-created-at")
     cap = request.get("max_active_workers")
     if not limits.validates_requested_capacity(cap) or (
@@ -345,19 +267,9 @@ def validate_pool_render_request(
     integration_root = request.get("integration_root")
     if not _nonempty(integration_root) or not Path(str(integration_root)).is_absolute():
         errors.append("invalid-integration-root")
-    budget = _strict_fields(
-        request.get("aggregate_hard_budget"),
-        _BUDGET_FIELDS,
-        "aggregate-hard-budget",
-        errors,
+    budget = read_pool_hard_budget(
+        request.get("aggregate_hard_budget"), "aggregate-hard-budget", errors, field_prefix="budget",
     )
-    if budget is not None:
-        for field in ("tool_calls", "runtime_seconds"):
-            if not _integer(budget.get(field), 1):
-                errors.append(f"invalid-budget-{field.replace('_', '-')}")
-        for field in ("compactions", "full_suite_runs", "mutations"):
-            if not _integer(budget.get(field)):
-                errors.append(f"invalid-budget-{field.replace('_', '-')}")
     children = request.get("children")
     if (
         not isinstance(children, list)
@@ -367,18 +279,7 @@ def validate_pool_render_request(
         return errors
     if _integer(cap, 1) and len(children) != cap:
         errors.append("fixed-cohort-size-mismatch")
-    identities: dict[str, list[Any]] = {
-        field: []
-        for field in (
-            "child_id",
-            "packet_id",
-            "attempt_nonce",
-            "session_id",
-            "agent_id",
-            "control_turn_id",
-            "lease_id",
-        )
-    }
+    identities: dict[str, list[Any]] = {field: [] for field in POOL_CHILD_ID_FIELDS}
     for index, raw in enumerate(children):
         child = _strict_fields(
             raw,
@@ -407,43 +308,16 @@ def validate_pool_render_request(
             }:
                 if not _sha256(child.get(field)):
                     errors.append(f"invalid-child[{index}]-{field.replace('_', '-')}")
-            child_budget = _strict_fields(
-                child.get("hard_budget"),
-                _BUDGET_FIELDS,
-                f"child[{index}]-hard-budget",
-                errors,
+            read_pool_hard_budget(
+                child.get("hard_budget"), f"child[{index}]-hard-budget", errors,
+                field_prefix=f"child[{index}]-budget",
             )
-            if child_budget is not None:
-                for field in ("tool_calls", "runtime_seconds"):
-                    if not _integer(child_budget.get(field), 1):
-                        errors.append(
-                            f"invalid-child[{index}]-budget-{field.replace('_', '-')}"
-                        )
-                for field in ("compactions", "full_suite_runs", "mutations"):
-                    if not _integer(child_budget.get(field)):
-                        errors.append(
-                            f"invalid-child[{index}]-budget-{field.replace('_', '-')}"
-                        )
         for field in ("control_contract_file", "state_file", "worktree"):
             candidate = child.get(field)
             if not _nonempty(candidate) or not Path(str(candidate)).is_absolute():
                 errors.append(f"invalid-child[{index}]-{field.replace('_', '-')}")
         isolation = child.get("isolation_class")
-        if isolation not in {"read-only-shared", "mutable-isolated"}:
-            errors.append(f"invalid-child[{index}]-isolation-class")
-        errors.extend(
-            validate_completion_evidence_policy(
-                child.get("completion_evidence_policy"),
-                isolation_class=str(isolation),
-                prefix=f"child[{index}]-completion-evidence-policy",
-            )
-        )
-        errors.extend(
-            validate_tool_policy(
-                child.get("tool_policy"),
-                prefix=f"child[{index}]-tool-policy",
-            )
-        )
+        validate_pool_child_policy_records(child, isolation, f"child[{index}]", errors)
         errors.extend(contained_pool_child_binding_errors(child, "render", f"child[{index}]"))
         read_only = isolation == "read-only-shared"
         child_tool_policy = child.get("tool_policy")
@@ -453,18 +327,11 @@ def validate_pool_render_request(
             and "apply_patch" in child_tool_policy.get("permitted_tools", [])
         ):
             errors.append(f"read-only-child[{index}]-tool-policy-permits-apply-patch")
-        _validate_paths(
-            child.get("declared_write_paths"),
-            f"child[{index}]-declared-write-paths",
-            allow_empty=read_only,
-            errors=errors,
-        )
-        _validate_paths(
-            child.get("integration_target_paths"),
-            f"child[{index}]-integration-target-paths",
-            allow_empty=read_only,
-            errors=errors,
-        )
+        for field in POOL_CHILD_PATH_FIELDS:
+            _validate_paths(
+                child.get(field), f"child[{index}]-{field.replace('_', '-')}",
+                allow_empty=read_only, errors=errors,
+            )
         if read_only and (
             child.get("declared_write_paths") or child.get("integration_target_paths")
         ):
@@ -473,37 +340,13 @@ def validate_pool_render_request(
         if len(values) != len(set(values)):
             errors.append(f"duplicate-child-{field.replace('_', '-')}")
     if budget is not None and _integer(budget.get("tool_calls"), 1):
-        required_tool_calls = sum(
-            int(
-                child.get("completion_evidence_policy", {}).get("minimum_tool_calls", 0)
-            )
-            for child in children
-            if isinstance(child, Mapping)
-            and isinstance(child.get("completion_evidence_policy"), Mapping)
-            and _integer(
-                child.get("completion_evidence_policy", {}).get("minimum_tool_calls")
-            )
-        )
+        required_tool_calls = pool_minimum_tool_calls(children)
         if required_tool_calls > budget["tool_calls"]:
             errors.append(
                 "completion-evidence-minimum-tool-calls-exceed-aggregate-budget"
             )
     if admitted_v2 and budget is not None:
-        for field in _BUDGET_FIELDS:
-            values = [
-                child.get("hard_budget", {}).get(field)
-                for child in children
-                if isinstance(child, Mapping)
-                and isinstance(child.get("hard_budget"), Mapping)
-            ]
-            if (
-                len(values) != len(children)
-                or any(not _integer(item) for item in values)
-                or sum(values) != budget.get(field)
-            ):
-                errors.append(
-                    f"admission-child-budget-{field.replace('_', '-')}-aggregate-mismatch"
-                )
+        validate_pool_budget_totals(children, budget, _BUDGET_FIELDS, errors)
         _validate_render_admission(request, children, errors)
     return errors
 
@@ -808,16 +651,10 @@ def _build_pool_contract(
         child["isolation_class"] == "read-only-shared" for child in rendered_children
     )
     shared_read_only = read_only and len(set(child_roots)) == 1
-    check_max = (
-        capability_receipt["certification"]["certified_callback_max_ms"]["check"]
-        if limits.requires_capability_receipt(cap)
-        else None
-    )
-    overhead_max = (
-        capability_receipt["certification"]["certified_scheduler_overhead_ms"]
-        if limits.requires_capability_receipt(cap)
-        else None
-    )
+    check_max = overhead_max = None
+    if limits.requires_capability_receipt(cap):
+        check_max = capability_receipt["certification"]["certified_callback_max_ms"]["check"]
+        overhead_max = capability_receipt["certification"]["certified_scheduler_overhead_ms"]
     contract_body: dict[str, Any] = {
         "contract_type": POOL_CONTRACT_TYPE,
         "version": ADMITTED_POOL_VERSION if admitted_v2 else VERSION,
@@ -858,22 +695,7 @@ def _build_pool_contract(
         contract_body.update(
             {
                 "admission_reservation_sha256": reservation["reservation_sha256"],
-                "readiness_snapshot_sha256": reservation["readiness_snapshot_sha256"],
-                "readiness_evidence_sha256": reservation["readiness_evidence_sha256"],
-                "work_estimate_set_sha256": reservation["work_estimate_set_sha256"],
-                "native_worker_policy_sha256": reservation[
-                    "native_worker_policy_sha256"
-                ],
-                "proportionality_policy_sha256": reservation[
-                    "proportionality_policy_sha256"
-                ],
-                "proportionality_assessment_sha256": reservation[
-                    "proportionality_assessment_sha256"
-                ],
-                "selected_cohort_sha256": reservation["selected_cohort_sha256"],
-                "fixed_cohort_sha256": reservation["fixed_cohort_sha256"],
-                "child_bindings_sha256": reservation["child_bindings_sha256"],
-                "claim_set_sha256": reservation["claim_set_sha256"],
+                **{field: reservation[field] for field in POOL_RESERVATION_SHARED_FIELDS},
             }
         )
     contract = seal_artifact(

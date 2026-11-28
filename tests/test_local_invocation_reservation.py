@@ -102,7 +102,7 @@ class Boundaries:
     def __enter__(self) -> Boundaries:
         real_os_open, real_open, real_replace = os.open, builtins.open, os.replace
         real_mkdir, real_unlink = os.mkdir, os.unlink
-        real_pinned = dispatch_work.pinned_local_endpoint_address
+        real_pinned = dispatch_work.local_http.pinned_local_endpoint_address
 
         def os_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
             if flags & self.WRITE_FLAGS:
@@ -141,7 +141,7 @@ class Boundaries:
         for target, name, replacement in (
             (os, "open", os_open), (builtins, "open", py_open), (io, "open", py_open), (os, "replace", replace),
             (os, "mkdir", mkdir), (os, "unlink", unlink),
-            (dispatch_work, "pinned_local_endpoint_address", pinned),
+            (dispatch_work.local_http, "pinned_local_endpoint_address", pinned),
             (urllib.request, "build_opener", build_opener),
             (urllib.request, "urlopen", self._refuse("urlopen")),
             (socket, "getaddrinfo", self._refuse("dns")),
@@ -174,7 +174,7 @@ class RouteTestCase(unittest.TestCase):
         self.enterContext(legacy_http_fixture())
         self.ledger_options: dict[str, Any] = {}
         for patcher in (
-            patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True),
+            patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True),
             patch.object(local_invocation, "open_ledger", lambda: InvocationLedger(self.root, **self.ledger_options)),
             patch.object(audit_lib, "AUDIT_LOG", self.tmp / "audit.jsonl"),
             patch.dict(os.environ, LOCAL_ENV, clear=False),
@@ -512,7 +512,7 @@ class RouteAccountingTests(RouteTestCase):
         # Named row: shipped-hold-exact-envelope; stop before the positive if it fails.
         held_opener = RecordingOpener()
         held_envelope = self.envelope("dispatch-held-exact-envelope")
-        with patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", False):
+        with patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", False):
             held, held_boundaries = self.execute(held_envelope, held_opener)
         self.assertEqual(dict(held_boundaries.calls), NO_EFFECTS,
                          "shipped-hold-exact-envelope reached an effect")
@@ -643,7 +643,7 @@ class ShippedGuardTests(unittest.TestCase):
 
     def test_the_reservation_is_entered_only_inside_the_effect_function_after_the_flag_check(self) -> None:
         """Supporting static evidence: the reservation context is the only parent of resolution and the opener."""
-        tree = ast.parse((ROOT / "scripts" / "dispatch_work.py").read_text(encoding="utf-8"))
+        tree = ast.parse((ROOT / "scripts/cwo_core/local_http_dispatch.py").read_text(encoding="utf-8"))
         function = next(node for node in tree.body if isinstance(node, ast.FunctionDef)
                         and node.name == "execute_local_envelope")
         first = function.body[0]
@@ -694,7 +694,7 @@ route = classify_work(TASK, local_ok=True, prefer_local=True, local_profile="ope
 args = Namespace(local_api_key_env=None, local_timeout=None, local_base_url=None, local_model=None, execute_local=True)
 envelope = dispatch_work.build_local_envelope(task=TASK, route=route, dispatch_id="dispatch-real-crash",
                                               bead_id="cwo-41", epic_id=EPIC, args=args)
-with patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True), legacy_http_fixture(), \\
+with patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True), legacy_http_fixture(), \\
         patch.object(local_invocation, "open_ledger", lambda: InvocationLedger(LEDGER)), \\
         patch.object(dispatch_work.request, "build_opener", return_value=CrashingOpener()):
     dispatch_work.execute_local_envelope(envelope, route["selected_executor"], args)

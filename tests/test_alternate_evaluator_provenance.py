@@ -14,13 +14,14 @@ import dispatch_work
 import normalize_contractor_return
 import prepare_native_worker
 from tests.historical_policy_fixtures import historical_v2_policy
+from cwo_core import host_acceptance
 
 
 class AlternateEvaluatorTests(unittest.TestCase):
     def invoke(self, argv):
         stdout = io.StringIO()
         with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(stdout), \
-                mock.patch.object(evaluate_return, 'make_acceptance_decision', wraps=evaluate_return.make_acceptance_decision) as score, \
+                mock.patch.object(host_acceptance, 'make_acceptance_decision', wraps=host_acceptance.make_acceptance_decision) as score, \
                 mock.patch.object(evaluate_return, 'record_audit_event', wraps=evaluate_return.record_audit_event) as audit:
             raised = None
             try: evaluate_return.main()
@@ -123,8 +124,8 @@ class AlternateEvaluatorTests(unittest.TestCase):
 class DeprecatedCreationTests(unittest.TestCase):
     def test_spark_refused_before_reservation_or_packet(self):
         with tempfile.TemporaryDirectory() as workdir, \
-                mock.patch.object(prepare_native_worker,'reserve_precommit_receipt') as reserve, \
-                mock.patch.object(prepare_native_worker,'_build_native_worker_packet_unreserved', wraps=prepare_native_worker._build_native_worker_packet_unreserved) as build:
+                mock.patch.object(prepare_native_worker._builder,'reserve_precommit_receipt') as reserve, \
+                mock.patch.object(prepare_native_worker._builder,'_build_native_worker_packet_unreserved', wraps=prepare_native_worker._builder._build_native_worker_packet_unreserved) as build:
             with self.assertRaisesRegex(SystemExit,'historical-nonoperative'):
                 prepare_native_worker.build_native_worker_packet(bead_id='deprecated',lane='review',workdir=workdir,allowed_paths=['.'],acceptance_checks=['review'],requested_model='gpt-5.3-codex-spark')
             self.assertEqual(reserve.call_count,0);self.assertEqual(build.call_count,0)

@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'tests')]
+from cwo_core import protocol_frames as protocol
 from cwo_core.supervision import registered_host_roots as roots
 import registered_n1_factory as R
 import registered_native_pool_host as P
@@ -114,14 +115,14 @@ class F4FactoryPoolGuardTests(unittest.TestCase):
         server, params = self.decision_state(factory)
 
         def effect(*_args):
-            self.assertEqual(server._decision(R.protocol.COMMAND, params), 'accept')
+            self.assertEqual(server._decision(protocol.COMMAND, params), 'accept')
             return R.admission.ledger_api.EffectResult('completed')
 
         self.invoke(factory, effect)
         fresh = dict(params, approvalId='EXAMPLE-after-settlement')
         before = set(server._approval_ids)
         with self.assertRaisesRegex(ValueError, 'persisted invocation intent differs'):
-            server._decision(R.protocol.COMMAND, fresh)
+            server._decision(protocol.COMMAND, fresh)
         self.assertEqual(server._approval_ids, before)
         self.assertEqual(fixture.spawned, [])
 
@@ -266,10 +267,10 @@ class F4FactoryPoolGuardTests(unittest.TestCase):
         server, params = self.decision_state(factory)
 
         def effect(*_args):
-            self.assertEqual(server._decision(R.protocol.COMMAND, params), 'accept')
+            self.assertEqual(server._decision(protocol.COMMAND, params), 'accept')
             with self.assertRaisesRegex(ValueError, 'Repeated approval identity'):
-                server._decision(R.protocol.COMMAND, dict(params))
-            self.assertEqual(server._decision(R.protocol.COMMAND,
+                server._decision(protocol.COMMAND, dict(params))
+            self.assertEqual(server._decision(protocol.COMMAND,
                 dict(params, approvalId='EXAMPLE-distinct-approval')), 'accept')
             return R.admission.ledger_api.EffectResult('completed')
 

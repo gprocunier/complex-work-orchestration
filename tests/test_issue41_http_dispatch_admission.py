@@ -24,8 +24,8 @@ class Issue41HttpAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='EXAMPLE-issue41-http-')))
         self.ledger = InvocationLedger(self.root / 'ledger')
-        self.dns = self.enterContext(patch.object(dispatch, 'pinned_local_endpoint_address'))
-        self.opener = self.enterContext(patch.object(dispatch, '_build_local_opener'))
+        self.dns = self.enterContext(patch.object(dispatch.local_http, 'pinned_local_endpoint_address'))
+        self.opener = self.enterContext(patch.object(dispatch.local_http, '_build_local_opener'))
 
     def local_cli(self, action):
         args = ['dispatch_work.py', '--local-workload', str(self.root / 'workload.json'),
@@ -63,7 +63,7 @@ class Issue41HttpAdmissionTests(unittest.TestCase):
         self.assertEqual(sum(attempts.values()), 0)
 
     def test_registered_review_cannot_issue_a_host_with_missing_workload_sizing(self):
-        self.enterContext(patch.object(dispatch, 'QUALIFIED_REVIEW_INVOCATION_AVAILABLE', True))
+        self.enterContext(patch.object(dispatch.local_http, 'QUALIFIED_REVIEW_INVOCATION_AVAILABLE', True))
         original = workflow()
         # A valid host can issue its original ticket without an invocation or a network effect.
         host = review.RegisteredReviewHost(original, ledger=self.ledger, base_url='http://127.0.0.1:1')

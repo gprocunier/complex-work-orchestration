@@ -284,19 +284,21 @@ CHILD_CONTRACT_FIELDS_V2 = (
     | ADMISSION_CHILD_IDENTITY_FIELDS
     | ADMISSION_CHILD_RENDER_FIELDS
 )
-POOL_CONTRACT_FIELDS_V1_LEGACY = {
-    "contract_type",
+POOL_RENDER_ENVELOPE_FIELDS = {
     "version",
     "schema",
     "pool_id",
     "pool_epoch",
     "control_turn_id",
     "created_at",
-    "owner",
     "children",
     "max_active_workers",
-    "scheduler",
     "aggregate_hard_budget",
+}
+POOL_CONTRACT_FIELDS_V1_LEGACY = POOL_RENDER_ENVELOPE_FIELDS | {
+    "contract_type",
+    "owner",
+    "scheduler",
     "topology",
     "allowed_actions",
     "capability_receipt_sha256",
@@ -617,6 +619,12 @@ def _is_sha256(value: Any) -> bool:
     )
 
 
+strict_pool_record = _strict
+nonempty_pool_text = _nonempty
+pool_integer = _is_int
+pool_sha256 = _is_sha256
+
+
 def default_completion_evidence_policy(
     isolation_class: str,
     *,
@@ -760,6 +768,9 @@ def _datetime(value: Any) -> dt.datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else None
+
+
+pool_datetime = _datetime
 
 
 def _validate_header(
@@ -1115,8 +1126,11 @@ _ADMISSION_CHILD_PROJECTION_FIELDS = (
     "candidate_sha256", "work_estimate_sha256", "worker_commitment_sha256",
     "lease_scope_sha256", "worktree_identity_sha256",
 )
-_ADMISSION_PROJECTION_BUDGET_FIELDS = ("tool_calls", "runtime_seconds", "compactions")
-_RESERVATION_SHARED_FIELDS = (
+POOL_ADMISSION_CHILD_BINDING_FIELDS = (
+    *_ADMISSION_CHILD_PROJECTION_FIELDS, "requested_model", "admitted_child_sha256",
+)
+POOL_ADMISSION_PROJECTION_BUDGET_FIELDS = ("tool_calls", "runtime_seconds", "compactions")
+POOL_RESERVATION_SHARED_FIELDS = (
     "readiness_snapshot_sha256",
     "readiness_evidence_sha256",
     "work_estimate_set_sha256",
@@ -1133,7 +1147,7 @@ _RESERVATION_SHARED_FIELDS = (
 def _admission_binding_projection(child: Mapping[str, Any]) -> dict[str, Any]:
     hard_budget = child.get("hard_budget")
     admission_budget = (
-        _field_values(hard_budget, _ADMISSION_PROJECTION_BUDGET_FIELDS)
+        _field_values(hard_budget, POOL_ADMISSION_PROJECTION_BUDGET_FIELDS)
         if isinstance(hard_budget, Mapping)
         else None
     )
@@ -1143,6 +1157,21 @@ def _admission_binding_projection(child: Mapping[str, Any]) -> dict[str, Any]:
         "requested_model": child.get("requested_model"),
         "admitted_child_sha256": child.get("admitted_child_sha256"),
     }
+
+
+def pool_admission_record_indexes(
+    reservation: Mapping[str, Any],
+) -> tuple[dict[Any, Mapping[str, Any]], dict[Any, Mapping[str, Any]]] | None:
+    bindings = reservation.get("child_bindings")
+    claims = reservation.get("claims")
+    if not isinstance(bindings, list) or not isinstance(claims, list):
+        return None
+    bindings_by_bead = {item.get("bead_id"): item for item in bindings if isinstance(item, Mapping)}
+    claims_by_bead = {
+        item.get("bead_id"): item for item in claims
+        if isinstance(item, Mapping) and item.get("owned") is True
+    }
+    return bindings_by_bead, claims_by_bead
 
 
 def _validate_v2_admission_binding(
@@ -1173,24 +1202,14 @@ def _validate_v2_admission_binding(
         errors.append("admission-reservation-not-productively-admitted")
     expected_top = {
         "admission_reservation_sha256": admission_reservation.get("reservation_sha256"),
-        **_field_values(admission_reservation, _RESERVATION_SHARED_FIELDS),
+        **_field_values(admission_reservation, POOL_RESERVATION_SHARED_FIELDS),
     }
     _validate_matching_fields(contract, expected_top, expected_top, "admission", errors)
 
-    reservation_bindings = admission_reservation.get("child_bindings")
-    claims = admission_reservation.get("claims")
-    if not isinstance(reservation_bindings, list) or not isinstance(claims, list):
+    indexes = pool_admission_record_indexes(admission_reservation)
+    if indexes is None:
         return
-    bindings_by_bead = {
-        item.get("bead_id"): item
-        for item in reservation_bindings
-        if isinstance(item, Mapping)
-    }
-    claims_by_bead = {
-        item.get("bead_id"): item
-        for item in claims
-        if isinstance(item, Mapping) and item.get("owned") is True
-    }
+    bindings_by_bead, claims_by_bead = indexes
     if [child.get("bead_id") for child in children] != admission_reservation.get(
         "issue_ids"
     ):
@@ -1206,7 +1225,7 @@ def _validate_v2_admission_binding(
             errors.append(f"admission-child[{index}]-claim-mismatch")
 
 
-_CONTRACT_CHILD_IDS = (
+POOL_CHILD_ID_FIELDS = (
     "child_id",
     "packet_id",
     "attempt_nonce",
@@ -1215,6 +1234,7 @@ _CONTRACT_CHILD_IDS = (
     "control_turn_id",
     "lease_id",
 )
+POOL_CHILD_PATH_FIELDS = ("declared_write_paths", "integration_target_paths")
 _HARD_BUDGET_MINIMUMS = {
     "tool_calls": 1,
     "runtime_seconds": 1,
@@ -1224,15 +1244,61 @@ _HARD_BUDGET_MINIMUMS = {
 }
 
 
-def _read_hard_budget(
-    value: object, prefix: str, errors: list[str]
+def read_pool_hard_budget(
+    value: object, prefix: str, errors: list[str], *, field_prefix: str | None = None,
 ) -> Mapping[str, Any] | None:
     budget = _strict(value, set(_HARD_BUDGET_MINIMUMS), prefix, errors)
     if budget is not None:
         for field, minimum in _HARD_BUDGET_MINIMUMS.items():
             if not _is_int(budget.get(field), minimum):
-                errors.append(f"invalid-{prefix}-{field.replace('_', '-')}")
+                errors.append(f"invalid-{field_prefix or prefix}-{field.replace('_', '-')}")
     return budget
+
+
+def pool_minimum_tool_calls(children: Iterable[Any]) -> int:
+    return sum(
+        int(child.get("completion_evidence_policy", {}).get("minimum_tool_calls", 0))
+        for child in children
+        if isinstance(child, Mapping)
+        and isinstance(child.get("completion_evidence_policy"), Mapping)
+        and _is_int(child.get("completion_evidence_policy", {}).get("minimum_tool_calls"))
+    )
+
+
+def validate_pool_budget_totals(
+    children: list[Any], budget: Mapping[str, Any], fields: Iterable[str], errors: list[str],
+) -> None:
+    for field in fields:
+        values = [
+            child.get("hard_budget", {}).get(field)
+            for child in children
+            if isinstance(child, Mapping) and isinstance(child.get("hard_budget"), Mapping)
+        ]
+        if len(values) != len(children) or any(not _is_int(item) for item in values) or sum(values) != budget.get(field):
+            errors.append(f"admission-child-budget-{field.replace('_', '-')}-aggregate-mismatch")
+
+
+def validate_pool_completion_policy(
+    record: Mapping[str, Any], admitted_v2: bool, errors: list[str],
+) -> None:
+    policy = record.get("completion_policy", DEFAULT_COMPLETION_POLICY)
+    if policy not in COMPLETION_POLICIES:
+        errors.append("invalid-completion-policy")
+    elif policy == "best-effort" and not admitted_v2:
+        errors.append("best-effort-requires-admitted-v2")
+
+
+def validate_pool_child_policy_records(
+    child: Mapping[str, Any], isolation: Any, prefix: str, errors: list[str],
+) -> None:
+    if isolation not in {"read-only-shared", "mutable-isolated"}:
+        errors.append(f"invalid-{prefix}-isolation-class")
+    errors.extend(validate_completion_evidence_policy(
+        child.get("completion_evidence_policy"),
+        isolation_class=str(isolation),
+        prefix=f"{prefix}-completion-evidence-policy",
+    ))
+    errors.extend(validate_tool_policy(child.get("tool_policy"), prefix=f"{prefix}-tool-policy"))
 
 
 def validate_pool_contract(
@@ -1265,13 +1331,7 @@ def validate_pool_contract(
     _validate_header(contract, header, errors, expected_version=version)
     fields = ("pool_id", "pool_epoch", "control_turn_id")
     _validate_fields(contract, fields, _nonempty, "invalid-", errors)
-    completion_policy = contract.get(
-        "completion_policy", DEFAULT_COMPLETION_POLICY
-    )
-    if completion_policy not in COMPLETION_POLICIES:
-        errors.append("invalid-completion-policy")
-    elif completion_policy == "best-effort" and not admitted_v2:
-        errors.append("best-effort-requires-admitted-v2")
+    validate_pool_completion_policy(contract, admitted_v2, errors)
     if _datetime(contract.get("created_at")) is None:
         errors.append("invalid-created-at")
     _validate_owner(contract.get("owner"), "owner", errors)
@@ -1293,7 +1353,7 @@ def validate_pool_contract(
             if child.get("ordinal") != index:
                 errors.append(f"invalid-child[{index}]-ordinal")
             prefix = f"invalid-child[{index}]-"
-            _validate_fields(child, _CONTRACT_CHILD_IDS, _nonempty, prefix, errors)
+            _validate_fields(child, POOL_CHILD_ID_FIELDS, _nonempty, prefix, errors)
             hashes = ("packet_sha256", "control_contract_sha256")
             _validate_fields(child, hashes, _is_sha256, prefix, errors)
             if admitted_v2:
@@ -1304,7 +1364,7 @@ def validate_pool_contract(
                         errors.append(f"{prefix}{field.replace('_', '-')}")
                 if not _nonempty(child.get("requested_model")):
                     errors.append(f"invalid-child[{index}]-requested-model")
-                _read_hard_budget(
+                read_pool_hard_budget(
                     child.get("hard_budget"), f"child[{index}]-hard-budget", errors
                 )
                 for field, expected in admission_child_render_hashes(child).items():
@@ -1319,21 +1379,7 @@ def validate_pool_contract(
                 child.get("worktree_identity"), f"child[{index}]-worktree", errors
             )
             isolation = child.get("isolation_class")
-            if isolation not in {"read-only-shared", "mutable-isolated"}:
-                errors.append(f"invalid-child[{index}]-isolation-class")
-            errors.extend(
-                validate_completion_evidence_policy(
-                    child.get("completion_evidence_policy"),
-                    isolation_class=str(isolation),
-                    prefix=f"child[{index}]-completion-evidence-policy",
-                )
-            )
-            errors.extend(
-                validate_tool_policy(
-                    child.get("tool_policy"),
-                    prefix=f"child[{index}]-tool-policy",
-                )
-            )
+            validate_pool_child_policy_records(child, isolation, f"child[{index}]", errors)
             errors.extend(contained_pool_child_binding_errors(child, "contract", f"child[{index}]"))
             child_tool_policy = child.get("tool_policy")
             if (
@@ -1344,17 +1390,12 @@ def validate_pool_contract(
                 errors.append(
                     f"read-only-child[{index}]-tool-policy-permits-apply-patch"
                 )
-            write_paths = _validate_relative_paths(
-                child.get("declared_write_paths"),
-                f"child[{index}]-declared-write-paths",
-                allow_empty=isolation == "read-only-shared",
-                errors=errors,
-            )
-            target_paths = _validate_relative_paths(
-                child.get("integration_target_paths"),
-                f"child[{index}]-integration-target-paths",
-                allow_empty=isolation == "read-only-shared",
-                errors=errors,
+            write_paths, target_paths = (
+                _validate_relative_paths(
+                    child.get(field), f"child[{index}]-{field.replace('_', '-')}",
+                    allow_empty=isolation == "read-only-shared", errors=errors,
+                )
+                for field in POOL_CHILD_PATH_FIELDS
             )
             if isolation == "read-only-shared" and (write_paths or target_paths):
                 errors.append(f"read-only-child[{index}]-paths-must-be-empty")
@@ -1370,7 +1411,7 @@ def validate_pool_contract(
                             f"child[{index}]-declared-write-outside-integration-target:{write_path}"
                         )
 
-        unique_fields = _CONTRACT_CHILD_IDS
+        unique_fields = POOL_CHILD_ID_FIELDS
         if admitted_v2:
             unique_fields += ("bead_id", "work_unit_id", "admitted_child_sha256")
         for field in unique_fields:
@@ -1455,20 +1496,11 @@ def validate_pool_contract(
                     if not proof.accepted:
                         errors.append("concurrent-response-time-bound-failed")
 
-    budget = _read_hard_budget(
+    budget = read_pool_hard_budget(
         contract.get("aggregate_hard_budget"), "aggregate-hard-budget", errors
     )
     if budget is not None:
-        required_tool_calls = sum(
-            int(
-                child.get("completion_evidence_policy", {}).get("minimum_tool_calls", 0)
-            )
-            for child in normalized_children
-            if isinstance(child.get("completion_evidence_policy"), Mapping)
-            and _is_int(
-                child.get("completion_evidence_policy", {}).get("minimum_tool_calls")
-            )
-        )
+        required_tool_calls = pool_minimum_tool_calls(normalized_children)
         if (
             _is_int(budget.get("tool_calls"), 1)
             and required_tool_calls > budget["tool_calls"]
@@ -1477,20 +1509,7 @@ def validate_pool_contract(
                 "completion-evidence-minimum-tool-calls-exceed-aggregate-budget"
             )
         if admitted_v2 and normalized_children:
-            for field in _HARD_BUDGET_MINIMUMS:
-                child_values = [
-                    child.get("hard_budget", {}).get(field)
-                    for child in normalized_children
-                    if isinstance(child.get("hard_budget"), Mapping)
-                ]
-                if (
-                    len(child_values) != len(normalized_children)
-                    or any(not _is_int(item) for item in child_values)
-                    or sum(child_values) != budget.get(field)
-                ):
-                    errors.append(
-                        f"admission-child-budget-{field.replace('_', '-')}-aggregate-mismatch"
-                    )
+            validate_pool_budget_totals(normalized_children, budget, _HARD_BUDGET_MINIMUMS, errors)
 
     topology = _strict(
         contract.get("topology"),
@@ -2390,6 +2409,9 @@ def _validate_matching_fields(
             actual_field, expected_field, label = rule
         if actual.get(actual_field) != expected.get(expected_field):
             errors.append(f"{prefix}-{label.replace('_', '-')}-mismatch")
+
+
+validate_matching_pool_fields = _validate_matching_fields
 
 
 def _receipt_record_at(records: Any, index: int) -> Mapping[str, Any] | None:

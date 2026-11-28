@@ -64,7 +64,7 @@ def run_dispatch_cli(argv: list[str]) -> subprocess.CompletedProcess[str]:
         with using_test_store(store), unittest.mock.patch.object(audit, 'AUDIT_LOG', store.audit_file), \
                 unittest.mock.patch.object(audit, 'HOST_AUDIT_LOG', store.audit_file), \
                 unittest.mock.patch.object(sys, "argv", ["dispatch_work.py", *argv]), \
-            unittest.mock.patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True), \
+            unittest.mock.patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True), \
             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             try:
                 dispatch_work.main()
@@ -85,7 +85,7 @@ def setUpModule() -> None:
     from tests.local_invocation_fixtures import isolate_local_invocation_ledgers
 
     global _ROUTE_PATCH
-    _ROUTE_PATCH = unittest.mock.patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True)
+    _ROUTE_PATCH = unittest.mock.patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True)
     _ROUTE_PATCH.start()
     # Each call reserves against its own temporary ledger; accounting is tested in test_local_invocation_reservation.
     isolate_local_invocation_ledgers()

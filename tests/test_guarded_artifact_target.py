@@ -44,7 +44,7 @@ class GuardedArtifactTargetTests(unittest.TestCase):
         self.authority.setUp()
         self.addCleanup(self.authority.doCleanups)
         a = self.authority
-        a.adapter = Path(G.__file__).resolve()
+        a.adapter = G._SOURCE_PATH
         a.registry["installed-native-v1"] = {"adapter_path": str(a.adapter),
             "adapter_sha256": G._sha(a.adapter.read_bytes())}
         a.mission["scope"]["workspace_roots"] = [str(self.host.target)]

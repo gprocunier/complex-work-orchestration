@@ -144,3 +144,97 @@ def _snapshot(value):
 
 
 snapshot_route_json = _snapshot
+
+
+_encode = encode_admission_json
+SCOPE_TYPE = "cwo-experimental-route-ledger-scope-v1"
+
+
+CONTEXT_FIELDS = (
+    "aggregate_id", "parent_id", "run_id", "purpose", "output", "acceptance",
+    "task_contract", "policy_sha256", "estimator_version", "projection_policy",
+    "bound_input_sha256",
+)
+
+
+def _exact(value, fields, label):
+    _require_route_input(type(value) is dict and set(value) == set(fields), label + ": fields differ")
+
+
+def _same(left, right):
+    return encode_admission_json(left) == encode_admission_json(right)
+
+
+def _digest(value):
+    return sha256(encode_admission_json(value)).hexdigest()
+
+
+def scope_context(route):
+    """Identify supplied route context; this does not authenticate its source."""
+    return {field: route[field] for field in CONTEXT_FIELDS}
+
+
+def scope_sha256(context):
+    """Hash the documented context record without granting provenance."""
+    return _digest({"scope_type": SCOPE_TYPE, "context": context})
+
+
+def _parse_integer(text):
+    _require_route_input(len(text.lstrip("-")) <= 16, "JSON integer exceeds the preparation bound")
+    value = int(text)
+    _require_route_input(-MAX_INTEGER <= value <= MAX_INTEGER, "JSON integer exceeds the preparation bound")
+    return value
+
+
+def _pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        _require_route_input(key not in result, "JSON object repeats a textual key")
+        result[key] = value
+    return result
+
+
+def _constant(_text):
+    raise InvalidInput("JSON numbers must be finite")
+
+
+def _scan(text):
+    depth, entries, quoted, escaped, atom = 0, 0, False, False, False
+    for char in text:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+        elif char == '"':
+            quoted = True
+            entries += 1
+            atom = False
+        elif char in "[{":
+            depth += 1
+            entries += 1
+            atom = False
+        elif char in "]}":
+            depth -= 1
+            atom = False
+        elif char in ",: \t\r\n":
+            atom = False
+        elif not atom:
+            entries += 1
+            atom = True
+        _require_route_input(depth <= MAX_DEPTH + 1 and entries <= MAX_ENTRIES, "JSON structure exceeds the preparation bound")
+
+
+def _decode(raw):
+    _require_route_input(type(raw) is bytes and len(raw) <= MAX_BYTES, "stdin exceeds the UTF-8 byte bound")
+    try:
+        text = raw.decode("utf-8")
+        _scan(text)
+        return json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer, parse_constant=_constant)
+    except (ValueError, OverflowError, RecursionError, UnicodeError) as exc:
+        raise InvalidInput("stdin is not supported bounded JSON") from exc
+
+
+decode_route_json = _decode

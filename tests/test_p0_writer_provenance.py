@@ -138,15 +138,16 @@ class WriterChecks(unittest.TestCase):
             self.assertEqual(record['request_sha256'], sha(requests[0]))
             raise SystemExit('EXAMPLE provenance recorded before resolution')
         with patch.object(sys, 'argv', argv), redirect_stdout(StringIO()), \
-                patch.object(dispatch, 'LOCAL_INVOCATION_AVAILABLE', True), \
+                patch.object(dispatch.local_http, 'LOCAL_INVOCATION_AVAILABLE', True), \
                 patch.object(dispatch, 'require_local_http_workload'), \
-                patch.object(dispatch, '_local_review_scope', side_effect=scope), \
-                patch.object(dispatch, 'pinned_local_endpoint_address', side_effect=effect) as invoke:
+                patch.object(dispatch.local_http, 'require_local_http_workload'), \
+                patch.object(dispatch.local_http, '_local_review_scope', side_effect=scope), \
+                patch.object(dispatch.local_http, 'pinned_local_endpoint_address', side_effect=effect) as invoke:
             with self.assertRaisesRegex(SystemExit, 'provenance recorded before resolution'):
                 dispatch.main()
         self.assertEqual(invoke.call_count, 1)
         with patch.object(sys, 'argv', argv), \
-                patch.object(dispatch, 'LOCAL_INVOCATION_AVAILABLE', False), \
+                patch.object(dispatch.local_http, 'LOCAL_INVOCATION_AVAILABLE', False), \
                 patch.object(dispatch, 'configured_store') as configured, \
                 patch.object(dispatch, 'execute_local_envelope') as invoke:
             with self.assertRaises(SystemExit):
@@ -168,7 +169,7 @@ class WriterChecks(unittest.TestCase):
             configured.assert_not_called()
             audit.assert_not_called()
         with patch.object(sys, 'argv', [*base, '--no-audit', '--execute-local']), \
-                patch.object(dispatch, 'LOCAL_INVOCATION_AVAILABLE', True), \
+                patch.object(dispatch.local_http, 'LOCAL_INVOCATION_AVAILABLE', True), \
                 patch.object(dispatch, 'configured_store') as configured, \
                 patch.object(dispatch, 'execute_local_envelope') as execute:
             with self.assertRaisesRegex(SystemExit, 'requires audited host provenance'):
@@ -181,9 +182,9 @@ class WriterChecks(unittest.TestCase):
         route = dispatch.classify_work(task, local_ok=True, prefer_local=True)
         envelope = dispatch.build_local_envelope(task=task, route=route, dispatch_id='unaudited',
                                                 bead_id='task', epic_id=None, args=args)
-        with patch.object(dispatch, 'LOCAL_INVOCATION_AVAILABLE', True), \
-                patch.object(dispatch, 'configured_store') as configured, \
-                patch.object(dispatch, 'pinned_local_endpoint_address') as resolve:
+        with patch.object(dispatch.local_http, 'LOCAL_INVOCATION_AVAILABLE', True), \
+                patch.object(dispatch.local_http, 'configured_store') as configured, \
+                patch.object(dispatch.local_http, 'pinned_local_endpoint_address') as resolve:
             with self.assertRaisesRegex(SystemExit, 'requires audited host provenance'):
                 dispatch.execute_local_envelope(envelope, route['selected_executor'], args)
         configured.assert_not_called()
@@ -216,11 +217,13 @@ class WriterChecks(unittest.TestCase):
             if label == 'screen':
                 argv[1] += ' password_source=hunter2'
             with self.subTest(check=label), patch.object(sys, 'argv', argv), \
-                    patch.object(dispatch, 'LOCAL_INVOCATION_AVAILABLE', True), \
+                    patch.object(dispatch.local_http, 'LOCAL_INVOCATION_AVAILABLE', True), \
                     patch.object(dispatch, 'require_local_http_workload'), \
-                    patch.object(dispatch, '_local_review_scope', side_effect=SystemExit('EXAMPLE reservation refused')), \
-                    patch.object(dispatch, 'configured_store') as configured, \
-                    patch.object(dispatch, 'pinned_local_endpoint_address') as resolve:
+                    patch.object(dispatch.local_http, 'require_local_http_workload'), \
+                    patch.object(dispatch.local_http, '_local_review_scope', side_effect=SystemExit('EXAMPLE reservation refused')), \
+                    patch.object(dispatch.local_http, 'configured_store') as configured, \
+                    patch.object(dispatch, 'configured_store', configured), \
+                    patch.object(dispatch.local_http, 'pinned_local_endpoint_address') as resolve:
                 with self.assertRaises(OutboundRefused if label == 'screen' else SystemExit):
                     dispatch.main()
             configured.assert_not_called()

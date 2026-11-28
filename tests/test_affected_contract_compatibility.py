@@ -170,8 +170,11 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
         self.assertIn(preview, manifest["files"])
         self.assertIn(preview, manifest["installed_child_probe"]["roots"])
         self.assertIn(preview, manifest["local_import_edges"][manifest["installed_child_probe"]["producer"]])
-        self.assertIn("scripts/qualified_review_dispatch.py",
-                      manifest["local_import_edges"]["scripts/dispatch_work.py"])
+        local_http = "scripts/cwo_core/local_http_dispatch.py"
+        registered_review = "scripts/cwo_core/supervision/registered_review.py"
+        self.assertIn(local_http, manifest["local_import_edges"]["scripts/dispatch_work.py"])
+        self.assertIn(registered_review, manifest["local_import_edges"][local_http])
+        self.assertIn(registered_review, manifest["local_import_edges"]["scripts/qualified_review_dispatch.py"])
         planner = "scripts/cwo_core/route_feasibility.py"
         self.assertIn(planner, observed["loaded_python_files"]["loaded_local_paths"])
         self.assertIn(planner, manifest["local_import_edges"]["scripts/prepare_route_feasibility.py"])
@@ -435,7 +438,9 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
             checkpoint.verify_files(root, manifest["files"])
             for name in ("scripts/prepare_local_admission.py", "scripts/run_native_pool_activation_preview.py",
                          "scripts/cwo_core/routing.py", "scripts/cwo_core/risk_features.py",
-                         "scripts/dispatch_work.py", "scripts/qualified_review_dispatch.py"):
+                         "scripts/dispatch_work.py", "scripts/cwo_core/local_http_dispatch.py",
+                         "scripts/qualified_review_dispatch.py",
+                         "scripts/cwo_core/supervision/registered_review.py"):
                 changed = root / name
                 original = changed.read_bytes()
                 changed.write_bytes(original + b"\n# EXAMPLE drift\n")

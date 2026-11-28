@@ -6,7 +6,6 @@ import ctypes
 import hashlib
 import json
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -44,7 +43,7 @@ def _settings(fixture, case):
     authority, runtime = fixture.authority, W.R
     authority.mission['scope']['workspace_roots'].append(str(case.host.target))
     authority.mission['scope']['factory_ids'].append('EXAMPLE-publication')
-    publisher = Path(W.G.__file__).resolve()
+    publisher = W.G._SOURCE_PATH
     publisher_sha = hashlib.sha256(publisher.read_bytes()).hexdigest()
     authority.registry['EXAMPLE-publication'] = {'adapter_path': str(publisher), 'adapter_sha256': publisher_sha}
     authority.mission_hash = F.authorities.mission_sha256(authority.mission)

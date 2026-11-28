@@ -19,6 +19,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import registered_provider_network as network  # noqa: E402
 import registered_n1_factory as runtime  # noqa: E402
+from cwo_core.supervision import registered_containment as containment  # noqa: E402
 
 _EXAMPLE_TLS = Path(__file__).resolve().parent / 'fixtures/registered-provider-network/EXAMPLE-local-tls.pem'
 _EXAMPLE_ACCESS_TOKEN = b'at-EXAMPLE-offline-qualification'
@@ -380,7 +381,7 @@ class ProviderNamespaceTests(unittest.TestCase):
     def setUp(self):
         self.launcher = '/usr/bin/bwrap'
         self.validator = str(Path('/usr/bin/python3').resolve())
-        supported, reason = runtime.owned.atomic_spawn.supported()
+        supported, reason = containment.owned.atomic_spawn.supported()
         if not supported or not Path(self.launcher).is_file():
             self.skipTest(reason if not supported else 'The offline namespace prerequisite is unavailable')
         development = self.enterContext(tempfile.TemporaryDirectory(prefix='cwo-provider-test-', dir='/tmp'))

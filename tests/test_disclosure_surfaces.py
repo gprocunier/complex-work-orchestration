@@ -97,7 +97,7 @@ def input_limit(row, control):
 
 def setUpModule():
     isolate_local_invocation_ledgers()
-    enabled = patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True)
+    enabled = patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True)
     enabled.start()
     unittest.addModuleCleanup(enabled.stop)
 
@@ -247,14 +247,14 @@ class DisclosureSurfaceTests(helpers._OutboundHelpers, unittest.TestCase):
         if metadata == "model":
             env["CWO_OPENSHIFT_AI_VLLM_MODEL"] = row["control"] if control else row["text"]
         failure, scanned = None, []
-        real_screen = dispatch_work.screen_request
+        real_screen = dispatch_work.local_http.screen_request
 
         def screen(*args, **kwargs):
             token = real_screen(*args, **kwargs)
             scanned.append(token.body.data)
             return token
 
-        real_transport = dispatch_work.local_transport
+        real_transport = dispatch_work.local_http.local_transport
 
         def transport(*args, **kwargs):
             value = real_transport(*args, **kwargs)
@@ -264,10 +264,10 @@ class DisclosureSurfaceTests(helpers._OutboundHelpers, unittest.TestCase):
             return value
 
         with patch.dict(os.environ, env), contextlib.redirect_stdout(output), contextlib.redirect_stderr(stderr), \
-                input_limit(row, control), patch.object(dispatch_work, "screen_request", side_effect=screen), \
-                patch.object(dispatch_work, "local_transport", side_effect=transport), \
+                input_limit(row, control), patch.object(dispatch_work.local_http, "screen_request", side_effect=screen), \
+                patch.object(dispatch_work.local_http, "local_transport", side_effect=transport), \
                 patch.object(opener, "open", new=open_request), \
-                patch.object(dispatch_work, "pinned_local_endpoint_address", return_value="127.0.0.1") as resolve, \
+                patch.object(dispatch_work.local_http, "pinned_local_endpoint_address", return_value="127.0.0.1") as resolve, \
                 patch.object(dispatch_work.request, "build_opener", return_value=opener) as build:
             try:
                 envelope, route, args = self._envelope(task)

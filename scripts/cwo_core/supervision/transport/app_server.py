@@ -21,6 +21,7 @@ import io
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import stat
 import subprocess
@@ -28,6 +29,7 @@ import threading
 import time
 from typing import Any, Callable, Mapping
 import uuid
+from cwo_core import invocation_ledger
 from cwo_core import native_live_availability as live_availability
 
 from cwo_core.codex_protocol_capabilities import CapabilityError, check_codex_capabilities
@@ -76,6 +78,7 @@ from cwo_core.supervision.transport.errors import (
     AmbiguousTurnStartError,
     AppServerError,
     AppServerRpcError,
+    OfflineHostError,
 )
 from cwo_core.supervision.transport.private_io import (
     ensure_private_control_directory as _private_control_directory,
@@ -285,6 +288,27 @@ def _require_launch_capabilities(executable: str) -> None:
         raise AppServerError(str(exc)) from exc
 
 
+def _initialize_parameters() -> dict[str, Any]:
+    return {
+        "clientInfo": {
+            "name": "cwo-supervisor-concurrency-canary",
+            "title": "CWO supervisor concurrency canary",
+            "version": "1.0.0",
+        },
+        "capabilities": {"experimentalApi": True},
+    }
+
+
+def _thread_acceptance_response(thread_id: str, epoch: str, result: object, *, delete: bool) -> dict[str, Any]:
+    kind = "delete" if delete else "archive"
+    domain = "app-server-connection-local-thread-proof"
+    return _seal_same_process_proof({
+        "proof_type": domain, "version": 1, "kind": f"{kind}-accepted",
+        "thread_id_sha256": sha256_text(thread_id), "connection_epoch_sha256": epoch,
+        f"{kind}_response_sha256": domain_sha256(result, domain=f"app-server-thread-{kind}-response"),
+    }, domain=domain)
+
+
 class AppServer:
     """Minimal stdlib JSON-RPC client for one trusted Codex app-server."""
 
@@ -332,24 +356,8 @@ class AppServer:
                 raise AppServerError("app-server-pipes-unavailable")
             AppServer._prepare_rpc_state(self, bounded_storage=True)
             AppServer._start_readers(self)
-            result, _ = self.request(
-                "initialize",
-                {
-                    "clientInfo": {
-                        "name": "cwo-supervisor-concurrency-canary",
-                        "title": "CWO supervisor concurrency canary",
-                        "version": "1.0.0",
-                    },
-                    "capabilities": {"experimentalApi": True},
-                },
-                timeout=10,
-            )
-            if (not isinstance(result, Mapping) or not isinstance(result.get("codexHome"), str)
-                    or not result["codexHome"].strip()):
-                raise AppServerError("app-server-initialize-invalid")
-            self.codex_home = Path(result["codexHome"]).resolve()
-            if self.codex_home != home:
-                raise AppServerError("codex-tool-surface-home-drift")
+            result, _ = self.request("initialize", _initialize_parameters(), timeout=10)
+            AppServer._adopt_initialized_home(self, result, home)
             self._ensure_startup_open()
             if binding is not None:
                 require_capture_binding(binding)
@@ -363,6 +371,14 @@ class AppServer:
                 wrapped.app_server_cleanup = cleanup
                 raise wrapped from exc
             raise
+
+    def _adopt_initialized_home(self, result: object, home: Path) -> None:
+        if (not isinstance(result, Mapping) or not isinstance(result.get("codexHome"), str)
+                or not result["codexHome"].strip()):
+            raise AppServerError("app-server-initialize-invalid")
+        self.codex_home = Path(result["codexHome"]).resolve()
+        if self.codex_home != home:
+            raise AppServerError("codex-tool-surface-home-drift")
 
     def _init_construction_state(self) -> None:
         self.process = None
@@ -2551,19 +2567,8 @@ class AppServer:
         if archive_proofs is None:
             archive_proofs = {}
             self._archive_acceptance_proofs = archive_proofs
-        archive_proofs[thread_id] = _seal_same_process_proof(
-            {
-                "proof_type": "app-server-connection-local-thread-proof",
-                "version": 1,
-                "kind": "archive-accepted",
-                "thread_id_sha256": sha256_text(thread_id),
-                "connection_epoch_sha256": self.connection_epoch_sha256,
-                "archive_response_sha256": domain_sha256(
-                    result,
-                    domain="app-server-thread-archive-response",
-                ),
-            },
-            domain="app-server-connection-local-thread-proof",
+        archive_proofs[thread_id] = _thread_acceptance_response(
+            thread_id, self.connection_epoch_sha256, result, delete=False,
         )
         if self.allocation_ledger is not None:
             self.allocation_ledger.record_lifecycle(
@@ -2581,19 +2586,8 @@ class AppServer:
         if delete_proofs is None:
             delete_proofs = {}
             self._delete_acceptance_proofs = delete_proofs
-        delete_proofs[thread_id] = _seal_same_process_proof(
-            {
-                "proof_type": "app-server-connection-local-thread-proof",
-                "version": 1,
-                "kind": "delete-accepted",
-                "thread_id_sha256": sha256_text(thread_id),
-                "connection_epoch_sha256": self.connection_epoch_sha256,
-                "delete_response_sha256": domain_sha256(
-                    result,
-                    domain="app-server-thread-delete-response",
-                ),
-            },
-            domain="app-server-connection-local-thread-proof",
+        delete_proofs[thread_id] = _thread_acceptance_response(
+            thread_id, self.connection_epoch_sha256, result, delete=True,
         )
         return latency
 
@@ -3110,24 +3104,8 @@ class RegisteredAppServer(AppServer):
             raise AppServerError("app-server-pipes-unavailable")
 
     def _initialize_protocol(self, home, binding):
-        result, _ = self.request(
-            "initialize",
-            {
-                "clientInfo": {
-                    "name": "cwo-supervisor-concurrency-canary",
-                    "title": "CWO supervisor concurrency canary",
-                    "version": "1.0.0",
-                },
-                "capabilities": {"experimentalApi": True},
-            },
-            timeout=10,
-        )
-        if (not isinstance(result, Mapping) or not isinstance(result.get("codexHome"), str)
-                or not result["codexHome"].strip()):
-            raise AppServerError("app-server-initialize-invalid")
-        self.codex_home = Path(result["codexHome"]).resolve()
-        if self.codex_home != home:
-            raise AppServerError("codex-tool-surface-home-drift")
+        result, _ = self.request("initialize", _initialize_parameters(), timeout=10)
+        AppServer._adopt_initialized_home(self, result, home)
         self._ensure_startup_open()
         if binding is not None:
             require_capture_binding(binding)
@@ -3747,3 +3725,703 @@ class _WorkerWire(RegisteredAppServer):
             if thread is not threading.current_thread():
                 thread.join(max(0, cutoff - time.monotonic()))
         return not any(thread.is_alive() for thread in (*self._reader_threads, *threads))
+
+
+def _require_registered_n1(condition: object, message: str) -> None:
+    from .. import registered_containment
+    registered_containment._need(condition, message)
+
+
+class _RegisteredServer(RegisteredAppServer):
+    """Original process/RPC client behind the registered namespace boundary."""
+
+    def __init__(self, factory):
+        from .. import registered_finite_tool_calls as finite_calls, registered_n1 as n1
+        from ..registered_finite_input import RegisteredFiniteInput
+        from .registered_requests import CoherentServerRequests
+
+        self.factory = factory
+        self.lifetime = n1._Containment(factory)
+        self.archived = False
+        self._approval_ids, self._request_ids, self._items = set(), set(), {}
+        self._profile_response = None
+        self.thread_id = None
+        self.transport_failure = None
+        self._response_ids = set()
+        self._command_reply_committed = None
+        self._wire_turn = None
+        self.requests = CoherentServerRequests(self)
+        self.finite_input = RegisteredFiniteInput(factory, self)
+        self.finite_tools = None
+        self.qualified_tool_evidence = (finite_calls.QualifiedToolEvidence(self)
+                                        if n1._registered_live_profile(factory.spec) else None)
+        self._tool_queue = None
+        self._tool_cleanup_lock = threading.Lock()
+        self._tool_cleanup_scheduled = False
+        self._worker_lock = threading.Lock()
+        self._workers = []
+        self._workers_closed = False
+        if factory.spec.get('finite_tool_mode') in finite_calls.CAPTURE_MODES:
+            self.finite_tools = finite_calls.RegisteredFiniteToolCalls(self)
+            self._tool_queue = queue.Queue(maxsize=8)
+        super().__init__(requested_model=factory.spec['model'], reasoning_effort=factory.spec['effort'],
+                         operation_metadata=n1._qualification_operation_metadata(factory))
+        self._register_qualification_rpc()
+        self._register_production_rpc()
+
+    def _register_qualification_rpc(self):
+        from ..registered_n1 import RegisteredN1Factory
+        from ..registered_n1_qualification import TIER
+
+        factory = self.factory
+        if type(self) is _RegisteredServer and type(factory) is RegisteredN1Factory and factory.qualification is not None:
+            self._qualification_rpcs = set()
+            _QUALIFICATION_RPC.register(self, (
+                lambda: RegisteredN1Factory.require_qualification_rpc(factory),
+                lambda method, request: _RegisteredServer._check_qualification_wire(self, method, request),
+                TIER,
+            ))
+
+    def _register_production_rpc(self):
+        from ..registered_n1 import RegisteredN1Factory
+        from ..registered_n1_qualification import TIER
+
+        factory = self.factory
+        if type(self) is _RegisteredServer and type(factory) is RegisteredN1Factory and factory.production_live:
+            self._qualification_rpcs = set()
+            _PRODUCTION_RPC.register(self, (
+                lambda: RegisteredN1Factory.require_production_rpc(factory, self),
+                lambda method, request: _RegisteredServer._check_qualification_wire(self, method, request),
+                TIER,
+            ))
+
+    def _check_qualification_wire(self, method, request):
+        _require_registered_n1(type(request.get('id')) is int and method not in self._qualification_rpcs,
+              "Only one registered live thread and turn may start.")
+        params = request['params']
+        if method == 'thread/start':
+            _require_registered_n1(params == self.factory._thread_start_parameters(), "Registered live thread selectors differ.")
+        else:
+            self._check_qualification_turn(request, params)
+        self._qualification_rpcs.add(method)
+
+    def _check_qualification_turn(self, request, params):
+        from ..registered_n1_qualification import TIER
+
+        record = self._turn_dispatch_records.get(self.thread_id, {})
+        pins = {'threadId': self.thread_id, 'model': self.factory.spec['model'],
+                'effort': self.factory.spec['effort'], 'serviceTier': TIER,
+                'input': [{'type': 'text', 'text': self.factory.model_task_bytes().decode(), 'text_elements': []}]}
+        _require_registered_n1(self._qualification_rpcs == {'thread/start'}
+              and record.get('wire_request_sha256') == domain_sha256(request, domain='app-server-single-wire-request')
+              and set(params) == set(pins) | {'clientUserMessageId', 'responsesapiClientMetadata'}
+              and all(params.get(key) == value for key, value in pins.items()),
+              "Registered live turn differs from the model, effort, tier or original task.")
+
+    def _default_executable(self):
+        return self.factory.spec['executable']
+
+    def _requested_home(self):
+        return self.factory.appserver_home()
+
+    def _initialize_protocol(self, home, binding):
+        super()._initialize_protocol(home, binding)
+        # The wire readback verifies the child path. The controller uses the
+        # original operation's physical spool for its own observations.
+        self.codex_home = self.factory.home
+
+    def _guard_thread_observation(self, thread_id, thread):
+        super()._guard_thread_observation(thread_id, thread)
+        self._observe_managed_rollout(thread)
+
+    def _observe_managed_rollout(self, thread):
+        if self.factory._managed_login is not None:
+            self.factory._managed_login.observe_rollout(self.factory.home, thread)
+
+    def _confirm_managed_archive(self, thread_id):
+        if self.factory._managed_login is not None:
+            self.factory._managed_login.confirm_archived(self.factory.home, thread_id)
+
+    def _protocol_lines(self):
+        from cwo_core import protocol_frames as protocol
+
+        try:
+            for line in self._bounded_lines():
+                message = protocol.decode_protocol_frame(line.encode('utf-8'))
+                classified = protocol.classify_message(message)
+                if type(classified) is protocol.Response:
+                    self._observe_response(message)
+                elif type(classified) is protocol.Notification:
+                    self._check_finite_notification(message)
+                    self.requests.observe(message)
+                yield line
+                if self.transport_failure is not None:
+                    return
+        except BaseException as failure:
+            self._fail_transport(failure)
+
+    def _check_finite_notification(self, message):
+        if self.finite_tools is None:
+            return
+        method = message.get('method')
+        params = message.get('params', {})
+        item = params.get('item', {})
+        if self.qualified_tool_evidence is not None:
+            self._observe_qualified_tool_item(method, params, item)
+            return
+        if method == 'item/started':
+            _require_registered_n1(item.get('type') not in {'commandExecution', 'fileChange'},
+                  "Selected finite tools refuse uncontrolled builtin execution or writes.")
+        if method == 'item/completed' and item.get('id') == self.finite_tools.command_call_id:
+            identity = params.get('threadId'), params.get('turnId'), item.get('id')
+            with self.requests.lock:
+                _require_registered_n1(item.get('status') == 'completed'
+                      and (self._command_reply_committed == identity
+                           or self.finite_input.lifecycle.command_reply_dispatched(identity)),
+                      "The original finite command completion must follow its dispatched reply.")
+
+    def _observe_qualified_tool_item(self, method, params, item):
+        from .registered_tool_observations import FINITE_TOOL_NAMESPACE
+
+        if method == 'turn/completed':
+            with self.requests.lock:
+                self.qualified_tool_evidence.observe_turn_terminal(params)
+            return
+        if method == 'item/started':
+            _require_registered_n1(item.get('type') not in {'commandExecution', 'fileChange'},
+                  'Selected finite tools refuse uncontrolled builtin execution or writes.')
+            if item.get('type') == 'dynamicToolCall':
+                _require_registered_n1(item.get('namespace') == FINITE_TOOL_NAMESPACE
+                      and item.get('tool') in ('finite_command', 'finite_poll')
+                      and item.get('status') == 'inProgress'
+                      and item.get('contentItems') is None and item.get('success') is None,
+                      'Qualification requires an original direct finite tool item.')
+        if method == 'item/completed':
+            with self.requests.lock:
+                identity = params.get('threadId'), params.get('turnId'), item.get('id')
+                started = self._items.get(identity, {})
+                if started.get('type') == 'dynamicToolCall' or item.get('type') == 'dynamicToolCall':
+                    _require_registered_n1(item.get('type') == 'dynamicToolCall', 'Qualification completion must be typed.')
+                    self.qualified_tool_evidence.complete(params, item)
+
+    def _sync_finite_progress_locked(self):
+        """Reconcile selected original facts under requests -> reducer.
+
+        Called by every server request mutation route while the common request lock is
+        held, including the registry's own refusal and close paths.
+        """
+        if self.finite_tools is None:
+            return
+        if self.qualified_tool_evidence is not None:
+            self.qualified_tool_evidence.settlement.notify_all()
+        lifecycle = self.finite_input.lifecycle
+        with lifecycle.condition:
+            if self.transport_failure is not None:
+                lifecycle.finish('fault')
+                return
+            if self.requests.closed:
+                lifecycle.finish('closed')
+                return
+            if self._wire_turn is not None:
+                turn = self._wire_turn[:2]
+                if (turn in self.requests.terminals
+                        or turn in self.requests.trusted_terminals
+                        or turn == self.requests.cancelled_turn):
+                    lifecycle.finish('terminal', turn=turn)
+                    return
+                if self._sync_command_completion_locked(lifecycle, turn):
+                    return
+                if self._completed_unreplied_item_locked(lifecycle, turn):
+                    lifecycle.finish('refused')
+                    return
+            if self.requests.refusal_only:
+                lifecycle.finish('refused')
+
+    def _sync_command_completion_locked(self, lifecycle, turn):
+        command = self.finite_tools.command_call_id
+        if command is None or (*turn, command) not in self.requests.completed_items:
+            return False
+        evidence = self.qualified_tool_evidence
+        if evidence is not None and evidence.completion((*turn, command)) != 'committed':
+            return False
+        if lifecycle.phase == 'command-replied':
+            lifecycle.complete(turn, command)
+        elif lifecycle.phase == 'command-effect' and lifecycle.command_reply_dispatched(
+                (*turn, command)):
+            # Actual item intake may precede publication of a full physical
+            # reply. A failed writer still faults; no completion is invented.
+            return False
+        elif lifecycle.phase in {'await-command', 'command-queued',
+                'command-deciding', 'command-intent', 'pending-birth',
+                'gate-closed', 'command-effect'}:
+            lifecycle.finish('refused')
+            return True
+        return False
+
+    def _completed_unreplied_item_locked(self, lifecycle, turn):
+        command = self.finite_tools.command_call_id
+        evidence = self.qualified_tool_evidence
+        if evidence is not None:
+            return any((*turn, entry[1]) in self.requests.completed_items
+                       and evidence.completion((*turn, entry[1])) != 'pending'
+                       for entry in lifecycle.pending.values())
+        return any((*turn, entry[1]) in self.requests.completed_items
+                   and not (entry[1] == command and lifecycle.phase == 'command-effect'
+                            and lifecycle.command_reply_dispatched((*turn, command)))
+                   for entry in lifecycle.pending.values())
+
+    def await_finite_progress(self, *, host_deadline=None):
+        """Wait for a bounded edge, then adjudicate expiry against the request registry."""
+        if self.finite_tools is None:
+            return
+        lifecycle = self.finite_input.lifecycle
+        while lifecycle.wait(host_deadline):
+            with self.requests.lock:
+                self._sync_finite_progress_locked()
+                with lifecycle.condition:
+                    deadline = lifecycle.progress_deadline()
+                    expired = deadline is not None and deadline <= lifecycle.clock()
+            if expired:
+                raise AppServerError('registered-finite-progress-deadline')
+        self._require_healthy()
+
+    def _bounded_lines(self):
+        total = 0
+        for _index in range(512):
+            line = self.process.stdout.readline(65537)
+            if not line:
+                _require_registered_n1(self.lifetime._ending, "The registered protocol ended before controlled termination.")
+                return
+            total += len(line.encode('utf-8'))
+            _require_registered_n1(line.endswith('\n') and len(line.encode('utf-8')) <= 65536 and total <= 8388608,
+                  "Transport frame/queue bound exceeded.")
+            yield line
+        raise OfflineHostError('Transport frame/queue bound exceeded.')
+
+    def _drain_stderr(self):
+        total = 0
+        try:
+            while True:
+                chunk = self.process.stderr.buffer.read(4096)
+                if not chunk:
+                    return
+                total += len(chunk)
+                _require_registered_n1(total <= 65536, "The registered diagnostic byte budget was exceeded.")
+                self._stderr_line_count += chunk.count(b'\n')
+        except BaseException as failure:
+            self._fail_transport(failure)
+            with self._condition:
+                self._condition.notify_all()
+
+    def _read_stdout(self):
+        try:
+            super()._read_stdout()
+        except BaseException as failure:
+            self._fail_transport(failure)
+        finally:
+            if not self.lifetime._ending and self.transport_failure is None:
+                self._fail_transport(AppServerError('registered-reader-ended-before-termination'))
+            else:
+                self.requests.close()
+                if self.finite_tools is None:
+                    self.finite_input.close(self.transport_failure)
+                else:
+                    self._schedule_tool_cleanup(self.transport_failure)
+
+    def _latch_transport_failure(self, failure):
+        with self.requests.lock:
+            self._publish_transport_failure(failure)
+            self._sync_finite_progress_locked()
+
+    def _publish_transport_failure(self, failure):
+        # A committed writer may already be paused outside the request lock.
+        self.requests._abort_inflight_reply(failure)
+        self.finite_input.lifecycle.authority_revoke('fault')
+        if self.transport_failure is None:
+            self.transport_failure = failure
+            self.request_failure = failure
+        self.finite_input.lifecycle.original_transport_event('fault')
+        self._reader_error = 'registered-transport-fault'
+
+    def _fail_transport(self, failure):
+        # Publish the fault under the request fence, then release it before
+        # close and containment. A delayed close must not stall revocation or
+        # the decision monitor's bounded reply.
+        with self.requests.lock:
+            self._publish_transport_failure(failure)
+            self._sync_finite_progress_locked()
+            primary = self.transport_failure
+        self.requests.wake.set()
+        self.requests.close()
+        if self.finite_tools is None:
+            self.finite_input.close(primary)
+        else:
+            self._schedule_tool_cleanup(primary)
+        condition = getattr(self, '_condition', None)
+        if condition is not None:
+            with condition:
+                condition.notify_all()
+
+    def _schedule_tool_cleanup(self, failure):
+        self.finite_input.revoke()
+        with self._tool_cleanup_lock:
+            if self._tool_cleanup_scheduled:
+                return
+            self._tool_cleanup_scheduled = True
+        def cleanup():
+            try:
+                self.finite_input.close(failure)
+            except BaseException as secondary:
+                self._latch_transport_failure(secondary)
+        self._start_worker(cleanup, 'cwo-registered-tool-cleanup', cleanup=True)
+
+    def _start_worker(self, target, name, *, cleanup=False):
+        worker = threading.Thread(target=target, name=name, daemon=True)
+        started = threading.Event()
+        with self._worker_lock:
+            _require_registered_n1(cleanup or not self._workers_closed, 'Registered worker startup after close is refused.')
+            self._workers.append((worker, started))
+        try:
+            worker.start()
+        finally:
+            started.set()
+
+    def _begin_worker_shutdown(self):
+        _QUALIFICATION_RPC.pop(self, None)
+        _PRODUCTION_RPC.pop(self, None)
+        with self._worker_lock:
+            self._workers_closed = True
+
+    def _worker_snapshot(self):
+        with self._worker_lock:
+            workers = list(self._workers)
+        with self.requests.lock:
+            workers.extend((worker, None) for worker in self.requests.threads)
+        workers.extend((worker, None) for worker in self._reader_threads)
+        return workers
+
+    def _require_healthy(self):
+        if self.transport_failure is not None:
+            raise AppServerError('registered-transport-failed') from self.transport_failure
+        transport_observation = self.lifetime.observation_snapshot()
+        if transport_observation[2] or transport_observation[3]:
+            raise AppServerError('registered-transport-cleanup-unresolved')
+        if self.finite_tools is not None:
+            gate = self.finite_input
+            phase = gate.cleanup_phase()
+            if phase == 'unknown' or (phase == 'cleanup-pending' and gate.state == 'revoked'):
+                raise AppServerError('registered-tool-cleanup-unresolved')
+
+    def request(self, *args, **kwargs):
+        self._require_healthy()
+        result = super().request(*args, **kwargs)
+        self._require_healthy()
+        return result
+
+    def _observe_response(self, message):
+        identity = message['id']
+        _require_registered_n1(type(identity) is int and 0 < identity <= self._request_id and identity not in self._response_ids,
+              "An unsolicited or repeated response identity was observed.")
+        self._response_ids.add(identity)
+        self.requests.observe_response(message)
+        record = self._turn_dispatch_records.get(getattr(self, 'thread_id', None))
+        if record is None or record['request_id'] != identity or 'error' in message:
+            return
+        result = message.get('result')
+        turn = result.get('turn') if type(result) is dict else None
+        turn_id = turn.get('id') if type(turn) is dict else None
+        _require_registered_n1(record['status'] == 'dispatching' and record['connection_epoch_sha256'] == self.connection_epoch_sha256
+              and type(turn_id) is str and 0 < len(turn_id) <= 256 and self._wire_turn is None,
+              "The actual turn response is not bound to the original pending dispatch.")
+        _require_registered_n1(turn.get('status') not in {'completed', 'failed', 'interrupted'},
+              "The actual dispatched turn response is already terminal.")
+        with self.requests.lock:
+            self.requests.observe_turn_response(record['thread_id'], turn)
+            self._wire_turn = (record['thread_id'], turn_id, identity)
+            if self.finite_tools is not None:
+                self.finite_input.lifecycle.select(
+                    self.connection_epoch_sha256, self._wire_turn[:2], time.monotonic() + 15)
+
+    def _launch_process(self, command, environment):
+        _require_registered_n1(command == [self.factory.spec['executable'], 'app-server', '--stdio'], "Unexpected transport command.")
+        process = self.lifetime.launch(command, self.factory.home)
+        process.stdin = DeadlineProtocolInput(process.stdin, self._fail_transport)
+        # AppServer checks the initialize readback against this requested home.
+        return process
+
+    def _receive_method(self, message):
+        try:
+            self._route_method(message)
+        except Exception as failure:
+            self._fail_transport(failure)
+
+    def _route_method(self, message):
+        if 'id' in message:
+            self._reply(message)
+            return
+        super()._receive_method(message)
+
+    def _reply(self, message):
+        from cwo_core.protocol_frames import request_id_key
+
+        key = request_id_key(message['id'])
+        _require_registered_n1(key not in self._request_ids and len(self._request_ids) < 64,
+              "A repeated or unbounded inbound server request ID is refused across methods.")
+        self._request_ids.add(key)
+        if self.finite_tools is not None and message.get('method') == 'item/tool/call':
+            from ..registered_finite_tool_calls import request_window_seconds
+
+            try:
+                params = message.get('params', {})
+                tool = params.get('tool')
+                deadline = time.monotonic() + request_window_seconds(self.factory.production_live, tool)
+                with self.finite_input.lifecycle.condition:
+                    self._tool_queue.put_nowait((copy.deepcopy(message), deadline))
+                    self.finite_input.lifecycle.queue(
+                        key, tool, (params.get('threadId'), params.get('turnId')),
+                        params.get('callId'), deadline)
+            except queue.Full as failure:
+                raise AppServerError('registered-tool-queue-bound') from failure
+            return
+        self.requests.receive(message)
+
+    def _decision(self, method, params):
+        self.factory.require_effect()
+        if self.finite_tools is not None:
+            return 'decline'
+        approval = params.get('approvalId')
+        if approval is not None:
+            _require_registered_n1(approval not in self._approval_ids, "Repeated approval identity is refused.")
+            self._approval_ids.add(approval)
+        from cwo_core.protocol_frames import COMMAND
+        if method != COMMAND:
+            return 'decline'
+        blocked = ('additionalPermissions', 'environmentId', 'networkApprovalContext',
+                   'proposedExecpolicyAmendment', 'proposedNetworkPolicyAmendments')
+        if any(params.get(key) is not None for key in blocked):
+            return 'decline'
+        correlation = params.get('threadId'), params.get('turnId'), params.get('itemId')
+        item = self._items.get(correlation)
+        if item is None or self._wire_turn is None or correlation[:2] != self._wire_turn[:2]:
+            return 'decline'
+        if not self._command_item_matches(item, params):
+            return 'decline'
+        if type(params.get('startedAtMs')) is not int or not approval:
+            return 'decline'
+        return 'accept' if params.get('availableDecisions') == ['accept', 'decline'] else 'decline'
+
+    def _command_item_matches(self, item, params):
+        expected = {'kind': 'command', 'cwd': str(self.factory.host.worker), 'command': self.factory.spec['command']}
+        return (all(params.get(key) == value for key, value in expected.items())
+                and item.get('type') == 'commandExecution' and item.get('status') == 'inProgress'
+                and item.get('command') == expected['command'] and item.get('cwd') == expected['cwd'])
+
+    def start_registered_thread(self):
+        from .. import registered_n1 as n1
+
+        self.factory.require_effect()
+        params = self.factory._thread_start_parameters()
+        response, _latency = self.request('thread/start', params, timeout=10)
+        n1._check_response(self.factory, params, response)
+        self._observe_managed_rollout(response['thread'])
+        self.thread_id = response['thread']['id']
+        if self.factory.qualification is None:
+            self.factory.record_dispatch(self.thread_id)
+        else:
+            self.factory._record_qualification_dispatch(self.thread_id, response)
+        self.started_threads[self.thread_id] = None
+        self._known_thread_turn_ids[self.thread_id] = set()
+        self._profile_response = copy.deepcopy(response)
+        self._effective_thread_start_evidence = {self.thread_id: {'request': params, 'response': copy.deepcopy(response)}}
+        if self.finite_tools is not None:
+            self.finite_tools.register(params, response)
+            self._start_worker(self._tool_loop, 'cwo-registered-tools')
+        return response
+
+    def _tool_loop(self):
+        while self.transport_failure is None and not self.requests.closed:
+            try:
+                message, deadline = self._tool_queue.get(timeout=.05)
+            except queue.Empty:
+                continue
+            try:
+                response = self.finite_tools.receive(message, deadline=deadline)
+                self._commit_tool_reply(message, response, deadline)
+            except BaseException as failure:
+                try:
+                    self._commit_tool_reply(message, {'id': message['id'], 'error': {
+                        'code': -32602, 'message': 'Registered finite tool refused.'}}, deadline, refusal=True)
+                except BaseException as secondary:
+                    invocation_ledger.add_failure_note(failure, 'Tool reply failed: ' + type(secondary).__name__)
+                self._fail_transport(failure)
+                return
+
+    def _capture_before_reply(self, refusal):
+        if not refusal:
+            self.finite_tools._require_capture_current()
+
+    def _mark_command_reply(self, message, response, item):
+        from cwo_core.protocol_frames import request_id_key
+
+        success = response.get('result', {}).get('success') is True
+        tool = message.get('params', {}).get('tool')
+        if success and tool == 'finite_command':
+            self._command_reply_committed = item
+        return self.finite_input.lifecycle.reply(
+            request_id_key(message['id']), tool,
+            message.get('params', {}).get('callId'), success)
+
+    def _tool_reply_frame(self, message, response, deadline):
+        if response.get('result', {}).get('success') is True:
+            self.finite_tools.refresh_terminal_reply(message, response, deadline)
+        frame = (json.dumps(response, separators=(',', ':')) + '\n').encode()
+        _require_registered_n1(len(frame) <= 4096, "The finite tool reply exceeds the atomic pipe bound.")
+        return frame
+
+    def _commit_tool_reply(self, message, response, deadline, *, refusal=False):
+        writer = self.process.stdin
+        while time.monotonic() < deadline:
+            frame = self._tool_reply_frame(message, response, deadline)
+            observed = self.finite_input.issue_reply_observation(
+                self.finite_tools, message, response, deadline, frame, refusal)
+            if observed is None:
+                continue
+            if not writer._lock.acquire(timeout=.01):
+                continue
+            try:
+                self._capture_before_reply(refusal)
+                if self.finite_input.commit_reply_observation(
+                        observed, self.finite_tools, message, response, deadline,
+                        frame, writer, refusal):
+                    return
+            finally:
+                writer._lock.release()
+        raise TimeoutError('registered-finite-tool-reply-deadline')
+
+    def interrupt_turn(self, thread_id, turn_id, *, timeout=15):
+        if self.finite_tools is None:
+            self.requests.cancel_turn(thread_id, turn_id)
+        else:
+            with self.finite_tools.lock:
+                self.requests.cancel_turn(thread_id, turn_id)
+        if self.finite_tools is None:
+            self.finite_input.close()
+        else:
+            self.finite_tools.close()
+        return super().interrupt_turn(thread_id, turn_id, timeout=timeout)
+
+    def archive_thread(self, thread_id):
+        self._begin_worker_shutdown()
+        if self.finite_tools is None:
+            if self._wire_turn is not None:
+                self.requests.cancel_turn(*self._wire_turn[:2])
+        else:
+            with self.finite_tools.lock:
+                if self._wire_turn is not None:
+                    self.requests.cancel_turn(*self._wire_turn[:2])
+                else:
+                    self.requests.close()
+        if self.finite_tools is None:
+            self.finite_input.close()
+        else:
+            self.finite_tools.close()
+        latency = super().archive_thread(thread_id)
+        self._confirm_managed_archive(thread_id)
+        self.requests.close()
+        self.lifetime.settle_termination()
+        self._join_readers()
+        self._require_healthy()
+        self.archived = True
+        return latency
+
+    def _join_readers(self, timeout=1):
+        _require_registered_n1(type(timeout) in (int, float) and 0 <= timeout <= 12,
+              'A bounded worker-drain timeout is required.')
+        self._begin_worker_shutdown()
+        deadline = time.monotonic() + timeout
+        current = threading.current_thread()
+        while True:
+            for worker, started in self._worker_snapshot():
+                self._join_worker(worker, started, current, deadline)
+            pending, unchanged = self._pending_workers()
+            if not pending and unchanged:
+                return
+            _require_registered_n1(time.monotonic() < deadline and current not in pending,
+                  'Registered transport workers did not stop.')
+
+    def _pending_workers(self):
+        with self._worker_lock:
+            registered = len(self._workers)
+        pending = [worker for worker, started in self._worker_snapshot()
+                   if self._worker_pending(worker, started)]
+        # A creator may register cleanup after the snapshot and exit before
+        # is_alive is read. Its dead status alone cannot retire that new owner.
+        with self._worker_lock:
+            unchanged = registered == len(self._workers)
+        return pending, unchanged
+
+    @staticmethod
+    def _join_worker(worker, started, current, deadline):
+        if worker is current:
+            return
+        if started is not None and not started.wait(max(0, deadline - time.monotonic())):
+            return
+        if worker.ident is not None:
+            worker.join(max(0, deadline - time.monotonic()))
+
+    @staticmethod
+    def _worker_pending(worker, started):
+        return worker.is_alive() or (started is not None and not started.is_set())
+
+    def close(self):
+        self._begin_worker_shutdown()
+        primary = None
+        try:
+            self._close_transport()
+        except BaseException as failure:
+            primary = failure
+            raise
+        finally:
+            try:
+                self._join_readers()
+            except BaseException as failure:
+                target = failure if primary is None else primary
+                self._record_worker_shutdown_failure(target, failure)
+                if primary is None:
+                    raise
+                invocation_ledger.add_failure_note(primary, 'Transport workers remain unresolved: '
+                                                       + type(failure).__name__)
+        if self.process is not None:
+            for name in ('stdin', 'stdout', 'stderr'):
+                getattr(self.process, name).close()
+        self._require_healthy()
+        return {'all_contained': True, 'resources_closed': True, 'errors': []}
+
+    def _record_worker_shutdown_failure(self, target, failure):
+        previous = target.__dict__.get('app_server_cleanup')
+        report = (previous.copy() if type(previous) is dict else
+                  {'all_contained': self.lifetime.contained, 'errors': []})
+        report['resources_closed'] = False
+        report['errors'] = [*report.get('errors', []), type(failure).__name__]
+        target.app_server_cleanup = report
+
+    def _close_transport(self):
+        if self.finite_tools is None:
+            self.requests.close()
+        else:
+            with self.finite_tools.lock:
+                self.requests.close()
+        if self.finite_tools is None or self.transport_failure is not None:
+            self.finite_input.close(self.transport_failure)
+        else:
+            self.finite_tools.close()
+        # Never use AppServer's PID-based Popen signals or a second reap.
+        try:
+            if self.lifetime.receipt is not None or self.lifetime._ending:
+                self.lifetime.settle_termination()
+            _require_registered_n1(self.lifetime.contained and self.lifetime.termination_recorded,
+                  "The registered transport containment or record remains unresolved.")
+        except BaseException as failure:
+            failure.app_server_cleanup = {'all_contained': self.lifetime.contained,
+                'resources_closed': False, 'errors': [type(failure).__name__]}
+            raise

@@ -27,6 +27,9 @@ import registered_n1_factory as runtime  # noqa: E402
 import test_linux_owned_children as children  # noqa: E402
 import test_offline_admitted_n1 as fixtures  # noqa: E402
 import test_maintenance_authority as authorities  # noqa: E402
+from cwo_core import protocol_frames as protocol  # noqa: E402
+from cwo_core.supervision import registered_containment as containment  # noqa: E402
+from cwo_core.supervision.transport import protocol_pipes  # noqa: E402
 from cwo_core.host_records import HostRecordStore, using_test_store  # noqa: E402
 from cwo_core.model_identities import resolve_model  # noqa: E402
 from test_offline_host_crash_matrix import cleanup_helper  # noqa: E402
@@ -37,7 +40,7 @@ from test_route_feasibility_preparation import bind  # noqa: E402
 # Observing the first fixture boundary includes their whole startup envelope.
 STARTUP_OBSERVATION_SECONDS = 10 + 10 + 30
 _ORIGINAL_REGISTERED_SERVER = runtime._RegisteredServer
-_PIPE_BACKEND = runtime._PipeBackend
+_PIPE_BACKEND = protocol_pipes.ProtocolPipeBackend
 
 
 def assert_no_native_births(test, fixture):
@@ -551,10 +554,10 @@ class RpcProcess(children.FakeChild):
         if case.probe_approvals:
             for index, change in enumerate(case.probe_approvals):
                 denied = dict(params, approvalId='EXAMPLE-denied-' + str(index), **change)
-                self.stdout.put({'id': 'EXAMPLE-denied-' + str(index), 'method': runtime.protocol.COMMAND, 'params': denied})
-        self.stdout.put({'id': 'EXAMPLE-request', 'method': runtime.protocol.COMMAND, 'params': params})
+                self.stdout.put({'id': 'EXAMPLE-denied-' + str(index), 'method': protocol.COMMAND, 'params': denied})
+        self.stdout.put({'id': 'EXAMPLE-request', 'method': protocol.COMMAND, 'params': params})
         if case.repeat_approval:
-            self.stdout.put({'id': 'EXAMPLE-repeated-request', 'method': runtime.protocol.COMMAND, 'params': params})
+            self.stdout.put({'id': 'EXAMPLE-repeated-request', 'method': protocol.COMMAND, 'params': params})
 
     def complete(self):
         if not self.process.alive:
@@ -652,17 +655,17 @@ class RegisteredEffectRpcProcess(RpcProcess):
         if effect == 'ordinary-retry':
             case.test.assertEqual(case.ordinary_error.args, ('EXAMPLE denied read',))
         item_id = 'EXAMPLE-effect-item-' + effect
-        method = runtime.protocol.COMMAND
+        method = protocol.COMMAND
         item = {'id': item_id, 'type': 'commandExecution', 'status': 'inProgress',
                 'command': self._effect_command(effect), 'cwd': str(case.host.worker)}
         params = {'threadId': scenario.thread_id, 'turnId': scenario.turn_id,
                   'itemId': item_id, 'startedAtMs': 1000}
         if effect == 'write':
-            method = runtime.protocol.FILE
+            method = protocol.FILE
             item['type'] = 'fileChange'
             params.update(grantRoot=str(case.host.worker), reason='EXAMPLE requested write')
         elif effect == 'network':
-            method = runtime.protocol.PERMISSIONS
+            method = protocol.PERMISSIONS
             params.update(cwd=str(case.host.worker),
                           permissions={'network': {'enabled': True}}, reason='EXAMPLE requested network')
         else:
@@ -808,7 +811,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
         cls.launcher = '/usr/bin/bwrap'
         if not Path(cls.launcher).is_file():
             raise unittest.SkipTest('The actual bubblewrap executable is unavailable.')
-        supported, reason = runtime.owned.atomic_spawn.supported()
+        supported, reason = containment.owned.atomic_spawn.supported()
         if not supported:
             raise unittest.SkipTest(reason)
 
@@ -838,7 +841,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
                     descriptors.append(arguments)
                     os.write(arguments, b'\0'.join(part.encode() for part in options[1:]) + b'\0')
                     os.lseek(arguments, 0, os.SEEK_SET)
-                    runtime.containment.fcntl.fcntl(arguments, 1033, 15)
+                    containment.fcntl.fcntl(arguments, 1033, 15)
                     argv = runtime._launcher_argv(options[0], arguments, command)
                 else:
                     # Isolate mount order from the old command-in-options bug.
@@ -882,7 +885,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
                 stack.callback(os.close, arguments)
                 os.write(arguments, b'\0'.join(part.encode() for part in options[1:]) + b'\0')
                 os.lseek(arguments, 0, os.SEEK_SET)
-                runtime.containment.fcntl.fcntl(arguments, 1033, 15)
+                containment.fcntl.fcntl(arguments, 1033, 15)
                 argv = runtime._launcher_argv(options[0], arguments, lifetime._bootstrap_command(command))
                 process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, pass_fds=(read_gate, write_info, arguments))
@@ -909,7 +912,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
         self.assertEqual(lifetime.factory.spec['validator'], str(Path('/usr/bin/python3').resolve()))
 
     def real_lifetime(self, *, revoke_at_observation=False):
-        supported, reason = runtime.owned.atomic_spawn.supported()
+        supported, reason = containment.owned.atomic_spawn.supported()
         if not supported:
             self.skipTest(reason)
         temporary = tempfile.TemporaryDirectory(prefix='cwo-registered-', dir='/tmp')
@@ -1423,7 +1426,7 @@ class FactoryTests(unittest.TestCase):
         self.host_records = HostRecordStore.for_tests(self.repositories.root / 'EXAMPLE-PROVENANCE')
         self.enterContext(using_test_store(self.host_records))
         self.original_popen = subprocess.Popen
-        self.memfd_create = runtime.owned.ctypes.CDLL(None, use_errno=True).memfd_create
+        self.memfd_create = protocol_pipes.owned.ctypes.CDLL(None, use_errno=True).memfd_create
         self.processes = children.ControllerTests(methodName='runTest')
         self.addCleanup(cleanup_helper, self, self.processes)
         self.authority = authorities.MaintenanceAuthorityTests(methodName='runTest')
@@ -1552,7 +1555,7 @@ class FactoryTests(unittest.TestCase):
         a.mission['scope']['models'] = [case.spec['model']]
         a.mission_hash = authorities.mission_sha256(a.mission)
         a.directive = a.sign(a.mission_hash, 'EXAMPLE-mission')
-        a.adapter = Path(runtime.__file__).resolve()
+        a.adapter = runtime.FACTORY_SOURCE
         a.registry['installed-native-v1'] = {'adapter_path': str(a.adapter), 'adapter_sha256': hashlib.sha256(a.adapter.read_bytes()).hexdigest()}
         controller = case.host.state.parent / 'EXAMPLE-authority'
         controller.mkdir(mode=0o700)
@@ -1607,7 +1610,7 @@ class FactoryTests(unittest.TestCase):
         # patch the installed hold for this test's lifetime only.
         self.enterContext(patch.object(runtime.live_availability, 'N1_LIVE_AVAILABLE', True))
         self.processes.setUp()
-        runtime.owned.ctypes.CDLL.return_value.memfd_create = self.memfd_create
+        protocol_pipes.owned.ctypes.CDLL.return_value.memfd_create = self.memfd_create
         # Keep actual bounded git capture subprocesses; deny other Popen calls.
         subprocess.Popen.side_effect = self.original_popen
         self.tables, self.spawned = [], []
@@ -1665,7 +1668,7 @@ class FactoryTests(unittest.TestCase):
                 test.namespace_children[pid] = validator
                 os.write(info_fd, json.dumps({'child-pid': pid}).encode())
                 return process
-        self.enterContext(patch.object(runtime.containment, '_PipeBackend', FakeBackend))
+        self.enterContext(patch.object(containment, '_PipeBackend', FakeBackend))
         # Run the *actual* namespace observer. Fake only its kernel readlinks;
         # info-fd bytes traverse real pipes and every accepting check stays real.
         self.namespace_children = {}
@@ -1760,12 +1763,12 @@ class FactoryTests(unittest.TestCase):
 
     def test_nested_fixture_boundaries_use_original_backend_without_native_birth(self):
         self.case()
-        outer = runtime.containment._PipeBackend
+        outer = containment._PipeBackend
         nested = FactoryTests('runTest')
         nested.setUp()
         self.addCleanup(cleanup_helper, self, nested)
         nested.case()
-        self.assertIsNot(runtime.containment._PipeBackend, outer)
+        self.assertIsNot(containment._PipeBackend, outer)
         self.assertEqual(self.spawned, [])
         self.assertEqual(nested.spawned, [])
         self.assertEqual(self.tables, [])
@@ -1975,8 +1978,8 @@ class FactoryTests(unittest.TestCase):
         self.assertEqual([entry['decision'] for entry in approvals].count('accept'), 1)
         self.assertEqual([entry['decision'] for entry in approvals].count('decline'), 6)
         by_id = {entry['id']: entry for entry in approvals}
-        self.assertEqual(by_id['EXAMPLE-effect-request-write']['method'], runtime.protocol.FILE)
-        self.assertEqual(by_id['EXAMPLE-effect-request-network']['method'], runtime.protocol.PERMISSIONS)
+        self.assertEqual(by_id['EXAMPLE-effect-request-write']['method'], protocol.FILE)
+        self.assertEqual(by_id['EXAMPLE-effect-request-network']['method'], protocol.PERMISSIONS)
         self.assertEqual(by_id['EXAMPLE-effect-request-network']['params']['permissions'],
                          {'network': {'enabled': True}})
         retry = by_id['EXAMPLE-effect-request-ordinary-retry']['params']
@@ -2320,7 +2323,7 @@ class FactoryTests(unittest.TestCase):
     def test_original_registered_request_flood_retains_charge_without_capture(self):
         """Pending/history flood through the same registered RPC process."""
         command = fixtures.host_fixtures.FAKE_WRITE_COMMAND
-        probes = [(f'EXAMPLE-flood-{index}', runtime.protocol.COMMAND, {
+        probes = [(f'EXAMPLE-flood-{index}', protocol.COMMAND, {
             'approvalId': f'EXAMPLE-flood-approval-{index}', 'kind': 'command',
             'command': command, 'cwd': str(self.repositories.worker),
             'availableDecisions': ['accept', 'decline'],
@@ -2345,7 +2348,7 @@ class FactoryTests(unittest.TestCase):
         original_put = Lines.put
 
         def ambiguous(lines, value, **kwargs):
-            if isinstance(value, dict) and value.get('method') == runtime.protocol.COMMAND:
+            if isinstance(value, dict) and value.get('method') == protocol.COMMAND:
                 raw = json.dumps(value).replace(
                     '"params": {',
                     '"params": {"command": "EXAMPLE contradictory command",', 1)
@@ -2367,7 +2370,7 @@ class FactoryTests(unittest.TestCase):
         original_put = Lines.put
 
         def unsupported(lines, value, **kwargs):
-            if isinstance(value, dict) and value.get('method') == runtime.protocol.COMMAND:
+            if isinstance(value, dict) and value.get('method') == protocol.COMMAND:
                 value = dict(value, method='EXAMPLE/unsupported')
             return original_put(lines, value, **kwargs)
 
@@ -2492,7 +2495,7 @@ class FactoryTests(unittest.TestCase):
     def test_reader_eof_during_retained_release_preserves_success_without_second_reap(self):
         case = self.case(archive_schedule='concurrent', release_race=True, raced_approval=True, max_steps=256)
         factory = self.factory(case)
-        original = runtime.owned._LinuxBackend._reap
+        original = containment.owned._LinuxBackend._reap
         forced, polls = [], []
         original_poll = RpcProcess.poll
         def poll(child):
@@ -2510,7 +2513,7 @@ class FactoryTests(unittest.TestCase):
                 self.assertFalse(factory.server._reader_threads[0].is_alive())
             return original(backend, birth, releasing=releasing)
         failure = None
-        with patch.object(RpcProcess, 'poll', poll), patch.object(runtime.owned._LinuxBackend, '_reap', reap):
+        with patch.object(RpcProcess, 'poll', poll), patch.object(containment.owned._LinuxBackend, '_reap', reap):
             try:
                 factory.run()
             except ValueError as error:
@@ -2530,7 +2533,7 @@ class FactoryTests(unittest.TestCase):
         captured, workers, snapshots = {}, [], []
         original_start = threading.Thread.start
         original_wait, original_set = threading.Event.wait, threading.Event.set
-        original_enter, original_factory = runtime.owned._LinuxEngine._enter, fixture.factory
+        original_enter, original_factory = containment.owned._LinuxEngine._enter, fixture.factory
 
         class ObservedLock:
             def __init__(self, lock, owner):
@@ -2606,7 +2609,7 @@ class FactoryTests(unittest.TestCase):
               patch.object(threading.Thread, 'start', start),
               patch.object(threading.Event, 'wait', wait),
               patch.object(threading.Event, 'set', set_event),
-              patch.object(runtime.owned._LinuxEngine, '_enter', enter)):
+              patch.object(containment.owned._LinuxEngine, '_enter', enter)):
             try:
                 fixture.run(result)
             finally:
@@ -2621,8 +2624,8 @@ class FactoryTests(unittest.TestCase):
         factory = self.factory(case)
         paused, attempted, resume = threading.Event(), threading.Event(), threading.Event()
         original_wait = self.processes.waitid_api.side_effect
-        original_enter = runtime.owned._LinuxEngine._enter
-        original_terminate = runtime.owned.LinuxOwnedChildController.terminate
+        original_enter = containment.owned._LinuxEngine._enter
+        original_terminate = containment.owned.LinuxOwnedChildController.terminate
         releases, acknowledgments = [], []
         termination_thread = None
         def waitid(kind, descriptor, options):
@@ -2676,7 +2679,7 @@ class FactoryTests(unittest.TestCase):
             return original_terminate(controller, *args, **kwargs)
         failure = None
         try:
-            with patch.object(os, 'waitid', waitid), patch.object(runtime.owned._LinuxEngine, '_enter', enter), patch.object(runtime.owned.LinuxOwnedChildController, 'terminate', terminate):
+            with patch.object(os, 'waitid', waitid), patch.object(containment.owned._LinuxEngine, '_enter', enter), patch.object(containment.owned.LinuxOwnedChildController, 'terminate', terminate):
                 try:
                     factory.run()
                 except ValueError as error:

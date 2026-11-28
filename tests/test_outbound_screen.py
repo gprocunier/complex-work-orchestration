@@ -130,7 +130,7 @@ def setUpModule() -> None:
     from tests.local_invocation_fixtures import isolate_local_invocation_ledgers
 
     unittest.addModuleCleanup(_corpus_text.cache_clear)
-    enabled = patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True)
+    enabled = patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True)
     enabled.start()
     unittest.addModuleCleanup(enabled.stop)
     # Each send reserves against its own temporary ledger, never one in the source tree.
@@ -732,9 +732,9 @@ class RoundTwoHttpTests(_OutboundHelpers, unittest.TestCase):
                 super().__init__(*args, **kwargs)
                 self.data = (self.data or b"") + b" "
 
-        real_transport = dispatch_work.local_transport
+        real_transport = dispatch_work.local_http.local_transport
         opener = self.Opener()
-        with patch.object(dispatch_work, "local_transport",
+        with patch.object(dispatch_work.local_http, "local_transport",
                           side_effect=lambda *a, **k: {**real_transport(*a, **k), "model_preflight_required": True}), \
                 self.assertRaisesRegex(OutboundRefused, "changed after it was screened"):
             self._execute("Documentation review for internal example notes.", opener, request_class=Tampered)
@@ -860,11 +860,11 @@ class RoundThreeCommandTests(_OutboundHelpers, unittest.TestCase):
     def test_preflight_request_is_screened_before_any_request(self) -> None:
         import dispatch_work
 
-        real_transport = dispatch_work.local_transport
+        real_transport = dispatch_work.local_http.local_transport
         opener = self.Opener()
         tainted = lambda *a, **k: {**real_transport(*a, **k), "model_preflight_required": True,  # noqa: E731
                                    "model_preflight_endpoint_path": "/v1/models?key=" + self.TOKEN}
-        with patch.object(dispatch_work, "local_transport", side_effect=tainted), self.assertRaises(OutboundRefused) as raised:
+        with patch.object(dispatch_work.local_http, "local_transport", side_effect=tainted), self.assertRaises(OutboundRefused) as raised:
             self._execute("Documentation review for internal example notes.", opener)
         self.assertEqual(opener.bodies, [], "neither the preflight nor the POST was sent")
         self.assertIn("model preflight", str(raised.exception))
@@ -953,7 +953,7 @@ class RoundFourTests(_OutboundHelpers, unittest.TestCase):
         import dispatch_work
 
         env = {"CWO_OPENSHIFT_AI_VLLM_BASE_URL": base_url, "CWO_OPENSHIFT_AI_VLLM_MODEL": "test-model"}
-        real_screen = dispatch_work.screen_request
+        real_screen = dispatch_work.local_http.screen_request
 
         def screen(*args: object, **kwargs: object) -> object:
             order.append("screen")
@@ -974,7 +974,7 @@ class RoundFourTests(_OutboundHelpers, unittest.TestCase):
             envelope = dispatch_work.build_local_envelope(task="Documentation review for internal example notes.", route=route,
                                                           dispatch_id="dispatch-local-test", bead_id="cwo-local", epic_id=None, args=args)
             with patch("dispatch_work.request.build_opener", return_value=opener), \
-                    patch.object(dispatch_work, "screen_request", side_effect=screen), \
+                    patch.object(dispatch_work.local_http, "screen_request", side_effect=screen), \
                     patch.object(dispatch_work.socket, "getaddrinfo", side_effect=resolve):
                 try:
                     dispatch_work.execute_local_envelope(envelope, route["selected_executor"], args)
@@ -1254,11 +1254,11 @@ class RoundFiveTests(_OutboundHelpers, unittest.TestCase):
         import dispatch_work
 
         resolver = lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 8443))]  # noqa: E731
-        real_transport = dispatch_work.local_transport
+        real_transport = dispatch_work.local_http.local_transport
         for preflight in (False, True):
             with self.subTest(preflight=preflight):
                 order: list[str] = []
-                with patch.object(dispatch_work, "local_transport",
+                with patch.object(dispatch_work.local_http, "local_transport",
                                   side_effect=lambda *a, **k: {**real_transport(*a, **k), "model_preflight_required": preflight}), \
                         self.assertRaisesRegex(OutboundRefused, "changed after it was screened"):
                     RoundFourTests._execute_with_private_dns(self, " https://vllm.internal.example:8443", order, resolver)
@@ -1365,7 +1365,7 @@ class RoundSixTests(_OutboundHelpers, unittest.TestCase):
                 from argparse import Namespace
                 sys.path.insert(0, {str(ROOT / "scripts")!r})
                 import dispatch_work
-                dispatch_work.require_local_http_workload = lambda *args: None  # isolate the lower model check
+                dispatch_work.local_http.require_local_http_workload = lambda *args: None  # isolate the lower model check
                 from cwo_core.routing import classify_work
                 route = classify_work({task!r}, local_ok=True, local_profile="openshift-ai-glm-5-3-direct",
                                       requested_roles=["architecture"])

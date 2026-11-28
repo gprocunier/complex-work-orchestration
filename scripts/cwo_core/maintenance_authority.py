@@ -51,6 +51,13 @@ _RESERVATION_FIELDS = frozenset({"mode", "sessions", "tool_calls", "runtime_seco
 _STATE_FIELDS = frozenset({"state_type", "version", "mission_id", "mission_sha256", "revocation_generation", "status", "operations"})
 _OPERATION_STATE_FIELDS = frozenset({"operation_sha256", "plan_sha256", "state", "outcome"})
 
+_SCRIPTS_ROOT = Path(__file__).resolve().parents[1]
+_PUBLICATION_SOURCE_LIMIT = 1024 * 1024
+_PUBLICATION_SOURCE_PINS = (
+    (b"# cwo-publisher-source-sha256: ", "cwo_core/supervision/guarded_artifact_target.py"),
+    (b"# cwo-publisher-cleanup-sha256: ", "cwo_core/supervision/offline_host_files.py"),
+)
+
 
 def _need(condition: bool, reason: str) -> None:
     if condition is not True:
@@ -106,6 +113,22 @@ def _absolute(value: Any, label: str) -> Path:
     _need(path.is_absolute() and str(path) == raw and ".." not in path.parts and path != Path(path.anchor), label + "-path-invalid")
     _need(not any(p.is_symlink() for p in (path, *path.parents)), label + "-symlink-forbidden")
     return path
+
+
+def _checked_adapter_bytes(path: Path, digest: str, *, limit: int | None) -> bytes:
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    if limit is not None:
+        flags |= os.O_NONBLOCK
+    fd = os.open(path, flags)
+    try:
+        _need(stat.S_ISREG(os.fstat(fd).st_mode), "factory-adapter-not-regular")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            source = stream.read() if limit is None else stream.read(limit + 1)
+        _need(limit is None or len(source) <= limit, "factory-adapter-source-too-large")
+        _need(hashlib.sha256(source).hexdigest() == digest, "factory-adapter-drift")
+        return source
+    finally:
+        os.close(fd)
 
 
 def _relative_paths(value: Any, label: str) -> list[str]:
@@ -435,15 +458,18 @@ class MaintenanceAuthorityVerifier:
     @staticmethod
     def _check_adapter(descriptor: Mapping[str, Any]) -> bytes:
         path = _absolute(descriptor["adapter_path"], "factory-adapter")
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            _need(stat.S_ISREG(os.fstat(fd).st_mode), "factory-adapter-not-regular")
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                source = stream.read()
-            _need(hashlib.sha256(source).hexdigest() == descriptor["adapter_sha256"], "factory-adapter-drift")
-            return source
-        finally:
-            os.close(fd)
+        publisher = path == _SCRIPTS_ROOT / "guarded_artifact_target.py"
+        source = _checked_adapter_bytes(path, descriptor["adapter_sha256"],
+                                        limit=_PUBLICATION_SOURCE_LIMIT if publisher else None)
+        if publisher:
+            # Read pins from the approved flat bytes, without importing the adapter.
+            for prefix, relative in _PUBLICATION_SOURCE_PINS:
+                matches = [line[len(prefix):] for line in source.splitlines() if line.startswith(prefix)]
+                _need(len(matches) == 1, "factory-publisher-source-pin-required")
+                expected = _digest(matches[0].decode("ascii", "replace"), "factory-publisher-source-pin")
+                dependency = _absolute(str(_SCRIPTS_ROOT / relative), "factory-adapter")
+                _checked_adapter_bytes(dependency, expected, limit=_PUBLICATION_SOURCE_LIMIT)
+        return source
 
     def verify_operation(self, plan: Mapping[str, Any], operation: Mapping[str, Any], operation_directive: Mapping[str, Any]) -> "VerifiedMaintenanceOperation":
         """Check signature, closed factory, scope and current state before import.

@@ -14,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from cwo_core import policy, return_tripwires  # noqa: E402
+from cwo_core import host_acceptance, policy, return_tripwires  # noqa: E402
 import cwo_core.return_risk as return_risk  # noqa: E402
 from cwo_core.errors import CWOPolicyError  # noqa: E402
 from cwo_core.execution_status_report import _status_from_record  # noqa: E402
@@ -253,7 +253,7 @@ class ThresholdTests(unittest.TestCase):
                 argv = ["evaluate_return.py", "--file", str(missing), "--json", flag, "99"]
                 with patch.object(sys, "argv", argv), contextlib.redirect_stdout(stdout), \
                         patch.object(evaluate_return, "record_audit_event") as audit, \
-                        patch.object(evaluate_return, "make_acceptance_decision") as decide, \
+                        patch.object(host_acceptance, "make_acceptance_decision") as decide, \
                         patch.object(Path, "read_text", side_effect=AssertionError("input read")) as read, \
                         patch.object(Path, "read_bytes", side_effect=AssertionError("input read")) as read_bytes:
                     with self.assertRaises(SystemExit) as raised:

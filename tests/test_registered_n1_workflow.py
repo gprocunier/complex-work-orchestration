@@ -180,8 +180,8 @@ class WorkflowTests(unittest.TestCase):
         c, a = self.case, self.fixture.authority
         a.mission['scope']['workspace_roots'].append(str(c.host.target))
         a.mission['scope']['factory_ids'].append('EXAMPLE-publication')
-        a.registry['EXAMPLE-publication'] = {'adapter_path': str(Path(W.G.__file__).resolve()),
-            'adapter_sha256': hashlib.sha256(Path(W.G.__file__).read_bytes()).hexdigest()}
+        a.registry['EXAMPLE-publication'] = {'adapter_path': str(W.G._SOURCE_PATH),
+            'adapter_sha256': hashlib.sha256(W.G._SOURCE_PATH.read_bytes()).hexdigest()}
         a.mission_hash = F.authorities.mission_sha256(a.mission)
         a.directive = a.sign(a.mission_hash, 'EXAMPLE_WORKFLOW_MISSION')
         plan = c.capability.bound_plan()

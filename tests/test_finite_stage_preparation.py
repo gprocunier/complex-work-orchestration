@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import test_registered_finite_tool_wiring as wiring
+from cwo_core import protocol_frames as protocol
 from tests import test_registered_fixture_lifecycle as lifecycle
 from tests import test_registered_startup_publication as startup
 import offline_n1_host as host
@@ -140,10 +141,10 @@ class FixturePreparationTests(unittest.TestCase):
               'The poll deadline expired during pipe observation.')),
             (wiring.RegisteredFiniteToolWiringTests,
              'test_exceptional_projection_during_poll_pipe_wait',
-             (family.runtime.protocol.PreparationError, 'registered-terminal-before-bound-turn')),
+             (protocol.PreparationError, 'registered-terminal-before-bound-turn')),
             (startup.StartupPublicationTests,
              'test_exceptional_projection_reaches_poll_without_condition_scheduler',
-             (family.runtime.protocol.PreparationError, 'registered-terminal-before-bound-turn')),
+             (protocol.PreparationError, 'registered-terminal-before-bound-turn')),
         )
         for kind, name, expected in rows:
             with self.subTest(selector=name):

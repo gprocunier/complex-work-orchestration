@@ -36,7 +36,7 @@ ANNOTATION_RULES = "ANN001,ANN201,ANN202"
 ANNOTATION_PREFIXES = {"scripts": ("registered_", "offline_"),
                        "scripts/cwo_core": ("native_pool_qualification", "offline_validation_snapshot.py"),
                        "scripts/cwo_core/supervision": ("offline_", "registered_containment", "registered_host_roots.py",
-                                                        "registered_n1_qualification.py", "registered_pool",
+                                                        "registered_n1", "registered_finite_", "registered_pool",
                                                         "registered_provider_network.py", "registered_worker_login_config.py"),
                        "scripts/cwo_core/supervision/transport": (
                            "registered.py", "protocol_pipes.py", "registered_requests.py", "registered_tool_observations.py")}
@@ -722,7 +722,7 @@ def _in_annotation_scope(relative: str, scope: str) -> bool:
     directory, _, filename = relative.rpartition("/")
     return (filename.endswith(".py") and filename.startswith(ANNOTATION_PREFIXES.get(directory, ()))) or (
         relative == "scripts/cwo_core/supervision/transport/app_server.py"
-        and _unnumbered(scope).startswith(("RegisteredAppServer.", "_WorkerWire.", "_ObservedInput.",
+        and _unnumbered(scope).startswith(("RegisteredAppServer.", "_RegisteredServer.", "_WorkerWire.", "_ObservedInput.",
                                             "PoolWriterRequest.", "record_pool_containment"))
     )
 

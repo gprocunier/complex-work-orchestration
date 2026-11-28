@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from tests import test_registered_server_requests as requests
 from cwo_core import codex_protocol_pin as pins
+from cwo_core import protocol_frames as protocol
 
 _FIXTURE_VERSION = "0.163.0"
 
@@ -48,7 +49,6 @@ class RegisteredTransportContractTests(unittest.TestCase):
                     self.assertIn(result[field], strings)
 
     def test_selected_schemas_match_registered_refusals_then_useful_acceptance(self):
-        protocol = requests.runtime.protocol
         case = self.fixture.pipe_case(archive_schedule="settled", settle_reply=True, request_probes=[
             (7, protocol.FILE, {"reason": "EXAMPLE rename destination is not path evidence"}),
             ("7", protocol.PERMISSIONS,

@@ -43,8 +43,8 @@ class ReturnAdvisoryTransportTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {'CWO_OPENSHIFT_AI_VLLM_BASE_URL': 'http://127.0.0.1:5000',
                                                  'CWO_OPENSHIFT_AI_VLLM_MODEL': MODEL,
                                                  'CWO_OPENSHIFT_AI_VLLM_API_KEY': ''}))
-        self.dns = self.enterContext(patch.object(dispatch, 'pinned_local_endpoint_address', return_value='127.0.0.1'))
-        self.opener = self.enterContext(patch.object(dispatch, '_build_local_opener')).return_value
+        self.dns = self.enterContext(patch.object(dispatch.local_http, 'pinned_local_endpoint_address', return_value='127.0.0.1'))
+        self.opener = self.enterContext(patch.object(dispatch.local_http, '_build_local_opener')).return_value
         self.source_sha256 = hashlib.sha256(SOURCE.encode()).hexdigest()
         self.add_source(SOURCE_ID)
 

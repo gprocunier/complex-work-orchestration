@@ -35,9 +35,9 @@ class LocalHttpAdmissionTests(unittest.TestCase):
             task=task, route=route, dispatch_id='local-http-admission-missing',
             bead_id='bead-local-http-missing', epic_id='epic-local-http-missing', args=args)
         with patch.object(dispatch.local_http_admission.http, 'reserved_local_invocation') as reservation, \
-                patch.object(dispatch, 'record_local_execution') as provenance, \
-                patch.object(dispatch, 'pinned_local_endpoint_address', side_effect=AssertionError('DNS effect')) as dns, \
-                patch.object(dispatch, '_build_local_opener') as open_transport:
+                patch.object(dispatch.local_http, 'record_local_execution') as provenance, \
+                patch.object(dispatch.local_http, 'pinned_local_endpoint_address', side_effect=AssertionError('DNS effect')) as dns, \
+                patch.object(dispatch.local_http, '_build_local_opener') as open_transport:
             with self.assertRaisesRegex(SystemExit, 'workload admission'):
                 dispatch.execute_local_envelope(envelope, route['selected_executor'], args)
         for effect in (reservation, provenance, dns, open_transport):
@@ -153,7 +153,7 @@ class LocalHttpCliTests(unittest.TestCase):
         key_file = directory / 'local-api-key'
         key_file.write_text('EXAMPLE-BEARER-TOKEN\n', encoding='ascii')
         key_file.chmod(0o600)
-        with patch.object(dispatch, 'pinned_local_endpoint_address', wraps=dispatch.pinned_local_endpoint_address) as dns:
+        with patch.object(dispatch.local_http, 'pinned_local_endpoint_address', wraps=dispatch.local_http.pinned_local_endpoint_address) as dns:
             staged = self.cli('--prepare-local-admission', key_file=key_file)
             self.assertFalse(self.attempts())
             self.assertFalse(self.calls)
@@ -193,8 +193,8 @@ class LocalHttpCliTests(unittest.TestCase):
 
     def test_unconfigured_endpoint_refuses_without_reservation_or_socket(self):
         with patch.dict(os.environ, {'CWO_OPENSHIFT_AI_VLLM_BASE_URL': ''}), \
-                patch.object(dispatch, 'pinned_local_endpoint_address') as dns, \
-                patch.object(dispatch, '_build_local_opener') as transport:
+                patch.object(dispatch.local_http, 'pinned_local_endpoint_address') as dns, \
+                patch.object(dispatch.local_http, '_build_local_opener') as transport:
             for action in ('--prepare-local-admission', '--execute-local'):
                 with self.subTest(action=action), self.assertRaisesRegex(SystemExit, '--local-base-url'):
                     self.cli(action, url='')
@@ -211,8 +211,8 @@ class LocalHttpCliTests(unittest.TestCase):
         key_file = directory / 'local-api-key'
         key_file.write_bytes(b'EXAMPLE-KEY\n')
         key_file.chmod(0o644)
-        with patch.object(dispatch, 'pinned_local_endpoint_address') as dns, \
-                patch.object(dispatch, '_build_local_opener') as transport:
+        with patch.object(dispatch.local_http, 'pinned_local_endpoint_address') as dns, \
+                patch.object(dispatch.local_http, '_build_local_opener') as transport:
             with self.assertRaisesRegex(SystemExit, 'private regular file'):
                 self.cli('--prepare-local-admission', key_file=key_file)
             key_file.chmod(0o600)
@@ -236,8 +236,8 @@ class LocalHttpCliTests(unittest.TestCase):
             self.cli('--execute-local', key_file=key_file)
 
     def test_cli_refuses_missing_original_record_and_endpoint_or_model_drift_before_effects(self):
-        with patch.object(dispatch, 'pinned_local_endpoint_address') as dns, \
-                patch.object(dispatch, '_build_local_opener') as transport:
+        with patch.object(dispatch.local_http, 'pinned_local_endpoint_address') as dns, \
+                patch.object(dispatch.local_http, '_build_local_opener') as transport:
             with self.assertRaisesRegex(SystemExit, 'original staged host record'):
                 self.cli('--execute-local')
             self.cli('--prepare-local-admission')
@@ -254,8 +254,8 @@ class LocalHttpCliTests(unittest.TestCase):
         from tests.test_route_feasibility_preparation import bind
 
         self.cli('--prepare-local-admission')
-        with patch.object(dispatch, 'pinned_local_endpoint_address') as dns, \
-                patch.object(dispatch, '_build_local_opener') as transport:
+        with patch.object(dispatch.local_http, 'pinned_local_endpoint_address') as dns, \
+                patch.object(dispatch.local_http, '_build_local_opener') as transport:
             changed = workload_record()
             changed['route_input']['purpose'] += ' Separate unstaged planning context.'
             bind(changed['route_input'])

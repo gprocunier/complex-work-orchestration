@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import test_registered_finite_tool_wiring as wiring
+from cwo_core import protocol_frames as protocol
 
 family = wiring.family
 
@@ -287,7 +288,7 @@ class FiniteFixtureProgressTests(unittest.TestCase):
                             self.assertTrue(condition.acquire(timeout=3))
                             try:
                                 self.assertTrue(active[0] and condition._waiters)
-                                key = family.runtime.protocol._id_key(message['id'])
+                                key = protocol._id_key(message['id'])
                                 self.assertIn(key, cases[0].factory.server.finite_input.lifecycle.pending)
                                 reply_ack.append(True)
                             finally:
@@ -298,7 +299,7 @@ class FiniteFixtureProgressTests(unittest.TestCase):
                     if not hold_reply or not cases or requests is not cases[0].factory.server.requests:
                         return original_terminal(requests, thread_id, turn_id, boundary)
                     gate = requests.server.finite_input
-                    key = family.runtime.protocol._id_key('EXAMPLE-request-EXAMPLE-poll-call')
+                    key = protocol._id_key('EXAMPLE-request-EXAMPLE-poll-call')
                     with gate.lifecycle.condition:
                         pending_before = key in gate.lifecycle.pending
                     value = original_terminal(requests, thread_id, turn_id, boundary)
