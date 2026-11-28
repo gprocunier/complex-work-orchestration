@@ -60,7 +60,8 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
 
     def wire(self, child, *, calibration):
         selected = SimpleNamespace(**{**child, "worktree": self.checkout})
-        parent = SimpleNamespace(_ordinary=SimpleNamespace(children={"worker-1": selected}),
+        ordinary = SimpleNamespace(children={"worker-1": selected}, selection=("gpt-6-luna", "high", "default"))
+        parent = SimpleNamespace(_ordinary=ordinary,
                                  calibration_only=calibration, limits=SimpleNamespace(deadline=None))
         worker = pool_adapter._PoolWorker(parent, {"child_id": "worker-1"}, child, self.checkout, None, 1)
         worker.thread_id = "worker-thread"
