@@ -8,7 +8,7 @@ from cwo_core import offline_admission as admission
 from . import registered_n1 as registered
 from cwo_core.native_worker_packet_builder import build_native_worker_packet, load_native_worker_policy
 from cwo_core import standing_delegation as _standing_values
-from cwo_core.model_identities import resolve_model
+from cwo_core.model_identities import registered_worker_models
 from cwo_core.native_authority import canonical_authority_sha256 as digest
 from cwo_core.routing import classify_work
 from cwo_core.util import packet_payload_hash
@@ -16,7 +16,6 @@ from cwo_core.util import packet_payload_hash
 
 REGISTERED_PERMISSION_PROFILE = 'cwo_standing_delegation'
 PROJECT_CONTROLLER_IDENTITY = 'cwo-protected-project-controller'
-_REGISTERED_EXECUTOR = 'internal_worker_luna'
 
 StandingDelegation = _standing_values.StandingDelegation
 project_checkout = _standing_values.project_checkout
@@ -124,7 +123,8 @@ def _registered_packet(workflow, node, routing, scope, operation, amounts):
     spec = config.native_bundle[0]['registered_n1']
     execution = node['execution']
     selected = routing['selected_executor']
-    _need(execution['executor'] == _REGISTERED_EXECUTOR and spec['model'] == resolve_model('luna')
+    role, effort = registered_worker_models().get(spec['model'], (None, None))
+    _need(execution['executor'] == f'internal_worker_{role}' and execution['effort'] == effort
           and selected['provider_family'] == execution['provider'] == spec['provider'] == scope['provider']
           and selected['provider_key'] == 'internal_codex',
           'The internal route differs from the original registered delegation packet selection.')

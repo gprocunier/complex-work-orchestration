@@ -186,8 +186,8 @@ or the operator explicitly changes that requirement. Use the
 [ChatGPT Pro desktop workflow](references/chatgpt-pro-browser.md). Local inference
 requires `--local-ok`. Use `--prefer-local` only for low-risk local reviews.
 
-Use the configured Luna model first for focused native work. Each assignment fixes its exact model.
-Stop on missing or mismatched attestation. Do not substitute another model.
+Registered approvals fix the exact worker model and effort. Stop on missing
+or mismatched attestation. Do not substitute another model.
 Spark records remain available for historical inspection.
 
 Use `scripts/workspace_mutation_guard.py` around external CLIs with checkout access.

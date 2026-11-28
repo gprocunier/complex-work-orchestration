@@ -9,6 +9,11 @@ lead-run supervision checks in this reference are advisory. See the
 
 Registered workflow approvals bind the installed Python source image. Renew
 the approval against the installed sources when an upgrade changes that image.
+For a standing-approved assignment, `authorize_assignment` defaults to the
+configured Luna model. Supply the optional `model` field with the exact
+configured Terra model ID to select it. The approval shows the model and its
+configured effort, which the host checks against actual app-server readback
+before sending the task. A current approval can be reused for the same selection.
 
 Single-worker execution is the default. A trusted controller can admit a fixed
 group of two or three workers through the [registered contained pool](native-supervision-pools.md).
@@ -155,10 +160,13 @@ cannot authorize the retry.
 
 ### Reasoning effort routing
 
-The `sol` role in `policy/model-roles.yaml` supplies `reasoning_effort`
-(`high`) and `escalation_reasoning_effort` (`xhigh`). The interactive lead
-launch reads the default. Existing worker and reviewer controls govern which
-routes can dispatch.
+The `luna` and `terra` roles in `policy/model-roles.yaml` supply
+`reasoning_effort` for registered single-worker and contained-pool assignments.
+Both ship with `high`, which also applies to older worker-role entries that omit
+the field. These registered product routes accept only the exact configured
+Luna or Terra selection. The `sol` role supplies `reasoning_effort` (`high`)
+and `escalation_reasoning_effort` (`xhigh`) for the existing eligible routes.
+The interactive lead launch reads the Sol default.
 
 | Signal | Eligible role |
 | --- | --- |

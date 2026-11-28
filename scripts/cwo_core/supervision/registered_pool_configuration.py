@@ -1,4 +1,4 @@
-"""Pinned stock Codex settings for a contained pool qualification worker."""
+"""Pinned stock Codex settings for a registered contained pool worker."""
 
 from __future__ import annotations
 
@@ -12,9 +12,7 @@ from cwo_core.native_pool_qualification_errors import PoolContainmentError, requ
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_TOOL
 from cwo_core.policy_schema import strict_json_loads
 from cwo_core.worker_patch import MAX_WORKER_DIFF_BYTES
-from cwo_core.supervision.registered_n1_qualification import (
-    APPROVAL_POLICY, EFFORT, FINITE_TOOL_NAMESPACE, HISTORY_MODE, LOGIN_MOUNT, MODEL, PROVIDER, TIER,
-)
+from cwo_core.supervision.registered_n1_qualification import APPROVAL_POLICY, FINITE_TOOL_NAMESPACE, HISTORY_MODE, LOGIN_MOUNT, PROVIDER
 
 PROFILE = 'cwo-pool-contained'
 CATALOG_NAME = 'model-catalog.json'
@@ -36,7 +34,7 @@ _TURN_REQUIRED = {'threadId', 'model', 'effort', 'serviceTier', 'input'}
 _TURN_METADATA = {'clientUserMessageId', 'responsesapiClientMetadata'}
 
 
-def _selected_model(raw: bytes) -> dict[str, object]:
+def _selected_model(raw: bytes, model: str) -> dict[str, object]:
     require(type(raw) is bytes and 0 < len(raw) <= MAX_CATALOG_BYTES, 'Bounded model catalog required.')
     try:
         catalog = strict_json_loads(raw.decode('utf-8'))
@@ -44,9 +42,9 @@ def _selected_model(raw: bytes) -> dict[str, object]:
         raise PoolContainmentError('Invalid model catalog.') from error
     require(type(catalog) is dict and type(catalog.get('models')) is list, 'Invalid model catalog shape.')
     selected: list[dict[str, object]] = [
-        model for model in catalog['models'] if type(model) is dict and model.get('slug') == MODEL
+        row for row in catalog['models'] if type(row) is dict and row.get('slug') == model
     ]
-    require(len(selected) == 1, 'The catalog must contain the original qualification model once.')
+    require(len(selected) == 1, 'The catalog must contain the approved worker model once.')
     return selected[0]
 
 
@@ -55,11 +53,11 @@ def _trimmed(model: Mapping[str, object]) -> dict[str, object]:
             'tool_mode': 'direct', 'supports_search_tool': False, 'experimental_supported_tools': []}
 
 
-def trim_model_catalog(source: bytes, *, source_sha256: str) -> bytes:
+def trim_model_catalog(source: bytes, *, model: str, source_sha256: str) -> bytes:
     """Derive the optional direct-only catalog from one independently pinned export."""
-    model = _selected_model(source)
+    selected = _selected_model(source, model)
     require(sha256(source).hexdigest() == source_sha256, 'The source model catalog pin differs.')
-    return _catalog_bytes(_trimmed(model))
+    return _catalog_bytes(_trimmed(selected))
 
 
 def _catalog_bytes(model: dict[str, object]) -> bytes:
@@ -67,17 +65,17 @@ def _catalog_bytes(model: dict[str, object]) -> bytes:
                       separators=(',', ':')).encode('utf-8') + b'\n'
 
 
-def require_trimmed_model_catalog(catalog: bytes, sha256_pin: str) -> None:
-    model = _selected_model(catalog)
-    require(catalog == _catalog_bytes(_trimmed(model)) and sha256(catalog).hexdigest() == sha256_pin,
+def require_trimmed_model_catalog(catalog: bytes, sha256_pin: str, *, model: str) -> None:
+    require(catalog == trim_model_catalog(catalog, model=model, source_sha256=sha256_pin),
             'The selected trimmed model catalog differs from its pin or projection.')
 
 
-def configuration_files(worktree: Path, spool: Path, *, catalog: bytes | None = None) -> dict[str, bytes]:
+def configuration_files(worktree: Path, spool: Path, selection: tuple[str, str, str], *, catalog: bytes | None = None) -> dict[str, bytes]:
     """Return the complete operation-owned configuration to stage read-only."""
+    model, effort, tier = selection
     strings = {'default_permissions': PROFILE, 'approval_policy': APPROVAL_POLICY,
-               'approvals_reviewer': 'user', 'model': MODEL, 'model_provider': PROVIDER,
-               'model_reasoning_effort': EFFORT, 'service_tier': TIER,
+               'approvals_reviewer': 'user', 'model': model, 'model_provider': PROVIDER,
+               'model_reasoning_effort': effort, 'service_tier': tier,
                'cli_auth_credentials_store': 'file', 'web_search': 'disabled'}
     if catalog is not None:
         strings['model_catalog_json'] = str(spool / CATALOG_NAME)
@@ -136,21 +134,22 @@ def _writer_registration(*, patch_mode: bool) -> list[dict[str, object]]:
     return [{'type': 'namespace', 'name': FINITE_TOOL_NAMESPACE, 'description': description, 'tools': [tool]}]
 
 
-def thread_start_selectors(worktree: str | Path, *, patch_mode: bool = False) -> dict[str, object]:
+def thread_start_selectors(worktree: str | Path, selection: tuple[str, str, str], *, patch_mode: bool = False) -> dict[str, object]:
     require(type(patch_mode) is bool, 'The original writer mode is required.')
     return {'cwd': str(worktree), 'runtimeWorkspaceRoots': [str(worktree)], 'permissions': PROFILE,
             'approvalPolicy': APPROVAL_POLICY, 'approvalsReviewer': 'user', 'ephemeral': False,
-            'model': MODEL, 'modelProvider': PROVIDER, 'serviceTier': TIER, 'historyMode': HISTORY_MODE,
+            'model': selection[0], 'modelProvider': PROVIDER, 'serviceTier': selection[2], 'historyMode': HISTORY_MODE,
             'allowProviderModelFallback': False, 'dynamicTools': _writer_registration(patch_mode=patch_mode)}
 
 
-def require_thread_readback(worktree: str | Path, response: object) -> None:
+def require_thread_readback(worktree: str | Path, response: object, selection: tuple[str, str, str]) -> None:
     if type(response) is not dict:
         raise PoolContainmentError('The actual contained qualification thread is required.')
+    model, effort, tier = selection
     expected = {'cwd': str(worktree), 'runtimeWorkspaceRoots': [str(worktree)],
-                'activePermissionProfile': {'id': PROFILE, 'extends': None}, 'model': MODEL,
+                'activePermissionProfile': {'id': PROFILE, 'extends': None}, 'model': model,
                 'approvalPolicy': APPROVAL_POLICY, 'approvalsReviewer': 'user',
-                'modelProvider': PROVIDER, 'reasoningEffort': EFFORT, 'serviceTier': TIER}
+                'modelProvider': PROVIDER, 'reasoningEffort': effort, 'serviceTier': tier}
     require(all(response.get(key) == value for key, value in expected.items()),
             'The actual contained qualification thread settings differ.')
     thread = response.get('thread')
@@ -160,9 +159,13 @@ def require_thread_readback(worktree: str | Path, response: object) -> None:
             'A fresh, persistent qualification thread is required.')
 
 
-def require_turn_selectors(params: object, *, thread_id: object) -> None:
+def turn_selectors(thread_id: str, selection: tuple[str, str, str]) -> dict[str, str]:
+    return dict(zip(('threadId', 'model', 'effort', 'serviceTier'), (thread_id, *selection), strict=True))
+
+
+def require_turn_selectors(params: object, *, thread_id: str, selection: tuple[str, str, str]) -> None:
     if type(params) is not dict or not (_TURN_REQUIRED <= params.keys() <= _TURN_REQUIRED | _TURN_METADATA):
         raise PoolContainmentError('Unexpected qualification turn selectors.')
-    expected = {'threadId': thread_id, 'model': MODEL, 'effort': EFFORT, 'serviceTier': TIER}
+    expected = turn_selectors(thread_id, selection)
     require(type(thread_id) is str and thread_id and all(params.get(key) == value for key, value in expected.items()),
             'The original qualification thread and model must remain selected.')

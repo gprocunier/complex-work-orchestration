@@ -175,7 +175,7 @@ class WorkflowTests(unittest.TestCase):
                     if self._testMethodName == 'test_c1_real_registered_native_validation_separate_consent_and_real_publication'
                     else {})
         if getattr(method, 'production_case', False):
-            selected = dict(production=True, production_model=F.resolve_model('astra'),
+            selected = dict(production=True, production_model=F.resolve_model('luna'),
                             production_effort='high', no_fake_scheduler=True, archive_schedule='settled')
         self.case = self.fixture.case(**selected)
         c, a = self.case, self.fixture.authority
@@ -598,7 +598,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(self.fixture.spawned), 3)
         readback = workflow.factory.server._profile_response
         self.assertEqual((readback['model'], readback['reasoningEffort'], readback['modelProvider']),
-                         (F.resolve_model('astra'), 'high', 'openai'))
+                         (F.resolve_model('luna'), 'high', 'openai'))
         self.assertEqual(readback['serviceTier'], 'default')
         self.assertEqual(readback['thread']['historyMode'], 'legacy')
         self.assertEqual(workflow._intent['action']['disclosure'], self.production_disclosure())

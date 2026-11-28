@@ -3350,7 +3350,8 @@ class _WorkerWire(RegisteredAppServer):
         self._retiring = threading.Event()
         self.requests = registered_pool.RegisteredServerRequests(self)
         self.qualified_tool_evidence = registered_pool.QualifiedToolEvidence(self)
-        super().__init__(requested_model=registered_pool.MODEL, reasoning_effort=registered_pool.EFFORT)
+        model, effort, _tier = worker.selection
+        super().__init__(requested_model=model, reasoning_effort=effort)
 
     def _default_executable(self):
         return self.factory.containment.spec["executable"]
@@ -3370,9 +3371,8 @@ class _WorkerWire(RegisteredAppServer):
         return process
 
     def _prepare_rpc_state(self):
-        from ..registered_n1_qualification import TIER
         super()._prepare_rpc_state()
-        _QUALIFICATION_RPC.register(self, (self.factory.require_effect, self._check_effect_rpc, TIER))
+        _QUALIFICATION_RPC.register(self, (self.factory.require_effect, self._check_effect_rpc, self.factory.selection[2]))
 
     def _check_effect_rpc(self, method, frame):
         self.factory.require_effect()

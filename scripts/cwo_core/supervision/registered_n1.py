@@ -23,6 +23,7 @@ from . import offline_artifact_validation as validation
 from . import registered_n1_qualification as qualification
 from . import registered_finite_tool_calls as finite_calls
 from cwo_core.maintenance_authority import require_maintenance_operation, MaintenanceStateStore
+from cwo_core.model_identities import registered_worker_models
 from cwo_core.native_control import build_control_turn_contract
 from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core import native_live_availability as live_availability
@@ -208,6 +209,9 @@ def require_production_scope(spec, plan, operation, route):
           "Registered production requires one product worker and one reserved session.")
     _need(spec['model'] == plan['selected_model'] == operation['model'] == plan['children'][0]['requested_model'],
           "Registered production requires the original signed model selection.")
+    role, effort = registered_worker_models().get(spec['model'], (None, None))
+    _need(role is not None and effort == spec['effort'],
+          "Registered production requires a configured worker model and its exact effort.")
 
 
 def _production_guard_owner(guard):

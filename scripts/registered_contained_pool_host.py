@@ -14,7 +14,7 @@ from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
 from cwo_core.supervision.registered_pool_approval import (
     APPROVAL_FILE as APPROVAL_FILE, APPROVAL_MAX_BYTES as APPROVAL_MAX_BYTES, APPROVAL_SCOPE as APPROVAL_SCOPE,
-    PATCH_OUTPUT_MODE as PATCH_OUTPUT_MODE, SUPPORTED_SELECTION as SUPPORTED_SELECTION,
+    PATCH_OUTPUT_MODE as PATCH_OUTPUT_MODE,
     ApprovedOrdinaryPool as ApprovedOrdinaryPool, OrdinaryPoolChild as OrdinaryPoolChild,
     database_coordinates as database_coordinates, directory_identity as directory_identity, encode as encode,
     pool_state as pool_state, require as require,
@@ -68,7 +68,7 @@ def _admit(approved, directory, packet_builder):
     evidence, estimates, assessment = _cohort(approved)
     approved._retain_admission_evidence(evidence, estimates)
     by_bead = {child.bead_id: child for child in approved.children.values()}
-    packets = tuple(packet_builder(child.worker_id, child, estimates[child.bead_id])
+    packets = tuple(packet_builder(child.worker_id, child, estimates[child.bead_id], approved.selection)
                     for child in (by_bead[bead_id] for bead_id in assessment["selected_cohort"]["issue_ids"]))
     _require_packet_budget(approved, packets)
     indexed = {packet["child_id"]: packet for packet in packets}

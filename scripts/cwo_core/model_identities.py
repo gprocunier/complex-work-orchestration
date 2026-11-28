@@ -14,7 +14,10 @@ TERRA_MODEL = "gpt-5.6-terra"
 LUNA_MODEL = "gpt-5.6-luna"
 
 MODEL_ROLES = ("sol", "astra", "luna", "terra")
-OPERATIVE_ROLES = ("luna", "terra", "sol")
+WORKER_ROLES = ("luna", "terra")
+OPERATIVE_ROLES = (*WORKER_ROLES, "sol")
+_LAUNCH_FIELDS = {"sol": {"reasoning_effort", "escalation_reasoning_effort", "service_tier"},
+                  **dict.fromkeys(WORKER_ROLES, {"reasoning_effort"})}
 CYBER_FALLBACK_ROLE = "cyber_fallback"
 # The optional role's model comes only from the installed policy entry (see references/native-supervision.md).
 CYBER_FALLBACK_ACCESS_PROGRAM = "daybreakBlue"
@@ -38,8 +41,7 @@ def _validate_role(role: str, entry: Any) -> None:
     required = {"current", "previous", "selection"}
     if role in ("sol", "astra"):
         required.add("reviewer_rank")
-    launch_fields = {"reasoning_effort", "escalation_reasoning_effort", "service_tier"} if role == "sol" else set()
-    if not isinstance(entry, Mapping) or not required <= set(entry) <= required | {"pin", "purpose"} | launch_fields:
+    if not isinstance(entry, Mapping) or not required <= set(entry) <= required | {"pin", "purpose"} | _LAUNCH_FIELDS.get(role, set()):
         raise ValueError(f"model-roles {role} fields are invalid")
     if entry["selection"] not in ("explicit", "latest-in-family"):
         raise ValueError(f"model-roles {role} selection is invalid")
@@ -95,6 +97,8 @@ def validate_model_role_config(config: Any) -> None:
         raise ValueError("model-roles policy requires sol, astra, luna and terra")
     for role in MODEL_ROLES:
         _validate_role(role, roles[role])
+    if any(roles[role].get("reasoning_effort", "high") not in _EFFORT_ORDER for role in WORKER_ROLES):
+        raise ValueError("model-roles worker reasoning effort is invalid")
     if roles["astra"]["reviewer_rank"] <= roles["sol"]["reviewer_rank"]:
         raise ValueError("model-roles reviewer_rank must place astra above sol")
     if CYBER_FALLBACK_ROLE in roles:
@@ -224,6 +228,15 @@ def role_for_model(
 
 def operative_models() -> tuple[str, ...]:
     return tuple(resolve_model(role) for role in OPERATIVE_ROLES)
+
+
+def registered_worker_models() -> dict[str, tuple[str, str]]:
+    """Return exact registered product worker models mapped to role and effort."""
+    from .policy import load_policy
+
+    config = load_policy("model-roles", fresh=True)
+    return {resolve_model(role, config=config): (role, config["roles"][role].get("reasoning_effort", "high"))
+            for role in WORKER_ROLES}
 
 
 def cyber_fallback_availability(

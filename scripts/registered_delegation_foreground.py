@@ -29,6 +29,7 @@ _TOOL = {
             'amendments': {'type': 'array', 'items': {'type': 'string'}},
             'output_path': {'type': 'string', 'description': 'One project-relative output path.'},
             'output_text': {'type': 'string', 'description': 'Exact UTF-8 text the worker should deliver.'},
+            'model': {'type': 'string', 'description': 'Exact configured Luna or Terra model ID. Defaults to Luna.'},
         },
         'required': ['task', 'baseline', 'output_path', 'output_text'],
         'additionalProperties': False,
@@ -51,6 +52,7 @@ class Proposal:
     amendments: tuple[str, ...]
     output_path: str
     output_text: str
+    model: str | None
 
 
 def _read(stream):
@@ -87,7 +89,9 @@ def _arguments(params):
     task, baseline, path, text = (args.get(key) for key in ('task', 'baseline', 'output_path', 'output_text'))
     if type(text) is not str or not all(type(value) is str and value.strip() for value in (task, baseline, path)):
         raise ValueError('Supply the assignment, requirement baseline and exact UTF-8 output.')
-    return Proposal(task, baseline, tuple(amendments), path, text)
+    if type(args.get('model', '')) is not str:
+        raise ValueError('Supply an exact configured worker model.')
+    return Proposal(task, baseline, tuple(amendments), path, text, args.get('model'))
 
 
 def _require_output(policy, proposal):
@@ -107,13 +111,19 @@ def _pending_assignment(project, proposal):
         existing, replaces = entry.open_foreground_assignment(project, database, proposal.task, chain)
     except entry.StandingApprovalMissing:
         existing = replaces = None
+    model = proposal.model
     if existing is not None:
         _require_output(existing.config.policy.report, proposal)
+        spec = existing.config.native_bundle[0]['registered_n1']
         if replaces is None:
+            if proposal.model is not None and spec['model'] != proposal.model:
+                raise ValueError('The selected model differs from the original registered assignment.')
+            existing._production_selected()
             return None
+        model = spec['model'] if model is None else model
     from registered_delegation_preparation import prepare
     pending = prepare(project=project, database=database, task=proposal.task, chain=chain,
-                      output_path=proposal.output_path, output_text=proposal.output_text)
+                      output_path=proposal.output_path, output_text=proposal.output_text, model=model)
     return replace(pending, _replaces=replaces)
 
 
@@ -130,7 +140,7 @@ def _prompt(pending, proposal):
         f'Task {json.dumps(node["prompt"])}',
         f'Output path {json.dumps(proposal.output_path)}',
         f'Exact output text {json.dumps(proposal.output_text)}',
-        f'Model {native["model"]} through OpenAI',
+        f'Model {native["model"]} at {plan["registered_n1"]["effort"]} effort through OpenAI',
         f'Budget {reservation["tool_calls"]} tool calls, {reservation["runtime_seconds"]} seconds',
         'Delivery requires independent review.',
     ))

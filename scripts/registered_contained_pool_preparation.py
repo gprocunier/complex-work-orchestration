@@ -14,6 +14,8 @@ from uuid import uuid4
 
 import everyday_delegation
 import registered_contained_pool_host as pool
+from cwo_core.supervision.registered_pool_approval import configured_pool_selection
+from cwo_core.supervision.registered_n1_qualification import TIER
 from cwo_core import manual_delivery, native_live_availability, outbound_screen
 from cwo_core.beads_ready_set import read_ready_set_admission_metadata as _admission_metadata
 from cwo_core.invocation_ledger import MAX_UNITS
@@ -56,9 +58,9 @@ TOOL = {
         "type": "object",
         "properties": {
             "epic_id": {"type": "string"},
-            "model": {"type": "string", "enum": [pool.SUPPORTED_SELECTION[0]]},
-            "effort": {"type": "string", "enum": [pool.SUPPORTED_SELECTION[1]]},
-            "service_tier": {"type": "string", "enum": [pool.SUPPORTED_SELECTION[2]]},
+            "model": {"type": "string", "description": "Exact model ID for the configured Luna or Terra worker."},
+            "effort": {"type": "string", "description": "Reasoning effort configured for this worker model."},
+            "service_tier": {"type": "string", "enum": [TIER]},
             "assignments": {
                 "type": "array", "minItems": 2, "maxItems": 3,
                 "items": {"type": "object", "properties": _ASSIGNMENT_PROPERTIES,
@@ -77,7 +79,7 @@ def _proposal(args):
     pool.require(type(args) is dict and set(args) == set(schema["required"]),
                  "Supply the exact pool model, effort, tier, epic and assignments.")
     selection = (args["model"], args["effort"], args["service_tier"])
-    pool.require(selection == pool.SUPPORTED_SELECTION, "The requested pool model, effort and tier are unavailable.")
+    pool.require(configured_pool_selection(selection), "The requested pool model, effort and tier are unavailable.")
     epic, assignments = args["epic_id"], args["assignments"]
     pool.require(type(epic) is str and _IDENTITY.fullmatch(epic) is not None, "Supply the original epic ID.")
     pool.require(type(assignments) is list and len(assignments) in (2, 3), "Supply two or three ordered assignments.")
@@ -146,13 +148,13 @@ def _mounts(size):
     return mounts
 
 
-def _host_inputs(root):
+def _host_inputs(root, model: str):
     binary = shutil.which("codex")
     pool.require(binary is not None, "The installed Codex CLI is required for contained pools.")
     host = {}
     for name, selection in (("executable", binary), ("launcher", "/usr/bin/bwrap"), ("validator", sys.executable)):
         host[name], host[name + "_sha256"], _ = _file(Path(selection).resolve(strict=True))
-    catalog = _bundled_catalog(host)
+    catalog = _bundled_catalog(host, model)
     if catalog is not None:
         with PrivateDirectory.open(root) as directory:
             path = directory.write("model-catalog.json", catalog)
@@ -160,7 +162,7 @@ def _host_inputs(root):
     return host
 
 
-def _bundled_catalog(host):
+def _bundled_catalog(host, model: str):
     command = [host["launcher"], "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
                "--clearenv", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib64", "/lib64",
                "--symlink", "usr/lib", "/lib", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/offline",
@@ -169,7 +171,7 @@ def _bundled_catalog(host):
                "debug", "models", "--bundled"]
     try:
         raw = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30).stdout
-        return trim_model_catalog(raw, source_sha256=sha256(raw).hexdigest())
+        return trim_model_catalog(raw, model=model, source_sha256=sha256(raw).hexdigest())
     except (OSError, subprocess.SubprocessError, PoolContainmentError):
         return None
 
@@ -217,7 +219,7 @@ def _manifest(root, project, database, epic, selection, assignments, limits, mou
     integration_identity = canonical_authority_sha256(capture_workspace_snapshot(integration)["identity"])
     children = [_workspace(root, integration, row, mount, index)
                 for index, (row, mount) in enumerate(zip(assignments, mounts), 1)]
-    host = _host_inputs(root)
+    host = _host_inputs(root, selection[0])
     factory = Path(__file__).resolve().with_name("registered_pool_qualification.py")
     total = {"sessions": 2 * limits["sessions"], "tool_calls": limits["tool_calls"] + 1,
              "runtime_seconds": limits["runtime_seconds"] + _CALIBRATION_SECONDS}

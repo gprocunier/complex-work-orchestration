@@ -328,8 +328,7 @@ def load_json_compatible_yaml(path: Path) -> dict[str, Any]:
     return value
 
 
-@lru_cache(maxsize=None)
-def _load_policy_cached(filename: str) -> dict[str, Any]:
+def _read_policy(filename: str) -> dict[str, Any]:
     # Keyed by the canonical filename only, so one file has one cache entry and one schema.
     if canonical_policy_filename(filename) != filename:
         raise SystemExit(f"policy cache key {filename!r} is not a canonical policy filename")
@@ -346,17 +345,21 @@ def _load_policy_cached(filename: str) -> dict[str, Any]:
     return value
 
 
+_load_policy_cached = lru_cache(maxsize=None)(_read_policy)
+
+
 def clear_policy_cache() -> None:
     _load_policy_cached.cache_clear()
 
 
-def load_policy(name: str) -> dict[str, Any]:
+def load_policy(name: str, *, fresh: bool = False) -> dict[str, Any]:
     """A deep copy of a current policy, requested by its bare name (``routing-policy``).
 
     The name is canonicalized before the schema lookup and the cache, and paths or other
     spellings are refused, so no spelling of a covered file can skip its schema.
     """
-    return copy.deepcopy(_load_policy_cached(canonical_policy_filename(name)))
+    filename = canonical_policy_filename(name)
+    return _read_policy(filename) if fresh else copy.deepcopy(_load_policy_cached(filename))
 
 
 def provider_profile(provider_key: str | None) -> dict[str, Any]:

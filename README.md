@@ -171,11 +171,12 @@ contract sizes the task before selecting a model. Luna handles focused native
 work, Sol handles recorded coding escalation, and Terra handles assignments
 explicitly classified as interface, visual or computer-use work.
 `policy/model-roles.yaml` defines the current and previous model for each role.
+Registered single-worker and contained pool approvals bind the exact configured
+Luna or Terra model and its reasoning effort. Both workers ship at `high` effort.
 The provider registry classifies host Codex as `host-internal`. Generated
 output still requires evidence checks.
-The Codex lead, workers and reviewers start at `high` reasoning effort. CWO can
-select `xhigh` for a worker or reviewer when the task calls for it and records
-the reason with the dispatch. See [reasoning effort routing](references/native-supervision.md#reasoning-effort-routing).
+The Sol policy supplies `high` effort for the Codex lead and `xhigh` for
+recorded escalation. See [reasoning effort routing](references/native-supervision.md#reasoning-effort-routing).
 Users with Daybreak Blue access may add the optional `cyber_fallback` role and
 mark authorized security work in a private file outside the lead and worker
 write roots. A structured provider refusal can then make one fully charged

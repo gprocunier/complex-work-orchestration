@@ -87,6 +87,9 @@ class _Limits:
         self.rows.append((child, "tool-ack"))
 
 
+POOL_SELECTION = ("gpt-6-luna", "high", "default")
+
+
 class _InertContainment:
     def __init__(self, *, worker_id, worktree, spool, write_path, expected_utf8, require_effect, **_settings):
         self.worker_id, self.worktree, self.home = worker_id, worktree, spool
@@ -106,7 +109,7 @@ class _InertContainment:
         inputs = {"home": str(self.home), "login": str(config.LOGIN_MOUNT), "worktree": str(self.worktree),
                   "worker": self.worker_id, "marker": self.marker, "existing": self.existing, "behavior": self.behavior,
                   "namespace": config.FINITE_TOOL_NAMESPACE, "tool": config.WRITER_TOOL,
-                  "effort": config.EFFORT}
+                  "effort": POOL_SELECTION[1]}
         self.process = subprocess.Popen([self.spec["executable"], "-I", "-S", "-u", "-c", _PEER, json.dumps(inputs)],
                                         cwd=self.home, env={}, umask=0o077, text=True, encoding="utf-8",
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -122,16 +125,16 @@ class _InertContainment:
         return {"observations": self.observations}
 
     def thread_start_selectors(self):
-        return config.thread_start_selectors(self.worktree)
+        return config.thread_start_selectors(self.worktree, POOL_SELECTION)
 
     def require_thread_start(self, params):
         assert params == self.thread_start_selectors()
 
     def require_thread_readback(self, response):
-        config.require_thread_readback(self.worktree, response)
+        config.require_thread_readback(self.worktree, response, POOL_SELECTION)
 
     def require_turn_selectors(self, params, *, thread_id):
-        config.require_turn_selectors(params, thread_id=thread_id)
+        config.require_turn_selectors(params, thread_id=thread_id, selection=POOL_SELECTION)
 
     def rollout_path(self, path, *, thread_id):
         relative = Path(path).relative_to(config.LOGIN_MOUNT)
@@ -183,7 +186,7 @@ def _fixture(root, size):
              for index in range(1, size + 1)]
     issues = [bead(f"test-{index}", task["write_path"]) for index, task in enumerate(tasks, 1)]
     plan = transaction_plan(root / "plan", issues, cumulative_before=0)
-    plan["selected_model"] = config.MODEL
+    plan["selected_model"] = POOL_SELECTION[0]
     source = Path(adapter.__file__).resolve()
     plan["runtime_adapter_path"] = str(source)
     plan["runtime_adapter_sha256"] = sha256(source.read_bytes()).hexdigest()
@@ -196,7 +199,7 @@ def _fixture(root, size):
                         "commit", "--allow-empty", "--quiet", "-m", "Inert workspace"],
                        check=True, timeout=5, stdin=subprocess.DEVNULL)
         child["worktree_identity_sha256"] = canonical_sha256(capture_workspace_snapshot(path, allowed_paths=child["write_paths"])["identity"])
-        child["requested_model"] = config.MODEL
+        child["requested_model"] = POOL_SELECTION[0]
     return seal_transaction_plan(plan), tasks, fixture
 
 
@@ -226,7 +229,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         parent = object.__new__(adapter._PoolParent)
         parent.plan, parent.limits, parent.workers, parent._started = plan, _Limits(size), {}, 0
         parent.fixture_root = fixture
-        parent._ordinary = SimpleNamespace(children={
+        parent._ordinary = SimpleNamespace(selection=POOL_SELECTION, children={
             child["child_id"]: SimpleNamespace(worktree=fixture / task["worker_slot"])
             for child, task in zip(plan["children"], tasks)
         })
@@ -264,7 +267,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         scope = {"allocation_class": "worker", "child_id": child_id, "ordinal": index}
         identity = canonical_sha256({"transaction_id": parent.plan["transaction_id"], **scope})
         parent.journal.append(event_type="allocation-intent", state="ALLOCATING", now=datetime.now(timezone.utc),
-                              details=dict(scope, allocation_id=identity, requested_model=config.MODEL))
+                              details=dict(scope, allocation_id=identity, requested_model=POOL_SELECTION[0]))
         spool = root / f"spool-{index}"
         spool.mkdir()
         worker = adapter._PoolWorker(parent, child, task, fixture / task["worker_slot"], spool, index + 1)
@@ -691,7 +694,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             plan = self._seal_authority(plan, authority, values)
             with self.assertRaisesRegex(NativePoolTransactionError, "original-ordinary-approval-required"):
                 adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={})
-            ordinary = SimpleNamespace()
+            ordinary = SimpleNamespace(model=POOL_SELECTION[0], selection=POOL_SELECTION)
             with patch("cwo_core.supervision.registered_pool_approval.require_ordinary_custody"):
                 with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-admission-required"):
                     adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={}, ordinary=ordinary)
@@ -777,7 +780,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
 class PatchCallbackTests(unittest.TestCase):
     def test_only_patch_thread_registers_diff_schema(self):
         def schema(*, patch_mode):
-            selectors = config.thread_start_selectors(Path("/checkout"), patch_mode=patch_mode)
+            selectors = config.thread_start_selectors(Path("/checkout"), POOL_SELECTION, patch_mode=patch_mode)
             namespace, = selectors["dynamicTools"]
             tool, = namespace["tools"]
             self.assertEqual((namespace["name"], tool["name"]), (config.FINITE_TOOL_NAMESPACE, config.WRITER_TOOL))

@@ -63,7 +63,7 @@ from cwo_core.supervision.transport.private_io import load_private_bytes
 from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests as RegisteredServerRequests
 from cwo_core.supervision.transport.registered_tool_observations import QualifiedToolEvidence as QualifiedToolEvidence
 from cwo_core.policy_schema import strict_json_loads
-from .registered_n1_qualification import EFFORT, MODEL, TIER
+from .registered_pool_configuration import turn_selectors
 
 if TYPE_CHECKING:
     from .registered_pool_containment import PoolWorkerContainment
@@ -155,6 +155,10 @@ class _PoolWorker:
         return self.parent.limits
 
     @property
+    def selection(self) -> tuple[str, str, str]:
+        return self.parent._ordinary.selection
+
+    @property
     def patch_mode(self) -> bool:
         return self._patch_preimage_sha256 is not None
 
@@ -221,7 +225,7 @@ class _PoolWorker:
         self.thread_id = self.wire.thread_id = thread["id"]
         self.wire.started_threads[self.thread_id] = None
         self._rollout = self.containment.rollout_path(thread.get("path"), thread_id=self.thread_id)
-        self._startup = self._attest_startup(exchange, identity)
+        self._startup = self._attest_startup(response, exchange, identity)
         self._widening_refused = self.wire.verify_profile_guard()
         _require(self._widening_refused, "original-profile-widening-refusal-required")
         self.limits.ack_session(self.child_id, self.thread_id)
@@ -244,15 +248,15 @@ class _PoolWorker:
         self._verify_session_meta(rows)
         return boundary
 
-    def _attest_startup(self, exchange, worktree_identity):
+    def _attest_startup(self, response: Mapping[str, Any], exchange, worktree_identity):
         from cwo_core.native_pool_deferred_attestation import verify_deferred_startup
-        from cwo_core.native_pool_deferred_context import QUALIFICATION_PROFILE
 
         self._startup_prefix = self._read_startup_prefix()
         prefix = self._startup_prefix or {}
         plan = self.parent.plan
-        readback = {"thread_id": self.thread_id, "model": MODEL, "effort": EFFORT, "service_tier": TIER,
-                    "profile": QUALIFICATION_PROFILE, "worktree": str(self.worktree), "session_path": str(self._rollout),
+        readback = {"thread_id": self.thread_id, "model": response["model"], "effort": response["reasoningEffort"],
+                    "service_tier": response["serviceTier"], "profile": response["activePermissionProfile"]["id"],
+                    "worktree": response["cwd"], "session_path": str(self._rollout),
                     "epoch": self.wire.connection_epoch_sha256, "owner_identity_sha256": self.containment.owner_identity_sha256,
                     "worktree_identity_sha256": worktree_identity, "session_sha256": prefix.get("boundary_sha256"),
                     "session_source_identity_sha256": prefix.get("source_identity_sha256"), "thread_start": exchange}
@@ -260,14 +264,14 @@ class _PoolWorker:
             plan, journal=self.parent.journal, child_id=self.child_id, approved_plan_sha256=plan["plan_sha256"],
             trusted_factories={plan["runtime_adapter_path"]: plan["runtime_adapter_sha256"]}, readback=readback,
             worktree=self.worktree, session_path=self._rollout, connection_epoch_sha256=self.wire.connection_epoch_sha256,
-            effort=EFFORT, profile=QUALIFICATION_PROFILE, prompt_sha256=self._prompt_sha256(), deadline=self.limits.deadline,
+            selection=self.selection, prompt_sha256=self._prompt_sha256(), deadline=self.limits.deadline,
         )
 
     def _prompt_sha256(self):
         return _digest(self.task["prompt"].encode("utf-8"))
 
     def turn_parameters(self):
-        return {"threadId": self.thread_id, "model": MODEL, "effort": EFFORT, "serviceTier": TIER,
+        return {**turn_selectors(self.thread_id, self.selection),
                 "input": [{"type": "text", "text": self.task["prompt"], "text_elements": []}]}
 
     def start_turn(self):
@@ -324,7 +328,7 @@ class _PoolWorker:
         if not contexts:
             return False
         _require(len(contexts) == 1, "calibration-turn-context-not-singular")
-        trusted_turn_context(rows, turn_id=self.turn_id, model=MODEL, effort=EFFORT)
+        trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
         return True
 
     def _capture_pending_rollout(self, pending):
@@ -345,7 +349,8 @@ class _PoolWorker:
 
         boundary, records = self._capture_pending_rollout(pending)
         self._verify_session_meta(records)
-        index, _ = trusted_turn_context(records, turn_id=self.turn_id, model=MODEL, effort=EFFORT)
+        model, effort, _tier = self.selection
+        index, _ = trusted_turn_context(records, turn_id=self.turn_id, model=model, effort=effort)
         _require(trusted_terminal_event(records, turn_id=self.turn_id) is None, "callback-after-durable-terminal")
         if self._startup_prefix is not None:
             _require(boundary["source_identity_sha256"] == self._startup_prefix["source_identity_sha256"],
@@ -355,7 +360,7 @@ class _PoolWorker:
         owner, epoch = self.containment.owner_identity_sha256, self.wire.connection_epoch_sha256
         provenance = {"thread_start": startup_wire, "turn_start": {**turn_wire, "turn_id": self.turn_id,
                         "prompt_sha256": self._prompt_sha256()}, "turn_context_index": index,
-                      "turn_context": {"turn_id": self.turn_id, "model": MODEL, "effort": EFFORT},
+                      "turn_context": {"turn_id": self.turn_id, "model": model, "effort": effort},
                       "startup_rollout_prefix_sha256": (self._startup_prefix or {}).get("boundary_sha256")}
         evidence = {"thread_id": self.thread_id, "turn_id": self.turn_id, "epoch": epoch,
                     "owner_identity_sha256": owner, "session_path": str(self._rollout),
@@ -455,7 +460,7 @@ class _PoolWorker:
         _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"],
                  "terminal-source-drift")
         self._verify_session_meta(rows)
-        trusted_turn_context(rows, turn_id=self.turn_id, model=MODEL, effort=EFFORT)
+        trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
         terminal = trusted_terminal_event(rows, turn_id=self.turn_id)
         _require(terminal is not None and terminal["status"] == status, "durable-terminal-missing")
         task_completed = (status == "completed" and not self.parent.calibration_only
@@ -488,7 +493,7 @@ class _PoolWorker:
             _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"],
                      "retained-tool-rollout-source-drift")
             self._verify_session_meta(rows)
-            trusted_turn_context(rows, turn_id=self.turn_id, model=MODEL, effort=EFFORT)
+            trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
             return asdict(observe_worker_tools(rows, turn_id=self.turn_id))
         except (OSError, ValueError):
             return asdict(WorkerToolObservation())
@@ -539,7 +544,7 @@ class _PoolWriterAuthorization:
 def original_worker_login(
     effect: object, worker_id: str, worktree: Path | None, spool: Path | None, login_slot: int,
     containment: PoolWorkerContainment | None = None,
-) -> tuple[Path, tuple[Path, ...]]:
+) -> tuple[Path, tuple[Path, ...], tuple[str, str, str]]:
     require(type(effect) is MethodType and effect.__func__ is _POOL_WORKER_EFFECT
             and type(effect.__self__) is _PoolWorker, 'Original retained pool worker required.')
     worker = effect.__self__
@@ -547,7 +552,7 @@ def original_worker_login(
             == (worker_id, worktree, spool, login_slot) and worker.containment is containment,
             'Original retained pool worker required.')
     effect()
-    return worker.production_login_home, worker.parent._ordinary.login_homes
+    return worker.production_login_home, worker.parent._ordinary.login_homes, worker.selection
 
 
 def require_original_writer(effect: MethodType, authorize: object, call_id: str, deadline: float) -> None:

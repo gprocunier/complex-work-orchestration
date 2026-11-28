@@ -189,7 +189,10 @@ counts 15 starts against a cap of 20.
 On November 26, 2026, the live pass record for CWO v1.45.0 reported all 13
 required behaviours passed for the observed disposable two- and three-worker
 cohorts. The campaign used 45 of 45 permitted starts in total, including two
-calibration runs and four productive runs on the final roster.
+calibration runs and four productive runs on the final roster. That historical
+campaign used `gpt-6.2-sol` at `xhigh` on the default service tier. Current
+registered pools use the approved Luna or Terra model and effort from role
+policy. [Current selection and approval](native-supervision-pools.md#start-an-approved-cohort)
 
 | Area | Passing observations |
 | --- | --- |
