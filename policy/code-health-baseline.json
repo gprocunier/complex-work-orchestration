@@ -138,6 +138,7 @@
     "scripts/cwo_core/native_pool.py::NativePoolCoordinator._step_once": 33,
     "scripts/cwo_core/native_pool.py::NativePoolCoordinator._try_contain_child_fault": 16,
     "scripts/cwo_core/native_pool.py::_normalize_child_evidence": 25,
+    "scripts/cwo_core/native_pool.py::run_admitted_native_pool": 22,
     "scripts/cwo_core/native_pool_admission.py::_cohort_for_candidate": 20,
     "scripts/cwo_core/native_pool_admission.py::_validate_candidate": 37,
     "scripts/cwo_core/native_pool_admission.py::build_admission_child_binding": 17,
@@ -146,7 +147,6 @@
     "scripts/cwo_core/native_pool_admission.py::validate_admission_child_binding": 24,
     "scripts/cwo_core/native_pool_admission.py::validate_close_receipt": 36,
     "scripts/cwo_core/native_pool_admission.py::validate_reservation_receipt": 52,
-    "scripts/cwo_core/native_pool_admitted.py::run_admitted_native_pool": 22,
     "scripts/cwo_core/native_pool_config.py::_build_pool_contract": 38,
     "scripts/cwo_core/native_pool_config.py::_pool_policy": 25,
     "scripts/cwo_core/native_pool_config.py::_validate_render_admission": 27,
@@ -759,6 +759,46 @@
       "from": "scripts/cwo_core/audit.py::_commit_private_append",
       "to": "scripts/cwo_core/host_record_quarantine.py::_commit_private_append",
       "reason": "Keep existing append error recovery with the guarded host audit transaction."
+    },
+    {
+      "from": "scripts/cwo_core/native_pool_admitted.py::run_admitted_native_pool",
+      "to": "scripts/cwo_core/native_pool.py::run_admitted_native_pool",
+      "reason": "The admitted launcher shares ownership with the original guarded coordinator builder."
+    },
+    {
+      "from": "scripts/linux_owned_children.py::LinuxOwnedChildController",
+      "to": "scripts/cwo_core/ownership_producer.py::LinuxOwnedChildController",
+      "reason": "The concrete Linux backend and lifecycle use the existing retained ownership and cleanup issuer."
+    },
+    {
+      "from": "scripts/linux_owned_children.py::_LinuxBackend",
+      "to": "scripts/cwo_core/ownership_producer.py::_LinuxBackend",
+      "reason": "The concrete Linux backend and lifecycle use the existing retained ownership and cleanup issuer."
+    },
+    {
+      "from": "scripts/linux_owned_children.py::_LinuxEngine",
+      "to": "scripts/cwo_core/ownership_producer.py::_LinuxEngine",
+      "reason": "The concrete Linux backend and lifecycle use the existing retained ownership and cleanup issuer."
+    },
+    {
+      "from": "scripts/linux_owned_children.py::_annotate",
+      "to": "scripts/cwo_core/ownership_producer.py::_annotate",
+      "reason": "The concrete Linux backend and lifecycle use the existing retained ownership and cleanup issuer."
+    },
+    {
+      "from": "scripts/linux_owned_children.py::_cleanup",
+      "to": "scripts/cwo_core/ownership_producer.py::_cleanup",
+      "reason": "The concrete Linux backend and lifecycle use the existing retained ownership and cleanup issuer."
+    },
+    {
+      "from": "scripts/linux_owned_children.py::_details",
+      "to": "scripts/cwo_core/ownership_producer.py::_details",
+      "reason": "The concrete Linux backend and lifecycle use the existing retained ownership and cleanup issuer."
+    },
+    {
+      "from": "scripts/linux_owned_children.py::_note",
+      "to": "scripts/cwo_core/ownership_producer.py::_note",
+      "reason": "The concrete Linux backend and lifecycle use the existing retained ownership and cleanup issuer."
     }
   ],
   "consumed_batches": {
@@ -767,7 +807,8 @@
     "native-supervision-module-extraction": "b49c196547a9d439f7004896c89c0fa27b9340b74a7b353ccf5807a04d7c5857",
     "shared-session-validation-interfaces": "1fb42c99b276c87053ac5f5755f5aafebad1afcfda9e1f68e476699880fc8a2b",
     "native-worker-packet-ownership": "f40f5973643c7b60cb8ce8df4af22f0a72ce3170f789885263719ba4d1d99e6d",
-    "protected-host-audit-writer": "2ef46680dd8e914d78745b18cf6f9579c15c5626fa2e32abae4e46be9e4e7593"
+    "protected-host-audit-writer": "2ef46680dd8e914d78745b18cf6f9579c15c5626fa2e32abae4e46be9e4e7593",
+    "checked-runtime-issuance-ownership": "761f41f9b6479a15a3f4b1b5b323216435d1c2a595a13da201709a92641c01c6"
   },
   "definition_length": {
     "scripts/build_contractor_packet.py::build_packet": 177,
@@ -816,11 +857,11 @@
     "scripts/cwo_core/native_pool.py::NativePoolCoordinator._enter_fault": 154,
     "scripts/cwo_core/native_pool.py::NativePoolCoordinator._invoke_child": 147,
     "scripts/cwo_core/native_pool.py::NativePoolCoordinator._step_once": 173,
+    "scripts/cwo_core/native_pool.py::run_admitted_native_pool": 153,
     "scripts/cwo_core/native_pool_admission.py::_validate_candidate": 150,
     "scripts/cwo_core/native_pool_admission.py::consume_pool_admission": 115,
     "scripts/cwo_core/native_pool_admission.py::reserve_pool_cohort": 194,
     "scripts/cwo_core/native_pool_admission.py::validate_reservation_receipt": 129,
-    "scripts/cwo_core/native_pool_admitted.py::run_admitted_native_pool": 153,
     "scripts/cwo_core/native_pool_config.py::_build_pool_contract": 246,
     "scripts/cwo_core/native_pool_config.py::_pool_policy": 104,
     "scripts/cwo_core/native_pool_config.py::validate_pool_render_request": 219,
@@ -1001,8 +1042,8 @@
     "scripts/cwo_core/native_pool.py::NativePoolCoordinator._try_contain_child_fault::BaseException": 1,
     "scripts/cwo_core/native_pool.py::NativePoolCoordinator.run::BaseException": 3,
     "scripts/cwo_core/native_pool.py::_sanitize_exception_message::BaseException": 1,
+    "scripts/cwo_core/native_pool.py::run_admitted_native_pool::BaseException": 1,
     "scripts/cwo_core/native_pool_admission.py::consume_pool_admission::BaseException": 1,
-    "scripts/cwo_core/native_pool_admitted.py::run_admitted_native_pool::BaseException": 1,
     "scripts/cwo_core/native_pool_qualification_stage.py::PoolQualificationRunLimits._append::BaseException": 2,
     "scripts/cwo_core/native_pool_qualification_stage.py::_ActiveRun._close_for_validation::Exception": 1,
     "scripts/cwo_core/native_pool_qualification_stage.py::_accounted_active_run::BaseException": 1,
@@ -1021,9 +1062,21 @@
     "scripts/cwo_core/outbound_screen.py::ScreeningArgumentParser._stop::BaseException": 1,
     "scripts/cwo_core/outbound_screen.py::ScreeningArgumentParser.error::BaseException": 1,
     "scripts/cwo_core/outbound_screen.py::withheld_diagnostics::BaseException": 2,
+    "scripts/cwo_core/ownership_producer.py::LinuxOwnedChildController._complete::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_LinuxBackend._exit_operation::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_LinuxBackend._finish_operation::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_LinuxBackend._reap::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_LinuxBackend._signal_operation::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_LinuxEngine._commit_birth::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_LinuxEngine._using::BaseException": 1,
     "scripts/cwo_core/ownership_producer.py::_RetainedOwnershipProducer._release::Exception": 1,
     "scripts/cwo_core/ownership_producer.py::_RetainedOwnershipProducer._release_entries::BaseException": 1,
     "scripts/cwo_core/ownership_producer.py::_RetainedOwnershipProducer._using::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_annotate::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_cleanup::BaseException": 1,
+    "scripts/cwo_core/ownership_producer.py::_cleanup::Exception": 1,
+    "scripts/cwo_core/ownership_producer.py::_details::BaseException": 2,
+    "scripts/cwo_core/ownership_producer.py::_note::BaseException": 1,
     "scripts/cwo_core/private_artifact.py::PrivateDirectory.open::BaseException": 1,
     "scripts/cwo_core/private_artifact.py::PrivateDirectory.write::BaseException": 2,
     "scripts/cwo_core/private_artifact.py::_open_directory::BaseException": 1,
@@ -1062,18 +1115,6 @@
     "scripts/guarded_artifact_target.py::GuardedArtifactTarget._guard::BaseException": 2,
     "scripts/guarded_artifact_target.py::GuardedArtifactTarget._remember_failure::BaseException": 1,
     "scripts/guarded_artifact_target.py::GuardedArtifactTarget.publish::BaseException": 2,
-    "scripts/linux_owned_children.py::LinuxOwnedChildController._complete::BaseException": 1,
-    "scripts/linux_owned_children.py::_LinuxBackend._exit_operation::BaseException": 1,
-    "scripts/linux_owned_children.py::_LinuxBackend._finish_operation::BaseException": 1,
-    "scripts/linux_owned_children.py::_LinuxBackend._reap::BaseException": 1,
-    "scripts/linux_owned_children.py::_LinuxBackend._signal_operation::BaseException": 1,
-    "scripts/linux_owned_children.py::_LinuxEngine._commit_birth::BaseException": 1,
-    "scripts/linux_owned_children.py::_LinuxEngine._using::BaseException": 1,
-    "scripts/linux_owned_children.py::_annotate::BaseException": 1,
-    "scripts/linux_owned_children.py::_cleanup::BaseException": 1,
-    "scripts/linux_owned_children.py::_cleanup::Exception": 1,
-    "scripts/linux_owned_children.py::_details::BaseException": 2,
-    "scripts/linux_owned_children.py::_note::BaseException": 1,
     "scripts/local_http_admission.py::_NetworkDeadline.resolve.resolve_only::BaseException": 1,
     "scripts/offline_admitted_n1.py::_ClientClaim.__enter__::BaseException": 1,
     "scripts/offline_admitted_n1.py::_ClientClaim._release::BaseException": 1,
@@ -1202,11 +1243,6 @@
     "scripts/validate_repository.py::validate_closure_pressure_contract::Exception": 3
   },
   "private_imports": {
-    "cwo_core.native_pool_admitted -> cwo_core.native_pool::_build_admitted_pool_coordinator": 1,
-    "cwo_core.native_pool_qualification_stage -> cwo_core.native_pool_deferred_context::_ADMISSION_TOKEN": 1,
-    "cwo_core.native_pool_qualification_stage -> cwo_core.native_pool_deferred_context::_RUNTIME_TOKEN": 1,
-    "linux_owned_children -> cwo_core.ownership_producer::_RetainedOwnershipProducer": 1,
-    "linux_owned_children -> cwo_core.ownership_producer::_issue_cleanup_capability": 1,
     "registered_n1_factory -> cwo_core.supervision.transport.app_server::_PRODUCTION_RPC": 1,
     "registered_n1_factory -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1,
     "registered_pool_qualification -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1,
