@@ -531,6 +531,8 @@ class LocalAdmissionTest(unittest.TestCase):
                     self.observer_control(node_id, mode, after_live=True)
 
     def test_positive_receives_exact_request_options_and_persisted_intent(self):
+        from cwo_core import route_feasibility
+
         events, requests = [], []
         selected = next(node for node in self.plan["nodes"] if node["id"] == "plan")
 
@@ -554,7 +556,7 @@ class LocalAdmissionTest(unittest.TestCase):
             report("EXAMPLE-progress", {"detail": "EXAMPLE effect observed persisted intent."})
             return ledger_api.EffectResult("completed", dict.fromkeys(planner.RESOURCES, 0))
 
-        with patch.object(planner, "prepare", wraps=planner.prepare) as planned:
+        with patch.object(route_feasibility, "prepare", wraps=route_feasibility.prepare) as planned:
             with patch.object(ledger_api, "derived_charge", wraps=ledger_api.derived_charge) as charged:
                 result = adapter.invoke_offline(self.receipt, self.route, "plan",
                                                 ledger=self.store, effect=effect, observer=observer)

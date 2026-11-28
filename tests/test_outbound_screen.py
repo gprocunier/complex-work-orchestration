@@ -713,11 +713,12 @@ class RoundTwoHttpTests(_OutboundHelpers, unittest.TestCase):
         self.assertIn("line and headers", str(raised.exception))
 
     def test_endpoint_query_is_screened(self) -> None:
-        import dispatch_work
+        from cwo_core import local_http_dispatch
 
-        real_endpoint = dispatch_work.endpoint_url
+        real_endpoint = local_http_dispatch.endpoint_url
         opener = self.Opener()
-        with patch.object(dispatch_work, "endpoint_url", side_effect=lambda base, path: real_endpoint(base, path) + "?key=" + self.TOKEN), \
+        with patch.object(local_http_dispatch, "endpoint_url",
+                          side_effect=lambda base, path: real_endpoint(base, path) + "?key=" + self.TOKEN), \
                 self.assertRaises(OutboundRefused):
             self._execute("Documentation review for internal example notes.", opener)
         self.assertEqual(opener.bodies, [])
@@ -2640,7 +2641,7 @@ class Batch4cScreenDispatchGuards(_OutboundHelpers, unittest.TestCase):
 
     def test_F4_M069_malformed_response_never_marks_content_usable(self):
         """Malformed metadata stays unusable before and after final eligibility."""
-        import dispatch_work
+        from cwo_core import local_http_dispatch
         from tests.test_local_dispatch import FakeResponse
 
         states = []
@@ -2659,13 +2660,13 @@ class Batch4cScreenDispatchGuards(_OutboundHelpers, unittest.TestCase):
             def open(self, *args, **kwargs):
                 return Malformed()
 
-        original = dispatch_work.sanitize_local_response_payload
+        original = local_http_dispatch.sanitize_local_response_payload
 
         def observe(*args, **kwargs):
             payload, metadata = original(*args, **kwargs)
             return payload, ObservedMetadata(metadata)
 
-        with patch.object(dispatch_work, "sanitize_local_response_payload", side_effect=observe):
+        with patch.object(local_http_dispatch, "sanitize_local_response_payload", side_effect=observe):
             result = self._execute("Documentation review for internal example notes.", Opener())
         self.assertEqual(result["completion_status"], "malformed-response")
         self.assertIs(result["usable_final_content"], False)
