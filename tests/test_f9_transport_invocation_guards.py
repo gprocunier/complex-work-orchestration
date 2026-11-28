@@ -11,6 +11,7 @@ import urllib.request
 from tests import test_registered_app_server_transport_f2 as transport_fixtures
 from tests import test_local_gate_boundaries as local_fixtures
 from cwo_core import local_invocation as local
+from cwo_core.supervision.transport import app_server
 import registered_app_server_transport as transport
 
 
@@ -62,7 +63,7 @@ class F9TransportInvocationGuards(unittest.TestCase):
                     if close:
                         server._closing = True
                 return SimpleNamespace(start=start)
-            with self.subTest(close=close), patch.object(transport.threading, 'Thread', side_effect=thread):
+            with self.subTest(close=close), patch.object(app_server.threading, 'Thread', side_effect=thread):
                 if close:
                     with self.assertRaisesRegex(transport.AppServerError, 'closed-during-startup'):
                         server._start_readers()

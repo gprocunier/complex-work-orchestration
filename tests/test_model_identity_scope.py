@@ -124,11 +124,13 @@ class LintUnitTests(unittest.TestCase):
     def test_qualification_pin_does_not_exempt_the_same_model_in_another_path(self) -> None:
         register = json.loads((ROOT / "policy" / "model-identity-scope.yaml").read_text(encoding="utf-8"))
         declaration = next(entry for entry in register["source_literals"]
-                           if entry["path"] == "scripts/registered_n1_qualification.py")
+                           if entry["path"] == "scripts/cwo_core/supervision/registered_n1_qualification.py")
         self.assertEqual((declaration["class"], declaration["literal"], declaration["count"]),
                          ("qualification-pin", "gpt-6.2-sol", 1))
         self.register["source_literals"].append(declaration)
-        (self.root / declaration["path"]).write_text('MODEL = "gpt-6.2-sol"\n', encoding="utf-8")
+        declared_source = self.root / declaration["path"]
+        declared_source.parent.mkdir(parents=True)
+        declared_source.write_text('MODEL = "gpt-6.2-sol"\n', encoding="utf-8")
         self.assertEqual(self.errors(), [])
         (self.root / "scripts" / "new_default.py").write_text('MODEL = "gpt-6.2-sol"\n', encoding="utf-8")
         self.assertEqual(self.errors(), ["unclassified model identity 'gpt-6.2-sol' in scripts/new_default.py (1 occurrence)"])
