@@ -926,7 +926,7 @@
 
 "aa":[1,"RegisteredAppServer._initialize_protocol",3112,"qZz-kQat6ltm1IrKQHz2MNqpA32OTKDxIfir6uKQK3w"],
 
-"ab":[51,"ReleaseEffectRoutesTests._expert_pair",1425,"KAUFe54GYlnZ4hdQg7qz0fW-f9ke4a3BNPq5p15q7Z0"],
+"ab":[51,"ReleaseEffectRoutesTests._expert_pair",1428,"KAUFe54GYlnZ4hdQg7qz0fW-f9ke4a3BNPq5p15q7Z0"],
 
 "ac":[54,143,"if path.is_symlink() or not path.is_file() or path.resolve() != path.absolute():"],
 
@@ -934,7 +934,7 @@
 
 "ag":[34,334,"completed = subprocess.run(executable_argv, cwd=cwd, env=environment, input=spec[\"stdin\"], text=True, capture_output=True, timeout=spec[\"timeout_seconds\"], shell=False)"],
 
-"ai":[51,"ReleaseEffectRoutesTests._installer_pair",1350,"PeJB8_Fa5_Pc8qlt_DDPMDjcxgumHkoZgf-D6Wfdrw0"],
+"ai":[51,"ReleaseEffectRoutesTests._installer_pair",1353,"PeJB8_Fa5_Pc8qlt_DDPMDjcxgumHkoZgf-D6Wfdrw0"],
 
 "aj":[37,33,"require_waiver_reason(args, [\"allow_sol_breakfix\"])"],
 
@@ -958,7 +958,7 @@
 
 "ay":[6,"add_dependency",386,"P2WOnLZb2bdeUmx88FOTI2ipqY7MIh41n6q5Rcf_ASo"],
 
-"az":[51,"ReleaseEffectRoutesTests._driver_pair",1378,"8MDTosm5v8OUH1E4Q5P1CvyUguYRCliG5WmN-MFu20c"],
+"az":[51,"ReleaseEffectRoutesTests._driver_pair",1381,"8MDTosm5v8OUH1E4Q5P1CvyUguYRCliG5WmN-MFu20c"],
 
 "b":[97,178,"shutil.rmtree(root.name, dir_fd=parent)"],
 
@@ -1090,7 +1090,7 @@
 
 "cD":[1,"AppServer.notify",1006,"_oWiWS0Mbzonyl3E7jxpKcvk8WuK22OeuJ94pbH2x2k"],
 
-"cE":[51,"ReleaseEffectRoutesTests.test_annotation_version_refuses_before_subprocess_with_positive",1152,"Q_E1Tz34qdQ8fKQZVz8In2a3SAzplskpuOe5dZ90udU"],
+"cE":[51,"ReleaseEffectRoutesTests.test_annotation_version_refuses_before_subprocess_with_positive",1155,"Q_E1Tz34qdQ8fKQZVz8In2a3SAzplskpuOe5dZ90udU"],
 
 "cF":[9,"trusted_git_private",582,"BudjkN9N8hzq3deTDxxyxM1gPa4i_0KbvqBwDxWcf4M"],
 
@@ -1434,7 +1434,7 @@
 
 "fS":[79,14,"if destination.exists() or destination.is_symlink():"],
 
-"fT":[51,"ReleaseEffectRoutesTests.test_example_positive_and_missing_review_refuse_without_effects",118,"3UQUGuVLc_5v0n5eSzBYxJLgcF5MoW3BtGR3XaPPIYo"],
+"fT":[51,"ReleaseEffectRoutesTests.test_example_positive_and_missing_review_refuse_without_effects",121,"3UQUGuVLc_5v0n5eSzBYxJLgcF5MoW3BtGR3XaPPIYo"],
 
 "fU":[59,228,"if not dispatch.QUALIFIED_REVIEW_INVOCATION_AVAILABLE:"],
 
@@ -1942,7 +1942,7 @@
 
 "jg":[61,"WorkflowTests.test_production_refuses_wrong_signed_selection_before_claim",516,"bWd0HRqfHiAjGqL4Rh2OCGCk-stWxvg_fuS3wGkwhOo"],
 
-"jh":[186,"FakeAppServerTransportTests.test_registered_production_rechecks_authority_after_partial_turn_write",899,"kh9lI5ktNgQf1FULZMnWrX3mhyXGNu8MjzcBEw7WHZE"],
+"jh":[186,"FakeAppServerTransportTests.test_registered_production_rechecks_authority_after_partial_turn_write",910,"kh9lI5ktNgQf1FULZMnWrX3mhyXGNu8MjzcBEw7WHZE"],
 
 "ji":[61,"WorkflowTests.test_production_refuses_protected_login_homes_before_claim",440,"by01nAo4Q_Uv1pKcPEMjctqhRskDKDKYY1rFUu_YhNE"],
 
@@ -2710,7 +2710,7 @@
 
 "pz":[0,"_reuse_exec_context",907,"HEaH0hXbj1yAFb06T4LdiTIM5Mdv7x6yZJc-psFEPy8"],
 
-"q":[51,"ReleaseEffectRoutesTests.test_remaining_boundary_pairs_at_actual_effects",1454,"e4IG4_DdEHoNB2vX3_80A-2z9I0FDoVCYpWBRVCIUGE"],
+"q":[51,"ReleaseEffectRoutesTests.test_remaining_boundary_pairs_at_actual_effects",1457,"e4IG4_DdEHoNB2vX3_80A-2z9I0FDoVCYpWBRVCIUGE"],
 
 "q0":[9,"WorktreeCapture._run_bound",2615,"pKOcFA8UqqJUISnZCVIBYd8dlgOc0kfLNeyeVhkoTK4"],
 
@@ -2928,7 +2928,7 @@
 
 "rr":[133,"ConfigureCodexBeadsHooksTests.test_cli_json_reports_unsupported_quiet_without_writing",163,"YImnSMYU6Sd2S4gm2KXrryJUypCuJ0vUJzPrHapRXp8"],
 
-"rs":[51,"ReleaseEffectRoutesTests.test_unrelated_review_test_receipt_and_manual_decisions_refuse",179,"q7tqS_VBm39pB8fmLcnRWfhEO00hzi6VHDKMSKkPs5w"],
+"rs":[51,"ReleaseEffectRoutesTests.test_unrelated_review_test_receipt_and_manual_decisions_refuse",182,"q7tqS_VBm39pB8fmLcnRWfhEO00hzi6VHDKMSKkPs5w"],
 
 "rt":[89,385,"_require(sha256(data).hexdigest() == receipt[\"content_sha256\"], \"ordinary-patch-output-digest-drift\")"],
 
@@ -3092,7 +3092,7 @@
 
 "vP":[9,463,{"$":270}],
 
-"vQ":[51,"ReleaseEffectRoutesTests._dns_pair",1403,"mGCmGmwaUSFToZXzdwDpC6KLMBvih05KEc6mZQYqKEk"],
+"vQ":[51,"ReleaseEffectRoutesTests._dns_pair",1406,"mGCmGmwaUSFToZXzdwDpC6KLMBvih05KEc6mZQYqKEk"],
 
 "vR":[53,41,{"$":32}],
 
@@ -3188,7 +3188,7 @@
 
 "xH":[3,"RegisteredN1Factory._retire_managed_login",1711,"BSr1Rv-gKTTsbIt2LyEC43c3F_Lr10nP5h21aFX0IcQ"],
 
-"xI":[107,"QualifiedToolEvidence._project",184,"R8FoXs-UmY3cvB_ltC1XtYKrWO_YgrgIN6SwYgeC7lk"],
+"xI":[107,"QualifiedToolEvidence._project",185,"R8FoXs-UmY3cvB_ltC1XtYKrWO_YgrgIN6SwYgeC7lk"],
 
 "xJ":[27,"ProviderNamespaceTests.test_appserver_delivers_attachment_over_auth_tls_and_separate_children_cannot",502,"cDmZcPXamrdQWVguZOksJvbYb8i-RFcsZVUiP0f9Njc"],
 
@@ -3380,7 +3380,7 @@
 
 "zB":[5,439,"socket.socket(fileno=descriptor)",9,439,41],
 
-"zC":[107,"QualifiedToolEvidence._wait_terminal_reply",226,"lzxZGOEYrAlsvQAqlphfcRF8rnCO-4ULGfaulpWueo4"],
+"zC":[107,"QualifiedToolEvidence._wait_terminal_reply",227,"lzxZGOEYrAlsvQAqlphfcRF8rnCO-4ULGfaulpWueo4"],
 
 "zE":[24,699,"self._appserver.launch(command, self.home)",23,699,65],
 
@@ -3462,11 +3462,11 @@
 
 "zs":[15,"_campaign_start",619,"v9jnkwPl2nmVU-RlaBUF2dfM3afmeoJzRJjSpsk4Brc"],
 
-"zt":[107,"QualifiedToolEvidence.complete",158,"qietnYS5kAL8ODtp-_1GVZGdW8ZRODg9KEULRat-qas"],
+"zt":[107,"QualifiedToolEvidence.complete",159,"qietnYS5kAL8ODtp-_1GVZGdW8ZRODg9KEULRat-qas"],
 
 "zu":[39,"RegisteredFiniteInput._dispatch_tool_reply",1569,"s0n2fDuNXQllDpytoucVrQxuy3Aaay6-6qdaZEOXvEo"],
 
-"zv":[107,"QualifiedToolEvidence._wait_original_call",210,"WamUfl3W5z51Ipe0azl4MPNwf677FbTglClMsnB0ZGQ"],
+"zv":[107,"QualifiedToolEvidence._wait_original_call",211,"WamUfl3W5z51Ipe0azl4MPNwf677FbTglClMsnB0ZGQ"],
 
 "zw":[3,"RegisteredN1Factory._selected_access_token",1687,"y-ubfOinocuB-QU8UC4Q4EE7BojqmKlpF2nOpkGV6Co"],
 
@@ -6812,7 +6812,7 @@
 
 "@106":["JzpufLRmCElTcqYWMrS76Tgeb0_ffYWhaEwzcMsQ5g0",420,10084],
 
-"@107":["96yzF_FzXzHPqgwHgAjRPO2fVTnrpGgdqS3pGTPq3rU",420,16653],
+"@107":["yWsrb7vIaWCZE8DVKL7MnT2swuDJJtFYJN2oVsyd15Q",420,16701],
 
 "@108":["d8IWbjprDlDzTYozhCHwZBeBcMxq6hTBCfNL51SzjSw",420,22310],
 
@@ -6986,7 +6986,7 @@
 
 "@185":["YVJlZDzHXLmLlVgqu7V1KmQUQC3I2g4P3qHak4adcUw",420,93275],
 
-"@186":["t3do_gpIwsA_qhsxAqkp-PUO8B8nmluRvMat0ZN4vpI",420,52798],
+"@186":["Hdtkur31p5gL8aFOXlxH-qMJdh-XlWiwqYMCieb5TME",420,53649],
 
 "@187":["0jZv8rik9JcEIEVd6W1hO9JZHKzBuOSLjjQZ9qe7CRI",420,1267],
 
@@ -7146,7 +7146,7 @@
 
 "@50":["i7jbHyHf_LqcLnPfL6grqFFQPDnUTiT5vA8e5B1ZKcE",420,6276],
 
-"@51":["bB1R1HKlALf3R4vriSHmlA9wAzl-PnUNllbmyNuYVAk",420,107608],
+"@51":["0_fGkdPj8OzoVVY2CYVVsNk_FftVNtVFOa195jJIcuk",420,107684],
 
 "@52":["SkXrbFnEs561Khtp15TwhEoqJhJWfeuorMGnIE4_biM",493,17681],
 
@@ -7276,7 +7276,7 @@
 
 "scripts/comparative_evaluation.py":["BvLNyTirvieN46vVUMLLTZHoEvtyjqkxifJytJnUdKU",420,3825],
 
-"scripts/cwo_core/__init__.py":["Es6lIAaEvY0_A4FCgxFdrgs0A229CgraClFbsE7YGwI",420,4206],
+"scripts/cwo_core/__init__.py":["LJ3EQFp5MqGLHC1GXW02Z1v2GmvPz2-HuvF1JqICDsk",420,4202],
 
 "scripts/cwo_core/access_profiles.py":["H-MRK1xji2UeoSMN0ZmfQIeHGP8MSCgVhtfslygVD9U",420,12167],
 
@@ -7658,7 +7658,7 @@
 
 "scripts/workspace_mutation_guard.py":["JP4HVc4FaiQ01dyvaCPPpK59WqIH6CL1BkibvKcnT8Q",493,3115],
 
-"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["_jw7vIiPyLnpqT_kZhMqciiFxpm-BeM8QTJ32ygfoa0",420,156066],
+"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["Drohmiu_evpmNoukfWy_d6GZYSmWII_nUHZvkUFgjUU",420,156293],
 
 "tests/fixtures/browser-capture-v5/host/audit.jsonl":["_gqR3Q40vhVYoV4og0-Nm0Rm7UQ1kOBh4fuT3wia1CU",420,3656],
 
@@ -7694,7 +7694,7 @@
 
 "tests/test_validate_repository.py":["9lZQCi7YnMLnR94OMIjEVTFOMP5xKz6tuQYET_zXLTM",420,50669],
 
-"tests/test_w20_affected_contract_w13.py":["fJBeaQFAUzKnohrL5j1sH5o8a3319nTMEHYdSFflmHc",420,68423]
+"tests/test_w20_affected_contract_w13.py":["PYhMZnk-9zxpkGN1nZ8TS-qq_H9WYgIJnLhwrQp0pxM",420,68960]
 },
 
 "witness_columns":[

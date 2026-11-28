@@ -67,7 +67,7 @@ def tearDownModule() -> None:
 LEGACY_TRANSPORT_SOURCE = ROOT / "tests/fixtures/affected_contract_compatibility/legacy-transport-before-bounds.txt"
 LEGACY_TRANSPORT_MODULE_SHA256 = "264522cef555c0682227edf927ec1ab57dbee8776d8e360722c3d2e8fd874566"
 LEGACY_TRANSPORT_CLASS_SHA256 = "543715d9bee197b8674ea832c9f2b38bd74b19a6b07b7eafdaa453bf195f1591"
-CURRENT_RELOCATION_BINDINGS = CONTRACT_GOLDEN.with_name("s144-current-source-bindings.json")
+CURRENT_RELOCATION_BINDINGS = CONTRACT_GOLDEN.with_name("current-source-bindings.json")
 MODEL = "gpt-5.3-codex-spark"
 HISTORICAL_MODEL = "gpt-5.2-codex"
 OPERATIVE_TOOLS = sorted(SURFACE.EXACT_OPERATIVE_TOOLS)

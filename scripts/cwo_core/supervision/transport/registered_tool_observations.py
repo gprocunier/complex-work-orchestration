@@ -20,6 +20,7 @@ _HISTORY_ITEM_FIELDS = {'id', 'id_allocation', _HISTORY_PASSTHROUGH}
 
 class FiniteToolError(ValueError):
     """A finite tool request was refused before any process input."""
+    __module__ = 'registered_finite_tool_calls'
 
 
 def finite_tool_json_bytes(value: object) -> bytes:
