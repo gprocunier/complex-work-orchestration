@@ -38,10 +38,11 @@ class Canvas:
 
 
 def draw(narrow, height, nodes, positions, routes, *, decisions=()):
+    """Draw edges with one endpoint pair and a path for each layout."""
     c = Canvas(narrow, height)
     # Edges first: labels/cards never disappear beneath a connector.
-    for args in routes:
-        c.edge(*args)
+    for source, target, narrow_path, wide_path in routes:
+        c.edge(source, target, narrow_path if narrow else wide_path)
     for key, (title, details) in nodes.items():
         c.node(key, title, details, *positions[key], decision=key in decisions)
     return c.result()
@@ -55,18 +56,15 @@ def sharing(narrow):
         'outside': ('Additional reviewer', ('Extra opt-in required', 'Only approved material')),
         'local': ('Local/private endpoint', ('Separate opt-in + checks', 'Not an offline guarantee')),
     }
-    if narrow:
-        pos = dict(zip(nodes, [(180,100),(180,340),(180,600),(180,860),(180,1120)]))
-        routes = [('records','client','M 180,180 V 254'),
-                  ('client','provider','M 180,420 V 514'),
-                  ('client','outside','M 320,340 H 344 V 860 H 326'),
-                  ('client','local','M 40,340 H 16 V 1120 H 34')]
-    else:
-        pos = dict(zip(nodes, [(510,100),(510,340),(170,650),(510,650),(850,650)]))
-        routes = [('records','client','M 510,180 V 254'),
-                  ('client','provider','M 510,420 V 475 H 170 V 564'),
-                  ('client','outside','M 510,420 V 564'),
-                  ('client','local','M 510,420 V 475 H 850 V 564')]
+    narrow_positions = [(180, 100), (180, 340), (180, 600), (180, 860), (180, 1120)]
+    wide_positions = [(510, 100), (510, 340), (170, 650), (510, 650), (850, 650)]
+    pos = dict(zip(nodes, narrow_positions if narrow else wide_positions))
+    routes = (
+        ('records', 'client', 'M 180,180 V 254', 'M 510,180 V 254'),
+        ('client', 'provider', 'M 180,420 V 514', 'M 510,420 V 475 H 170 V 564'),
+        ('client', 'outside', 'M 320,340 H 344 V 860 H 326', 'M 510,420 V 564'),
+        ('client', 'local', 'M 40,340 H 16 V 1120 H 34', 'M 510,420 V 475 H 850 V 564'),
+    )
     return draw(narrow, 1220 if narrow else 750, nodes, pos, routes)
 
 
@@ -82,28 +80,21 @@ def scoped(narrow):
         'checks': ('Check C’s own limits', ('Permission + prerequisites', 'Safety + shared capacity')),
         'continue': ('Task C · may proceed', ('Only if its checks pass', 'No automatic parent stop')),
     }
-    if narrow:
-        pos = dict(zip(nodes, [(180,100),(180,320),(180,540),(180,760),
-            (180,1020),(180,1240),(180,1540),(180,1760),(180,1980)]))
-        routes = [('ended','inspect','M 180,180 V 234'),
-                  ('inspect','replacement','M 180,400 V 454'),
-                  ('replacement','accepted','M 180,620 V 674'),
-                  ('ended','waiting','M 320,100 H 344 V 1020 H 326'),
-                  ('accepted','dependent','M 40,760 H 16 V 1240 H 34'),
-                  ('waiting','dependent','M 180,1100 V 1154'),
-                  ('independent','checks','M 180,1620 V 1674'),
-                  ('checks','continue','M 180,1840 V 1894')]
-    else:
-        pos = dict(zip(nodes, [(170,100),(170,340),(170,580),(170,820),
-            (510,340),(510,820),(850,100),(850,340),(850,580)]))
-        routes = [('ended','inspect','M 170,180 V 254'),
-                  ('inspect','replacement','M 170,420 V 494'),
-                  ('replacement','accepted','M 170,660 V 734'),
-                  ('ended','waiting','M 310,100 H 510 V 254'),
-                  ('accepted','dependent','M 310,820 H 364'),
-                  ('waiting','dependent','M 510,420 V 734'),
-                  ('independent','checks','M 850,180 V 254'),
-                  ('checks','continue','M 850,420 V 494')]
+    narrow_positions = [(180, 100), (180, 320), (180, 540), (180, 760), (180, 1020),
+                        (180, 1240), (180, 1540), (180, 1760), (180, 1980)]
+    wide_positions = [(170, 100), (170, 340), (170, 580), (170, 820), (510, 340),
+                      (510, 820), (850, 100), (850, 340), (850, 580)]
+    pos = dict(zip(nodes, narrow_positions if narrow else wide_positions))
+    routes = (
+        ('ended', 'inspect', 'M 180,180 V 234', 'M 170,180 V 254'),
+        ('inspect', 'replacement', 'M 180,400 V 454', 'M 170,420 V 494'),
+        ('replacement', 'accepted', 'M 180,620 V 674', 'M 170,660 V 734'),
+        ('ended', 'waiting', 'M 320,100 H 344 V 1020 H 326', 'M 310,100 H 510 V 254'),
+        ('accepted', 'dependent', 'M 40,760 H 16 V 1240 H 34', 'M 310,820 H 364'),
+        ('waiting', 'dependent', 'M 180,1100 V 1154', 'M 510,420 V 734'),
+        ('independent', 'checks', 'M 180,1620 V 1674', 'M 850,180 V 254'),
+        ('checks', 'continue', 'M 180,1840 V 1894', 'M 850,420 V 494'),
+    )
     return draw(narrow, 2080 if narrow else 920, nodes, pos, routes)
 
 
@@ -116,22 +107,17 @@ def groups(narrow):
         'compare': ('Invoke claim comparison', ('Only with required inputs', 'Agreement is not truth')),
         'excluded': ('Do not count these', ('Unknown / conflicting data', 'Unbound, held, non-primary')),
     }
-    if narrow:
-        pos = dict(zip(nodes, [(180,100),(180,340),(180,580),(180,820),(180,1060),(180,1300)]))
-        routes = [('input','cloud','M 180,180 V 254'),
-                  ('input','local','M 40,100 H 16 V 580 H 34'),
-                  ('input','excluded','M 320,100 H 344 V 1300 H 326'),
-                  ('cloud','count','M 320,340 H 332 V 700 H 220 V 734'),
-                  ('local','count','M 180,660 V 734'),
-                  ('count','compare','M 180,900 V 974')]
-    else:
-        pos = dict(zip(nodes, [(510,100),(170,340),(850,340),(510,590),(510,830),(170,830)]))
-        routes = [('input','cloud','M 510,180 V 220 H 170 V 254'),
-                  ('input','local','M 510,180 V 220 H 850 V 254'),
-                  ('input','excluded','M 370,100 H 14 V 700 H 170 V 744'),
-                  ('cloud','count','M 170,420 V 470 H 470 V 504'),
-                  ('local','count','M 850,420 V 470 H 550 V 504'),
-                  ('count','compare','M 510,670 V 744')]
+    narrow_positions = [(180, 100), (180, 340), (180, 580), (180, 820), (180, 1060), (180, 1300)]
+    wide_positions = [(510, 100), (170, 340), (850, 340), (510, 590), (510, 830), (170, 830)]
+    pos = dict(zip(nodes, narrow_positions if narrow else wide_positions))
+    routes = (
+        ('input', 'cloud', 'M 180,180 V 254', 'M 510,180 V 220 H 170 V 254'),
+        ('input', 'local', 'M 40,100 H 16 V 580 H 34', 'M 510,180 V 220 H 850 V 254'),
+        ('input', 'excluded', 'M 320,100 H 344 V 1300 H 326', 'M 370,100 H 14 V 700 H 170 V 744'),
+        ('cloud', 'count', 'M 320,340 H 332 V 700 H 220 V 734', 'M 170,420 V 470 H 470 V 504'),
+        ('local', 'count', 'M 180,660 V 734', 'M 850,420 V 470 H 550 V 504'),
+        ('count', 'compare', 'M 180,900 V 974', 'M 510,670 V 744'),
+    )
     return draw(narrow, 1400 if narrow else 930, nodes, pos, routes)
 
 
@@ -150,25 +136,22 @@ def local_review(narrow):
     }
     if narrow:
         pos = {key:(180,100+i*240) for i,key in enumerate(nodes)}
-        routes = [(a,b,f'M 180,{180+i*240} V {254+i*240}')
-                  for i,(a,b) in enumerate(zip(list(nodes)[:8],list(nodes)[1:9]))]
-        routes += [('checks','stop','M 320,580 H 344 V 2260 H 326'),
-                   ('answer','stop','M 40,1060 H 16 V 2260 H 34'),
-                   ('mutation','stop','M 320,1300 H 332 V 2160 H 220 V 2174')]
     else:
         pos = dict(zip(nodes, [(170,100),(510,100),(850,100),(850,350),(510,350),
             (170,350),(170,600),(510,600),(850,600),(510,860)]))
-        routes = [('question','prepare','M 310,100 H 364'),
-                  ('prepare','checks','M 650,100 H 704'),
-                  ('checks','call','M 850,180 V 264'),
-                  ('call','answer','M 710,350 H 656'),
-                  ('answer','mutation','M 370,350 H 316'),
-                  ('mutation','normalize','M 170,430 V 514'),
-                  ('normalize','evaluate','M 310,600 H 364'),
-                  ('evaluate','lead','M 650,600 H 704'),
-                  ('checks','stop','M 990,100 H 1008 V 860 H 656'),
-                  ('answer','stop','M 510,430 V 475 H 1008 V 860 H 656'),
-                  ('mutation','stop','M 30,350 H 14 V 860 H 364')]
+    routes = (
+        ('question', 'prepare', 'M 180,180 V 254', 'M 310,100 H 364'),
+        ('prepare', 'checks', 'M 180,420 V 494', 'M 650,100 H 704'),
+        ('checks', 'call', 'M 180,660 V 734', 'M 850,180 V 264'),
+        ('call', 'answer', 'M 180,900 V 974', 'M 710,350 H 656'),
+        ('answer', 'mutation', 'M 180,1140 V 1214', 'M 370,350 H 316'),
+        ('mutation', 'normalize', 'M 180,1380 V 1454', 'M 170,430 V 514'),
+        ('normalize', 'evaluate', 'M 180,1620 V 1694', 'M 310,600 H 364'),
+        ('evaluate', 'lead', 'M 180,1860 V 1934', 'M 650,600 H 704'),
+        ('checks', 'stop', 'M 320,580 H 344 V 2260 H 326', 'M 990,100 H 1008 V 860 H 656'),
+        ('answer', 'stop', 'M 40,1060 H 16 V 2260 H 34', 'M 510,430 V 475 H 1008 V 860 H 656'),
+        ('mutation', 'stop', 'M 320,1300 H 332 V 2160 H 220 V 2174', 'M 30,350 H 14 V 860 H 364'),
+    )
     return draw(narrow, 2360 if narrow else 960, nodes, pos, routes)
 
 
@@ -181,22 +164,17 @@ def holds(narrow):
         'isolated': ('Keep unsafe evidence apart', ('Resolve boundaries first', 'Broader reuse is restricted')),
         'decision': ('Record permitted changes', ('Check evidence + authority', 'Do not implement held advice')),
     }
-    if narrow:
-        pos = dict(zip(nodes, [(180,100),(180,340),(180,860),(180,1120),(180,600),(180,1380)]))
-        routes = [('return','evidence','M 180,180 V 254'),
-                  ('return','review','M 320,100 H 344 V 860 H 326'),
-                  ('evidence','both','M 40,340 H 16 V 1120 H 34'),
-                  ('review','both','M 180,940 V 1034'),
-                  ('evidence','isolated','M 180,420 V 514'),
-                  ('both','decision','M 180,1200 V 1294')]
-    else:
-        pos = dict(zip(nodes, [(510,100),(170,350),(850,350),(510,610),(170,870),(510,870)]))
-        routes = [('return','evidence','M 510,180 V 225 H 170 V 264'),
-                  ('return','review','M 510,180 V 225 H 850 V 264'),
-                  ('evidence','both','M 170,430 V 485 H 470 V 524'),
-                  ('review','both','M 850,430 V 485 H 550 V 524'),
-                  ('evidence','isolated','M 30,350 H 14 V 740 H 170 V 784'),
-                  ('both','decision','M 510,690 V 784')]
+    narrow_positions = [(180, 100), (180, 340), (180, 860), (180, 1120), (180, 600), (180, 1380)]
+    wide_positions = [(510, 100), (170, 350), (850, 350), (510, 610), (170, 870), (510, 870)]
+    pos = dict(zip(nodes, narrow_positions if narrow else wide_positions))
+    routes = (
+        ('return', 'evidence', 'M 180,180 V 254', 'M 510,180 V 225 H 170 V 264'),
+        ('return', 'review', 'M 320,100 H 344 V 860 H 326', 'M 510,180 V 225 H 850 V 264'),
+        ('evidence', 'both', 'M 40,340 H 16 V 1120 H 34', 'M 170,430 V 485 H 470 V 524'),
+        ('review', 'both', 'M 180,940 V 1034', 'M 850,430 V 485 H 550 V 524'),
+        ('evidence', 'isolated', 'M 180,420 V 514', 'M 30,350 H 14 V 740 H 170 V 784'),
+        ('both', 'decision', 'M 180,1200 V 1294', 'M 510,690 V 784'),
+    )
     return draw(narrow, 1480 if narrow else 970, nodes, pos, routes)
 
 
@@ -212,22 +190,17 @@ def separate_reviews(narrow):
     }
     if narrow:
         pos = {key:(180,100+i*240) for i,key in enumerate(nodes)}
-        routes = [('plan','review-a','M 180,180 V 254'),
-                  ('plan','review-b','M 320,100 H 344 V 820 H 326'),
-                  ('review-a','evaluated-a','M 180,420 V 494'),
-                  ('review-b','evaluated-b','M 180,900 V 974'),
-                  ('evaluated-a','compare','M 40,580 H 16 V 1300 H 34'),
-                  ('evaluated-b','compare','M 180,1140 V 1214'),
-                  ('compare','decision','M 180,1380 V 1454')]
     else:
         pos = dict(zip(nodes, [(510,100),(170,340),(170,580),(850,340),(850,580),(510,820),(510,1060)]))
-        routes = [('plan','review-a','M 510,180 V 220 H 170 V 254'),
-                  ('plan','review-b','M 510,180 V 220 H 850 V 254'),
-                  ('review-a','evaluated-a','M 170,420 V 494'),
-                  ('review-b','evaluated-b','M 850,420 V 494'),
-                  ('evaluated-a','compare','M 170,660 V 700 H 470 V 734'),
-                  ('evaluated-b','compare','M 850,660 V 700 H 550 V 734'),
-                  ('compare','decision','M 510,900 V 974')]
+    routes = (
+        ('plan', 'review-a', 'M 180,180 V 254', 'M 510,180 V 220 H 170 V 254'),
+        ('plan', 'review-b', 'M 320,100 H 344 V 820 H 326', 'M 510,180 V 220 H 850 V 254'),
+        ('review-a', 'evaluated-a', 'M 180,420 V 494', 'M 170,420 V 494'),
+        ('review-b', 'evaluated-b', 'M 180,900 V 974', 'M 850,420 V 494'),
+        ('evaluated-a', 'compare', 'M 40,580 H 16 V 1300 H 34', 'M 170,660 V 700 H 470 V 734'),
+        ('evaluated-b', 'compare', 'M 180,1140 V 1214', 'M 850,660 V 700 H 550 V 734'),
+        ('compare', 'decision', 'M 180,1380 V 1454', 'M 510,900 V 974'),
+    )
     return draw(narrow, 1640 if narrow else 1160, nodes, pos, routes)
 
 
@@ -241,22 +214,19 @@ def hooks(narrow):
         'adopt': ('Adopt only after proof', ('Full context still delivered', 'Check relevant lifecycle')),
         'fallback': ('If proof is missing or fails', ('Keep full-context display', 'Investigate before adoption')),
     }
-    if narrow:
-        pos = dict(zip(nodes, [(180,100),(180,360),(180,620),(180,860),(180,1120),(180,1380),(180,1640)]))
-        routes = [('inspect','support','M 180,180 V 264'),
-                  ('support','quiet','M 180,450 V 534'),
-                  ('support','full','M 320,360 H 344 V 860 H 326'),
-                  ('quiet','delivery','M 40,620 H 16 V 1120 H 34'),
-                  ('delivery','adopt','M 180,1200 V 1294'),
-                  ('delivery','fallback','M 320,1120 H 344 V 1640 H 326')]
-    else:
-        pos = dict(zip(nodes, [(510,100),(510,350),(170,610),(850,610),(170,870),(170,1130),(850,1130)]))
-        routes = [('inspect','support','M 510,180 V 254'),
-                  ('support','quiet','M 370,350 H 170 V 524'),
-                  ('support','full','M 650,350 H 850 V 524'),
-                  ('quiet','delivery','M 170,690 V 784'),
-                  ('delivery','adopt','M 170,950 V 1044'),
-                  ('delivery','fallback','M 310,870 H 850 V 1044')]
+    narrow_positions = [(180, 100), (180, 360), (180, 620), (180, 860),
+                        (180, 1120), (180, 1380), (180, 1640)]
+    wide_positions = [(510, 100), (510, 350), (170, 610), (850, 610),
+                      (170, 870), (170, 1130), (850, 1130)]
+    pos = dict(zip(nodes, narrow_positions if narrow else wide_positions))
+    routes = (
+        ('inspect', 'support', 'M 180,180 V 264', 'M 510,180 V 254'),
+        ('support', 'quiet', 'M 180,450 V 534', 'M 370,350 H 170 V 524'),
+        ('support', 'full', 'M 320,360 H 344 V 860 H 326', 'M 650,350 H 850 V 524'),
+        ('quiet', 'delivery', 'M 40,620 H 16 V 1120 H 34', 'M 170,690 V 784'),
+        ('delivery', 'adopt', 'M 180,1200 V 1294', 'M 170,950 V 1044'),
+        ('delivery', 'fallback', 'M 320,1120 H 344 V 1640 H 326', 'M 310,870 H 850 V 1044'),
+    )
     return draw(narrow, 1740 if narrow else 1230, nodes, pos, routes, decisions=('support',))
 
 
@@ -272,22 +242,17 @@ def contractors(narrow):
     }
     if narrow:
         pos = {key:(180,100+i*240) for i,key in enumerate(nodes)}
-        routes = [('lead','prepare','M 180,180 V 254'),
-                  ('prepare','antigravity','M 180,420 V 494'),
-                  ('prepare','claude','M 320,340 H 344 V 820 H 326'),
-                  ('antigravity','integrate','M 40,580 H 16 V 1060 H 34'),
-                  ('claude','integrate','M 180,900 V 974'),
-                  ('integrate','validate','M 180,1140 V 1214'),
-                  ('validate','publication','M 180,1380 V 1454')]
     else:
         pos = dict(zip(nodes, [(510,100),(510,340),(170,580),(850,580),(510,820),(510,1060),(510,1300)]))
-        routes = [('lead','prepare','M 510,180 V 254'),
-                  ('prepare','antigravity','M 510,420 V 460 H 170 V 494'),
-                  ('prepare','claude','M 510,420 V 460 H 850 V 494'),
-                  ('antigravity','integrate','M 170,660 V 700 H 470 V 734'),
-                  ('claude','integrate','M 850,660 V 700 H 550 V 734'),
-                  ('integrate','validate','M 510,900 V 974'),
-                  ('validate','publication','M 510,1140 V 1214')]
+    routes = (
+        ('lead', 'prepare', 'M 180,180 V 254', 'M 510,180 V 254'),
+        ('prepare', 'antigravity', 'M 180,420 V 494', 'M 510,420 V 460 H 170 V 494'),
+        ('prepare', 'claude', 'M 320,340 H 344 V 820 H 326', 'M 510,420 V 460 H 850 V 494'),
+        ('antigravity', 'integrate', 'M 40,580 H 16 V 1060 H 34', 'M 170,660 V 700 H 470 V 734'),
+        ('claude', 'integrate', 'M 180,900 V 974', 'M 850,660 V 700 H 550 V 734'),
+        ('integrate', 'validate', 'M 180,1140 V 1214', 'M 510,900 V 974'),
+        ('validate', 'publication', 'M 180,1380 V 1454', 'M 510,1140 V 1214'),
+    )
     return draw(narrow, 1640 if narrow else 1400, nodes, pos, routes)
 
 
