@@ -8,7 +8,7 @@ worker, renders a pool, or grants dispatch authority.
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, fields as dataclass_fields
 import hashlib
 import json
 from threading import Lock
@@ -51,63 +51,57 @@ READY_SET_AUTHORITY = "candidate-evidence-only"
 OVERRIDE_ACTION_TYPE = "cwo-native-pool-proportionality-override"
 OVERRIDE_ACTION_VERSION = 1
 
+_POLICY_INTEGER_MINIMUMS = {
+    "minimum_child_runtime_p90_ms": 1,
+    "minimum_gross_savings_overhead_multiple_milli": 1,
+    "per_worker_admission_overhead_ms": 1,
+    "per_worker_evidence_overhead_ms": 1,
+    "conservative_fixed_overhead_ms": 0,
+    "read_only_worker_topology_overhead_ms": 0,
+    "mutable_worker_topology_overhead_ms": 0,
+    "per_mutable_worker_mutation_overhead_ms": 0,
+    "per_mutable_worker_integration_overhead_ms": 0,
+}
 POLICY_FIELDS = frozenset(
     {
-        "version",
-        "status",
-        "minimum_child_runtime_p90_ms",
-        "minimum_gross_savings_overhead_multiple_milli",
-        "conservative_fixed_overhead_ms",
-        "per_worker_admission_overhead_ms",
-        "per_worker_evidence_overhead_ms",
-        "read_only_worker_topology_overhead_ms",
-        "mutable_worker_topology_overhead_ms",
-        "per_mutable_worker_mutation_overhead_ms",
-        "per_mutable_worker_integration_overhead_ms",
-        "forbidden_task_classes",
-        "override_change_type",
-        "override_required_scope",
+        "version", "status", "forbidden_task_classes", "override_change_type",
+        "override_required_scope", *_POLICY_INTEGER_MINIMUMS,
     }
 )
+_COHORT_COMMITMENT_PROJECTION = (
+    "issue_ids", "candidate_sha256s", "worker_count", "within_released_capacity",
+)
+COHORT_COMMITMENT_FIELDS = frozenset(_COHORT_COMMITMENT_PROJECTION)
 COHORT_FIELDS = frozenset(
     {
+        *COHORT_COMMITMENT_FIELDS,
         "cohort_type",
         "version",
         "snapshot_sha256",
-        "issue_ids",
-        "candidate_sha256s",
-        "worker_count",
-        "within_released_capacity",
         "authority",
         "dispatch_authorized",
         "cohort_sha256",
     }
 )
-COHORT_COMMITMENT_FIELDS = frozenset(
-    {
-        "issue_ids",
-        "candidate_sha256s",
-        "worker_count",
-        "within_released_capacity",
-    }
+_ASSESSMENT_DIGEST_FIELDS = (
+    "readiness_snapshot_sha256", "readiness_evidence_sha256",
+    "work_estimate_set_sha256", "native_worker_policy_sha256",
+    "proportionality_policy_sha256", "assessment_sha256",
+)
+_ASSESSMENT_POSITIVE_FIELDS = (
+    "requested_workers", "candidate_capacity_ceiling", "released_capacity",
+    "effective_fixed_overhead_ms",
 )
 ASSESSMENT_FIELDS = frozenset(
     {
+        *_ASSESSMENT_DIGEST_FIELDS,
+        *_ASSESSMENT_POSITIVE_FIELDS,
         "assessment_type",
         "version",
         "schema",
         "authority",
         "dispatch_authorized",
-        "readiness_snapshot_sha256",
-        "readiness_evidence_sha256",
-        "work_estimate_set_sha256",
-        "native_worker_policy_sha256",
-        "proportionality_policy_sha256",
-        "requested_workers",
-        "candidate_capacity_ceiling",
-        "released_capacity",
         "measured_fixed_overhead_ms",
-        "effective_fixed_overhead_ms",
         "fixed_overhead_source",
         "cohort_evaluations",
         "decision",
@@ -116,7 +110,6 @@ ASSESSMENT_FIELDS = frozenset(
         "fallback_issue_id",
         "candidate_mode",
         "override_authorization",
-        "assessment_sha256",
     }
 )
 COHORT_EVALUATION_FIELDS = frozenset(
@@ -134,16 +127,6 @@ COHORT_EVALUATION_FIELDS = frozenset(
         "overridden_rule_ids",
         "accepted",
         "evaluation_sha256",
-    }
-)
-CHILD_ECONOMICS_FIELDS = frozenset(
-    {
-        "id",
-        "rank",
-        "task_class",
-        "work_estimate_sha256",
-        "runtime_p90_ms",
-        "mutable",
     }
 )
 ECONOMICS_FIELDS = frozenset(
@@ -170,17 +153,10 @@ OVERHEAD_FIELDS = frozenset(
         "schedulability_ms",
     }
 )
-REASON_FIELDS = frozenset({"code", "detail", "waivable"})
-OVERRIDE_RECORD_FIELDS = frozenset(
-    {
-        "action_sha256",
-        "baseline_assessment_sha256",
-        "cohort_sha256",
-        "reason",
-        "reason_sha256",
-        "operator_approval_audit",
-    }
+_OVERRIDE_DIGEST_FIELDS = (
+    "action_sha256", "baseline_assessment_sha256", "cohort_sha256", "reason_sha256",
 )
+OVERRIDE_RECORD_FIELDS = frozenset({*_OVERRIDE_DIGEST_FIELDS, "reason", "operator_approval_audit"})
 
 _OVERRIDE_TOKEN = object()
 
@@ -257,6 +233,18 @@ def _sequence(value: Any, *, label: str) -> Sequence[Any]:
     return value
 
 
+def _distinct_text_ids(items: Sequence[Any]) -> bool:
+    return all(map(_is_nonempty_text, items)) and len(items) == len(set(items))
+
+
+def _indexed_records(
+    record: Mapping[str, Any], field: str, item_label: str,
+) -> Iterator[tuple[int, Mapping[str, Any]]]:
+    rows = _sequence(record.get(field), label=field.replace("_", "-"))
+    for index, row in enumerate(rows):
+        yield index, _mapping(row, label=f"{item_label}[{index}]")
+
+
 @dataclass(frozen=True, slots=True)
 class PoolProportionalityPolicy:
     """Validated provisional economic policy for pool candidate selection."""
@@ -310,24 +298,11 @@ def load_pool_proportionality_policy(
         or raw.get("status") != "provisional"
     ):
         raise PoolProportionalityError("proportionality-policy-header-invalid")
-    positive_fields = (
-        "minimum_child_runtime_p90_ms",
-        "minimum_gross_savings_overhead_multiple_milli",
-        "per_worker_admission_overhead_ms",
-        "per_worker_evidence_overhead_ms",
-    )
-    nonnegative_fields = (
-        "conservative_fixed_overhead_ms",
-        "read_only_worker_topology_overhead_ms",
-        "mutable_worker_topology_overhead_ms",
-        "per_mutable_worker_mutation_overhead_ms",
-        "per_mutable_worker_integration_overhead_ms",
-    )
-    rules = ((_is_positive_int, positive_fields), (_is_int, nonnegative_fields))
-    for field in _invalid_fields(raw, rules):
-        raise PoolProportionalityError(
-            f"proportionality-policy-{field.replace('_', '-')}-invalid"
-        )
+    for field, minimum in _POLICY_INTEGER_MINIMUMS.items():
+        if not _is_int(raw.get(field), minimum=minimum):
+            raise PoolProportionalityError(
+                f"proportionality-policy-{field.replace('_', '-')}-invalid"
+            )
     if raw["minimum_gross_savings_overhead_multiple_milli"] < 1000:
         raise PoolProportionalityError(
             "proportionality-policy-savings-multiple-must-be-at-least-one"
@@ -350,26 +325,13 @@ def load_pool_proportionality_policy(
     required_scope = raw.get("override_required_scope")
     if not _override_scope_valid(required_scope):
         raise PoolProportionalityError("proportionality-policy-override-scope-invalid")
+    integer_values = {
+        field.name: int(raw[field.name])
+        for field in dataclass_fields(PoolProportionalityPolicy)
+        if field.name in _POLICY_INTEGER_MINIMUMS
+    }
     return PoolProportionalityPolicy(
-        minimum_child_runtime_p90_ms=int(raw["minimum_child_runtime_p90_ms"]),
-        minimum_gross_savings_overhead_multiple_milli=int(
-            raw["minimum_gross_savings_overhead_multiple_milli"]
-        ),
-        conservative_fixed_overhead_ms=int(raw["conservative_fixed_overhead_ms"]),
-        per_worker_admission_overhead_ms=int(raw["per_worker_admission_overhead_ms"]),
-        per_worker_evidence_overhead_ms=int(raw["per_worker_evidence_overhead_ms"]),
-        read_only_worker_topology_overhead_ms=int(
-            raw["read_only_worker_topology_overhead_ms"]
-        ),
-        mutable_worker_topology_overhead_ms=int(
-            raw["mutable_worker_topology_overhead_ms"]
-        ),
-        per_mutable_worker_mutation_overhead_ms=int(
-            raw["per_mutable_worker_mutation_overhead_ms"]
-        ),
-        per_mutable_worker_integration_overhead_ms=int(
-            raw["per_mutable_worker_integration_overhead_ms"]
-        ),
+        **integer_values,
         forbidden_task_classes=tuple(forbidden),
         override_change_type=str(raw["override_change_type"]),
         override_required_scope=str(raw["override_required_scope"]),
@@ -409,10 +371,7 @@ def _snapshot_and_projections(
         raise PoolProportionalityError("readiness-native-worker-policy-drift")
 
     projections: dict[str, Mapping[str, Any]] = {}
-    for index, raw in enumerate(
-        _sequence(snapshot.get("issue_projections"), label="issue-projections")
-    ):
-        projection = _mapping(raw, label=f"issue-projection[{index}]")
+    for _, projection in _indexed_records(snapshot, "issue_projections", "issue-projection"):
         issue_id = projection.get("id")
         if not isinstance(issue_id, str) or not issue_id or issue_id in projections:
             raise PoolProportionalityError("issue-projection-id-invalid")
@@ -430,9 +389,7 @@ def _snapshot_and_projections(
     ranked_ids = _sequence(
         snapshot.get("ranked_ready_issue_ids"), label="ranked-ready-issue-ids"
     )
-    if any(not isinstance(item, str) or not item for item in ranked_ids) or len(
-        ranked_ids
-    ) != len(set(ranked_ids)):
+    if not _distinct_text_ids(ranked_ids):
         raise PoolProportionalityError("ranked-ready-issue-ids-invalid")
     return snapshot, projections
 
@@ -488,10 +445,7 @@ def _validated_capacity_basis(
         raise PoolProportionalityError("bounded-candidate-capacity-invalid")
     certification, scheduler = _schedulability_policy(policy_document)
     proofs_by_size: dict[int, Mapping[str, Any]] = {}
-    for index, raw in enumerate(
-        _sequence(basis.get("schedulability_proofs"), label="schedulability-proofs")
-    ):
-        proof = _mapping(raw, label=f"schedulability-proof[{index}]")
+    for _, proof in _indexed_records(basis, "schedulability_proofs", "schedulability-proof"):
         inputs = _mapping(proof.get("inputs"), label="schedulability-proof-inputs")
         worker_count = inputs.get("requested_workers")
         if not _is_int(worker_count, minimum=1) or worker_count in proofs_by_size:
@@ -525,13 +479,10 @@ def _validated_cohorts(
     cohorts: list[dict[str, Any]] = []
     seen_hashes: set[str] = set()
     seen_issue_sets: set[tuple[str, ...]] = set()
-    for index, raw in enumerate(
-        _sequence(
-            readiness_evidence.get("compatible_ready_sets"),
-            label="compatible-ready-sets",
-        )
+    for index, raw in _indexed_records(
+        readiness_evidence, "compatible_ready_sets", "compatible-ready-set",
     ):
-        cohort = dict(_mapping(raw, label=f"compatible-ready-set[{index}]"))
+        cohort = dict(raw)
         if set(cohort) != COHORT_FIELDS:
             raise PoolProportionalityError(
                 f"compatible-ready-set-fields-invalid:{index}"
@@ -569,10 +520,7 @@ def _validated_cohorts(
             or worker_count != len(issue_ids)
             or worker_count != len(candidate_hashes)
             or worker_count > bounded_capacity
-            or any(
-                not isinstance(issue_id, str) or not issue_id for issue_id in issue_ids
-            )
-            or len(issue_ids) != len(set(issue_ids))
+            or not _distinct_text_ids(issue_ids)
             or any(not _is_sha256(value) for value in candidate_hashes)
         ):
             raise PoolProportionalityError(
@@ -630,26 +578,14 @@ def _validated_cohorts(
         seen_issue_sets.add(issue_key)
         cohorts.append(cohort)
     expected_commitments = [
-        {
-            field: cohort[field]
-            for field in (
-                "issue_ids",
-                "candidate_sha256s",
-                "worker_count",
-                "within_released_capacity",
-            )
-        }
+        {field: cohort[field] for field in _COHORT_COMMITMENT_PROJECTION}
         for cohort in cohorts
     ]
-    raw_commitments = _sequence(
-        snapshot.get("compatible_ready_set_commitments"),
-        label="compatible-ready-set-commitments",
-    )
     commitments: list[dict[str, Any]] = []
-    for index, raw in enumerate(raw_commitments):
-        commitment = dict(
-            _mapping(raw, label=f"compatible-ready-set-commitment[{index}]")
-        )
+    for index, raw in _indexed_records(
+        snapshot, "compatible_ready_set_commitments", "compatible-ready-set-commitment",
+    ):
+        commitment = dict(raw)
         if set(commitment) != COHORT_COMMITMENT_FIELDS:
             raise PoolProportionalityError(
                 f"compatible-ready-set-commitment-fields-invalid:{index}"
@@ -1527,19 +1463,10 @@ def _is_nonempty_text(value: object) -> bool:
 
 _FieldRules = tuple[tuple[Callable[[object], bool], tuple[str, ...]], ...]
 _ASSESSMENT_RULES: _FieldRules = (
-    (_is_sha256, (
-        "readiness_snapshot_sha256", "readiness_evidence_sha256",
-        "work_estimate_set_sha256", "native_worker_policy_sha256",
-        "proportionality_policy_sha256", "assessment_sha256",
-    )),
-    (_is_positive_int, (
-        "requested_workers", "candidate_capacity_ceiling",
-        "released_capacity", "effective_fixed_overhead_ms",
-    )),
+    (_is_sha256, _ASSESSMENT_DIGEST_FIELDS),
+    (_is_positive_int, _ASSESSMENT_POSITIVE_FIELDS),
 )
-_OVERRIDE_RULES: _FieldRules = ((_is_sha256, (
-    "action_sha256", "baseline_assessment_sha256", "cohort_sha256", "reason_sha256",
-)),)
+_OVERRIDE_RULES: _FieldRules = ((_is_sha256, _OVERRIDE_DIGEST_FIELDS),)
 _READY_ORDER_RULES: _FieldRules = ((_is_int, ("rank",)), (_is_nonempty_text, ("id",)))
 _CHILD_RULES: _FieldRules = (
     (_is_int, ("rank",)),
@@ -1554,11 +1481,28 @@ _REASON_RULES: _FieldRules = (
 )
 
 
+def _rule_fields(rules: _FieldRules) -> frozenset[str]:
+    return frozenset(field for _, fields in rules for field in fields)
+
+
+_READY_ORDER_FIELDS = _rule_fields(_READY_ORDER_RULES)
+CHILD_ECONOMICS_FIELDS = _rule_fields(_CHILD_RULES) | {"id"}
+REASON_FIELDS = _rule_fields(_REASON_RULES)
+
+
 def _invalid_fields(record: Mapping[str, object], rules: _FieldRules) -> Iterator[str]:
     for check, fields in rules:
         for field in fields:
             if not check(record.get(field)):
                 yield field
+
+
+def _matches_record(value: Any, fields: frozenset[str], rules: _FieldRules = ()) -> bool:
+    return (
+        isinstance(value, Mapping)
+        and set(value) == fields
+        and not any(_invalid_fields(value, rules))
+    )
 
 
 def _artifact_sha256_mismatch(record: Mapping[str, object], field: str) -> bool:
@@ -1669,7 +1613,7 @@ def validate_pool_proportionality_assessment(
     seen: set[str] = set()
     for index, raw in enumerate(evaluations):
         prefix = f"assessment-cohort[{index}]"
-        if not isinstance(raw, Mapping) or set(raw) != COHORT_EVALUATION_FIELDS:
+        if not _matches_record(raw, COHORT_EVALUATION_FIELDS):
             errors.append(f"{prefix}-fields-invalid")
             continue
         item = dict(raw)
@@ -1686,9 +1630,7 @@ def validate_pool_proportionality_assessment(
         ready_order = item.get("ready_order")
         issue_ids_valid = isinstance(issue_ids, list) and all(map(_is_nonempty_text, issue_ids))
         ready_order_valid = isinstance(ready_order, list) and all(
-            isinstance(entry, Mapping)
-            and set(entry) == {"rank", "id"}
-            and not any(_invalid_fields(entry, _READY_ORDER_RULES))
+            _matches_record(entry, _READY_ORDER_FIELDS, _READY_ORDER_RULES)
             for entry in ready_order
         )
         members_valid = not (
@@ -1708,8 +1650,7 @@ def validate_pool_proportionality_assessment(
         else:
             for child_index, child in enumerate(children):
                 child_valid = not (
-                    not isinstance(child, Mapping)
-                    or set(child) != CHILD_ECONOMICS_FIELDS
+                    not _matches_record(child, CHILD_ECONOMICS_FIELDS)
                     or child.get("id") != issue_ids[child_index]
                     or any(_invalid_fields(child, _CHILD_RULES))
                 )
@@ -1733,14 +1674,11 @@ def validate_pool_proportionality_assessment(
             if within_released_capacity is not expected_within_release:
                 errors.append(f"{prefix}-release-classification-mismatch")
         economics = item.get("economics")
-        if not isinstance(economics, Mapping) or set(economics) != ECONOMICS_FIELDS:
+        if not _matches_record(economics, ECONOMICS_FIELDS):
             errors.append(f"{prefix}-economics-fields-invalid")
         else:
             overhead = economics.get("overhead")
-            if (
-                not isinstance(overhead, Mapping)
-                or set(overhead) != OVERHEAD_FIELDS
-            ):
+            if not _matches_record(overhead, OVERHEAD_FIELDS):
                 errors.append(f"{prefix}-overhead-fields-invalid")
             elif any(not _is_int(number) for number in overhead.values()):
                 errors.append(f"{prefix}-overhead-values-invalid")
@@ -1769,11 +1707,8 @@ def validate_pool_proportionality_assessment(
                 ):
                     errors.append(f"{prefix}-economics-mismatch")
         reasons = item.get("reasons")
-        reasons_valid = isinstance(reasons, list) and not any(
-            not isinstance(reason, Mapping)
-            or set(reason) != REASON_FIELDS
-            or any(_invalid_fields(reason, _REASON_RULES))
-            for reason in reasons
+        reasons_valid = isinstance(reasons, list) and all(
+            _matches_record(reason, REASON_FIELDS, _REASON_RULES) for reason in reasons
         )
         if not reasons_valid:
             errors.append(f"{prefix}-reasons-invalid")
@@ -1902,7 +1837,7 @@ def validate_pool_proportionality_assessment(
     if override is None:
         if overridden_items:
             errors.append("assessment-override-record-missing")
-    elif not isinstance(override, Mapping) or set(override) != OVERRIDE_RECORD_FIELDS:
+    elif not _matches_record(override, OVERRIDE_RECORD_FIELDS):
         errors.append("assessment-override-record-fields-invalid")
     else:
         for field in _invalid_fields(override, _OVERRIDE_RULES):
