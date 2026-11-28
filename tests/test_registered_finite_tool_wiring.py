@@ -22,6 +22,7 @@ import registered_finite_tool_calls as finite_tools
 import run_native_pool_live_canaries as live
 from cwo_core import protocol_frames as protocol
 from cwo_core.supervision import live_thread as LIVE_THREAD
+from cwo_core.supervision.transport import app_server as TRANSPORT
 
 
 class ReplyPublicationRow(NamedTuple):
@@ -3446,7 +3447,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
         clock = SimpleNamespace(monotonic=lambda: 100.0)
         cases = ((True, 'finite_command', 130.0), (True, 'finite_poll', 115.0),
                  (False, 'finite_command', 115.0), (True, 'unregistered', 115.0))
-        with patch.object(family.runtime, 'time', clock), patch.object(finite_tools, 'time', clock):
+        with patch.object(TRANSPORT, 'time', clock), patch.object(finite_tools, 'time', clock):
             for production, tool, expected in cases:
                 with self.subTest(production=production, tool=tool):
                     lifecycle = gate_module._FiniteLifecycle(clock=clock.monotonic)

@@ -66,6 +66,7 @@ context = json.load(sys.stdin)
 scripts = root / "scripts"
 library = Path(os.__file__).resolve().parent
 helper_name = "prepare_route_ledger_reconciliation"
+decoder_name = "cwo_core.offline_admission_receipt"
 false_fields = (
     "operative", "qualified", "effect_authority", "ledger_snapshot_authenticated",
     "external_completeness_authenticated", "actual_quota_known", "actual_provider_billing_known",
@@ -184,7 +185,8 @@ def profile(frame, event, _arg):
     counter = producer_calls.get((module, name))
     if counter is not None:
         calls[counter] += 1
-    if module == helper_name and name in consumer_calls:
+    if (module == helper_name and name in ("prepare", "main")
+            or module == decoder_name and name in ("_decode", "_pairs")):
         consumer_calls[name] += 1
 
 def canonical(value):
@@ -298,10 +300,10 @@ def check_case(helper, item):
         assert result["actual_charged"]["tokens"] > result["limits"]["tokens"]
     return joined
 
-def duplicate_control(helper, outcomes):
+def duplicate_control(helper, decoder, outcomes):
     item = context["inputs"]["EXAMPLE_duplicate"]
     before, before_consumer, before_effects = dict(calls), dict(consumer_calls), dict(effects)
-    with patch.object(helper, "_pairs", dict):
+    with patch.object(decoder, "_pairs", dict):
         try:
             check_case(helper, item)
         except AssertionError as error:
@@ -346,7 +348,7 @@ def bindings():
         assert len(name) <= 128 and len(str(path)) <= 1024
         found.append({"name": name, "package": hasattr(module, "__path__"),
                       **file_identity(path)})
-    assert names | {"cwo_core", "cwo_core.invocation_ledger", "cwo_core.work_sizing",
+    assert names | {"cwo_core", "cwo_core.invocation_ledger", "cwo_core.work_sizing", decoder_name,
                     "cwo_core.native_authority", "cwo_core.local_invocation", "cwo_core.beads",
                     "cwo_core.route_feasibility"} <= {item["name"] for item in found}
     assert not any(name == "tests" or name.startswith("tests.") for name in sys.modules)
@@ -411,12 +413,14 @@ with contextlib.ExitStack() as stack:
         with contextlib.redirect_stdout(captured_out), contextlib.redirect_stderr(captured_err):
             phase = "installed-imports"
             helper = importlib.import_module(helper_name)
+            decoder = importlib.import_module(decoder_name)
             planner = importlib.import_module("prepare_route_feasibility")
             ledger = importlib.import_module("cwo_core.invocation_ledger")
             local = importlib.import_module("cwo_core.local_invocation")
             beads = importlib.import_module("cwo_core.beads")
             checker = importlib.import_module("check_installed_skill")
             assert helper.planner is planner and helper.ledger is ledger
+            assert helper._decode is decoder.decode_route_json and helper._pairs is decoder._pairs
             assert set(helper.FALSE_FIELDS) == set(false_fields)
             phase = "installed-manifest"
             identities = image(checker)
@@ -480,7 +484,7 @@ with contextlib.ExitStack() as stack:
         assert controls == 21
         if failure is None:
             phase = "duplicate-sensitivity"
-            sensitivity = duplicate_control(helper, outcomes)
+            sensitivity = duplicate_control(helper, decoder, outcomes)
         phase = "evidence-counts"
         for values in (measured, observed_calls, observed_consumer_calls,
                        {name: len(paths) for name, paths in reads.items()}):
@@ -544,7 +548,7 @@ class InstalledRouteLedgerConsumerTests(unittest.TestCase):
         self.assertTrue({
             "SECURITY.md", "policy/install-projection.yaml",
             "scripts/prepare_route_ledger_reconciliation.py", "scripts/prepare_route_feasibility.py",
-            "scripts/cwo_core/route_feasibility.py",
+            "scripts/cwo_core/offline_admission_receipt.py", "scripts/cwo_core/route_feasibility.py",
             "scripts/cwo_core/invocation_ledger.py", "scripts/cwo_core/work_sizing.py",
             "scripts/cwo_core/native_authority.py", "scripts/cwo_core/util.py",
         } <= paths, "EXAMPLE reliability runtime prerequisite is missing")
@@ -875,6 +879,7 @@ class InstalledRouteLedgerConsumerTests(unittest.TestCase):
             "tests/test_invocation_ledger.py", "tests/fixtures/route-feasibility-preparation.json",
             "scripts/prepare_route_ledger_reconciliation.py", "scripts/prepare_route_feasibility.py",
             "scripts/check_installed_skill.py", "scripts/cwo_core/invocation_ledger.py",
+            "scripts/cwo_core/offline_admission_receipt.py",
             "scripts/cwo_core/work_sizing.py", "scripts/cwo_core/native_authority.py", "scripts/cwo_core/route_feasibility.py",
             "policy/native-worker-execution.yaml",
         )
@@ -928,7 +933,7 @@ class InstalledRouteLedgerConsumerTests(unittest.TestCase):
         required = {"prepare_route_ledger_reconciliation", "prepare_route_feasibility", "check_installed_skill",
                     "cwo_core", "cwo_core.invocation_ledger", "cwo_core.work_sizing",
                     "cwo_core.native_authority", "cwo_core.local_invocation", "cwo_core.beads",
-                    "cwo_core.route_feasibility"}
+                    "cwo_core.offline_admission_receipt", "cwo_core.route_feasibility"}
         self.assertTrue(required <= set(names), "EXAMPLE reliability required origin is absent")
         files = {item["path"]: item["sha256"] for item in self.expected["files"]}
         for item in origins:

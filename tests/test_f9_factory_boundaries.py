@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
@@ -26,13 +27,21 @@ class F9FactoryBoundaries(unittest.TestCase):
 
     def test_F9_30ec01a931a57410_import_image_refuses_symlink_source(self):
         with tempfile.TemporaryDirectory() as temporary:
-            scripts = Path(temporary)
+            scripts = Path(temporary).resolve() / 'scripts'
+            original = Path(factory_api.__file__).resolve()
+            source = scripts / original.relative_to(factory_api.FACTORY_SOURCE.parent)
+            source.parent.mkdir(parents=True)
+            source.write_bytes(original.read_bytes())
             (scripts / 'ordinary.py').write_text('EXAMPLE ordinary source')
-            with patch.object(factory_api, '__file__', str(scripts / 'factory-entry.py')):
-                self.assertEqual(len(factory_api.implementation_sha256()), 64)
-                (scripts / 'alias.py').symlink_to(scripts / 'ordinary.py')
-                with self.assertRaisesRegex(ValueError, 'Unsupported installed source entry'):
-                    factory_api.implementation_sha256()
+            spec = spec_from_file_location(f'{factory_api.__package__}._installed_factory_fixture', source)
+            assert spec is not None and spec.loader is not None
+            installed = module_from_spec(spec)
+            spec.loader.exec_module(installed)
+            self.assertEqual(installed.FACTORY_SOURCE, scripts / factory_api.FACTORY_SOURCE.name)
+            self.assertEqual(len(installed.implementation_sha256()), 64)
+            (scripts / 'alias.py').symlink_to(scripts / 'ordinary.py')
+            with self.assertRaisesRegex(ValueError, 'Unsupported installed source entry'):
+                installed.implementation_sha256()
 
     def test_F9_5d937fa98b3dcf1e_closed_writer_abort_never_reuses_descriptor(self):
         for closed in (False, True):
