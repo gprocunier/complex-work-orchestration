@@ -15,7 +15,9 @@ decision preparer still expose their existing APIs.
 The raw and registered transports share startup preparation, cleanup reporting
 and response binding checks. The raw path checks live availability and the
 explicit executable and home. The registered path keeps its exact launcher
-and the handshake used by the original registered receiver.
+and the handshake used by the original registered receiver. Registered thread
+and turn starts pass the transport's bound frame check before preparation and
+writing. Pool profile verification exercises that same check.
 
 The transport exposes `seal_same_process_proof` and
 `validated_same_process_proof` for proof shape and digest checks. Authority

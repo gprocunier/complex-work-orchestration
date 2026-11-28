@@ -1271,8 +1271,7 @@
   "private_imports": {
     "registered_n1_factory -> cwo_core.supervision.transport.app_server::_PRODUCTION_RPC": 1,
     "registered_n1_factory -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1,
-    "registered_pool_qualification -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1,
-    "registered_pool_qualification -> cwo_core.supervision.transport.app_server::_qualification_wire_guard": 1
+    "registered_pool_qualification -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1
   },
   "annotations": {
     "scripts/cwo_core/native_pool_qualification_stage.py::PoolQualificationRunLimits._start_worker::ANN001::child": 1,

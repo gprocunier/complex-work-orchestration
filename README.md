@@ -200,7 +200,8 @@ For a patch assignment, the host verifies the approved starting file and
 includes its bounded, screened source in the worker turn.
 Each worker uses a separate configured login. A three-worker qualification can
 use the existing dedicated logins as a complete roster. The host accounts for
-calibration and execution against the approved allowance.
+calibration and execution against the approved allowance. Renew worker and pool
+approvals after an upgrade changes their installed source bindings.
 
 The native app-server integration supports Codex CLI 0.163.0 and later releases
 that provide the required protocol capabilities. CWO checks the installed CLI's
