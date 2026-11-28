@@ -35,11 +35,11 @@ RUFF_RULES = "F,E9"
 ANNOTATION_RULES = "ANN001,ANN201,ANN202"
 ANNOTATION_PREFIXES = {"scripts": ("registered_", "offline_"),
                        "scripts/cwo_core": ("native_pool_qualification", "offline_validation_snapshot.py"),
-                       "scripts/cwo_core/supervision": ("offline_admitted_methods.py", "registered_host_roots.py",
-                                                       "offline_profile_adapter.py",
-                                                       "registered_containment_observations.py", "registered_provider_network.py"),
+                       "scripts/cwo_core/supervision": ("offline_", "registered_containment", "registered_host_roots.py",
+                                                        "registered_n1_qualification.py", "registered_pool",
+                                                        "registered_provider_network.py", "registered_worker_login_config.py"),
                        "scripts/cwo_core/supervision/transport": (
-                           "registered.py", "registered_requests.py", "registered_tool_observations.py")}
+                           "registered.py", "protocol_pipes.py", "registered_requests.py", "registered_tool_observations.py")}
 SIZE_LIMITS = {"definition_length": 100, "suite_nesting": 5}
 COUNT_LABELS = {"f_e9": "F/E9 diagnostic", "annotations": "annotation diagnostic",
                 "broad_catches": "broad catch", "private_imports": "private import"}
@@ -722,7 +722,8 @@ def _in_annotation_scope(relative: str, scope: str) -> bool:
     directory, _, filename = relative.rpartition("/")
     return (filename.endswith(".py") and filename.startswith(ANNOTATION_PREFIXES.get(directory, ()))) or (
         relative == "scripts/cwo_core/supervision/transport/app_server.py"
-        and _unnumbered(scope).startswith("RegisteredAppServer.")
+        and _unnumbered(scope).startswith(("RegisteredAppServer.", "_WorkerWire.", "_ObservedInput.",
+                                            "PoolWriterRequest.", "record_pool_containment"))
     )
 
 

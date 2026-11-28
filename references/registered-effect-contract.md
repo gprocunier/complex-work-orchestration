@@ -7,9 +7,11 @@ ordinary errors and denied effects. Offline tests exercise the direct
 transport adapters. They use a fake RPC child and real consumer code.
 
 The registered app-server class lives with the raw class in
-`cwo_core.supervision.transport.app_server`. Pipe helpers and the registered
-transport import remain in `cwo_core.supervision.transport.registered`. The
-flat `registered_app_server_transport` import resolves to that module.
+`cwo_core.supervision.transport.app_server`. The original pool receiver
+enrolls and revokes its RPC binding in that module. The retained pipe helpers
+live in `cwo_core.supervision.transport.protocol_pipes` and remain available
+through `cwo_core.supervision.transport.registered` and the flat
+`registered_app_server_transport` import.
 Strict frame decoding and deterministic message classification live
 in `cwo_core.protocol_frames`. The installed fake request reader and
 decision preparer still expose their existing APIs.
@@ -27,7 +29,10 @@ comes from the original transport's custody checks.
 
 The protected project controller retains the signing key. The pool host
 rechecks the signature through the verifier bound to the original approval and
-checks the approval's expiry and selected cohort before use.
+checks the approval's expiry and selected cohort before use. The approved
+factory remains `scripts/registered_pool_qualification.py`. The pool binds the
+installed core sources for the receiver, containment, approval and callback
+checks. Renew approvals issued against earlier installed source digests.
 
 The registered factory derives an immutable model task from the original admitted
 prompt, wrappers, attachments and sources, with the complete declared output and

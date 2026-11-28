@@ -104,3 +104,11 @@ def _snapshot(value, limit=MAX_RECORD_BYTES):
     if len(data) > limit:
         raise ValidationError("The input exceeds the serialized byte bound.")
     return data
+
+
+def _exception_text(exc):
+    name = type(exc).__name__[:128]
+    arguments = BaseException.args.__get__(exc)
+    if arguments and type(arguments[0]) is str:
+        return name + ": " + _bounded_text(arguments[0])
+    return name

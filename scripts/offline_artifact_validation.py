@@ -14,7 +14,7 @@ from types import FunctionType
 
 import offline_n1_host as HOST
 from cwo_core import offline_validation_snapshot as _values
-from cwo_core.supervision import registered_host_roots as _roots
+from cwo_core.supervision import offline_host_files as _files, registered_host_roots as _roots
 
 MAX_POLICY_BYTES = 64 * 1024
 MAX_TEXT_BYTES = 4096
@@ -26,6 +26,7 @@ _FALSE, ValidationError = _values._FALSE, _values.ValidationError
 _encode, _bounded_text, _plain_record = _values._encode, _values._bounded_text, _values._plain_record
 _children, _utf8, _text_size = _values._children, _values._utf8, _values._text_size
 _scalar_size, _snapshot = _values._scalar_size, _values._snapshot
+_exception_text = _values._exception_text
 _HOST_TYPE = HOST.OfflineN1Host
 _VERIFY = _HOST_TYPE.verify_artifact
 _CAPTURE = HOST._capture
@@ -33,21 +34,17 @@ _HOST_FUNCTIONS = {(HOST, name): value for name, value in vars(HOST).items()
                    if type(value) is FunctionType and value.__module__ == HOST.__name__}
 _HOST_FUNCTIONS.update({(HOST, '_path'): _roots.canonical_host_path, (HOST, '_within'): _roots.host_path_within,
                         (_roots, 'canonical_host_path'): _roots.canonical_host_path,
+                        (_files, 'canonical_host_path'): _roots.canonical_host_path,
                         (_roots, 'host_path_within'): _roots.host_path_within})
+_HOST_FUNCTIONS.update({(module, name): value for name, value in vars(_files).items()
+                        if type(value) is FunctionType and value.__module__ == _files.__name__
+                        for module in (_files, HOST)})
 _HOST_METHODS = {
     name: value for name, value in vars(_HOST_TYPE).items()
     if type(value) is FunctionType
 }
 _POLICIES = weakref.WeakKeyDictionary()
 _TOKENS = weakref.WeakKeyDictionary()
-
-
-def _exception_text(exc):
-    name = type(exc).__name__[:128]
-    arguments = BaseException.args.__get__(exc)
-    if arguments and type(arguments[0]) is str:
-        return name + ": " + _bounded_text(arguments[0])
-    return name
 
 
 def _diagnostics(messages):

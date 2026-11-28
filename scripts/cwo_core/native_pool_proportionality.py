@@ -264,6 +264,20 @@ class PoolProportionalityPolicy:
     policy_sha256: str
 
 
+def _require_policy_fields(raw: Mapping[str, Any]) -> None:
+    if set(raw) != POLICY_FIELDS:
+        missing = sorted(POLICY_FIELDS - set(raw))
+        unknown = sorted(set(raw) - POLICY_FIELDS)
+        detail = []
+        if missing:
+            detail.append("missing=" + ",".join(missing))
+        if unknown:
+            detail.append("unknown=" + ",".join(unknown))
+        raise PoolProportionalityError(
+            "proportionality-policy-fields-invalid:" + ";".join(detail)
+        )
+
+
 def load_pool_proportionality_policy(
     policy_document: Mapping[str, Any] | None = None,
 ) -> PoolProportionalityPolicy:
@@ -282,17 +296,7 @@ def load_pool_proportionality_policy(
         label="native-supervision-pool-policy",
     )
     raw = _mapping(pool.get("proportionality"), label="proportionality-policy")
-    if set(raw) != POLICY_FIELDS:
-        missing = sorted(POLICY_FIELDS - set(raw))
-        unknown = sorted(set(raw) - POLICY_FIELDS)
-        detail = []
-        if missing:
-            detail.append("missing=" + ",".join(missing))
-        if unknown:
-            detail.append("unknown=" + ",".join(unknown))
-        raise PoolProportionalityError(
-            "proportionality-policy-fields-invalid:" + ";".join(detail)
-        )
+    _require_policy_fields(raw)
     if (
         not _is_version(raw.get("version"), 1)
         or raw.get("status") != "provisional"

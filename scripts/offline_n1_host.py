@@ -20,7 +20,7 @@ from cwo_core.native_control import (
     validate_control_turn_receipt,
 )
 from cwo_core.offline_validation_snapshot import HOST_FALSE_FIELDS as _FLAGS_FALSE, MAX_RECORD_BYTES
-from cwo_core.supervision import offline_profile_adapter as _profile
+from cwo_core.supervision import offline_host_files as _files, offline_profile_adapter as _profile
 from cwo_core.supervision.live_thread import LiveThreadAdapter
 from cwo_core.supervision.registered_host_roots import (
     canonical_host_path as _path,
@@ -46,7 +46,9 @@ _CAPTURE_ERROR_KINDS = frozenset({
     "malformed-data", "not-a-worktree", "not-top-level", "repository-unqualified",
     "root-unreadable", "scratch-relocated", "scratch-unavailable",
 })
-_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+_FLAGS, _directory, _identity, _relative = _files._FLAGS, _files._directory, _files._identity, _files._relative
+_read, _file_mark, _immutable_read = _files._read, _files._file_mark, _files._immutable_read
+_write_new, _sync = _files._write_new, _files._sync
 _CALLBACK_FACTORY = LiveThreadAdapter.callbacks
 _METHODS = _profile._METHODS
 _STATE_FIELDS = {
@@ -68,26 +70,6 @@ def _freeze(value):
     if len(payload) > MAX_RECORD_BYTES:
         raise OfflineHostError("Input exceeds the bounded record size.")
     return json.loads(payload)
-
-
-@contextmanager
-def _directory(value):
-    path = _path(value)
-    descriptor = os.open("/", _FLAGS)
-    try:
-        for part in path.parts[1:]:
-            following = os.open(part, _FLAGS, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = following
-        yield descriptor
-    finally:
-        os.close(descriptor)
-
-
-def _identity(path):
-    with _directory(path) as descriptor:
-        info = os.fstat(descriptor)
-        return [info.st_dev, info.st_ino, info.st_mode]
 
 
 def _scratch_parent(candidate, repositories):
@@ -116,64 +98,6 @@ def _validate_scratch(repositories):
                 raise OfflineHostError("Scratch ancestry overlaps a bound repository.")
         finally:
             os.close(descriptor)
-
-
-def _relative(value):
-    if type(value) is not str or not value or len(value) > 240 or not re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*", value):
-        raise OfflineHostError("Output paths must use simple relative file names.")
-    if any(part in {".", "..", ".git"} for part in value.split("/")):
-        raise OfflineHostError("Output paths cannot traverse directories or name Git metadata.")
-    return value
-
-
-def _read(root, relative, cap):
-    parts = _relative(relative).split("/")
-    with _directory(root) as descriptor:
-        current = os.dup(descriptor)
-        try:
-            for part in parts[:-1]:
-                following = os.open(part, _FLAGS, dir_fd=current)
-                os.close(current)
-                current = following
-            kind, data, before = workspace_capture.read_at(current, parts[-1], cap)
-            if kind != "file" or before is None or before.st_nlink != 1:
-                raise OfflineHostError("A single regular file is required.")
-            after = os.stat(parts[-1], dir_fd=current, follow_symlinks=False)
-            if _file_mark(before) != _file_mark(after) or len(data) != after.st_size:
-                raise OfflineHostError("The file changed during its bounded read.")
-            return data
-        finally:
-            os.close(current)
-
-
-def _file_mark(info):
-    return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-
-
-def _immutable_read(root, name, cap):
-    if stat.S_IMODE(os.lstat(root / name).st_mode) != 0o400:
-        raise OfflineHostError("Immutable artifact files must retain their read-only mode.")
-    return _read(root, name, cap)
-
-
-def _write_new(path, data, mode=0o600):
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    try:
-        view = memoryview(data)
-        while view:
-            count = os.write(descriptor, view)
-            if count <= 0:
-                raise OfflineHostError("The durable write made no progress.")
-            view = view[count:]
-        os.fchmod(descriptor, mode)
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def _sync(directory):
-    with _directory(directory) as descriptor:
-        os.fsync(descriptor)
 
 
 def _metadata(root):

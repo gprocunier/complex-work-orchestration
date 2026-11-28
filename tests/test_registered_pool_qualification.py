@@ -377,7 +377,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
                     self._append_complete_rollout_row(path)
             return boundary, records
 
-        with patch.object(adapter, "capture_boundary", finish_after_partial):
+        with patch.object(adapter._runtime, "capture_boundary", finish_after_partial):
             split.start_turn()
             complete.start_turn()
             self._wait(lambda: any(worker.wire.transport_failure is not None for worker in (split, complete))
@@ -426,7 +426,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
                 after_capture(path, worker, len(observed))
             return result
 
-        with patch.object(adapter, "capture_boundary", observe):
+        with patch.object(adapter._runtime, "capture_boundary", observe):
             try:
                 worker.start_turn()
             except adapter.AppServerError:
@@ -692,11 +692,11 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             with self.assertRaisesRegex(NativePoolTransactionError, "original-ordinary-approval-required"):
                 adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={})
             ordinary = SimpleNamespace()
-            with patch("registered_pool_ordinary_runtime.require_ordinary_custody"):
+            with patch("cwo_core.supervision.registered_pool_approval.require_ordinary_custody"):
                 with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-admission-required"):
                     adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={}, ordinary=ordinary)
-            with (patch("registered_pool_ordinary_runtime.require_ordinary_custody"),
-                  patch.object(adapter, "_check_admission"), patch.object(host, "PoolWorkerContainment") as spawn):
+            with (patch("cwo_core.supervision.registered_pool_approval.require_ordinary_custody"),
+                  patch.object(adapter._runtime, "_check_admission"), patch.object(host, "PoolWorkerContainment") as spawn):
                 ordinary.project = root / "project"
                 ordinary.integration_root = fixture
                 ordinary.ledger = SimpleNamespace(root=root / "ledger")

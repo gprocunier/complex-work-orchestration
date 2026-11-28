@@ -994,7 +994,7 @@ class SelectedContainmentContractTests(unittest.TestCase):
     def test_schema_generation_mounts_only_the_executable_runtime_and_scratch(self):
         binary = Path('/EXAMPLE/selected/codex')
         scratch = Path('/EXAMPLE/capability-scratch')
-        with patch.object(selected, '_fixed_launcher', return_value=Path('/usr/bin/bwrap')):
+        with patch.object(selected.schema, 'fixed_launcher', return_value=Path('/usr/bin/bwrap')):
             argv = selected._schema_launcher(scratch, binary, ['EXAMPLE-sha256', []])
         self.assertIn('--unshare-all', argv)
         binds = [argv[index:index + 3] for index, value in enumerate(argv) if value in {'--bind', '--ro-bind'}]
@@ -1041,7 +1041,7 @@ class SelectedContainmentContractTests(unittest.TestCase):
 
     def test_unsupported_atomic_backend_refuses_before_repository_or_child_effects(self):
         probe = object.__new__(selected.SelectedNativeProbe)
-        with patch.object(selected, '_regular', return_value='launcher-identity'), \
+        with patch.object(selected.schema, 'regular_file_sha256', return_value='launcher-identity'), \
                 patch.object(selected.owned.atomic_spawn, 'supported', return_value=(False, 'unsupported atomic backend')), \
                 patch.object(selected.tempfile, 'TemporaryDirectory') as temporary, \
                 patch.object(selected.subprocess, 'run') as git, \
@@ -1054,7 +1054,7 @@ class SelectedContainmentContractTests(unittest.TestCase):
 
     def test_missing_fixed_launcher_is_a_domain_refusal_before_effects(self):
         probe = object.__new__(selected.SelectedNativeProbe)
-        with patch.object(selected, '_regular', side_effect=FileNotFoundError('missing fixed launcher')), \
+        with patch.object(selected.schema, 'regular_file_sha256', side_effect=FileNotFoundError('missing fixed launcher')), \
                 patch.object(selected.tempfile, 'TemporaryDirectory') as temporary, \
                 patch.object(selected.subprocess, 'run') as git, \
                 patch.object(selected.owned.LinuxOwnedChildController, 'spawn_owned') as native:

@@ -1,225 +1,37 @@
 """Protected producer for ordinary contained pool requests."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
-import json
 from pathlib import Path
-import re
-from types import MappingProxyType
 
-from cwo_core import beads, manual_delivery, native_live_availability, workspace_capture
+from cwo_core import manual_delivery, native_live_availability, workspace_capture
 from cwo_core.beads_ready_set import build_ready_set_evidence, read_ready_set_admission_metadata as _admission_metadata
-from cwo_core.invocation_ledger import InvocationLedger
-from cwo_core.native_authority import canonical_authority_sha256
-from cwo_core.native_pool_admission import AdmissionCandidate, BeadsClaimAdapter, build_admission_child_binding, reserve_pool_cohort
+from cwo_core.native_pool_admission import AdmissionCandidate, build_admission_child_binding, reserve_pool_cohort
 from cwo_core.native_pool_preflight import effective_child_packet_sha256
 from cwo_core.native_pool_proportionality import pool_proportionality_check
-from cwo_core.native_pool_qualification_patch import pool_patch_path, require_patch_preimage
 from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
-from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.private_artifact import PrivateDirectory
+from cwo_core.supervision import registered_pool_approval as approval
+from cwo_core.supervision.registered_pool_approval import (
+    APPROVAL_FILE as APPROVAL_FILE, APPROVAL_MAX_BYTES as APPROVAL_MAX_BYTES, APPROVAL_SCOPE as APPROVAL_SCOPE,
+    PATCH_OUTPUT_MODE as PATCH_OUTPUT_MODE, SUPPORTED_SELECTION as SUPPORTED_SELECTION,
+    ApprovedOrdinaryPool as ApprovedOrdinaryPool, OrdinaryPoolChild as OrdinaryPoolChild,
+    database_coordinates as database_coordinates, directory_identity as directory_identity, encode as encode,
+    pool_state as pool_state, require as require,
+)
 from registered_delegation_entry import IDENTITY_SOURCE as IDENTITY_SOURCE, protected_controller_store as _protected_store
-from registered_delegation_entry import PoolSignatureCheck, bind_pool_signature, project_controller_actor as actor
-from registered_n1_qualification import EFFORT, MODEL, TIER, pool_worker_login_mount, worker_login_state
+from registered_delegation_entry import bind_pool_signature
 from registered_native_pool_client import CONTAINED_EXECUTION_ROUTE, validate_structure
-from registered_worker_login_config import read_pool_worker_login_homes
 
 
-APPROVAL_SCOPE = "cwo-ordinary-contained-pool-v1"
-APPROVAL_FILE = "approval.json"
 REQUEST_FILE = "request.json"
-APPROVAL_MAX_BYTES = 65_536
-PATCH_OUTPUT_MODE = "unified-diff"
-SUPPORTED_SELECTION = (MODEL, EFFORT, TIER)
-_ISSUER = object()
-_SCOPE_FIELDS = {
-    "scope", "pool_id", "root_identity", "project", "project_identity", "database", "epic_id", "children",
-    "selection", "limits", "productive_limits", "integration_root", "integration_identity_sha256",
-    "control_turn_id", "calibration_seconds", "provider", "disclosure", "expires_at", "runtime_adapter_sha256",
-    "host_inputs",
-}
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
+_ISSUER, _SCOPE_FIELDS = approval._ISSUER, approval._SCOPE_FIELDS
+_verify, _worktree_identity = approval._verify, approval._worktree_identity
 def project_root(path):
     project = Path(path).absolute()
     require(project.resolve(strict=True) == project and workspace_capture.worktree_top_level(project) == str(project),
             "Run the pool from its original project checkout.")
     return project
-
-
-def directory_identity(path):
-    info = path.stat(follow_symlinks=False)
-    require(path.resolve(strict=True) == path, "An original pool directory changed.")
-    return [info.st_dev, info.st_ino]
-
-
-def database_coordinates(project):
-    bound = beads.bind_project_beads(project)
-    return {"selector": str(bound.selector), "storage": str(bound.storage), "sha256": bound.identity}
-
-
-def pool_state(store):
-    return store.state_root.with_name(store.state_root.name + ".pool")
-
-
-def encode(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-
-
-@dataclass(frozen=True, slots=True)
-class OrdinaryPoolChild:
-    worker_id: str
-    bead_id: str
-    baseline_sha256: str
-    task: str
-    prompt: str
-    write_path: str
-    expected_utf8: str | None
-    completion_marker: str
-    worktree: Path
-    worktree_identity_sha256: str
-    login_home: Path
-    login_identity: tuple
-    calibration_spool: Path
-    productive_spool: Path
-    bead_projection_sha256: str
-    output_mode: str | None = None
-    patch_preimage_sha256: str | None = None
-
-    @classmethod
-    def from_scope(cls, row):
-        if "output_mode" in row or "patch_preimage_sha256" in row:
-            digest = row.get("patch_preimage_sha256")
-            require(row.get("output_mode") == PATCH_OUTPUT_MODE and row["expected_utf8"] is None
-                    and type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
-                    "A signed unified-diff assignment requires one exact preimage digest.")
-            require(pool_patch_path(row["write_path"]), "A signed unified-diff assignment requires a canonical relative path.")
-        paths = ("worktree", "login_home", "calibration_spool", "productive_spool")
-        return cls(**{**row, **{key: Path(row[key]) for key in paths}, "login_identity": tuple(row["login_identity"])})
-
-
-class ApprovedOrdinaryPool:
-    """Locally verified signed scope and current host custody, retained in this process."""
-
-    __slots__ = (
-        "root", "_raw", "_approval", "pool_id", "binding_sha256", "project", "integration_root",
-        "claim_adapter", "control_turn_id", "issued_at", "expires_at", "calibration_seconds", "limits", "model",
-        "effort", "service_tier", "ledger", "lease_registry_path", "runtime_adapter_sha256",
-        "callback_implementation_sha256", "host_inputs", "children",
-        "readiness_evidence", "work_estimates",
-    )
-
-    def __init__(self, issuer, root, store, envelope, raw, signature: PoolSignatureCheck):
-        require(issuer is _ISSUER, "Original ordinary pool approval required.")
-        scope, directive = envelope["manifest"], envelope["directive"]
-        self.root, self._raw, self._approval = root, raw, (scope, directive, signature)
-        self.pool_id = scope["pool_id"]
-        self.binding_sha256 = canonical_authority_sha256(scope)
-        self.project = Path(scope["project"])
-        self.integration_root = Path(scope["integration_root"])
-        self.claim_adapter = BeadsClaimAdapter(directory=self.project, database=scope["database"]["selector"],
-                                               actor=actor(), before_claim=self._before_claim)
-        self.control_turn_id = scope["control_turn_id"]
-        self.issued_at, self.expires_at = directive["issued_at"], scope["expires_at"]
-        self.calibration_seconds = scope["calibration_seconds"]
-        self.limits = MappingProxyType(scope["limits"])
-        self.model, self.effort, self.service_tier = scope["selection"]
-        self.ledger = InvocationLedger(root / "ledger")
-        self.lease_registry_path = pool_state(store) / "leases.json"
-        self.runtime_adapter_sha256 = scope["runtime_adapter_sha256"]
-        self.callback_implementation_sha256 = scope.get("callback_implementation_sha256")
-        self.host_inputs = MappingProxyType(scope["host_inputs"])
-        self.children = MappingProxyType({row["worker_id"]: OrdinaryPoolChild.from_scope(row) for row in scope["children"]})
-        self.readiness_evidence = None
-        self.work_estimates = None
-
-    def __setattr__(self, name, value):
-        if hasattr(self, name):
-            raise AttributeError("The original approved pool configuration is immutable.")
-        super().__setattr__(name, value)
-
-    def __delattr__(self, name):
-        raise AttributeError("The original approved pool configuration is immutable.")
-
-    def _retain_admission_evidence(self, evidence, estimates):
-        require(self.readiness_evidence is None, "Original pool readiness was already retained.")
-        object.__setattr__(self, "readiness_evidence", evidence)
-        object.__setattr__(self, "work_estimates", estimates)
-
-    @property
-    def _scope(self) -> dict:
-        return self._approval[0]
-
-    @property
-    def login_homes(self) -> tuple[Path, ...]:
-        return tuple(child.login_home for child in self.children.values())
-
-    def require_current(self):
-        native_live_availability.require_registered_contained_pool_live()
-        with PrivateDirectory.open(self.root) as directory:
-            require(directory.read(APPROVAL_FILE, max_bytes=APPROVAL_MAX_BYTES) == self._raw
-                    and directory_identity(self.root) == self._scope["root_identity"],
-                    "The original pool approval custody changed.")
-        require(directory_identity(self.project) == self._scope["project_identity"],
-                "The original project checkout changed.")
-        database = self._scope["database"]
-        require(beads.database_identity(Path(database["storage"])) == database["sha256"]
-                and str(Path(database["selector"]).resolve(strict=True)) == database["selector"],
-                "The original project Beads database changed.")
-        homes = read_pool_worker_login_homes()
-        selected = self.login_homes
-        require(homes[:len(selected)] == selected, "The configured pool worker logins changed.")
-        _verify(*self._approval, self.ledger.current_time())
-
-    def _before_claim(self, _attempt_actor, bead_id):
-        from registered_pool_ordinary_runtime import require_ordinary_runtime_source
-
-        self.require_current()
-        require_ordinary_runtime_source(self)
-        require(database_coordinates(self.project) == self._scope["database"]
-                and bead_id in {child.bead_id for child in self.children.values()},
-                "The protected pool claim differs from its signed Beads target.")
-        with PrivateDirectory.open(self.root) as directory:
-            directory.write(f"claim-{bead_id}.json", encode({"actor": _attempt_actor, "bead_id": bead_id}))
-        self.require_current()
-
-    def validate(self, request):
-        require(request["pool_id"] == self.root.name and request["workers"] == list(self.children),
-                "The request must select the exact signed pool cohort in order.")
-        self.require_current()
-        snapshot = capture_workspace_snapshot(self.integration_root)["identity"]
-        require(canonical_authority_sha256(snapshot) == self._scope["integration_identity_sha256"],
-                "The original pool integration checkout changed.")
-        homes, state = self.login_homes, worker_login_state()
-        for child in self.children.values():
-            mount = pool_worker_login_mount(child.login_home, state, homes)
-            require(mount.identity == child.login_identity, "A configured pool worker login inode changed.")
-            require(_worktree_identity(child) == child.worktree_identity_sha256, "An approved worker worktree changed.")
-
-
-def _verify(scope, directive, signature: PoolSignatureCheck, now):
-    require(type(scope) is dict and set(scope) in (_SCOPE_FIELDS, _SCOPE_FIELDS | {"callback_implementation_sha256"}),
-            "The original signed ordinary pool manifest is required.")
-    authorized_scope = signature()
-    issued_at = datetime.fromisoformat(directive["issued_at"])
-    require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
-            and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
-            "The ordinary pool approval expired or does not authorize this cohort.")
-    require(scope["scope"] == APPROVAL_SCOPE and tuple(scope["selection"]) == SUPPORTED_SELECTION
-            and scope["provider"] == "openai" and scope["disclosure"] == "provider-only",
-            "The exact contained pool model, effort, tier and provider disclosure are required.")
-
-
-def _worktree_identity(child):
-    if child.patch_preimage_sha256 is not None:
-        require_patch_preimage(child)
-    return canonical_authority_sha256(capture_workspace_snapshot(child.worktree, allowed_paths=[child.write_path])["identity"])
 
 
 def _cohort(approved):

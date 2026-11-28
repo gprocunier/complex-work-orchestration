@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import copy
 from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import io
@@ -51,6 +53,23 @@ from cwo_core.native_live_allocation_ledger import (
     TurnNegativeResponseObserverBinding as _TurnNegativeResponseObserverBinding,
 )
 from cwo_core.native_pool_contracts import write_private_artifact
+import cwo_core.protocol_frames as protocol
+from cwo_core.native_pool_deferred_attestation import writer_arguments_match
+from cwo_core.native_pool_deferred_context import DeferredAttestationError
+from cwo_core.native_pool_qualification_errors import (
+    PoolContainmentError, PoolQualificationAdapterError, require_pool_qualification as _require_pool_qualification,
+)
+from cwo_core.native_pool_qualification_patch import require_patch_preimage
+from cwo_core.native_pool_transaction import NativePoolTransactionError
+from cwo_core.native_session_boundary import NativeSessionBoundaryError, NativeSessionPartialRecordError
+from cwo_core.protocol_frames import decode_protocol_frame
+from cwo_core.supervision import registered_n1_qualification as _pool_selection
+from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_TOOL
+from .protocol_pipes import DeadlineProtocolInput
+from .registered_requests import RegisteredServerRequests
+from .registered_tool_observations import (
+    FINITE_TOOL_NAMESPACE, FiniteToolError, QualifiedToolEvidence, parse_finite_tool_request,
+)
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.prepared_outbound import PreparedSource, prepare_json_frame
 from cwo_core.native_turn_dispatch import (
@@ -3297,3 +3316,430 @@ class RegisteredAppServer(AppServer):
         ledger = self.allocation_ledger
         if ledger is not None:
             ledger._discard_turn_negative_response_observer_capability(observed_capability)
+
+
+_POOL_CONTROL_RPCS = frozenset({"turn/interrupt", "thread/archive"})
+_CALLBACK_REPLY_BYTES = 4096
+POOL_CALIBRATION_REFUSAL = b"The registered writer is closed during callback calibration."
+_TRANSPORT_FAILURE_TYPES = {kind: kind.__name__ for kind in (
+    AppServerError, DeferredAttestationError, FiniteToolError, NativePoolTransactionError,
+    NativeSessionBoundaryError, PoolContainmentError, PoolQualificationAdapterError,
+    TimeoutError, protocol.PreparationError,
+)} | {NativeSessionPartialRecordError: NativeSessionBoundaryError.__name__}
+_TRANSPORT_FAILURE_SOURCES = frozenset({
+    "effect-write", "protocol-read", "registered-reply", "request-ingress", "writer-callback",
+})
+
+
+
+def record_pool_containment(containment, stage, *, readonly, network, login) -> None:
+    observations = [row["observation"] for row in containment.receipt()["observations"] if row["stage"] == stage]
+    expected = {"filesystem_ready": True, "worktree_readonly": readonly, "network": network,
+                "managed_login_projection": login}
+    _require_pool_qualification(len(observations) == 1 and all(observations[0].get(key) == value for key, value in expected.items()),
+             "original-containment-receipt-required")
+
+
+@dataclass(frozen=True, slots=True)
+class PoolWriterRequest:
+    request_id: int | str
+    params_json: str
+    request_sha256: str
+
+    @property
+    def params(self) -> dict[str, Any]:
+        """Read a copy of the parameters validated from the original frame."""
+        return json.loads(self.params_json)
+
+
+class _ObservedInput(DeadlineProtocolInput):
+    def fileno(self):
+        return self.descriptor
+
+
+class _WorkerWire(RegisteredAppServer):
+    """One original app-server connection with a fixed one-shot callback."""
+
+    def __init__(self, worker):
+        from .. import registered_pool, registered_pool_containment
+
+        _require_pool_qualification(type(self) is _WorkerWire and type(worker) is registered_pool._PoolWorker and type(worker.parent) is registered_pool._PoolParent
+                 and type(worker.containment) is registered_pool_containment.PoolWorkerContainment, "original-wire-owner-required")
+        self.factory = worker
+        self.transport_failure = None
+        self._transport_failure_lock = threading.Lock()
+        self._transport_failure_observation = None
+        self.thread_id = self._wire_turn = self._pending = None
+        self._items = {}
+        self._sent = {}
+        self._replies = {}
+        self._request_ids = set()
+        self._response_ids = set()
+        self.marker = self.terminal = None
+        self._callback_thread = None
+        self._retiring = threading.Event()
+        self.requests = RegisteredServerRequests(self)
+        self.qualified_tool_evidence = QualifiedToolEvidence(self)
+        super().__init__(requested_model=_pool_selection.MODEL, reasoning_effort=_pool_selection.EFFORT)
+
+    def _default_executable(self):
+        return self.factory.containment.spec["executable"]
+
+    def _requested_home(self):
+        return _pool_selection.LOGIN_MOUNT
+
+    def _launch_process(self, command, environment):
+        _require_pool_qualification(command == [self._default_executable(), "app-server", "--stdio"], "launch-command")
+        process = self.factory.containment.launch_appserver()
+        self.lifetime = self.factory.containment._appserver
+        _require_pool_qualification(self.lifetime.process is process, "original-process-custody")
+        record_pool_containment(self.factory.containment, "appserver-contained", readonly=True,
+                                 network="registered-provider-tunnel", login=True)
+        process.stdin = _ObservedInput(process.stdin, self._fail_transport)
+        return process
+
+    def _prepare_rpc_state(self):
+        super()._prepare_rpc_state()
+        _QUALIFICATION_RPC.register(self, (self.factory.require_effect, self._check_effect_rpc, _pool_selection.TIER))
+
+    def _check_effect_rpc(self, method, frame):
+        self.factory.require_effect()
+        _require_pool_qualification(type(frame.get("id")) is int and method not in self._sent, "effect-rpc-replay")
+        if method == "thread/start":
+            self.factory.containment.require_thread_start(frame["params"])
+        else:
+            _require_pool_qualification(set(self._sent) == {"thread/start"} and self.thread_id is not None, "turn-before-thread")
+            self.factory.containment.require_turn_selectors(frame["params"], thread_id=self.thread_id)
+            _require_pool_qualification(frame["params"] == self.factory.turn_parameters(), "turn-input-drift")
+
+    def verify_profile_guard(self):
+        """Check the bound pre-write guard with a widened selector kept on the host."""
+        method = "turn/start"
+        params = self.factory.turn_parameters()
+        frame = {"id": self._request_id + 1, "method": method, "params": params}
+        AppServer._qualification_wire_guard(self, method, frame)
+        widened = {**frame, "params": {**params, "permissions": ":workspace-write"}}
+        try:
+            AppServer._qualification_wire_guard(self, method, widened)
+        except PoolContainmentError as failure:
+            _require_pool_qualification(str(failure) == "Unexpected qualification turn selectors.", "wrong-profile-guard-refusal")
+            return True
+        return False
+
+    def request(self, method, params, *, timeout=30):
+        _require_pool_qualification(method in _REGISTERED_EFFECT_RPCS | _POOL_CONTROL_RPCS | {"initialize"}, "rpc-unavailable")
+        self.factory.require_effect()
+        if method in _POOL_CONTROL_RPCS:
+            expected = {"threadId": self.thread_id}
+            if method == "turn/interrupt":
+                expected["turnId"] = self.factory.turn_id
+            _require_pool_qualification(params == expected and all(expected.values()), "control-rpc-binding")
+        return super().request(method, params, timeout=min(timeout, self.factory.remaining()))
+
+    def _write_payload(self, payload, *, method, timeout):
+        _require_pool_qualification(method not in self._sent, "one-shot-rpc-replayed")
+        return super()._write_payload(payload, method=method, timeout=min(timeout, self.factory.remaining()))
+
+    def notify(self, method, params):
+        _require_pool_qualification(method == "initialized" and params == {}, "notification-unavailable")
+        return super().notify(method, params)
+
+    def _write_wire_bytes(self, fd, frame, deadline, method, binding):
+        writer = self.process.stdin
+        while not writer._lock.acquire(blocking=False):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self._write_fault("pool-qualification-protocol-writer-busy")
+            self._condition.wait(min(.01, remaining))
+        try:
+            writer.flush()
+            super()._write_wire_bytes(fd, frame, deadline, method, binding)
+        finally:
+            writer._lock.release()
+        if method in _REGISTERED_EFFECT_RPCS | _POOL_CONTROL_RPCS:
+            message = decode_protocol_frame(frame)
+            _require_pool_qualification(method not in self._sent, "observed-effect-rpc-repeated")
+            self._sent[method] = (message["id"], sha256_bytes(frame))
+
+    def _checked_write_frame(self, binding, frame, deadline, method):
+        try:
+            if method == "turn/start" and self.factory.patch_mode:
+                require_patch_preimage(self.factory.parent._ordinary.children[self.factory.child_id], deadline=deadline)
+            return _checked_native_frame(binding, frame, deadline, method)
+        except Exception as failure:
+            self._fail_transport(failure, source="effect-write")
+            raise
+
+    def _write_fault(self, reason):
+        failure = AppServerError(reason)
+        self._fail_transport(failure, source="effect-write")
+        raise failure
+
+    def exchange(self, method):
+        with self._condition:
+            request_id, request_digest = self._sent[method]
+            result, response_digest = self._replies[request_id]
+            return copy.deepcopy(result), {"request_id": request_id, "request_sha256": request_digest,
+                                      "response_sha256": response_digest}
+
+    def _protocol_lines(self):
+        total = 0
+        try:
+            for line in self._bounded_protocol_lines():
+                raw = line.encode("utf-8")
+                total += len(raw)
+                _require_pool_qualification(total <= 8_388_608, "protocol-byte-limit")
+                message = decode_protocol_frame(raw)
+                self._ingress = protocol.classify_message(message), sha256_bytes(raw)
+                if type(self._ingress[0]) is protocol.Response:
+                    with self._condition:
+                        self._observe_response(message, self._ingress[1])
+                yield line
+                if self.transport_failure is not None:
+                    return
+            _require_pool_qualification(self._retiring.is_set(), "process-ended-before-cleanup")
+        except Exception as failure:
+            self._fail_transport(failure, source="protocol-read")
+
+    def _observe_response(self, message, digest):
+        request_id = message["id"]
+        _require_pool_qualification(type(request_id) is int and 0 < request_id <= self._request_id
+                 and request_id not in self._response_ids, "response-binding")
+        self._response_ids.add(request_id)
+        observed = dict(self._sent.values())
+        if request_id > 1:
+            _require_pool_qualification(request_id in observed, "response-before-physical-write")
+        result = message.get("result")
+        if request_id in observed and type(result) is dict:
+            self._replies[request_id] = copy.deepcopy(result), digest
+        if request_id == self._sent.get("turn/start", (None,))[0] and "error" not in message:
+            turn = result.get("turn") if type(result) is dict else None
+            _require_pool_qualification(type(turn) is dict and protocol.is_protocol_text(turn.get("id")) and turn.get("status") == "inProgress"
+                     and turn.get("items") == [] and self._wire_turn is None, "turn-acknowledgement")
+            self._wire_turn = self.thread_id, turn["id"], request_id
+
+    def _receive_method(self, message):
+        try:
+            if "id" in message:
+                self._receive_request(message)
+            else:
+                self._observe_notification(message)
+        except Exception as failure:
+            self._fail_transport(failure, source="request-ingress")
+
+    def _receive_request(self, message):
+        key = protocol.request_id_key(message["id"])
+        _require_pool_qualification(key not in self._request_ids and len(self._request_ids) < 64, "server-request-replay")
+        self._request_ids.add(key)
+        if message["method"] != "item/tool/call":
+            self.requests.receive(message)
+            return
+        pending = self._take_writer(message)
+        thread = threading.Thread(target=self._run_callback, args=(pending,), daemon=True, name="cwo-pool-writer-callback")
+        thread.start()
+        self._callback_thread = thread
+
+    def _take_writer(self, message):
+        request, params = parse_finite_tool_request(
+            message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,))
+        _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode), "writer-policy")
+        classified, digest = self._ingress
+        _require_pool_qualification(request == classified, "callback-without-original-frame")
+        identity = self._identity(params)
+        with self.requests.lock:
+            item = self._items.get(identity, {})
+            _require_pool_qualification(self._pending is None and self._turn_is_open(identity[:2])
+                     and item.get("type") == "dynamicToolCall" and item.get("status") == "inProgress"
+                     and item.get("namespace") == params["namespace"] and item.get("tool") == params["tool"]
+                     and item.get("arguments") == params["arguments"], "callback-without-original-item")
+            self._pending = PoolWriterRequest(request.request_id, request.params_json, digest)
+            self.qualified_tool_evidence.admit(request, params)
+            return self._pending
+
+    @staticmethod
+    def _identity(params):
+        return params["threadId"], params["turnId"], params["callId"]
+
+    def _turn_is_open(self, turn):
+        return (self._wire_turn is not None and self._wire_turn[:2] == turn and not self._retiring.is_set()
+                and not self.requests.refusal_only and self.qualified_tool_evidence._completion_turn_open(turn))
+
+    def _require_pending(self, pending):
+        identity = self._identity(pending.params)
+        _require_pool_qualification(self._pending is pending and self._turn_is_open(identity[:2])
+                 and identity not in self.requests.completed_items and self.process.poll() is None,
+                 "callback-no-longer-pending")
+
+    def _calibration_reply_revoked(self, pending):
+        identity = self._identity(pending.params)
+        wire = self._wire_turn
+        call = self.qualified_tool_evidence.calls.get(identity)
+        return (self.factory.parent.calibration_only and self._pending is pending
+                and wire is not None and wire[:2] == identity[:2] == self.requests.cancelled_turn
+                and call is not None and call.epoch == self.connection_epoch_sha256
+                and call.request_key == protocol.request_id_key(pending.request_id)
+                and not self.requests.closed and not self.requests.refusal_only and not self._retiring.is_set()
+                and self.transport_failure is None and self.process.poll() is None)
+
+    def _observe_notification(self, message):
+        method, params = message["method"], message["params"]
+        item = params.get("item", {})
+        if method == "item/completed":
+            self._observe_completion(params, item)
+        elif method == "turn/completed":
+            self._observe_terminal(params)
+        self.requests.observe(message)
+
+    def _observe_completion(self, params, item):
+        if item.get("type") == "dynamicToolCall":
+            with self.requests.lock:
+                if not self._revoked_calibration_completion(params, item):
+                    self.qualified_tool_evidence.complete(params, item)
+        elif item.get("type") == "agentMessage" and item.get("phase") == "final_answer":
+            turn = params.get("threadId"), params.get("turnId")
+            with self.requests.lock:
+                _require_pool_qualification(self._turn_is_open(turn) and self.marker is None and type(item.get("text")) is str,
+                         "final-marker-binding")
+                self.marker = item["text"]
+
+    def _revoked_calibration_completion(self, params, item):
+        identity = params.get("threadId"), params.get("turnId"), item.get("id")
+        pending = self._pending
+        if (self.terminal is not None or pending is None or identity != self._identity(pending.params)
+                or not self._calibration_reply_revoked(pending)):
+            return False
+        call = self.qualified_tool_evidence.calls[identity]
+        text = POOL_CALIBRATION_REFUSAL.decode("utf-8")
+        _require_pool_qualification(call.reply_sent and not call.reply_failed and call.reply == (False, text)
+                 and not call.completed and identity not in self.requests.completed_items
+                 and item.get("status") == "failed" and item.get("success") is False
+                 and item.get("contentItems") == [{"type": "inputText", "text": text}]
+                 and all(item.get(key) == pending.params[key] for key in ("namespace", "tool", "arguments")),
+                 "revoked-calibration-completion-drift")
+        # An exact acknowledgment can race the local interrupt. It has no positive
+        # completion authority once the turn was revoked.
+        return True
+
+    def _observe_terminal(self, params):
+        turn = params.get("turn", {})
+        with self.requests.lock:
+            identity = params.get("threadId"), turn.get("id")
+            _require_pool_qualification(self._wire_turn is not None and identity == self._wire_turn[:2] and self.terminal is None,
+                     "terminal-binding")
+            self.qualified_tool_evidence.observe_turn_terminal(params)
+            self.terminal = turn.get("status")
+            _require_pool_qualification(self.terminal in {"completed", "interrupted", "failed"}, "terminal-status")
+
+    def _decision(self, method, params):
+        return "decline"
+
+    def _run_callback(self, pending):
+        try:
+            calibrating = self.factory.parent.calibration_only
+            if calibrating:
+                result = self.factory.refuse_calibration_write()
+            else:
+                result = self.factory.write(pending)
+            self._commit_callback_reply(pending, result, success=not calibrating)
+        except Exception as failure:
+            self._fail_transport(failure, source="writer-callback")
+
+    def _commit_callback_reply(self, pending, output, *, success):
+        response = {"id": pending.request_id, "result": {
+            "contentItems": [{"type": "inputText", "text": output.decode("utf-8")}], "success": success}}
+        frame = (json.dumps(response, separators=(",", ":")) + "\n").encode()
+        _require_pool_qualification(len(frame) <= _CALLBACK_REPLY_BYTES, "callback-reply-byte-limit")
+        request = {"id": pending.request_id, "params": pending.params}
+        writer = self.process.stdin
+        while self.factory.remaining() > 0:
+            self.factory.require_effect()
+            with self._condition:
+                if not getattr(self, "_wire_writing", False) and writer._lock.acquire(blocking=False):
+                    try:
+                        if self._try_reply(writer, frame, request, response, pending):
+                            return
+                    finally:
+                        writer._lock.release()
+                self._condition.wait(min(.01, self.factory.remaining()))
+
+    def _try_reply(self, writer, frame, request, response, pending):
+        with self.requests.lock:
+            # The exact writer-held calibration callback loses the right to reply when
+            # the original controller interrupts. No reply or effect was attempted.
+            if self._calibration_reply_revoked(pending):
+                return True
+            self._require_pending(pending)
+            writer.flush()
+            evidence = self.qualified_tool_evidence
+            call = evidence.begin_reply(request, response, self.factory.limits.deadline)
+            try:
+                _require_pool_qualification(os.write(writer.descriptor, frame) == len(frame), "non-atomic-callback-reply")
+            except (BlockingIOError, InterruptedError):
+                evidence.cancel_reply(call)
+                return False
+            except BaseException:
+                evidence.finish_reply(call, False)
+                raise
+            evidence.finish_reply(call, True)
+            return True
+
+    def _fail_transport(self, failure, *, source="registered-reply"):
+        with self._condition:
+            self._publish_transport_failure(failure, source=source)
+            self._condition.notify_all()
+
+    def _publish_transport_failure(self, failure, *, source="registered-reply"):
+        # The wire condition and reply registry can publish independently.
+        with self._transport_failure_lock:
+            if self.transport_failure is None:
+                self.transport_failure = failure
+                if not self._retiring.is_set():
+                    self._transport_failure_observation = (source, type(failure), datetime.now(timezone.utc))
+        self._reader_error = "pool-qualification-original-wire-failed"
+
+    def take_transport_failure_observation(self):
+        """Consume the diagnostic once, after the original containment attempted close."""
+        with self._transport_failure_lock:
+            observation = self._transport_failure_observation
+            self._transport_failure_observation = None
+        if observation is None:
+            return None
+        source, kind, observed_at = observation
+        return {"source": source if source in _TRANSPORT_FAILURE_SOURCES else "unknown",
+                "error_type": _TRANSPORT_FAILURE_TYPES.get(kind, "unknown"),
+                "observed_at": observed_at.isoformat(timespec="milliseconds")}
+
+    def close(self, cutoff=None):
+        """Close the original containment and check every local reader has stopped."""
+        from ..registered_pool_containment import measure_calibration_close_phase
+
+        if cutoff is None:
+            cutoff = time.monotonic() + 1
+        with self._close_lock:
+            self._closing = True
+            with self._transport_failure_lock:
+                self._retiring.set()
+            _QUALIFICATION_RPC.pop(self, None)
+            try:
+                with measure_calibration_close_phase("protocol_close_us"):
+                    self.requests.close()
+            finally:
+                try:
+                    receipt = self.factory.containment.close()
+                finally:
+                    with measure_calibration_close_phase("protocol_close_us"):
+                        closed = self._join_protocol_threads(cutoff)
+            return {"all_contained": receipt.get("cleanup_confirmed") is True,
+                    "resources_closed": closed, "errors": [] if closed else ["protocol-reader-still-running"]}
+
+    def _join_protocol_threads(self, cutoff):
+        for reader in self._reader_threads:
+            if reader is not threading.current_thread() and reader.ident is not None:
+                reader.join(max(0, cutoff - time.monotonic()))
+        threads = list(self.requests.threads)
+        if self._callback_thread is not None:
+            threads.append(self._callback_thread)
+        for thread in threads:
+            if thread is not threading.current_thread():
+                thread.join(max(0, cutoff - time.monotonic()))
+        return not any(thread.is_alive() for thread in (*self._reader_threads, *threads))

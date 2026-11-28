@@ -1573,10 +1573,9 @@ class FactoryTests(unittest.TestCase):
         case.verifier = a.verifier
 
     def _prepare_live_profile(self, case):
-        import selected_native_containment as selected
 
         self.enterContext(patch.object(runtime.live_availability, 'N1_LIVE_AVAILABLE', False))
-        case.schema_check = self.enterContext(patch.object(selected, 'check_codex_capabilities'))
+        case.schema_check = self.enterContext(patch.object(runtime.qualification, 'check_codex_capabilities'))
 
     def _prepare_qualification(self, case):
         directory = case.host.state.parent / runtime.qualification.CAMPAIGN
@@ -1666,7 +1665,7 @@ class FactoryTests(unittest.TestCase):
                 test.namespace_children[pid] = validator
                 os.write(info_fd, json.dumps({'child-pid': pid}).encode())
                 return process
-        self.enterContext(patch.object(runtime, '_PipeBackend', FakeBackend))
+        self.enterContext(patch.object(runtime.containment, '_PipeBackend', FakeBackend))
         # Run the *actual* namespace observer. Fake only its kernel readlinks;
         # info-fd bytes traverse real pipes and every accepting check stays real.
         self.namespace_children = {}
@@ -1761,12 +1760,12 @@ class FactoryTests(unittest.TestCase):
 
     def test_nested_fixture_boundaries_use_original_backend_without_native_birth(self):
         self.case()
-        outer = runtime._PipeBackend
+        outer = runtime.containment._PipeBackend
         nested = FactoryTests('runTest')
         nested.setUp()
         self.addCleanup(cleanup_helper, self, nested)
         nested.case()
-        self.assertIsNot(runtime._PipeBackend, outer)
+        self.assertIsNot(runtime.containment._PipeBackend, outer)
         self.assertEqual(self.spawned, [])
         self.assertEqual(nested.spawned, [])
         self.assertEqual(self.tables, [])

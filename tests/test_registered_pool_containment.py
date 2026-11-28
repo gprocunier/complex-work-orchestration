@@ -30,7 +30,7 @@ from cwo_core import native_live_availability as availability
 
 class PoolConfigurationTests(unittest.TestCase):
     def test_open_source_still_refuses_a_raw_worker_before_private_paths(self):
-        with patch.object(containment.native, '_path', side_effect=AssertionError('private path reached')) as path:
+        with patch.object(containment, 'canonical_host_path', side_effect=AssertionError('private path reached')) as path:
             with self.assertRaisesRegex(config.PoolContainmentError, 'Original retained pool worker required'):
                 containment.PoolWorkerContainment(
                     worker_id='fixture', worktree=None, spool=None, login_slot=1, executable=None, launcher=None,
@@ -507,7 +507,7 @@ assert sys.stdin.read() == ''
         self._select_production_login()
         with (patch.object(availability, 'require_registered_contained_pool_live',
                            side_effect=availability.NativeLiveUnavailable, create=True),
-              patch.object(containment.native, '_path', side_effect=AssertionError('private path reached'))):
+              patch.object(containment, 'canonical_host_path', side_effect=AssertionError('private path reached'))):
             with self.assertRaises(availability.NativeLiveUnavailable):
                 self._worker(1, self._paths(1))
 
