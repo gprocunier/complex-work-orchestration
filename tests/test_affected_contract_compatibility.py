@@ -158,8 +158,11 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
         owner = "scripts/cwo_core/ownership_producer.py"
         self.assertIn(atomic, manifest["local_import_edges"][owner])
         self.assertIn(owner, manifest["local_import_edges"]["scripts/linux_owned_children.py"])
-        self.assertIn("scripts/linux_owned_children.py",
-                      manifest["local_import_edges"]["scripts/registered_n1_factory.py"])
+        factory = "scripts/cwo_core/supervision/registered_n1.py"
+        containment = "scripts/cwo_core/supervision/registered_containment.py"
+        self.assertIn(factory, manifest["local_import_edges"]["scripts/registered_n1_factory.py"])
+        self.assertIn(containment, manifest["local_import_edges"][factory])
+        self.assertIn(owner, manifest["local_import_edges"][containment])
         self.assertIn("scripts/cwo_core/ownership_producer.py",
                       manifest["local_import_edges"]["scripts/cleanup_stale_agents.py"])
         self.assertEqual(observed["behavior_observations"]["registered_consumers"]["hostless_execution_refusal"],

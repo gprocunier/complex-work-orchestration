@@ -16,7 +16,8 @@ have no finite storage cap, and raw line intake has no frame-size cap. These
 are open transport limits on this path. Request timeouts do not establish a
 storage bound or supply a missing protocol response.
 
-The separate registered reader in `scripts/registered_n1_factory.py` uses
+The single-worker registered reader in
+`scripts/cwo_core/supervision/transport/app_server.py` uses
 `RegisteredServerRequests` for typed requests. Its registered configuration
 requires an experimental named permission profile with `untrusted` approvals
 and the `user` reviewer. It is a different configuration from the selected

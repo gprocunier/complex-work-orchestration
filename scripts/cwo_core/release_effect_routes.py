@@ -108,33 +108,37 @@ def _string_layout(value, *, compact, prune=False):
     return result
 
 
-def _inventory_records(value):
+def _inventory_records(value, separator):
     """Put independent entries on separate lines; keep each record compact."""
     if isinstance(value, dict):
         rows = [encoded(key) + b":" + encoded(value[key]) for key in sorted(value)]
-        return b"{\n" + b",\n\n".join(rows) + b"\n}"
+        return b"{\n" + separator.join(rows) + b"\n}"
     if isinstance(value, list):
-        return b"[\n" + b",\n\n".join(encoded(row) for row in value) + b"\n]"
+        return b"[\n" + separator.join(encoded(row) for row in value) + b"\n]"
     return encoded(value)
 
 
-def _inventory_sections(value):
+def _inventory_sections(value, separator=b",\n\n"):
     rows = []
     for key in sorted(value):
         item = value[key]
         # Coverage groups contain independent exclusion entries and hit rows.
-        raw = _inventory_sections(item) if key == "primitive_coverage" else _inventory_records(item)
+        raw = (_inventory_sections(item, separator) if key == "primitive_coverage"
+               else _inventory_records(item, separator))
         rows.append(encoded(key) + b":" + raw)
-    return b"{\n" + b",\n\n".join(rows) + b"\n}"
+    return b"{\n" + separator.join(rows) + b"\n}"
 
 
 def inventory_bytes(value):
-    """Sorted keys, authored array order, compact rows with blank separators."""
+    """Preserve sorted keys and authored array order in either row layout."""
+    compact_rows = "record_spacing" in value
+    need(not compact_rows or value["record_spacing"] == "single-newline-v1", "inventory record spacing refused")
     expanded = _string_layout(value, compact=False, prune=True)
     bindings = _source_binding_layout(_witness_layout(expanded, compact=True), compact=True)
     points = _point_digest_layout(bindings, compact=True)
     hits = _hit_digest_layout(points, compact=True)
-    return _inventory_sections(_string_layout(hits, compact=True, prune=True)) + b"\n"
+    sections = _string_layout(hits, compact=True, prune=True)
+    return _inventory_sections(sections, b",\n" if compact_rows else b",\n\n") + b"\n"
 
 
 def _point_digest_layout(value, *, compact):

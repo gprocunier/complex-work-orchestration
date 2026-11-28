@@ -520,7 +520,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         source_digest = callbacks._source_file_sha256
 
         def changed_source(path):
-            if path.name == changed_name:
+            if path.as_posix().endswith("/" + changed_name):
                 return "0" * 64
             return source_digest(path)
 
@@ -530,6 +530,8 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             for changed_name in ("registered_pool_qualification_calibration.py", "worker_patch.py",
                                  "native_pool_deferred_attestation.py", "native_pool_workspace.py",
                                  "registered_host_roots.py", "registered_requests.py",
+                                 "cwo_core/supervision/registered_finite_input.py",
+                                 "cwo_core/supervision/registered_finite_tool_calls.py",
                                  "registered_tool_observations.py", "native_pool_qualification_tasks.py",
                                  "native_pool_qualification_errors.py", "native_pool_qualification_patch.py"):
                 with self.subTest(source=changed_name), \

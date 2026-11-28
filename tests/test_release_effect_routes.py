@@ -1564,6 +1564,31 @@ class ReleaseEffectRoutesTests(unittest.TestCase):
             with self.assertRaisesRegex(R.Refused, "decoded inventory string budget"):
                 R._source_binding_paths(stored, compact=False)
 
+    def test_inventory_record_spacing_round_trips_and_requires_canonical_bytes(self):
+        root, _output, _review = self.example(compact=True)
+        path = root / R.INVENTORY
+        legacy = path.read_bytes()
+        self.assertIn(b",\n\n", legacy)
+        value, _digest = R.inventory(root)
+        trace = R.trace(root)
+        value["record_spacing"] = "single-newline-v1"
+        compact = R.inventory_bytes(value)
+        self.assertNotIn(b"\n\n", compact)
+        path.write_bytes(compact)
+        loaded, _digest = R.inventory(root)
+        self.assertEqual(loaded, value)
+        self.assertEqual(R.inventory_bytes(loaded), compact)
+        observed = R.trace(root)
+        for field in ("routes", "sites", "primitive_hits", "primitive_coverage"):
+            self.assertEqual(observed[field], trace[field])
+        for wrong in (compact.replace(b",\n", b",\n\n", 1), legacy.replace(b",\n\n", b",\n", 1)):
+            path.write_bytes(wrong)
+            with self.assertRaisesRegex(R.Refused, "canonical inventory layout"):
+                R.inventory(root)
+        for spacing in (None, True, "", "blank-line-v1"):
+            with self.subTest(spacing=spacing), self.assertRaisesRegex(R.Refused, "inventory record spacing"):
+                R.inventory_bytes({**loaded, "record_spacing": spacing})
+
     def test_source_binding_digest_encoding_round_trips_with_literal_and_alias_paths(self):
         root, _output, _review = self.example(compact=True)
         path = root / R.INVENTORY

@@ -10,6 +10,7 @@
 - Share app-server startup preparation, cleanup reporting and response binding checks across the raw and registered transports.
 - Keep registered pool frame checks with the app-server transport. Renew registered delegation and pool approvals bound to earlier installed source digests.
 - Place the original pool receiver and its RPC enrollment and revocation in the app-server transport. Keep the signed flat factory path and renew approvals bound to earlier installed source digests.
+- Keep the original single-worker receiver with the app-server RPC registry. Renew registered and publication approvals bound to earlier source digests after upgrading.
 - Include the approved file's screened source in registered pool patch turns. Refuse changed files and reduce the starting-file limit from 64 KiB to 8 KiB to bound disclosure.
 - Let a registered pool worker submit a bounded unified diff for one existing approved file. The host checks the patch against the signed starting file and verifies the isolated writer's result. A three-worker qualification can use the existing dedicated logins as a complete roster.
 - Bind project task lookups, work-graph changes, and continuation to the calling project's Beads database. If Beads cannot identify that database, stop before reading or changing tasks.

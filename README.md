@@ -123,8 +123,9 @@ The maintenance runtime and native worker CLI share packet validation in the
 core package.
 The registered transport and strict frame decoder also have core owners.
 Both app-server transports use the same startup preparation and response binding checks.
-The app-server transport owns the original pool receiver and the RPC registry
-it uses. The signed pool factory still loads from its flat script path.
+The app-server transport owns the original single-worker and pool receivers and
+their RPC registry. The signed factories and artifact publisher keep their flat
+approval paths. Renew approvals bound to earlier installed source digests.
 See [CI validation](references/ci-validation.md) for the check scope and local commands.
 
 ## Example: one project across two fresh sessions

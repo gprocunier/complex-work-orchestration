@@ -219,6 +219,8 @@ class AdapterImplementationDigestTests(unittest.TestCase):
                 "scripts/cwo_core/supervision/callback_timing.py",
                 "scripts/cwo_core/supervision/offline_host_files.py",
                 "scripts/cwo_core/supervision/registered_containment.py",
+                "scripts/cwo_core/supervision/registered_finite_input.py",
+                "scripts/cwo_core/supervision/registered_finite_tool_calls.py",
                 "scripts/cwo_core/supervision/registered_host_roots.py",
                 "scripts/cwo_core/supervision/registered_n1_qualification.py",
                 "scripts/cwo_core/supervision/registered_pool.py",
