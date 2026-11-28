@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.50.0 - 2026-11-28
+
 - Hold Daybreak Blue security-work marks in the protected authority host. Publish them with `lead_authority_host.py publish security-work-mark` and resolve them with `AuthorityMarkStore`; the fallback controller now refuses a file-based mark unless the caller opts in for fixtures with `allow_file_marks=True`.
 - Fence pending server-request replies before publishing a registered transport failure. Preserve the original fault through cleanup and account for any writes already in flight.
 - Share native worker packet validation between maintenance and the CLI, and reduce private imports in native supervision. Renew registered approvals bound to earlier source digests after upgrading.
