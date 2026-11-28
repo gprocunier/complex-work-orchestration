@@ -413,6 +413,7 @@ CWO_CORE_ALLOWED_IMPORTS = {
     "supervision.registered_provider_network": set(),
     "supervision.registered_containment_observations": {"protocol_frames", "supervision.transport.errors"},
     "supervision.offline_profile_adapter": {"offline_validation_snapshot", "supervision.live_thread"},
+    "supervision.offline_admitted_methods": {"supervision.transport.errors"},
     "supervision.transport": set(),
     "supervision.transport.registered_requests": {"invocation_ledger", "protocol_frames"},
     "supervision.transport.registered_tool_observations": {"protocol_frames"},

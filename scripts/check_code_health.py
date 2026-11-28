@@ -35,7 +35,8 @@ RUFF_RULES = "F,E9"
 ANNOTATION_RULES = "ANN001,ANN201,ANN202"
 ANNOTATION_PREFIXES = {"scripts": ("registered_", "offline_"),
                        "scripts/cwo_core": ("native_pool_qualification", "offline_validation_snapshot.py"),
-                       "scripts/cwo_core/supervision": ("registered_host_roots.py", "offline_profile_adapter.py",
+                       "scripts/cwo_core/supervision": ("offline_admitted_methods.py", "registered_host_roots.py",
+                                                       "offline_profile_adapter.py",
                                                        "registered_containment_observations.py", "registered_provider_network.py"),
                        "scripts/cwo_core/supervision/transport": (
                            "registered.py", "registered_requests.py", "registered_tool_observations.py")}

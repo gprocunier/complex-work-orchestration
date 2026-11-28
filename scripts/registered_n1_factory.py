@@ -40,6 +40,7 @@ from cwo_core import native_live_availability as live_availability
 from cwo_core.host_records import configured_store
 from cwo_core.host_return_intake import record_received_return
 from cwo_core.process_identity import parse_proc_stat
+from cwo_core.supervision.offline_admitted_methods import method_table, require_original_methods
 from cwo_core.supervision import registered_containment_observations as _containment_observations
 from cwo_core.supervision import registered_provider_network as provider_network
 from cwo_core.supervision.registered_host_roots import require_private_roots
@@ -2420,7 +2421,7 @@ class RegisteredN1Factory:
                 and self._known_output_rejection(self.execution, issued[0]))
 
 
-_FACTORY_METHODS = admitted._method_table(RegisteredN1Factory)
+_FACTORY_METHODS = method_table(RegisteredN1Factory)
 
 
 def _require_launch_selection(factory):
@@ -2443,7 +2444,7 @@ def _qualification_operation_metadata(factory):
 
 
 def require_factory(factory, host):
-    admitted._original_methods(factory, RegisteredN1Factory, _FACTORY_METHODS)
+    require_original_methods(factory, RegisteredN1Factory, _FACTORY_METHODS)
     _need(factory.host is host, "The original registered host identity is required.")
     factory.require_effect()
 

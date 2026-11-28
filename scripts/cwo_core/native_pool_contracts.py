@@ -62,6 +62,19 @@ ADMITTED_POOL_RECEIPT_SCHEMA = (
     "schemas/native-supervision-pool-receipt-v2.schema.json"
 )
 
+_POOL_CONTRACT_HEADER = ("contract_type", POOL_CONTRACT_TYPE, POOL_CONTRACT_SCHEMA)
+_ADMITTED_CONTRACT_HEADER = ("contract_type", POOL_CONTRACT_TYPE, ADMITTED_POOL_CONTRACT_SCHEMA)
+_POOL_STATE_HEADER = ("state_type", POOL_STATE_TYPE, POOL_STATE_SCHEMA)
+_POOL_DECISION_HEADER = ("decision_type", POOL_DECISION_TYPE, POOL_DECISION_SCHEMA)
+_POOL_CONTROL_REQUEST_HEADER = (
+    "request_type", POOL_CONTROL_REQUEST_TYPE, POOL_CONTROL_REQUEST_SCHEMA,
+)
+_CAPABILITY_RECEIPT_HEADER = ("receipt_type", CAPABILITY_RECEIPT_TYPE, CAPABILITY_RECEIPT_SCHEMA)
+_LEASE_HEADER = ("lease_type", LEASE_TYPE, LEASE_SCHEMA)
+_POOL_RECEIPT_HEADER = ("receipt_type", POOL_RECEIPT_TYPE, POOL_RECEIPT_SCHEMA)
+_ADMITTED_POOL_RECEIPT_HEADER = ("receipt_type", POOL_RECEIPT_TYPE, ADMITTED_POOL_RECEIPT_SCHEMA)
+_POOL_BINDING_FIELDS = ("pool_id", "pool_epoch", "contract_sha256")
+
 POOL_STATUSES = (
     "created",
     "capability-validated",
@@ -784,13 +797,12 @@ def _datetime(value: Any) -> dt.datetime | None:
 
 def _validate_header(
     value: Mapping[str, Any],
-    *,
-    type_field: str,
-    expected_type: str,
-    expected_schema: str,
+    header: tuple[str, str, str],
     errors: list[str],
+    *,
     expected_version: int = VERSION,
 ) -> None:
+    type_field, expected_type, expected_schema = header
     if value.get(type_field) != expected_type:
         errors.append("invalid-artifact-type")
     version = value.get("version")
@@ -919,15 +931,8 @@ def _validate_usage(value: Any, prefix: str, errors: list[str]) -> None:
     usage = _strict(value, USAGE_FIELDS, prefix, errors)
     if usage is None:
         return
-    for field in (
-        "tool_calls",
-        "runtime_seconds",
-        "compactions",
-        "full_suite_runs",
-        "mutations",
-    ):
-        if not _is_int(usage.get(field)):
-            errors.append(f"invalid-{prefix}-{field.replace('_', '-')}")
+    counters = ("tool_calls", "runtime_seconds", "compactions", "full_suite_runs", "mutations")
+    _validate_fields(usage, counters, _is_int, f"invalid-{prefix}-", errors)
     _validate_token_usage(usage.get("tokens"), f"{prefix}-tokens", errors)
 
 
@@ -1300,16 +1305,9 @@ def validate_pool_contract(
     contract = _strict(value, contract_fields, "pool-contract", errors)
     if contract is None:
         return errors
-    _validate_header(
-        contract,
-        type_field="contract_type",
-        expected_type=POOL_CONTRACT_TYPE,
-        expected_schema=(
-            ADMITTED_POOL_CONTRACT_SCHEMA if admitted_v2 else POOL_CONTRACT_SCHEMA
-        ),
-        errors=errors,
-        expected_version=ADMITTED_POOL_VERSION if admitted_v2 else VERSION,
-    )
+    header = _ADMITTED_CONTRACT_HEADER if admitted_v2 else _POOL_CONTRACT_HEADER
+    version = ADMITTED_POOL_VERSION if admitted_v2 else VERSION
+    _validate_header(contract, header, errors, expected_version=version)
     fields = ("pool_id", "pool_epoch", "control_turn_id")
     _validate_fields(contract, fields, _nonempty, "invalid-", errors)
     completion_policy = contract.get(
@@ -1607,21 +1605,9 @@ def validate_capability_receipt(
     receipt = _strict(value, CAPABILITY_FIELDS, "capability-receipt", errors)
     if receipt is None:
         return errors
-    _validate_header(
-        receipt,
-        type_field="receipt_type",
-        expected_type=CAPABILITY_RECEIPT_TYPE,
-        expected_schema=CAPABILITY_RECEIPT_SCHEMA,
-        errors=errors,
-    )
-    for field in (
-        "adapter_id",
-        "adapter_version",
-        "execution_surface",
-        "control_turn_id",
-    ):
-        if not _nonempty(receipt.get(field)):
-            errors.append(f"invalid-{field.replace('_', '-')}")
+    _validate_header(receipt, _CAPABILITY_RECEIPT_HEADER, errors)
+    fields = ("adapter_id", "adapter_version", "execution_surface", "control_turn_id")
+    _validate_fields(receipt, fields, _nonempty, "invalid-", errors)
     _validate_owner(receipt.get("host_identity"), "host-identity", errors)
     measured = _datetime(receipt.get("measured_at"))
     expires = _datetime(receipt.get("expires_at"))
@@ -1800,16 +1786,8 @@ def validate_pool_state(
     state = _strict(value, POOL_STATE_FIELDS, "pool-state", errors)
     if state is None:
         return errors
-    _validate_header(
-        state,
-        type_field="state_type",
-        expected_type=POOL_STATE_TYPE,
-        expected_schema=POOL_STATE_SCHEMA,
-        errors=errors,
-    )
-    for field in ("pool_id", "pool_epoch"):
-        if not _nonempty(state.get(field)):
-            errors.append(f"invalid-{field.replace('_', '-')}")
+    _validate_header(state, _POOL_STATE_HEADER, errors)
+    _validate_fields(state, ("pool_id", "pool_epoch"), _nonempty, "invalid-", errors)
     if not _is_sha256(state.get("contract_sha256")):
         errors.append("invalid-contract-sha256")
     if not _is_int(state.get("state_sequence")):
@@ -1913,14 +1891,10 @@ def validate_pool_state(
     expected_usage = _usage_sum(children)
     if expected_usage is not None and state.get("aggregate_usage") != expected_usage:
         errors.append("aggregate-usage-mismatch")
-    for field in (
-        "pool_started_monotonic_ns",
-        "pool_wall_seconds",
-        "worker_seconds",
-        "poll_overhead_seconds",
-    ):
-        if not _is_number(state.get(field)):
-            errors.append(f"invalid-{field.replace('_', '-')}")
+    timing_fields = (
+        "pool_started_monotonic_ns", "pool_wall_seconds", "worker_seconds", "poll_overhead_seconds",
+    )
+    _validate_fields(state, timing_fields, _is_number, "invalid-", errors)
     if (
         expected_usage is not None
         and state.get("worker_seconds") != expected_usage["runtime_seconds"]
@@ -1968,14 +1942,8 @@ def validate_pool_state(
     if state.get("status") == "control-failed" and terminal_ids != known_child_ids:
         errors.append("control-failed-requires-terminal-cohort")
     if contract is not None:
-        if state.get("pool_id") != contract.get("pool_id"):
-            errors.append("state-pool-id-mismatch")
-        if state.get("pool_epoch") != contract.get("pool_epoch"):
-            errors.append("state-pool-epoch-mismatch")
-        if state.get("contract_sha256") != contract.get("contract_sha256"):
-            errors.append("state-contract-sha256-mismatch")
-        if state.get("owner") != contract.get("owner"):
-            errors.append("state-owner-mismatch")
+        fields = (*_POOL_BINDING_FIELDS, "owner")
+        _validate_matching_fields(state, contract, fields, "state", errors)
         contract_children = contract.get("children", [])
         expected_ids = [
             child.get("child_id")
@@ -2036,19 +2004,9 @@ def validate_pool_decision(
     decision = _strict(value, POOL_DECISION_FIELDS, "pool-decision", errors)
     if decision is None:
         return errors
-    _validate_header(
-        decision,
-        type_field="decision_type",
-        expected_type=POOL_DECISION_TYPE,
-        expected_schema=POOL_DECISION_SCHEMA,
-        errors=errors,
-    )
-    for field in ("pool_id", "pool_epoch"):
-        if not _nonempty(decision.get(field)):
-            errors.append(f"invalid-{field.replace('_', '-')}")
-    for field in ("contract_sha256", "state_sha256"):
-        if not _is_sha256(decision.get(field)):
-            errors.append(f"invalid-{field.replace('_', '-')}")
+    _validate_header(decision, _POOL_DECISION_HEADER, errors)
+    _validate_fields(decision, ("pool_id", "pool_epoch"), _nonempty, "invalid-", errors)
+    _validate_fields(decision, ("contract_sha256", "state_sha256"), _is_sha256, "invalid-", errors)
     if not _is_int(decision.get("decision_sequence")):
         errors.append("invalid-decision-sequence")
     if decision.get("decision") not in POOL_DECISIONS:
@@ -2102,9 +2060,7 @@ def validate_pool_decision(
         errors,
     )
     if contract is not None:
-        for field in ("pool_id", "pool_epoch", "contract_sha256"):
-            if decision.get(field) != contract.get(field):
-                errors.append(f"decision-{field.replace('_', '-')}-mismatch")
+        _validate_matching_fields(decision, contract, _POOL_BINDING_FIELDS, "decision", errors)
         child_ids = [
             child.get("child_id")
             for child in contract.get("children", [])
@@ -2149,16 +2105,9 @@ def validate_pool_control_request(
     )
     if request is None:
         return errors
-    _validate_header(
-        request,
-        type_field="request_type",
-        expected_type=POOL_CONTROL_REQUEST_TYPE,
-        expected_schema=POOL_CONTROL_REQUEST_SCHEMA,
-        errors=errors,
-    )
-    for field in ("request_id", "pool_id", "pool_epoch", "reason"):
-        if not _nonempty(request.get(field)):
-            errors.append(f"invalid-{field.replace('_', '-')}")
+    _validate_header(request, _POOL_CONTROL_REQUEST_HEADER, errors)
+    fields = ("request_id", "pool_id", "pool_epoch", "reason")
+    _validate_fields(request, fields, _nonempty, "invalid-", errors)
     request_id = request.get("request_id")
     if (
         isinstance(request_id, str)
@@ -2178,15 +2127,13 @@ def validate_pool_control_request(
     if _datetime(request.get("created_at")) is None:
         errors.append("invalid-created-at")
     if contract is not None:
-        for field in ("pool_id", "pool_epoch", "contract_sha256"):
-            if request.get(field) != contract.get(field):
-                errors.append(f"control-request-{field.replace('_', '-')}-mismatch")
+        _validate_matching_fields(
+            request, contract, _POOL_BINDING_FIELDS, "control-request", errors
+        )
     if state is not None:
-        for field in ("pool_id", "pool_epoch", "contract_sha256"):
-            if request.get(field) != state.get(field):
-                errors.append(
-                    f"control-request-state-{field.replace('_', '-')}-mismatch"
-                )
+        _validate_matching_fields(
+            request, state, _POOL_BINDING_FIELDS, "control-request-state", errors
+        )
         observed_sequence = request.get("observed_state_sequence")
         current_sequence = state.get("state_sequence")
         if _is_int(observed_sequence) and _is_int(current_sequence):
@@ -2211,16 +2158,9 @@ def validate_lease(
     lease = _strict(value, LEASE_FIELDS, "lease", errors)
     if lease is None:
         return errors
-    _validate_header(
-        lease,
-        type_field="lease_type",
-        expected_type=LEASE_TYPE,
-        expected_schema=LEASE_SCHEMA,
-        errors=errors,
-    )
-    for field in ("lease_id", "pool_id", "child_id", "pool_epoch"):
-        if not _nonempty(lease.get(field)):
-            errors.append(f"invalid-{field.replace('_', '-')}")
+    _validate_header(lease, _LEASE_HEADER, errors)
+    fields = ("lease_id", "pool_id", "child_id", "pool_epoch")
+    _validate_fields(lease, fields, _nonempty, "invalid-", errors)
     _validate_identity(
         lease.get("integration_root_identity"), "integration-root", errors
     )
@@ -2262,9 +2202,7 @@ def validate_lease(
         if reason is not None:
             errors.append("nonterminal-lease-release-reason-forbidden")
     if contract is not None:
-        for field in ("pool_id", "pool_epoch"):
-            if lease.get(field) != contract.get(field):
-                errors.append(f"lease-{field.replace('_', '-')}-mismatch")
+        _validate_matching_fields(lease, contract, ("pool_id", "pool_epoch"), "lease", errors)
         child = next(
             (
                 item
@@ -2297,16 +2235,9 @@ def validate_lease(
 def _validate_receipt_identity(
     receipt: Mapping[str, Any], admitted_v2: bool, errors: list[str]
 ) -> None:
-    _validate_header(
-        receipt,
-        type_field="receipt_type",
-        expected_type=POOL_RECEIPT_TYPE,
-        expected_schema=(
-            ADMITTED_POOL_RECEIPT_SCHEMA if admitted_v2 else POOL_RECEIPT_SCHEMA
-        ),
-        errors=errors,
-        expected_version=ADMITTED_POOL_VERSION if admitted_v2 else VERSION,
-    )
+    header = _ADMITTED_POOL_RECEIPT_HEADER if admitted_v2 else _POOL_RECEIPT_HEADER
+    version = ADMITTED_POOL_VERSION if admitted_v2 else VERSION
+    _validate_header(receipt, header, errors, expected_version=version)
     _validate_fields(receipt, ("pool_id", "pool_epoch"), _nonempty, "invalid-", errors)
     identity_hash_fields = ["contract_sha256", "terminal_state_sha256"]
     if admitted_v2:

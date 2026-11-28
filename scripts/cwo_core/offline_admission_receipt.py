@@ -10,6 +10,8 @@ from . import invocation_ledger as ledger_api
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_LIFETIME_SECONDS = 3600
+MAX_DEPTH, MAX_ENTRIES = 48, 100_000
+MAX_INTEGER = 2**53 - 1
 
 
 class AdmissionError(ValueError):
@@ -94,3 +96,51 @@ def receipt_sha256(admission: PreparedAdmission) -> str:
         value = getattr(admission, item.name)
         values[item.name] = value.decode("utf-8") if type(value) is bytes else value
     return sha256(encode_admission_json(values)).hexdigest()
+
+
+class InvalidInput(ValueError):
+    """A bounded refusal of supplied preparation data."""
+
+
+def _require_route_input(condition, reason):
+    if not condition:
+        raise InvalidInput(reason)
+
+
+def _copy(value, depth, budget):
+    _require_route_input(depth <= MAX_DEPTH, "input nesting exceeds the preparation bound")
+    budget[0] += 1
+    _require_route_input(budget[0] <= MAX_ENTRIES, "input entries exceed the preparation bound")
+    kind = type(value)
+    if kind in (dict, list):
+        _require_route_input(len(value) <= MAX_ENTRIES - budget[0], "input container exceeds the entry bound")
+        if kind is dict:
+            result = {}
+            for key, child in value.items():
+                _require_route_input(type(key) is str, "input keys must be exact strings")
+                result[_copy(key, depth + 1, budget)] = _copy(child, depth + 1, budget)
+            return result
+        return [_copy(child, depth + 1, budget) for child in value]
+    if kind is str:
+        try:
+            budget[1] += len(value.encode("utf-8"))
+        except UnicodeError as exc:
+            raise InvalidInput("input text is not valid UTF-8") from exc
+        _require_route_input(budget[1] <= MAX_BYTES, "input text exceeds the byte bound")
+    elif kind is int:
+        _require_route_input(-MAX_INTEGER <= value <= MAX_INTEGER, "input integer exceeds the preparation bound")
+    elif kind is float:
+        _require_route_input(math.isfinite(value), "input numbers must be finite")
+    else:
+        _require_route_input(value is None or kind is bool, "input contains an unsupported value type")
+    return value
+
+
+def _snapshot(value):
+    copied = _copy(value, 0, [0, 0])
+    frozen = encode_admission_json(copied)
+    _require_route_input(len(frozen) <= MAX_BYTES, "input exceeds the encoded byte bound")
+    return copied, frozen
+
+
+snapshot_route_json = _snapshot

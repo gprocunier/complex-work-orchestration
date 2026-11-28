@@ -798,7 +798,7 @@
 
 "8":[52,96,"path.unlink()"],
 
-"A":[64,557,"result = self.controller.spawn_owned("],
+"A":[64,558,"result = self.controller.spawn_owned("],
 
 "C":[172,"ManualAcceptanceTests.test_accept_and_close_records_review_and_closure_on_the_host_chain",78,"CNcWZHMeSqt_yyicuUlmE6fiK4FWHQw3YUmMQvZr1GQ"],
 
@@ -832,7 +832,7 @@
 
 "V":[120,"QualifiedReviewTest.test_original_consumer_produces_useful_review_with_exact_bound_arguments",186,"MrAEldcflDgeT41MpOvHb9UavWyUQ6OkUJwGQLxcHSU"],
 
-"W":[64,"_Containment.launch",534,"dbZ1SBlh175PrtEVwsCoZv8yTBj4Gd_6cjMc2KChJY0"],
+"W":[64,"_Containment.launch",535,"dbZ1SBlh175PrtEVwsCoZv8yTBj4Gd_6cjMc2KChJY0"],
 
 "X":[115,"ProfileInputTests.test_supporting_input_reaches_actual_fake_process_once_with_original_bindings",163,"mu4b5KoPoZ6LwMHOo-Vfx3p_N5U04RhCrul2s3eG6E4"],
 
@@ -924,7 +924,7 @@
 
 "ap":[49,344,{"$":94}],
 
-"ar":[64,"_RegisteredServer.request",1248,"F7qUf87ct4grQA3qqyu0PPu8grnCDj62kKmQ705-mW4"],
+"ar":[64,"_RegisteredServer.request",1249,"F7qUf87ct4grQA3qqyu0PPu8grnCDj62kKmQ705-mW4"],
 
 "as":[76,1404,"try_dep(blocked, blocker, dependency_type, binding=binding)",16,1404,75],
 
@@ -976,11 +976,11 @@
 
 "bL":[42,1023,{"$":288},23,1023,83],
 
-"bN":[64,78,{"$":248},15,78,49],
+"bN":[64,79,{"$":248},15,79,49],
 
-"bO":[64,"_Containment._release_command",490,"-01eCPcPIqBDOzz1wz7GIx9R64l73VlWSYLGNyxdRfI"],
+"bO":[64,"_Containment._release_command",491,"-01eCPcPIqBDOzz1wz7GIx9R64l73VlWSYLGNyxdRfI"],
 
-"bP":[64,"_Containment._terminate_claimed",779,"5o7fO5pjZ7F-dAXv3t7DktTaPlacFTzQeI_xHmZR0Kg"],
+"bP":[64,"_Containment._terminate_claimed",780,"5o7fO5pjZ7F-dAXv3t7DktTaPlacFTzQeI_xHmZR0Kg"],
 
 "bQ":[79,173,"bd_json(command, binding=binding)",42,173,75],
 
@@ -1036,7 +1036,7 @@
 
 "bt":[76,"try_dep",1211,"gFC-nIlMLNbhawSSd6qBKfJI9zzmw1O_C3ugsvd1_4E"],
 
-"bu":[64,536,"self._preflight_tool_launch(tool_call, deadline, tool_decision)"],
+"bu":[64,537,"self._preflight_tool_launch(tool_call, deadline, tool_decision)"],
 
 "bv":[37,439,"if pre.get(\"status\") != \"open\" or pre_assignee not in (None, \"\"):"],
 
@@ -1086,7 +1086,7 @@
 
 "cN":[136,"example_plan",43,"ibaGSIpq5tH57uhJEMizDUPdIwZQ3xgBxViEc7zkX3I"],
 
-"cO":[9,"main",1035,"cy-QfmQ9fxyd-FqivXSD_Z8lIIc6FdZ8xJTJ9sPbVto"],
+"cO":[9,"main",1036,"cy-QfmQ9fxyd-FqivXSD_Z8lIIc6FdZ8xJTJ9sPbVto"],
 
 "cP":[60,"_ReviewScope.enter",399,"CGo-gOUMPbBGDaUgpWGetZu60g9cXrI8r3FdVxn-VOQ"],
 
@@ -1160,7 +1160,7 @@
 
 "d5":[131,"ReleaseFilesystemTests.test_actual_source_snapshot_and_runtime_identities_are_bound",110,"uokk8eUBk0pq-hUSUMkia9VSdFHonvZfozOLMpYr9fg"],
 
-"d7":[64,"RegisteredN1Factory._isolated_validation",2280,"lV1uatFeb1_o1Wo2xgdf2i_oPFVR6tVwLOBP_ik74Pg"],
+"d7":[64,"RegisteredN1Factory._isolated_validation",2281,"lV1uatFeb1_o1Wo2xgdf2i_oPFVR6tVwLOBP_ik74Pg"],
 
 "d8":[39,1189,"self._capability()",12,1189,30],
 
@@ -1320,7 +1320,7 @@
 
 "eY":[37,1510,"if isinstance(raw_issue_ids, list) and len(raw_issue_ids) >= 4:"],
 
-"eZ":[64,"_RegisteredServer._launch_process",1278,"N7eg3RFZseWKgsd2KqONT4gGNm0KLLEu4nl33F_xSOo"],
+"eZ":[64,"_RegisteredServer._launch_process",1279,"N7eg3RFZseWKgsd2KqONT4gGNm0KLLEu4nl33F_xSOo"],
 
 "ea":[21,"main",46,"IgAulEK2M7iX9IUlv4Ss0OGT_gtWptNcqagr_ax3WaA"],
 
@@ -1362,7 +1362,7 @@
 
 "f1":[43,"WorktreeCapture._resolve_dirs",1941,"dZQH4PuBIaB09y0Jingn5BDs2emfwevCel8prUvPWws"],
 
-"f2":[64,"_RegisteredServer.__init__",887,"G1Mz5E4_1OBWs2WTk9hFz82xmxFhmQsS_RSURzloZDg"],
+"f2":[64,"_RegisteredServer.__init__",888,"G1Mz5E4_1OBWs2WTk9hFz82xmxFhmQsS_RSURzloZDg"],
 
 "f3":[30,351,"self._handle.require_intent()"],
 
@@ -1448,7 +1448,7 @@
 
 "fi":[75,408,{"$":256}],
 
-"fj":[9,200,{"$":98}],
+"fj":[9,201,{"$":98}],
 
 "fk":[98,"F1ProductionClosureGuardTests.test_r4_C01_F1_default_gate_refuses_before_setup_and_reads_with_patched_positive_control",23,"qWTl8E_LwD-6wYK-B7MuVG44SnLRtwHC9JImBWISLuo"],
 
@@ -1470,13 +1470,13 @@
 
 "ft":[197,795,{"$":284}],
 
-"fu":[64,"RegisteredN1Factory.run",2338,"IZu2lD7TLSVi0FJqPDheYiAeVlvscicNeqcNEHGBHls"],
+"fu":[64,"RegisteredN1Factory.run",2339,"IZu2lD7TLSVi0FJqPDheYiAeVlvscicNeqcNEHGBHls"],
 
 "fv":[132,"RequiredExpertTests.test_a_route_missing_a_required_expert_is_refused_by_the_review_and_scaffold_commands",702,"KciK5sHaQpwjMVJzvdvG45L4EMa0UO3njoiKhj3_uHU"],
 
 "fw":[103,"InstallerProjectionTests.test_missing_required_entry_refuses_install_and_dry_run_without_change",607,"IgYG_0EaCFhEydPeKMkBMAua7ymNBWWP167FMqMm5SM"],
 
-"fx":[9,218,"result = subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)"],
+"fx":[9,219,"result = subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)"],
 
 "fy":[73,"_start_activation_server",95,"5zkEWP1yaB82gP48WkvhOExRL3q37xVSFiN-6tgnjuc"],
 
@@ -1608,7 +1608,7 @@
 
 "h":[185,"RegisteredLeadProjectTests.test_project_database_changes_do_not_drift_registered_target_or_retry",33,"VEN-CyQcFdT_LUlahTIfNrzf8Lk63OzfG3aerIE-9-U"],
 
-"h0":[64,"RegisteredN1Factory._effect",2166,"aUKu2mEXEH2NQsTqkU12SXxsHPX-aotDGGDPrRtUpac"],
+"h0":[64,"RegisteredN1Factory._effect",2167,"aUKu2mEXEH2NQsTqkU12SXxsHPX-aotDGGDPrRtUpac"],
 
 "h1":[209,56,"if any(grant[key] != actual.get(key) for key in _SCOPE):"],
 
@@ -1750,9 +1750,9 @@
 
 "i9":[128,"PoolFixtureIdentityTests.test_canonical_cohort_defers_every_actual_workflow_boundary",27,"xCIp3WAljX5BGi6U6psRQZTYXyvLCKeTrjKFRIafBjk"],
 
-"iA":[64,"_Containment._command",358,"YRrWrTej5htgDqqIfFeesfIzGFE58abQl2RCwJz1voE"],
+"iA":[64,"_Containment._command",359,"YRrWrTej5htgDqqIfFeesfIzGFE58abQl2RCwJz1voE"],
 
-"iB":[64,636,"os.pidfd_open(pid, 0)",21,636,42],
+"iB":[64,637,"os.pidfd_open(pid, 0)",21,637,42],
 
 "iC":[230,"_namespace_info",39,"UojAJ2Oq2RFosj5tHO9RwuDgodwuWJonwJopjfoqhOk"],
 
@@ -1762,11 +1762,11 @@
 
 "iF":[127,"RealLauncherArgumentsTests.test_real_registered_revocation_after_mount_observation_never_executes_command",974,"EuxWXzRQDcaMzDIt1Z1PDvE23u9e6BAK_E4-kP6EurY"],
 
-"iG":[64,"_Containment._retain_namespace",634,"Rrj7c8VUMB35jbmoZHtn49CSRFQx6svbsXLwAHId-OA"],
+"iG":[64,"_Containment._retain_namespace",635,"Rrj7c8VUMB35jbmoZHtn49CSRFQx6svbsXLwAHId-OA"],
 
-"iH":[64,680,"signal.pidfd_send_signal(self.namespace_handle, signal.SIGKILL)",12,680,75],
+"iH":[64,681,"signal.pidfd_send_signal(self.namespace_handle, signal.SIGKILL)",12,681,75],
 
-"iI":[64,494,{"$":249},8,494,34],
+"iI":[64,495,{"$":249},8,495,34],
 
 "iJ":[120,"QualifiedReviewTest.test_final_transport_delay_passes_exact_remaining_admission_or_runtime",176,"n3iE6Rm8Ay2nATkbMq65FURQRensCJe1F-QqUm50Xic"],
 
@@ -1834,9 +1834,9 @@
 
 "it":[197,796,"turn, _latency = self.server.start_turn(self.thread_id, message)"],
 
-"iu":[64,461,"os.write(descriptor, b'1')",12,461,38],
+"iu":[64,462,"os.write(descriptor, b'1')",12,462,38],
 
-"iw":[64,501,{"$":148},8,501,37],
+"iw":[64,502,{"$":148},8,502,37],
 
 "ix":[127,"RealLauncherArgumentsTests.test_real_namespace_stops_even_when_original_monitor_cleanup_raises",999,"EjBnulFAHAF_vNk7vUpFi-HM8sO78qL-aSRqwqM04GI"],
 
@@ -1912,7 +1912,7 @@
 
 "ja":[65,"RegisteredN1Workflow._production_selected",508,"5MGk9z_jmvywZ-Io1qroLnYYcTsYHor_hG6Mr1Ns2mA"],
 
-"jb":[64,"_RegisteredServer._register_production_rpc",927,"kISxK9pHjckkbv9hrb_tAgnq4iWNRqyXFLdbFqudSys"],
+"jb":[64,"_RegisteredServer._register_production_rpc",928,"kISxK9pHjckkbv9hrb_tAgnq4iWNRqyXFLdbFqudSys"],
 
 "jc":[65,"RegisteredN1Workflow._require_production_execution",682,"m-RBwCXKshlBgzkicoDtEJGCI7_Bnr067V8BgdugJFM"],
 
@@ -2006,7 +2006,7 @@
 
 "kP":[27,153,"subprocess.run(\n        [str(binary), \"--version\"],\n        check=False,\n        capture_output=True,\n        text=True,\n        timeout=10,\n        env=None if codex_home is None else dict(os.environ, CODEX_HOME=str(codex_home),\n                                                PATH=str(binary.parent) + os.pathsep + os.defpath),\n    )",16,161,5],
 
-"kQ":[64,1350,"self.request('thread/start', params, timeout=10)",29,1350,77],
+"kQ":[64,1351,"self.request('thread/start', params, timeout=10)",29,1351,77],
 
 "kR":[42,323,"self.request(\n                \"initialize\",\n                {\n                    \"clientInfo\": {\n                        \"name\": \"cwo-supervisor-concurrency-canary\",\n                        \"title\": \"CWO supervisor concurrency canary\",\n                        \"version\": \"1.0.0\",\n                    },\n                    \"capabilities\": {\"experimentalApi\": True},\n                },\n                timeout=10,\n            )",24,334,13],
 
@@ -2048,7 +2048,7 @@
 
 "kl":[23,335,"run_bd(args)",17,335,29],
 
-"km":[9,218,"subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)",13,218,95],
+"km":[9,219,"subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)",13,219,95],
 
 "kn":[76,1378,"create_bead(\n                item[\"title\"],\n                binding=binding,\n                issue_type=\"epic\" if epic else \"task\",\n                parent=created.get(\"epic\"),\n                # One priority rule for direct creation and the Beads graph plan.\n                priority=1 if epic else item_priority(item, index),\n                labels=item[\"labels\"],\n                skills=item[\"skills\"],\n                description=(description or \"Policy-routed complex work epic.\") if epic else planned_description(item, key),\n                acceptance=str(item[\"acceptance\"]),\n                design=str(item[\"design\"]),\n                notes=str(item[\"notes\"]),\n                metadata=item.get(\"metadata\"),\n            )",19,1392,13],
 
@@ -2110,7 +2110,7 @@
 
 "lG":[19,17,{"$":313},4,17,95],
 
-"lH":[9,200,"subprocess.run(\n        [*RUFF_COMMAND, \"--no-respect-gitignore\", *inventory],\n        cwd=root, capture_output=True, text=True, check=False, env=env,\n    )",13,203,5],
+"lH":[9,201,"subprocess.run(\n        [*RUFF_COMMAND, \"--no-respect-gitignore\", *inventory],\n        cwd=root, capture_output=True, text=True, check=False, env=env,\n    )",13,204,5],
 
 "lJ":[54,189,"subprocess.Popen([sys.executable, \"-I\", \"-S\", \"-c\", _CHILD], cwd=worker,\n            env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)",16,190,90],
 
@@ -2120,7 +2120,7 @@
 
 "lM":[204,493,"_allowance(approved, calibration_run, limits)",16,493,61],
 
-"lN":[64,1250,"super().request(*args, **kwargs)",17,1250,49],
+"lN":[64,1251,"super().request(*args, **kwargs)",17,1251,49],
 
 "lO":[203,"ApprovedOrdinaryPool.require_current",163,"cPepXN_Wf1FU2gtAiOeK4eRju5PS80SR99mC1_CZoFc"],
 
@@ -2172,7 +2172,7 @@
 
 "lo":[77,1356,{"$":366},24,1356,43],
 
-"lp":[64,1913,"_need(type(self._model_task) is bytes\n              and self._model_task == _model_task(self.receipt, self.spec, self.policy.report),\n              'The model task changed from its original admitted inputs.')",8,1915,74],
+"lp":[64,1914,"_need(type(self._model_task) is bytes\n              and self._model_task == _model_task(self.receipt, self.spec, self.policy.report),\n              'The model task changed from its original admitted inputs.')",8,1916,74],
 
 "lq":[203,{"$":133},180,"YA-QlhyAXfhNHmqckuT_pa8T8WWQ36Jbl036xF7g27A"],
 
@@ -2180,15 +2180,15 @@
 
 "lu":[204,115,"_require(approved.callback_implementation_sha256 == callback_implementation_sha256(),"],
 
-"lv":[64,1660,"_need(boundary['adapter']['registered_task'] == binding\n              and boundary['control_contract']['task_sha256'] == binding['model_task_sha256'],\n              'The original admission, actual model task and native control binding differ.')",8,1662,93],
+"lv":[64,1661,"_need(boundary['adapter']['registered_task'] == binding\n              and boundary['control_contract']['task_sha256'] == binding['model_task_sha256'],\n              'The original admission, actual model task and native control binding differ.')",8,1663,93],
 
-"lw":[64,132,"_need(admission.planner.render_request(selected).encode('utf-8') == receipt.request_bytes\n          and _snapshot(selected['execution']) == receipt.execution_bytes,\n          'The model task requires the exact original admitted request and execution.')",4,134,87],
+"lw":[64,133,"_need(admission.planner.render_request(selected).encode('utf-8') == receipt.request_bytes\n          and _snapshot(selected['execution']) == receipt.execution_bytes,\n          'The model task requires the exact original admitted request and execution.')",4,135,87],
 
-"lx":[64,1633,"_need(factory is not None, 'Only the original registered factory can bind the model task.')",8,1633,99],
+"lx":[64,1634,"_need(factory is not None, 'Only the original registered factory can bind the model task.')",8,1634,99],
 
-"ly":[64,142,"_need(0 < len(data) <= min(len(receipt.request_bytes), native.MAX_TASK_BYTES),\n          'The complete model task exceeds its original admitted byte allowance.')",4,143,82],
+"ly":[64,143,"_need(0 < len(data) <= min(len(receipt.request_bytes), native.MAX_TASK_BYTES),\n          'The complete model task exceeds its original admitted byte allowance.')",4,144,82],
 
-"lz":[64,1658,"_need(self.prompt.encode() == factory.model_task_bytes() and self.worktree == factory.host.worker,\n              \"Task or workspace identity differs from the original admission.\")",8,1659,80],
+"lz":[64,1659,"_need(self.prompt.encode() == factory.model_task_bytes() and self.worktree == factory.host.worker,\n              \"Task or workspace identity differs from the original admission.\")",8,1660,80],
 
 "m":[176,"_worker_home",20,"aa7aH3zNOZjhPyZ36mNWUgnBumUFg5uhi5ZLCzRbYZw"],
 
@@ -2354,7 +2354,7 @@
 
 "nH":[126,"RegisteredFiniteToolWiringTests.test_prequeued_poll_refusal_waits_for_original_reply_publication",5006,"RT_laVUqRXyolUYIargaAmVK7jbM1r3ZQbEieAoFGyA"],
 
-"nI":[64,1280,"self.lifetime.launch(command, self.factory.home)",18,1280,66],
+"nI":[64,1281,"self.lifetime.launch(command, self.factory.home)",18,1281,66],
 
 "nJ":[17,422,{"$":325}],
 
@@ -2366,7 +2366,7 @@
 
 "nN":[59,552,"_bd(state, [\"show\", \"--json\", \"--include-comments\", \"--\", expected[\"id\"]])",10,552,84],
 
-"nO":[64,2285,"lifetime.launch([self.spec['validator'], '-I', '-S', '-c', _VALIDATOR], None)",22,2285,99],
+"nO":[64,2286,"lifetime.launch([self.spec['validator'], '-I', '-S', '-c', _VALIDATOR], None)",22,2286,99],
 
 "nP":[13,25,"print(json.dumps(result, sort_keys=True))"],
 
@@ -2524,45 +2524,45 @@
 
 "od":[117,"PrivatePidCIApplicabilityTests.test_original_watchdog_exit_reap_and_error_free_close_reports_are_required",489,"1lpv_KmvdH27h5SAJqZOuTgvdvBSjDktRxnBYJX8ZyE"],
 
-"oe":[64,154,"adapter.server._fail_transport(failure)",8,154,47],
+"oe":[64,155,"adapter.server._fail_transport(failure)",8,155,47],
 
-"of":[64,"_observe_adapter_failure",147,"hpzfwQ8mBH9zF6YM1qzj5YQqcytJGKVDsfavTIzgXJw"],
+"of":[64,"_observe_adapter_failure",148,"hpzfwQ8mBH9zF6YM1qzj5YQqcytJGKVDsfavTIzgXJw"],
 
-"og":[64,"RegisteredN1Factory._make_adapter",2143,"wbcNE2IyYkvPWG5C_M1iXnyHYzG9MROVUrZ1aathkLI"],
+"og":[64,"RegisteredN1Factory._make_adapter",2144,"wbcNE2IyYkvPWG5C_M1iXnyHYzG9MROVUrZ1aathkLI"],
 
-"oh":[64,"RegisteredN1Factory.model_task_binding",1921,"rFFaH63QKt-lUJ3zJ_Bi_GpXaMiCzG2k2kVCN53Wir8"],
+"oh":[64,"RegisteredN1Factory.model_task_binding",1922,"rFFaH63QKt-lUJ3zJ_Bi_GpXaMiCzG2k2kVCN53Wir8"],
 
-"oi":[64,"RegisteredAdapter._current_effective_boundary",1631,"ULO97QSgLcOZtDcdlARmjTWRDAlvO6x3AYNSQiQR0mA"],
+"oi":[64,"RegisteredAdapter._current_effective_boundary",1632,"ULO97QSgLcOZtDcdlARmjTWRDAlvO6x3AYNSQiQR0mA"],
 
-"oj":[64,"RegisteredN1Factory.model_task_bytes",1917,"Fb6GXxGxZt8KgOR6jhjglAUN4L9Ng0dqaP0pz6eXNAQ"],
+"oj":[64,"RegisteredN1Factory.model_task_bytes",1918,"Fb6GXxGxZt8KgOR6jhjglAUN4L9Ng0dqaP0pz6eXNAQ"],
 
 "ok":[111,"NativeOutboundScreenTests.test_registered_model_task_preserves_complete_original_context_and_acceptance",279,"9y16XlSkcrysBQL0a2Ob5Gv3uKSfw5-tLyjj9nIOq4k"],
 
-"ol":[64,"RegisteredN1Factory._require_model_task",1912,"Mu8Y6yJs0cjEufxfKsB7jW1sD0eQ6Moyq6-gJ32YRB4"],
+"ol":[64,"RegisteredN1Factory._require_model_task",1913,"Mu8Y6yJs0cjEufxfKsB7jW1sD0eQ6Moyq6-gJ32YRB4"],
 
-"om":[64,"RegisteredN1Factory.record_dispatch",1953,"8k7FbO7rEM9_mDqTloamBmZEGArZer7UAX77kz3ziWA"],
+"om":[64,"RegisteredN1Factory.record_dispatch",1954,"8k7FbO7rEM9_mDqTloamBmZEGArZer7UAX77kz3ziWA"],
 
-"on":[64,1962,"self.host_records.write_dispatch(\n            dispatch_id=self.dispatch_id,\n            dispatch_role='peer-review' if self.review_target is not None else 'executor',\n            provider=self.spec['provider'], model_family=registered.get('model_family'),\n            model_id=self.spec['model'], reasoning_effort=self.spec['effort'], session_id=session_id,\n            request_sha256=hashlib.sha256(self.receipt.request_bytes).hexdigest(),\n            review_target=self.review_target,\n            evaluation_metadata={'peer_review_required': True, 'dispatch_mode': 'registered-native-n1',\n                                 'registered_task': self.model_task_binding(), **metadata},\n            **dispatch,\n        )",38,1972,9],
+"on":[64,1963,"self.host_records.write_dispatch(\n            dispatch_id=self.dispatch_id,\n            dispatch_role='peer-review' if self.review_target is not None else 'executor',\n            provider=self.spec['provider'], model_family=registered.get('model_family'),\n            model_id=self.spec['model'], reasoning_effort=self.spec['effort'], session_id=session_id,\n            request_sha256=hashlib.sha256(self.receipt.request_bytes).hexdigest(),\n            review_target=self.review_target,\n            evaluation_metadata={'peer_review_required': True, 'dispatch_mode': 'registered-native-n1',\n                                 'registered_task': self.model_task_binding(), **metadata},\n            **dispatch,\n        )",38,1973,9],
 
 "oo":[111,"NativeOutboundScreenTests.test_model_task_drift_and_serialized_binding_never_grant_authority",301,"e_lzs-blPA5sX-cXHerQcqElVq1QqatY6inlvDz7vWQ"],
 
-"op":[64,"RegisteredN1Factory.guard",1883,"stDXBtnz2K6H9lZmtQhAdn68-gNtbOhAKsiiLlPngMM"],
+"op":[64,"RegisteredN1Factory.guard",1884,"stDXBtnz2K6H9lZmtQhAdn68-gNtbOhAKsiiLlPngMM"],
 
-"oq":[64,"_registered_adapter_method",1712,"iLQKqWL_nrWYOXLR4BiWwEAEHD3AiUIHnOBfRBhrya4"],
+"oq":[64,"_registered_adapter_method",1713,"iLQKqWL_nrWYOXLR4BiWwEAEHD3AiUIHnOBfRBhrya4"],
 
 "or":[127,"FactoryTests.test_original_rpc_useful_capture_validation_and_no_redispatch",1810,"FwR9HgDaABFr_JRcu_UpXdD1uIHT4Si_09gL_CaKXEs"],
 
 "os":[111,"NativeOutboundScreenTests.test_registered_model_refusal_preserves_first_failure_without_session",249,"XdVHa000pH_BeU9HMR18Mwj7tzyqcrC3hp6ptxCGP2U"],
 
-"ot":[64,"_model_task",129,"Hn-Dr7okp3PbzphVkHhutWqCwMXzDUDiTLJd7u-rOPE"],
+"ot":[64,"_model_task",130,"Hn-Dr7okp3PbzphVkHhutWqCwMXzDUDiTLJd7u-rOPE"],
 
-"ou":[64,"RegisteredAdapter.final_summary",1638,"Jql7wPHXszyMNqaTu3C3yB4DBgmo9L6nWVR37XiX2_E"],
+"ou":[64,"RegisteredAdapter.final_summary",1639,"Jql7wPHXszyMNqaTu3C3yB4DBgmo9L6nWVR37XiX2_E"],
 
 "ov":[111,"NativeOutboundScreenTests.test_original_useful_host_keeps_strict_path_screening_under_long_temporary_parent",313,"RIv_gYRzdZe_LPkQSogGI8fwx7NtkUcvBCP1xa3ste0"],
 
-"ow":[64,"RegisteredAdapter._validate_effective_boundary",1650,"eLsln12pCzI5bEHJwkYE0t2fcif4Ihoevhoz8TRLOgQ"],
+"ow":[64,"RegisteredAdapter._validate_effective_boundary",1651,"eLsln12pCzI5bEHJwkYE0t2fcif4Ihoevhoz8TRLOgQ"],
 
-"ox":[64,"_require_summary_primary",159,"7iUyYKiYLsqPm5t2F6xtvb30nc-2Vq5HkCc4AfPpzeY"],
+"ox":[64,"_require_summary_primary",160,"7iUyYKiYLsqPm5t2F6xtvb30nc-2Vq5HkCc4AfPpzeY"],
 
 "oy":[40,"_unique_frame_object",21,"j-F_KMWKqtHKwwG5NxbmgaavCDV2vFTZ5Lu1l1uLJuc"],
 
@@ -2926,7 +2926,7 @@
 
 "rz":[177,64,"if any(comment.get('text') == line for comment in task['comments'] if type(comment) is dict):"],
 
-"s":[64,524,{"$":148}],
+"s":[64,525,{"$":148}],
 
 "s131BindBody":[23,"bind_project_beads",253,"z8NF3QbsEtPYqiCe2th8XXKY2egLiM69AvNctuKJq0M"],
 
@@ -3030,7 +3030,7 @@
 
 "uu":[153,"WorkflowTests.assert_unstarted",256,"c6Lr1V3xkHMxJ-HAT_ueKkb0X1pTYyhDb2OxFroHS40"],
 
-"uv":[64,2021,"_need(self.production_live and type(server) is _RegisteredServer and self.server is server"],
+"uv":[64,2022,"_need(self.production_live and type(server) is _RegisteredServer and self.server is server"],
 
 "uw":[149,131,"_need(not _login_overlap(home, root.absolute()) and not _login_overlap(home, root.resolve()),"],
 
@@ -3058,7 +3058,7 @@
 
 "vF":[11,39,"if lane not in CONTRACT[\"interpreters\"]:"],
 
-"vH":[64,2003,{"$":13}],
+"vH":[64,2004,{"$":13}],
 
 "vI":[52,94,"if path.read_bytes() != expected and not force:"],
 
@@ -3140,7 +3140,7 @@
 
 "x1":[148,"FactoryQualificationTests.test_schema_refusal_precedes_appserver_birth_and_campaign_start",684,"9d7NeOugVLiGTQyDA3CYCVabtUD0SEIcl-M3YQfGti4"],
 
-"x2":[64,"_RegisteredServer._observe_qualified_tool_item",1018,"5uJd7CynBr4HXyVHbcs8FDxRiP1nMMwQuYOaGK_p0RQ"],
+"x2":[64,"_RegisteredServer._observe_qualified_tool_item",1019,"5uJd7CynBr4HXyVHbcs8FDxRiP1nMMwQuYOaGK_p0RQ"],
 
 "x3":[146,"_start_relay",438,"e-a3Ldrss6FKF1bvcnZh0i_1ZlrmCkeUz1G7dagB8O4"],
 
@@ -3166,9 +3166,9 @@
 
 "xF":[148,"FactoryQualificationTests.test_managed_login_captures_and_archives_the_original_reported_rollout",458,"YcE84J0upisnMb8WT6palpk5FGrPq1sbOl3d0tmqCG0"],
 
-"xG":[64,"_Containment._confirm_login_mount",482,"BNDnkhNmB8dgn5r6TWg3AmfNFxhfdguiLjxIOZJJLu0"],
+"xG":[64,"_Containment._confirm_login_mount",483,"BNDnkhNmB8dgn5r6TWg3AmfNFxhfdguiLjxIOZJJLu0"],
 
-"xH":[64,"RegisteredN1Factory._retire_managed_login",2318,"BSr1Rv-gKTTsbIt2LyEC43c3F_Lr10nP5h21aFX0IcQ"],
+"xH":[64,"RegisteredN1Factory._retire_managed_login",2319,"BSr1Rv-gKTTsbIt2LyEC43c3F_Lr10nP5h21aFX0IcQ"],
 
 "xI":[229,"QualifiedToolEvidence._project",184,"R8FoXs-UmY3cvB_ltC1XtYKrWO_YgrgIN6SwYgeC7lk"],
 
@@ -3180,13 +3180,13 @@
 
 "xM":[146,313,"message, descriptors, flags, _address = socket.recv_fds(control, 1, 1, socket.MSG_CMSG_CLOEXEC)"],
 
-"xN":[64,"RegisteredN1Factory.record_qualification_start",2029,"7-6oJl_rlkQOkQfSrjBL922xWA2hA4MNTp5ktaOUfLs"],
+"xN":[64,"RegisteredN1Factory.record_qualification_start",2030,"7-6oJl_rlkQOkQfSrjBL922xWA2hA4MNTp5ktaOUfLs"],
 
 "xO":[146,"_receive_handoff",312,"vXrhJRSpHqI8AEWglWg16aKC7q2sYtqxBqDpBCbxQU0"],
 
 "xP":[147,"ProviderNetworkTests.test_a_different_tls_name_has_no_outbound_effect",131,"EGSob4OxAS5eiFrkQHWXImUiU4gIeN4N1wVLqjpzPvg"],
 
-"xQ":[64,741,"self.termination = self.controller.terminate(self.receipt, 0.1, allow_kill=True)"],
+"xQ":[64,742,"self.termination = self.controller.terminate(self.receipt, 0.1, allow_kill=True)"],
 
 "xR":[146,178,"answers = socket.getaddrinfo(host + '.', 443, type=socket.SOCK_STREAM,"],
 
@@ -3234,7 +3234,7 @@
 
 "xp":[63,"_tool_specs",72,"LGozXb1Juzm8kqHJ0m60XstQARtlISkbTl977zag18A"],
 
-"xq":[64,762,"return report.get('reason') == str(missing)"],
+"xq":[64,763,"return report.get('reason') == str(missing)"],
 
 "xr":[77,"_schema_launcher",201,"hiksp3oukBxkFyXHVDodoe6r0XsGpPTLrPnP1gj9EfI"],
 
@@ -3246,7 +3246,7 @@
 
 "xv":[146,"_fork_relay",426,"Ff-BZQJrJkd6jumVue2QNPEMe5Qvbgqo0yzWLLsFhvI"],
 
-"xw":[64,"_RegisteredServer._register_qualification_rpc",917,"uBLRaet5Pwvp1SR7HB0ceL1TNZHvnI8xDAQLBurimnE"],
+"xw":[64,"_RegisteredServer._register_qualification_rpc",918,"uBLRaet5Pwvp1SR7HB0ceL1TNZHvnI8xDAQLBurimnE"],
 
 "xx":[149,"verify_qualification_permit",471,"ambRElxX6xxNdeIhI3AVt8FST7X77XpWbsDNKxrYhQI"],
 
@@ -3274,7 +3274,7 @@
 
 "yC":[172,"ManualAcceptanceTests.assert_refused",97,"Y5KsHkNrZUBvf4VC0CaFSq0NwKMkWV0Ch7uK4wWIF-E"],
 
-"yD":[64,"_Containment._appserver_mounts",346,"8mUM_A8QGWPM_ehlgncoHuxscpKRUXDKtf_MAVHOXyM"],
+"yD":[64,"_Containment._appserver_mounts",347,"8mUM_A8QGWPM_ehlgncoHuxscpKRUXDKtf_MAVHOXyM"],
 
 "yH":[148,"FactoryQualificationTests.test_qualification_requires_permit_and_does_not_open_production",288,"zOmgD3bejrv-7BwMNuwrOGXyV-vmy9AYd6M7f-nwbPg"],
 
@@ -3308,7 +3308,7 @@
 
 "yb":[148,"CampaignTests.test_managed_login_lease_is_exclusive_and_requires_original_release",117,"rPhbsnkS0-bSA1Vc5_T7T0uel6TmlNlfItg4yBsApyI"],
 
-"yd":[64,"_RegisteredServer._check_qualification_wire",937,"oCkA-pQKcaklegmFwoadOEApu0wV0P4jT0glqhrL8zM"],
+"yd":[64,"_RegisteredServer._check_qualification_wire",938,"oCkA-pQKcaklegmFwoadOEApu0wV0P4jT0glqhrL8zM"],
 
 "ye":[149,631,"os.fsync(descriptor)"],
 
@@ -3322,7 +3322,7 @@
 
 "yk":[147,"ProviderAttachmentTests.test_early_gate_refusal_closes_without_reading_attachment",336,"nUnL_3zvXnjC8y5M49UPLSSD3GNoJ8Qu2zMiFbxXUlQ"],
 
-"yp":[64,"_RegisteredServer._check_qualification_turn",947,"OPmYhkswgZGI4r25FLza07yYvUY8DWi8dxe0Gl2uRSw"],
+"yp":[64,"_RegisteredServer._check_qualification_turn",948,"OPmYhkswgZGI4r25FLza07yYvUY8DWi8dxe0Gl2uRSw"],
 
 "yq":[147,"ProviderNamespaceTests.test_appserver_reaches_tls_provider_and_separate_children_cannot",478,"ilwDp9vyCoCUzOpXg4sfjQI9aIhdONh3MItPYOObGdU"],
 
@@ -3338,11 +3338,11 @@
 
 "z":[34,"_create_beads_graph",775,"6Vh_3JzQK1AINUhq5sKIKnhKAajQho4aSgPb2FeIT1M"],
 
-"z0":[64,"RegisteredN1Factory._require_qualification_selection",2008,"Qz5okE9G9JWuMX7YrlQTkQVxdl7FwPbZQGegtKeNZJI"],
+"z0":[64,"RegisteredN1Factory._require_qualification_selection",2009,"Qz5okE9G9JWuMX7YrlQTkQVxdl7FwPbZQGegtKeNZJI"],
 
 "z1":[147,"ProviderNetworkTests.test_a_private_provider_dns_result_is_refused",141,"eqjCvMW3CCfISe33c0PPQWNj9NI41DSaLJWGVsBwvro"],
 
-"z2":[64,"_Containment._reaped_monitor_without_exe",752,"8WMys8ehp3MXJ5wkHcguU7tObA-2ti9lq9B02g7ozgY"],
+"z2":[64,"_Containment._reaped_monitor_without_exe",753,"8WMys8ehp3MXJ5wkHcguU7tObA-2ti9lq9B02g7ozgY"],
 
 "z3":[141,"check_codex_capabilities",495,"jFkGaIFgIoadDXfMGbfODpAL456LiNe7LUUp_GN4-Vo"],
 
@@ -3354,7 +3354,7 @@
 
 "z7":[225,"_check_method_envelope",197,"hu6yJz90FBnQf8ynDVYTZoKrixNvW355dFVb14Gn6aw"],
 
-"z8":[64,"RegisteredN1Factory._select_managed_login",1820,"ZPw9bCnf6BPcUN6hutMrHwdVv9qjgga6RFl19IMM_2U"],
+"z8":[64,"RegisteredN1Factory._select_managed_login",1821,"ZPw9bCnf6BPcUN6hutMrHwdVv9qjgga6RFl19IMM_2U"],
 
 "z9":[141,"_check_n1_qualification",432,"kWd8OSW8_vOS8Ljmdk7q5100nfjnjQ4PavgqdZg01hA"],
 
@@ -3374,9 +3374,9 @@
 
 "zI":[63,"RegisteredFiniteToolCalls.receive",515,"sJsZGgnt6qD8dy6WMf69OtPha4SB_ccB-W01z_CX9uM"],
 
-"zJ":[64,"_Containment._stage_access_token",435,"rDaCofmDIb2SFdjONqE1Y400wLDYIAJq55BLQ5Y6UHI"],
+"zJ":[64,"_Containment._stage_access_token",436,"rDaCofmDIb2SFdjONqE1Y400wLDYIAJq55BLQ5Y6UHI"],
 
-"zK":[64,"_Containment._release_provider_descriptor",602,"20HHowV7ioo0lEJWj4_2_GdbViAo5tsw4QT_rA5XNZM"],
+"zK":[64,"_Containment._release_provider_descriptor",603,"20HHowV7ioo0lEJWj4_2_GdbViAo5tsw4QT_rA5XNZM"],
 
 "zL":[146,315,"socket.socket(fileno=descriptors[0])",15,315,51],
 
@@ -3386,7 +3386,7 @@
 
 "zO":[151,"ServerRequestPreparationTests.test_timestamped_envelope_refuses_bad_timestamps_and_non_notifications",353,"3zvNhHEkwrHFFrfInLBiJqPdvP7zUGhmXvGstI126z4"],
 
-"zP":[64,"_RegisteredServer._protocol_lines",982,"z1hk6WGOxftuTiQ-DlkF-OccHfhikz0NbdD0DYmDfdU"],
+"zP":[64,"_RegisteredServer._protocol_lines",983,"z1hk6WGOxftuTiQ-DlkF-OccHfhikz0NbdD0DYmDfdU"],
 
 "zQ":[126,"RegisteredFiniteToolWiringTests.test_qualification_terminal_rollout_waits_for_enqueued_poll_item",787,"vsSd0qAIgEgLfcpHfylBrFqaN1Nn62Ad_EN3tvOBwXE"],
 
@@ -3406,15 +3406,15 @@
 
 "zY":[156,"PoolWorkerContainmentTests.test_physical_pool_worker_boundaries_and_exact_writes",666,"xy0mb4xk-6LHT9n8pqR3vu8zvjxZWQty-fuy01F071o"],
 
-"zZ":[64,"_Containment._preflight_qualification_schema",516,"pY2U5GO4Y72yPXGvIMATp5FYUzS-JeIcyyIvoT2h26w"],
+"zZ":[64,"_Containment._preflight_qualification_schema",517,"pY2U5GO4Y72yPXGvIMATp5FYUzS-JeIcyyIvoT2h26w"],
 
-"za":[64,535,"self._require_launch_command(command)"],
+"za":[64,536,"self._require_launch_command(command)"],
 
 "zb":[126,"RegisteredFiniteToolWiringTests._qualification_terminal_during_poll_write",1941,"w9DenRejWKX2So9OGxgtuDcHJ5HU-1Gnl9OeZYdHHHo"],
 
 "zc":[148,"FactoryQualificationTests.test_started_worker_failure_is_charged_at_release",672,{"$":343}],
 
-"zd":[64,"_Containment._require_launch_command",522,"lTWOR6VsN8RLdFPs6kyd9EsxnuR7KnSLCozYbCCtVEc"],
+"zd":[64,"_Containment._require_launch_command",523,"lTWOR6VsN8RLdFPs6kyd9EsxnuR7KnSLCozYbCCtVEc"],
 
 "ze":[147,"ProviderNetworkTests.test_provider_endpoint_receives_validated_tls_byte_stream",49,{"$":335}],
 
@@ -3426,7 +3426,7 @@
 
 "zi":[147,"ProviderNamespaceTests._confirm_natural_exit_reaps_relay",455,"Cay30SPJmnKAChtR0NRIfv2Szpqjqe3rZMak5LZ5ftA"],
 
-"zj":[64,"_Containment._terminate_monitor",738,"85M8iTXLQ0LzzwgXRg39TTSH-wbNwExhpocBVSHykaU"],
+"zj":[64,"_Containment._terminate_monitor",739,"85M8iTXLQ0LzzwgXRg39TTSH-wbNwExhpocBVSHykaU"],
 
 "zk":[141,466,"subprocess.run(command, cwd=root, env=env, check=True, timeout=_SCHEMA_SECONDS,\n                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,\n                       umask=0o077)",8,468,35],
 
@@ -3450,7 +3450,7 @@
 
 "zv":[229,"QualifiedToolEvidence._wait_original_call",210,"WamUfl3W5z51Ipe0azl4MPNwf677FbTglClMsnB0ZGQ"],
 
-"zw":[64,"RegisteredN1Factory._selected_access_token",2294,"y-ubfOinocuB-QU8UC4Q4EE7BojqmKlpF2nOpkGV6Co"],
+"zw":[64,"RegisteredN1Factory._selected_access_token",2295,"y-ubfOinocuB-QU8UC4Q4EE7BojqmKlpF2nOpkGV6Co"],
 
 "zx":[127,"FactoryTests.assert_terminal_worker_failure",1829,"osH5ulByQ7HU651Sb7wBNY402iq8B6v1Tq1oNutli60"],
 
@@ -4547,9 +4547,9 @@
 
 [1,216,11,216,56,{"$":59},"p32Wcw9IcsCBNcqZ8kEpQK1m2ScIIaoaCGNaIzGkXE0",[{"$":9},"aw"]],
 
-[2,200,13,203,5,{"$":60},"Vqqyc6cslSRuy_gBcQ2meCuywNgY_WoJRVBpviXLFxo",["route","X6.1","lH"]],
+[2,201,13,204,5,{"$":60},"Vqqyc6cslSRuy_gBcQ2meCuywNgY_WoJRVBpviXLFxo",["route","X6.1","lH"]],
 
-[2,218,13,218,95,{"$":60},"De-OB8tdNxgWygd728zcDVX79HXNPKA1XYcHJMFIv28",["route","X6.1","km"]],
+[2,219,13,219,95,{"$":60},"De-OB8tdNxgWygd728zcDVX79HXNPKA1XYcHJMFIv28",["route","X6.1","km"]],
 
 [4,55,15,55,76,{"$":60},"fa-2EYh9SNhlVa6OzE5EGlBw-HbIc1ul95v7O1_1Wt0",["route","X8.1","p1"]],
 
@@ -4841,9 +4841,9 @@
 
 [29,1300,15,1300,43,{"$":59},{"$":179},[{"$":9},"b6"]],
 
-[89,70,18,70,43,{"$":59},"YgVARizJpusNCqtYtKAl6F1K71gwqcjVDev-gqrjjDU",[{"$":9},"ee"]],
+[89,72,18,72,43,{"$":59},"YgVARizJpusNCqtYtKAl6F1K71gwqcjVDev-gqrjjDU",[{"$":9},"ee"]],
 
-[89,94,16,94,45,{"$":59},"pb2nx5jwhyerpQgShLj2_pyRQbGxnL9M_B8Yei7OHS8",[{"$":9},"eH"]],
+[89,96,16,96,45,{"$":59},"pb2nx5jwhyerpQgShLj2_pyRQbGxnL9M_B8Yei7OHS8",[{"$":9},"eH"]],
 
 [30,802,14,802,47,{"$":59},"7DS_NAz4l7Mjv-gOo-ZYYOu1V8r2cee1JcZ37mf9en4",[{"$":9},"b7"]],
 
@@ -4910,6 +4910,16 @@
 [87,1741,26,1741,78,{"$":59},{"$":153},[{"$":9},"XR393"]],
 
 [87,1742,27,1742,74,{"$":59},"NNNiwmdaq9MHSIy69kfSofp5jGCKtMxods9F32uNs9M",[{"$":9},"XR394"]],
+
+[95,22,15,22,33,{"$":59},{"$":191},[{"$":9},"d9"]],
+
+[95,24,20,24,38,{"$":59},{"$":191},[{"$":9},"ea"]],
+
+[95,31,16,31,36,{"$":59},"9j3DJYSN8mOhBWqEjEL_2v2rZQG0G0mhKwI1dEcuQJI",[{"$":9},"eb"]],
+
+[95,32,40,32,72,{"$":59},{"$":88},[{"$":9},"ec"]],
+
+[95,33,53,33,85,{"$":59},{"$":83},[{"$":9},"ed"]],
 
 [90,15,11,15,43,{"$":59},{"$":220},[{"$":9},"en"]],
 
@@ -5249,21 +5259,11 @@
 
 [76,56,66,56,107,{"$":3},"xVe-Gmf78RDDbGoAKRlBMIC6mbsku-QrTMBIbe_Kf5s",[{"$":9},"z"]],
 
-[47,44,15,44,33,{"$":59},{"$":191},[{"$":9},"d9"]],
+[47,121,22,121,47,{"$":59},{"$":161},[{"$":9},"ef"]],
 
-[47,46,20,46,38,{"$":59},{"$":191},[{"$":9},"ea"]],
+[47,294,34,294,73,{"$":59},{"$":187},[{"$":9},"eg"]],
 
-[47,122,16,122,36,{"$":59},"9j3DJYSN8mOhBWqEjEL_2v2rZQG0G0mhKwI1dEcuQJI",[{"$":9},"eb"]],
-
-[47,123,40,123,72,{"$":59},{"$":88},[{"$":9},"ec"]],
-
-[47,124,53,124,85,{"$":59},{"$":83},[{"$":9},"ed"]],
-
-[47,146,22,146,47,{"$":59},{"$":161},[{"$":9},"ef"]],
-
-[47,319,34,319,73,{"$":59},{"$":187},[{"$":9},"eg"]],
-
-[47,344,30,344,69,{"$":59},{"$":187},[{"$":9},"eh"]],
+[47,319,30,319,69,{"$":59},{"$":187},[{"$":9},"eh"]],
 
 [48,192,11,192,36,{"$":59},"4_xu4WW44CWDkDwCMrk4oUacI3Up_BNfny1NBaNHm4U",[{"$":9},"ei"]],
 
@@ -5321,7 +5321,7 @@
 
 [54,643,15,643,35,{"$":59},{"$":80},[{"$":9},"eK"]],
 
-[55,14,9,14,62,{"$":59},"MgfmciW8w2YYZEw1QHTt6pqoDz2O8amTSbkirRuZxMs",[{"$":9},"XR441"]],
+[55,13,9,13,62,{"$":59},"MgfmciW8w2YYZEw1QHTt6pqoDz2O8amTSbkirRuZxMs",[{"$":9},"XR441"]],
 
 [56,46,13,46,102,"network","FoMHCODLYq9wSF114L-nTQLi53uyaf1vMKpNgaoVkys",["route","H6.1","lj"]],
 
@@ -5355,41 +5355,41 @@
 
 [60,672,22,674,61,"browser","05yiNWvXwO4L_yP-Joj7WAI1RcgkLgyaPseRVmrT9bc",["route","N9.1","kD"]],
 
-[61,148,14,148,61,{"$":59},{"$":241},[{"$":9},"as"]],
+[61,149,14,149,61,{"$":59},{"$":241},[{"$":9},"as"]],
 
-[61,160,14,160,61,{"$":59},{"$":241},[{"$":9},"au"]],
+[61,161,14,161,61,{"$":59},{"$":241},[{"$":9},"au"]],
 
-[61,578,25,578,67,{"$":59},{"$":79},[{"$":9},"XR358"]],
+[61,579,25,579,67,{"$":59},{"$":79},[{"$":9},"XR358"]],
 
-[61,743,31,743,73,{"$":59},{"$":79},[{"$":9},"XR359"]],
+[61,744,31,744,73,{"$":59},{"$":79},[{"$":9},"XR359"]],
 
-[61,860,12,860,61,{"$":59},"qwMdh8ufnJRohL2vIwwbuoDBEmlwVZUGMmbQefyU9F4",[{"$":9},"XR360"]],
+[61,861,12,861,61,{"$":59},"qwMdh8ufnJRohL2vIwwbuoDBEmlwVZUGMmbQefyU9F4",[{"$":9},"XR360"]],
 
-[61,1193,20,1193,53,{"$":59},"DTGKO9_mjpzQwNF3MtKFrv5wqbwe8zs_NOZd4JaNlzU",[{"$":9},"XR362"]],
+[61,1194,20,1194,53,{"$":59},"DTGKO9_mjpzQwNF3MtKFrv5wqbwe8zs_NOZd4JaNlzU",[{"$":9},"XR362"]],
 
-[61,1250,17,1250,49,{"$":3},"0z7F7yRuDVVTIPn6WdMC0qlZxPtep2P9mcX96KpCUP0",["route","N10.6","lN"]],
+[61,1251,17,1251,49,{"$":3},"0z7F7yRuDVVTIPn6WdMC0qlZxPtep2P9mcX96KpCUP0",["route","N10.6","lN"]],
 
-[61,1260,49,1260,81,{"$":59},"RnNOsygFkRuDL81h2NxB4bwNG5t3uOVsAoVPQIJKl3U",[{"$":9},"XR363"]],
+[61,1261,49,1261,81,{"$":59},"RnNOsygFkRuDL81h2NxB4bwNG5t3uOVsAoVPQIJKl3U",[{"$":9},"XR363"]],
 
-[61,1280,18,1280,66,"browser","zmCcyt2dke5OTN1AiQPN3my8VkfbMLM9aZSqqyk3tVI",[{"$":9},"B"]],
+[61,1281,18,1281,66,"browser","zmCcyt2dke5OTN1AiQPN3my8VkfbMLM9aZSqqyk3tVI",[{"$":9},"B"]],
 
-[61,1350,29,1350,77,{"$":3},"udmEtbj5U_8PXIx6UP2PgYO43SxyOTOdpLvnebVnh3k",["route","N10.6","kQ"]],
+[61,1351,29,1351,77,{"$":3},"udmEtbj5U_8PXIx6UP2PgYO43SxyOTOdpLvnebVnh3k",["route","N10.6","kQ"]],
 
-[61,1520,16,1520,43,{"$":59},"qbWE7DrZwLSJ2mFbRJZ53dvBb-coSe2MijoLYRYMzJY",[{"$":9},"XR366"]],
+[61,1521,16,1521,43,{"$":59},"qbWE7DrZwLSJ2mFbRJZ53dvBb-coSe2MijoLYRYMzJY",[{"$":9},"XR366"]],
 
-[61,1678,17,1678,39,{"$":59},{"$":52},[{"$":9},"XR367"]],
+[61,1679,17,1679,39,{"$":59},{"$":52},[{"$":9},"XR367"]],
 
-[61,1679,39,1679,72,{"$":59},"l4PA6AzmpUtJI4ZCJAHVgJPNq3_fLh0eif_cKBLK57k",[{"$":9},"XR368"]],
+[61,1680,39,1680,72,{"$":59},"l4PA6AzmpUtJI4ZCJAHVgJPNq3_fLh0eif_cKBLK57k",[{"$":9},"XR368"]],
 
-[61,1698,15,1698,76,{"$":59},"6KgYHWpYCqDYhILhgFNtUbvDYEbs_pUxz8L17SroC4s",[{"$":9},"XR446"]],
+[61,1699,15,1699,76,{"$":59},"6KgYHWpYCqDYhILhgFNtUbvDYEbs_pUxz8L17SroC4s",[{"$":9},"XR446"]],
 
-[61,1729,16,1729,65,{"$":59},"taWAQjeqYUJYPS-7kvGZlgqbBCpfhMYv4SsyVEVl_FY",[{"$":9},"XR369"]],
+[61,1730,16,1730,65,{"$":59},"taWAQjeqYUJYPS-7kvGZlgqbBCpfhMYv4SsyVEVl_FY",[{"$":9},"XR369"]],
 
-[61,1731,18,1731,60,{"$":59},"Rl9WAtFVKrEOBeiivDt7rwNfsjO75kPMLcbsqS0arcU",[{"$":9},"XR370"]],
+[61,1732,18,1732,60,{"$":59},"Rl9WAtFVKrEOBeiivDt7rwNfsjO75kPMLcbsqS0arcU",[{"$":9},"XR370"]],
 
-[61,2174,29,2174,68,{"$":59},"fhfug4pVqP_zZDhZxqqr-fclFY1wLUlr2DRLJ2-EYGU",[{"$":9},"XR371"]],
+[61,2175,29,2175,68,{"$":59},"fhfug4pVqP_zZDhZxqqr-fclFY1wLUlr2DRLJ2-EYGU",[{"$":9},"XR371"]],
 
-[61,2285,22,2285,99,"browser","KoHYQ-S_GWNvLSOJmeTLuFRk4W-tsneY42M9zv9Iijk",[{"$":9},"G"]],
+[61,2286,22,2286,99,"browser","KoHYQ-S_GWNvLSOJmeTLuFRk4W-tsneY42M9zv9Iijk",[{"$":9},"G"]],
 
 [63,112,27,112,56,{"$":3},"Bf5YRTux5v119JuBFIN1QHLGBWmcxE2yTWvRoc2dFE8",[{"$":9},"XR374"]],
 
@@ -5669,7 +5669,9 @@
 
 "scripts/cwo_core/native_pool_qualification_tasks.py",
 
-"scripts/cwo_core/supervision/registered_provider_network.py"
+"scripts/cwo_core/supervision/registered_provider_network.py",
+
+"scripts/cwo_core/supervision/offline_admitted_methods.py"
 ],
 
 "schema":"bounded-primitives-v2"
@@ -7134,7 +7136,7 @@
 
 "@63":["n0_A9uiNmQvIgFo5Pv1MUviIe5qS-MWlNvjryZ_4Zg8",420,38148],
 
-"@64":["5R9LrZCuo8vnN04SeGPAHSGz0zk0NLn17nTjvMtaUx8",420,127682],
+"@64":["naqmn0eVEqn8VsUVWnpXbpTpCHFfzOx6WwXxBZhSSqg",420,127767],
 
 "@65":["H11uk4oL-xWXjslK2WtuOK2jaeeyB-5wGI5rh2LOPKU",420,48634],
 
@@ -7182,7 +7184,7 @@
 
 "@87":["vIsueexTEHusnpeWlui4l6CQ0EmLMO7qtQ2AIDezfd8",420,23606],
 
-"@9":["-yrc8wRInmqUjQQTU5kymAKqIjAy4X_4ja5dhu9_x0A",420,51990],
+"@9":["-o5I033ZaV7p11vXVQMXn7BK2VCXFv2oFGdNtXRb5PI",420,52076],
 
 "@90":["TLtb5QBhYPmCavz4VT8oulEGQVO8fIpx9kbYVboK62w",420,19192],
 
@@ -7318,7 +7320,7 @@
 
 "scripts/cwo_core/native_pool_config.py":["QBewdXYG6VmqrwRYuI4yrvk9QPNqVYrS4FXP4Vz68FY",420,36045],
 
-"scripts/cwo_core/native_pool_contracts.py":["tob6wyHsYao8otjj14__2zxxDa9HqHF7D2RHvY2XsUk",420,121855],
+"scripts/cwo_core/native_pool_contracts.py":["cldTb9EwG3c8DOxRGJTLo_7Qw5D-vCOqBBAm9TgYMX4",420,120563],
 
 "scripts/cwo_core/native_pool_deferred_attestation.py":["p6JlWAI5ot8PgELeeutAcA1OgoP-2AtsHBJBrMp9Wcs",420,11705],
 
@@ -7376,7 +7378,7 @@
 
 "scripts/cwo_core/native_worker_packet.py":["bxfuifD0-vK4T4nfMBQ7iYztLx-AY-sjTG6lTkqntAw",420,73987],
 
-"scripts/cwo_core/offline_admission_receipt.py":["N5LABf8hTDnEGUT-Ho_rxd1iRJ2YVpTKaGcFoA-hKC0",420,3621],
+"scripts/cwo_core/offline_admission_receipt.py":["56vGyp4lRpLCCqUVCJCAgEmCRv0NSB9FJuMft9jpZDk",420,5564],
 
 "scripts/cwo_core/offline_validation_snapshot.py":["0XT2wW6A9LhYE393VWjDD1gbbVHJjjX4Lf1C1YwPS5I",420,3475],
 
@@ -7446,6 +7448,8 @@
 
 "scripts/cwo_core/supervision/__init__.py":["Nj6hCqfyfVmUKVGI6TUzCsz6Va24T2pIDyWk7GwtbuA",420,174],
 
+"scripts/cwo_core/supervision/offline_admitted_methods.py":["OyGEFY1Z_u7fPuMqBUVo5SNEcepiF7TxUZux3k-_2W4",420,1323],
+
 "scripts/cwo_core/supervision/offline_profile_adapter.py":["EUOBDlNluL9QQrsFdLeuIDVuS5etwEhZKLuHmx8fQVA",420,3723],
 
 "scripts/cwo_core/supervision/registered_host_roots.py":["JdioEyyauwi0XD9MPVcI8iXtXpEkU7xoa5qxnhPEzoc",420,1845],
@@ -7506,7 +7510,7 @@
 
 "scripts/normalize_contractor_return.py":["XfiR0QfazedNYCHZQeF5hhy5sFn705faU3ITn8EyZ-8",493,6086],
 
-"scripts/offline_admitted_n1.py":["auSV_jnFg-gwhjywBNcVPqCYN7DHL0nBH1BaU7e2jO0",420,21852],
+"scripts/offline_admitted_n1.py":["YPzYn5mZGM0Z-8reZU4TARKc4NbMb0cv6hV53olgpmc",420,20983],
 
 "scripts/offline_fake_artifact_promotion.py":["yyETKPtUzVYFRCLf4f2vykRid2ZTVOvvJmn87zaxNRw",420,38543],
 
@@ -7530,7 +7534,7 @@
 
 "scripts/prepare_route_feasibility.py":["pRmKsMp71JtDa_x1GpXjxog9q-LZVAT0HXxcB-2CTZA",420,1894],
 
-"scripts/prepare_route_ledger_reconciliation.py":["A-8Ypqkpo2J_pNB61IiUb7Sevxlq8rS4Yy5NE1SJZuE",420,15239],
+"scripts/prepare_route_ledger_reconciliation.py":["2wgZofAi7et4uZzhGxoHvSQHi1CYi0WYfyjHsGKKQIY",420,13754],
 
 "scripts/prepare_server_request_frames.py":["QN4em0HYsXZYKk147z00zVFPii1HkXvwYRoQERL9Xj0",420,8090],
 
@@ -7592,7 +7596,7 @@
 
 "scripts/validate_public_copy.py":["Nh2VF3xdNxmpccEZqUMcJTUD9LW-oEhvzOCJKawL4hc",420,62905],
 
-"scripts/validate_repository.py":["unTeDAe6bj69v2jWeKlxA382k6fVq1BlaZ3a-CQofXk",420,88333],
+"scripts/validate_repository.py":["X1VfldpBcBuURbrizA-3eo8G6UL5BeI_WbUqlGMRJXI",420,88411],
 
 "scripts/validate_run_readiness_plan.py":["eOh8Jx0MhjjmZlqhcUFpe5E6tYTyKsSuz8Cm0vg8nq8",493,19544],
 
@@ -7604,7 +7608,7 @@
 
 "scripts/workspace_mutation_guard.py":["JP4HVc4FaiQ01dyvaCPPpK59WqIH6CL1BkibvKcnT8Q",493,3115],
 
-"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["q800FQIav5ZpeSSOVTGFRzkQVGWEaLqN5dF4IgEzaUI",420,153214],
+"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["H6OG4uewX_payf38ndUwCM5hwL0Lex7B_7EII19fqGg",420,153825],
 
 "tests/fixtures/browser-capture-v5/host/audit.jsonl":["_gqR3Q40vhVYoV4og0-Nm0Rm7UQ1kOBh4fuT3wia1CU",420,3656],
 
@@ -7632,7 +7636,7 @@
 
 "tests/test_core_resource_tool_profiles.py":["BLcVQF-zTyYeX3fskFBF-ZnSo4wB5Y5p-rLf7G11O9M",420,16187],
 
-"tests/test_cwo_core_import_contract.py":["dzB_M7qCdqmEClynmZ2k-46-OVWqPWmNu73I9w9KMjE",420,27372],
+"tests/test_cwo_core_import_contract.py":["ntFsKy21Pa23eE5Yg3a3mHtpJXK2CtasvqJlf0cM75M",420,27450],
 
 "tests/test_registered_startup_publication.py":["ehNz28XVNrM_cMOYcmEZcTZ1r7ioUbzdArV00sy3Zuc",420,13496],
 
