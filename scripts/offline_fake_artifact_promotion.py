@@ -13,16 +13,16 @@ from contextlib import contextmanager
 from types import FunctionType
 
 import offline_artifact_validation as VALIDATION
+from cwo_core import offline_validation_snapshot as _values
 
 HOST = VALIDATION.HOST
 _CONSUME = VALIDATION.consume_validated
 _SNAPSHOT = VALIDATION._snapshot
 _POLICY = VALIDATION.ValidationPolicy
 _POLICY_REPORT = _POLICY.report.fget
-_FUNCTIONS = {
-    name: value for name, value in vars(VALIDATION).items()
-    if type(value) is FunctionType and value.__module__ == VALIDATION.__name__
-}
+_FUNCTIONS = {(module, name): value for module in (VALIDATION, _values) for name, value in vars(module).items()
+              if type(value) is FunctionType and value.__module__ == module.__name__}
+_FUNCTIONS.update({(VALIDATION, name): value for (module, name), value in _FUNCTIONS.items() if module is _values})
 _REGISTRIES = (VALIDATION._POLICIES, VALIDATION._TOKENS)
 _FALSE = {"effect_authority": False, "production_ready": False, "accepted_for_use": False, "operative": False}
 _CEILINGS = {"max_files": 2 * HOST.MAX_OUTPUTS, "max_file_bytes": HOST.MAX_FILE_BYTES,
@@ -61,7 +61,7 @@ def _record_fields(record, fields):
 
 
 def _sources():
-    if any(getattr(VALIDATION, name, None) is not original for name, original in _FUNCTIONS.items()):
+    if any(getattr(module, name, None) is not original for (module, name), original in _FUNCTIONS.items()):
         raise ValueError("The original offline validator functions changed.")
     if (VALIDATION.ValidationPolicy is not _POLICY
             or VALIDATION.ValidationPolicy.report.fget is not _POLICY_REPORT

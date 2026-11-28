@@ -79,7 +79,7 @@ payload is opaque to the relay. Admission and packet screening govern which
 data is approved for disclosure. This network boundary applies to these
 registered processes. Desktop, external CLI and ordinary lead traffic use
 their own environment's network access.
-[Registered provider relay](../scripts/registered_provider_network.py).
+[Registered provider relay](../scripts/cwo_core/supervision/registered_provider_network.py).
 
 **Dedicated worker logins.** The worker sign-in uses a separate owner-private
 Codex home under the controller's Unix account. Production, interactive Codex

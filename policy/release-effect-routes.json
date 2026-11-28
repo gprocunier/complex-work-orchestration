@@ -5265,15 +5265,15 @@
 
 [47,319,30,319,69,{"$":59},{"$":187},[{"$":9},"eh"]],
 
-[48,192,11,192,36,{"$":59},"4_xu4WW44CWDkDwCMrk4oUacI3Up_BNfny1NBaNHm4U",[{"$":9},"ei"]],
+[48,194,11,194,38,{"$":59},{"$":51},[{"$":9},"ei"]],
 
-[48,195,17,195,42,{"$":59},{"$":161},[{"$":9},"ej"]],
+[48,197,17,197,42,{"$":59},{"$":161},[{"$":9},"ej"]],
 
-[48,196,11,196,44,{"$":59},"-IZM4CripTpSZmvTR-ANy18N4s9LCy1gXuVkfjhHAfE",[{"$":9},"ek"]],
+[48,198,11,198,44,{"$":59},"-IZM4CripTpSZmvTR-ANy18N4s9LCy1gXuVkfjhHAfE",[{"$":9},"ek"]],
 
-[48,196,64,196,97,{"$":59},"oqfgiz62PmuEvL0YMCdXxtv0p3Vwnk_L8q6OFqXSGwA",[{"$":9},"el"]],
+[48,198,64,198,97,{"$":59},"oqfgiz62PmuEvL0YMCdXxtv0p3Vwnk_L8q6OFqXSGwA",[{"$":9},"el"]],
 
-[49,64,11,64,42,{"$":59},"fFoT_np-y_afQsegnvASJ8AcC9fnHWrYAGjd5zVf1JI",[{"$":9},"em"]],
+[49,64,11,64,38,{"$":59},{"$":51},[{"$":9},"em"]],
 
 [50,261,21,261,69,{"$":59},{"$":54},[{"$":9},"XR436"]],
 
@@ -6910,7 +6910,7 @@
 
 "@165":["TYqkvPgx0blpBSfpIOYyfqIob8chY3XnTfSeLuQ40KU",420,17856],
 
-"@166":["BPrL1HzNmn5QU77HmaXj222VxWLPyrDbsf-NRFZ-lu0",420,26097],
+"@166":["HM4EqRgn855VBp79b8w4TZtgxxJoz-PxPW8N58pB4Gw",420,26469],
 
 "@168":["lcwbXux6TDghbK7xU4pIMkeCn-EANBGyh5s0XjT33s8",420,64617],
 
@@ -7208,7 +7208,7 @@
 
 "policy/model-roles.yaml":["gnnS0Pw2tLCzppZfzYr289jJhAIF2U9-RD5ii4nrTg8",420,765],
 
-"references/claims-register.md":["hGOEicX4Wr_MzjX0jRPO4gfsgvTtUvPKnRKuXp2Pn5I",420,18349],
+"references/claims-register.md":["JvdWXpQnA6zHkdg8VZo9sMJfk8Dkx7wS0N9QyT2W2sg",420,18370],
 
 "references/cwo-system-prompt.md":["NaUTR-c8I0JleXR4pZHdEBuAPkuhI9NrDO6qVWw7kr8",420,2833],
 
@@ -7512,9 +7512,9 @@
 
 "scripts/offline_admitted_n1.py":["YPzYn5mZGM0Z-8reZU4TARKc4NbMb0cv6hV53olgpmc",420,20983],
 
-"scripts/offline_fake_artifact_promotion.py":["yyETKPtUzVYFRCLf4f2vykRid2ZTVOvvJmn87zaxNRw",420,38543],
+"scripts/offline_fake_artifact_promotion.py":["rBAZlCx8X65vyuE0fRmdBCNgiWGsCoSVwHFrN9LtLMo",420,38767],
 
-"scripts/offline_native_adjudication.py":["Jh-DyFmW36gxooQudf_s7ysNgx6t97wUPxIDu-2myqo",420,25338],
+"scripts/offline_native_adjudication.py":["BI_-a-QdwUjbRvFyUksuGXDCdnt5SV9-LhsLhyhXY8M",420,25396],
 
 "scripts/prepare_artifact_acceptance.py":["FlSKrmcLRKSMHbkwrmsDaU0fjekYqstoRsxxHmGfG6M",420,22894],
 
@@ -7608,7 +7608,7 @@
 
 "scripts/workspace_mutation_guard.py":["JP4HVc4FaiQ01dyvaCPPpK59WqIH6CL1BkibvKcnT8Q",493,3115],
 
-"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["H6OG4uewX_payf38ndUwCM5hwL0Lex7B_7EII19fqGg",420,153825],
+"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["E5a9QNC8gEKMLH_wyjpDx33dTYo21PuoN7yoaGdRICs",420,153825],
 
 "tests/fixtures/browser-capture-v5/host/audit.jsonl":["_gqR3Q40vhVYoV4og0-Nm0Rm7UQ1kOBh4fuT3wia1CU",420,3656],
 

@@ -14,6 +14,7 @@ from types import FunctionType
 
 import offline_n1_host as HOST
 from cwo_core import offline_validation_snapshot as _values
+from cwo_core.supervision import registered_host_roots as _roots
 
 MAX_POLICY_BYTES = 64 * 1024
 MAX_TEXT_BYTES = 4096
@@ -28,10 +29,11 @@ _scalar_size, _snapshot = _values._scalar_size, _values._snapshot
 _HOST_TYPE = HOST.OfflineN1Host
 _VERIFY = _HOST_TYPE.verify_artifact
 _CAPTURE = HOST._capture
-_HOST_FUNCTIONS = {
-    name: value for name, value in vars(HOST).items()
-    if type(value) is FunctionType and value.__module__ == HOST.__name__
-}
+_HOST_FUNCTIONS = {(HOST, name): value for name, value in vars(HOST).items()
+                   if type(value) is FunctionType and value.__module__ == HOST.__name__}
+_HOST_FUNCTIONS.update({(HOST, '_path'): _roots.canonical_host_path, (HOST, '_within'): _roots.host_path_within,
+                        (_roots, 'canonical_host_path'): _roots.canonical_host_path,
+                        (_roots, 'host_path_within'): _roots.host_path_within})
 _HOST_METHODS = {
     name: value for name, value in vars(_HOST_TYPE).items()
     if type(value) is FunctionType
@@ -189,7 +191,7 @@ class ValidatedObservation:
 def _host(host):
     if type(host) is not _HOST_TYPE or HOST.OfflineN1Host is not _HOST_TYPE:
         raise ValidationError("The original OfflineN1Host object is required.")
-    if any(getattr(HOST, name, None) is not value for name, value in _HOST_FUNCTIONS.items()):
+    if any(getattr(module, name, None) is not value for (module, name), value in _HOST_FUNCTIONS.items()):
         raise ValidationError("The original host source functions changed.")
     for name, original in _HOST_METHODS.items():
         method = getattr(host, name, None)

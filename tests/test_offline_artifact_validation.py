@@ -25,6 +25,7 @@ import offline_n1_host as HOST  # noqa: E402
 import test_offline_n1_host as FIXTURE  # noqa: E402
 from cwo_core import offline_validation_snapshot as SNAPSHOT  # noqa: E402
 from cwo_core.native_control import NativeControlTurn  # noqa: E402
+from cwo_core.supervision import registered_host_roots as ROOTS  # noqa: E402
 
 
 EXAMPLE_BYTES = b"EXAMPLE_RESULT: independently declared offline bytes\n"
@@ -697,6 +698,21 @@ class OfflineArtifactValidationTests(unittest.TestCase):
         with patch.object(host, "verify_artifact", return_value={"valid": True}):
             with self.assertRaises(VALIDATION.ValidationError):
                 self.validate(host, report)
+
+    def test_relocated_path_guards_refuse_replacement_before_validation_or_consumption(self):
+        host, report, _adapter, _server = self.fixture.ready()
+        token = self.validate(host, report)
+        guard_names = ((HOST, "_path"), (HOST, "_within"),
+                       (ROOTS, "canonical_host_path"), (ROOTS, "host_path_within"))
+        with patch.object(VALIDATION, "_observe", side_effect=AssertionError("Unexpected observation.")) as observe:
+            for module, name in guard_names:
+                with self.subTest(module=module.__name__, name=name), patch.object(module, name) as replacement:
+                    with self.assertRaisesRegex(VALIDATION.ValidationError, "The original host source functions changed"):
+                        self.validate(host, report)
+                    with self.assertRaisesRegex(VALIDATION.ValidationError, "The original host source functions changed"):
+                        self.consume(host, token, report)
+                    replacement.assert_not_called()
+        observe.assert_not_called()
 
     def test_blob_symlink_special_link_missing_extra_mode_and_size_refuse(self):
         host, report, _adapter, _server = self.fixture.ready()

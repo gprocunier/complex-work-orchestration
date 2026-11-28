@@ -22,6 +22,7 @@ import offline_n1_host as HOST  # noqa: E402
 import test_offline_artifact_validation as FIXTURE  # noqa: E402
 import test_offline_n1_host as N1  # noqa: E402
 from cwo_core.native_control import NativeControlTurn  # noqa: E402
+from cwo_core import offline_validation_snapshot as SNAPSHOT  # noqa: E402
 
 EXAMPLE_INITIAL = {"unrelated.txt": b"EXAMPLE unrelated initial bytes\n"}
 EXAMPLE_LIMITS = {"max_files": 8, "max_file_bytes": HOST.MAX_FILE_BYTES,
@@ -1231,6 +1232,18 @@ class OfflineFakeArtifactPromotionTests(unittest.TestCase):
                 result = self.invoke(target)
                 self.assertEqual(result["new_invocation"]["pointer_replacements"], int(not published))
                 self.assertTrue(result["fake_completion"])
+
+    @read_only_host
+    def test_relocated_validation_helpers_refuse_replacement_before_publication(self):
+        target = self.target()
+        helpers = ("_encode", "_bounded_text", "_plain_record", "_children",
+                   "_utf8", "_text_size", "_scalar_size", "_snapshot")
+        for module in (VALIDATION, SNAPSHOT):
+            for name in helpers:
+                with self.subTest(module=module.__name__, name=name), patch.object(module, name) as replacement:
+                    refusal = self.refuse(target)
+                    self.assertIn("The original offline validator functions changed.", refusal["errors"][0])
+                    replacement.assert_not_called()
 
     @read_only_host
     def test_reconstruction_with_changed_initial_projection_or_limits_refuses(self):
