@@ -19,7 +19,6 @@ from unittest.mock import patch
 from tests import test_registered_n1_factory as family
 
 import registered_n1_qualification as qualification
-import selected_native_containment as selected
 from cwo_core.codex_protocol_capabilities import CapabilityError
 from cwo_core import model_identities
 from cwo_core.maintenance_authority import MaintenanceAuthorityError, canonical_authority_sha256
@@ -698,7 +697,7 @@ class FactoryQualificationTests(unittest.TestCase):
             self.assertNotIn(str(case.home), argv)
             raise CapabilityError('EXAMPLE missing qualification namespace')
 
-        with patch.object(selected, 'check_codex_capabilities', side_effect=refuse) as check:
+        with patch.object(qualification, 'check_codex_capabilities', side_effect=refuse) as check:
             with self.assertRaisesRegex(ValueError, 'missing qualification namespace'):
                 factory.run()
         check.assert_called_once()
@@ -708,7 +707,7 @@ class FactoryQualificationTests(unittest.TestCase):
     def test_ordinary_registered_launch_does_not_require_qualification_schema(self):
         case = self.fixture.case(drift=True)
         factory = self.fixture.factory(case)
-        with patch.object(selected, 'check_codex_capabilities') as check:
+        with patch.object(qualification, 'check_codex_capabilities') as check:
             with self.assertRaisesRegex(ValueError, 'profile readback'):
                 factory.run()
         check.assert_not_called()
@@ -719,7 +718,7 @@ class FactoryQualificationTests(unittest.TestCase):
         binary = directory / 'codex'
         binary.write_bytes(b'EXAMPLE different executable')
         binary.chmod(0o700)
-        with patch.object(selected, 'check_codex_capabilities') as check:
+        with patch.object(qualification, 'check_codex_capabilities') as check:
             with self.assertRaisesRegex(qualification.QualificationError, 'differs from the signed binary'):
                 qualification.require_executable_schema(str(binary), '0' * 64)
         check.assert_not_called()

@@ -4477,6 +4477,8 @@ class LiveThreadBoundaryPhaseTests(unittest.TestCase):
                 turn_id=server.turn_id,
             )
             self.assertEqual(actual, expected)
+            captured = LIVE.capture_unique_boundary(server.codex_home, server.thread_id)
+            self.assertEqual(LIVE.captured_session_boundary_summary(*captured, turn_id=server.turn_id), expected)
 
     def test_nonempty_incomplete_boundaries_remain_rejecting_before_dispatch(self) -> None:
         for raw, expected in ((b"{", "trailing partial"), (b"\n", "complete object")):

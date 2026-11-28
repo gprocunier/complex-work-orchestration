@@ -7,8 +7,6 @@ worker login. Signed qualification retains its own authentication selection.
 from __future__ import annotations
 
 import copy
-import errno
-import fcntl
 import hashlib
 import importlib
 import json
@@ -16,22 +14,15 @@ import os
 from pathlib import Path
 import queue
 import re
-import select
-import signal
-import stat
 import threading
 import time
 import tomllib
 import weakref
 from types import MethodType
-from typing import NamedTuple
 
-import linux_owned_children as owned
 import offline_admitted_n1 as admitted
 import offline_artifact_validation as validation
 import registered_n1_qualification as qualification
-import registered_provider_network as provider_network
-from registered_server_requests import RegisteredServerRequests
 from registered_finite_input import RegisteredFiniteInput
 import registered_finite_tool_calls as finite_calls
 from cwo_core.protocol_frames import decode_protocol_frame
@@ -42,52 +33,42 @@ from cwo_core import protocol_frames as protocol
 from cwo_core import native_live_availability as live_availability
 from cwo_core.host_records import configured_store
 from cwo_core.host_return_intake import record_received_return
-from cwo_core.process_identity import parse_proc_stat
+from cwo_core.supervision.offline_admitted_methods import method_table, require_original_methods
+from cwo_core.supervision import registered_containment as containment
+from cwo_core.supervision import registered_containment_observations as _containment_observations
+from cwo_core.supervision import registered_provider_network as provider_network
+from cwo_core.supervision.registered_host_roots import require_private_roots
 from cwo_core.supervision.transport.app_server import (
     AppServerError, _PRODUCTION_RPC, _QUALIFICATION_RPC, domain_sha256,
     check_native_request_frame as _checked_native_frame, prepare_native_request_frame as _prepare_native_frame,
 )
 from cwo_core.supervision.transport.errors import AppServerRpcError
+from cwo_core.supervision.transport.registered_requests import (
+    CoherentServerRequests as _CoherentServerRequests,
+    RegisteredServerRequests as RegisteredServerRequests,
+)
 from cwo_core.supervision.turn_observations import provider_policy_blocker
 import registered_app_server_transport as transport
-from registered_host_root_boundary import require_private_roots
 
 RegisteredAppServer = transport.RegisteredAppServer
+select, signal, owned = containment.select, containment.signal, containment.owned
 _argument_file, _DeadlineInput = transport.protocol_argument_file, transport.DeadlineProtocolInput
 _PipeBackend, _PipeChild = transport.ProtocolPipeBackend, transport.ProtocolPipeChild
+CleanupObservation = _containment_observations.CleanupObservation
+TerminationObservationError = _containment_observations.TerminationObservationError
+_launcher_argv = _containment_observations.launcher_argv
+_namespace_info = _containment_observations.namespace_info
+_namespace_info_bytes = _containment_observations.namespace_info_bytes
 native = admitted.native
 admission = admitted.admission_api
+_need, _snapshot, _file, _private = containment._need, containment._snapshot, containment._file, containment._private
+_disjoint, _not_exposed, _cold_spool = containment._disjoint, containment._not_exposed, containment._cold_spool
+_READY, _RUNTIME = containment._READY, containment._RUNTIME
 PRODUCTION_LIVE = 'production_live'
 _ADAPTERS = weakref.WeakKeyDictionary()
 _LOCK = threading.RLock()
 _FALSE = dict.fromkeys(admitted.FALSE_FIELDS, False)
-# These are host packaging requirements, not a discovery search or worker input.
-_RUNTIME = ("/usr", "/lib", "/lib64")
-_READY = 'cwo-boundary-ready\n'
-_BOOTSTRAP = ("import os,select,sys; os.write(1,b'cwo-boundary-ready\\n'); "
-              "ready=select.select([0],[],[],10)[0]; "
-              "(ready and os.read(0,1)==b'1') or sys.exit(73); "
-              "os.execv(sys.argv[1],sys.argv[1:])")
-_VALIDATOR = """import json,sys
-sys.path.insert(0,'/cwo/scripts')
-import offline_artifact_validation as v
-r=json.loads(sys.stdin.buffer.read(8388609))
-p=r['policy']; outputs=r['outputs']
-assert len(p['outputs'])==len(outputs)
-for entry,(name,data) in zip(p['outputs'],outputs):
- assert name==entry['path']
- assert v._compare(entry,bytes.fromhex(data))['passed'] is True
-print('validated')
-"""
-
-
-def _need(condition, message):
-    if not condition:
-        raise native.OfflineHostError(message)
-
-
-def _snapshot(value):
-    return admitted.reconciliation._snapshot(value)[1]
+_VALIDATOR = containment._VALIDATOR
 
 
 def custody_binding(host, ledger, *, compact):
@@ -156,37 +137,6 @@ def _require_summary_primary(adapter):
         raise primary
 
 
-def _launcher_argv(launcher, arguments, command):
-    # Bubblewrap's argument file carries options; COMMAND must be real argv.
-    return [launcher, '--args', str(arguments), '--', *command]
-
-
-def _namespace_info_bytes(descriptor):
-    """Read the one closed startup-info stream under one total budget."""
-    deadline, raw = time.monotonic() + 5, bytearray()
-    while True:
-        remaining = deadline - time.monotonic()
-        _need(remaining > 0 and select.select([descriptor], [], [], remaining)[0],
-              "Namespace startup observation timed out.")
-        chunk = os.read(descriptor, 4097 - len(raw))
-        _need(time.monotonic() < deadline, "Namespace startup observation timed out.")
-        if not chunk:
-            _need(bool(raw), "Namespace startup report closed before a complete object.")
-            return bytes(raw)
-        raw.extend(chunk)
-        _need(len(raw) <= 4096, "Namespace startup report exceeds its bound.")
-
-
-def _namespace_info(descriptor):
-    raw = _namespace_info_bytes(descriptor)
-    try:
-        info = decode_protocol_frame(raw)
-    except (ValueError, RecursionError) as exc:
-        raise native.OfflineHostError("Namespace startup report is not one complete bounded JSON object.") from exc
-    _need(type(info) is dict, "Namespace startup report must be one JSON object.")
-    return info
-
-
 def implementation_sha256():
     """A parent signs this installed import image; the digest alone grants nothing."""
     root = Path(__file__).resolve().parent
@@ -196,66 +146,6 @@ def implementation_sha256():
         with path.open('rb') as stream:
             files[str(path.relative_to(root))] = hashlib.file_digest(stream, 'sha256').hexdigest()
     return hashlib.sha256(_snapshot(files)).hexdigest()
-
-
-def _file(path):
-    path = native._path(path)
-    info = path.stat(follow_symlinks=False)
-    _need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "A distinct regular executable is required.")
-    _need(os.access(path, os.X_OK), "The registered executable is unavailable.")
-    with path.open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    after = path.stat(follow_symlinks=False)
-    _need((after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns)
-          == (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns), "Executable changed during observation.")
-    return str(path), digest, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
-
-
-def _private(path):
-    path = native._path(path)
-    info = path.stat(follow_symlinks=False)
-    _need(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid()
-          and stat.S_IMODE(info.st_mode) == 0o700, "Controller storage requires an owned private directory.")
-    return path
-
-
-def _disjoint(paths):
-    for index, left in enumerate(paths):
-        for right in paths[index + 1:]:
-            _need(not native._within(left, right) and not native._within(right, left),
-                  "Worker, target and controller stores must be disjoint.")
-
-
-def _not_exposed(root, source):
-    try:
-        observed = (root / source.relative_to('/')).stat()
-    except FileNotFoundError:
-        return
-    original = source.stat()
-    _need((observed.st_dev, observed.st_ino) != (original.st_dev, original.st_ino),
-          "A controller store is visible inside the child namespace.")
-
-
-def _cold_spool(home, configured):
-    """Only empty spool directories and our explicitly staged config may enter."""
-    pending, count = [(home, 0)], 0
-    while pending:
-        directory, depth = pending.pop()
-        _need(depth <= 4, "The initial spool directory depth is unsupported.")
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                count += 1
-                _need(count <= 64, "The initial spool entry bound was exceeded.")
-                path = Path(entry.path)
-                relative = path.relative_to(home).as_posix()
-                info = entry.stat(follow_symlinks=False)
-                if stat.S_ISDIR(info.st_mode):
-                    _need(relative.split('/')[0] in {'sessions', 'archived_sessions'} | ({'rules'} if configured else set()),
-                          "An unregistered initial spool directory is present.")
-                    pending.append((path, depth + 1))
-                else:
-                    _need(configured and relative in {'config.toml', 'rules/default.rules'} and stat.S_ISREG(info.st_mode),
-                          "An unregistered initial spool file is present; no parent data may be mounted.")
 
 
 def _registered_live_profile(spec):
@@ -331,200 +221,17 @@ def _production_guard_owner(guard):
     return owner
 
 
-class CleanupObservation(NamedTuple):
-    """One caller's immutable observation of the original cleanup owner."""
-
-    kind: str
-    physical_contained: bool
-    termination_recorded: bool
-
-
-class TerminationObservationError(native.OfflineHostError):
-    """A bounded observer failed independently of the effect owner's result."""
-
-    def __init__(self, kind, message):
-        super().__init__(message)
-        self.kind = kind
-
-
-class _Containment:
-    """One blocked namespace child, independently inspected before its gate opens."""
-
-    def __init__(self, factory, *, validator=False, role=None):
-        self.factory = factory
-        self.role = role or ('validator' if validator else 'appserver')
-        _need(self.role in {'appserver', 'tool', 'validator'}
-              and not (validator and self.role != 'validator'), "A distinct trusted containment role is required.")
-        self.validator = self.role == 'validator'
-        self.controller = self.receipt = self.process = self.birth = self.command = None
-        self.termination = None
-        self.contained = False
-        self.namespace_handle = None
-        self._namespace_pid = self._namespace_birth = None
-        self._lock = threading.Lock()
-        self._ending = False
-        self._termination_owner = None
-        self._termination_finished = threading.Event()
-        self._termination_error = None
-        self.termination_recorded = False
-        self._observation_local = threading.local()
-        self._observation_pending = 0
-        self._observation_results = []
-        self._observation_failed = False
-        self._observation_listener = None
-        self._fds = []
-        self.provider_network = None
-        self._access_token_fd = -1
-        self._managed_mount_started = False
+class _Containment(containment.RetainedNamespace):
+    """The original finite N1 process gate and its registered authority."""
 
     def _managed_mount(self):
         if self.role == 'appserver' and type(self.factory) is RegisteredN1Factory:
             return self.factory._managed_login
         return None
 
-    def _appserver_mounts(self, home):
-        mount = self._managed_mount()
-        command = ['--bind', str(home), str(home), '--setenv', 'CODEX_HOME',
-                   str(home if mount is None else qualification.LOGIN_MOUNT)]
-        for name in self.factory.spec['configuration_files']:
-            command += ['--ro-bind', str(home / name), str(home / name)]
-        if mount is not None:
-            _need(self.factory._managed_lease is not None, "The managed login requires its original lease.")
-            self.factory._managed_lifetime = self
-            command += mount.options(home)
-        return command
-
-    def _command(self, command, home, block, info):
-        spec, host = self.factory.spec, self.factory.host
-        worker_readonly = self.provider_network is not None
-        actual_writable = () if self.validator or worker_readonly else (host.worker,)
-        if self.role == 'appserver':
-            actual_writable += (home,)
-        self.factory.host_records.assert_worker_roots_excluded(actual_writable)
-        argv = [spec['launcher'], '--unshare-all', '--die-with-parent', '--new-session',
-                '--cap-drop', 'ALL', '--clearenv', '--block-fd', str(block), '--info-fd', str(info)]
-        for directory in _RUNTIME:
-            argv += ['--ro-bind', directory, directory]
-        argv += ['--symlink', 'usr/bin', '/bin', '--proc', '/proc', '--dev', '/dev',
-                 '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', '/etc',
-                 '--setenv', 'HOME', '/home/worker', '--setenv', 'LC_ALL', 'C.UTF-8',
-                 '--setenv', 'PATH', '/usr/bin:/bin']
-        # The runtime supplies the finite shell. Bind other executables after overlays.
-        if self.role != 'tool':
-            argv += ['--ro-bind', command[0], command[0]]
-        argv += ['--ro-bind', spec['validator'], spec['validator']]
-        if self.validator:
-            scripts = str(Path(__file__).resolve().parent)
-            argv += ['--ro-bind', scripts, '/cwo/scripts', '--chdir', '/tmp']
-            for name in ('policy', 'schemas'):
-                argv += ['--ro-bind', str(Path(scripts).parent / name), '/cwo/' + name]
-        else:
-            worker = str(host.worker)
-            argv += ['--ro-bind' if worker_readonly else '--bind', worker, worker,
-                     '--ro-bind', worker + '/.git', worker + '/.git',
-                     '--chdir', worker]
-            if self.role == 'appserver':
-                argv += self._appserver_mounts(home)
-        argv += self._provider_network_mounts()
-        argv += ['--remount-ro', '/']
-        return argv
-
     def _provider_network_selected(self):
         return (self.role == 'appserver' and type(self.factory) is RegisteredN1Factory
                 and _registered_live_profile(self.factory.spec))
-
-    def _provider_network_fds(self):
-        if not self._provider_network_selected():
-            return ()
-        token = self.factory._take_provider_access_token()
-        _need(not self.factory.production_live or self._managed_mount() is not None and token is None,
-              "The original registered production worker login is unavailable.")
-        self.provider_network = provider_network.ProviderBroker(
-            self._record_provider_denial, allow_personal_access_token=token is not None,
-            allow_managed_login=self._managed_mount() is not None)
-        control = self.provider_network.child_socket.fileno()
-        if token is None:
-            return (control,)
-        self._stage_access_token(token)
-        return (control, self._access_token_fd)
-
-    def _pipe(self):
-        descriptors = os.pipe()
-        self._fds.extend(descriptors)
-        return descriptors
-
-    def _close_fd(self, descriptor):
-        self._fds.remove(descriptor)
-        os.close(descriptor)
-
-    def _launch_pipes(self):
-        gate = self._pipe()
-        try:
-            info = self._pipe()
-        except BaseException as failure:
-            for descriptor in gate:
-                try:
-                    self._close_fd(descriptor)
-                except OSError as secondary:
-                    admission.ledger_api.add_failure_note(
-                        failure, 'Prelaunch pipe cleanup failed: ' + type(secondary).__name__)
-            raise
-        return (*gate, *info)
-
-    def _stage_access_token(self, token):
-        self._access_token_fd, writer = self._pipe()
-        try:
-            _need(os.write(writer, token) == len(token), "Provider credential handoff was incomplete.")
-        finally:
-            self._close_fd(writer)
-
-    def _record_provider_denial(self, reason):
-        self.factory.record('provider-network-denied', {'reason': reason})
-
-    def _provider_network_mounts(self):
-        if self.provider_network is None:
-            return []
-        return ['--ro-bind', str(provider_network.RELAY_SOURCE), provider_network.RELAY_MOUNT,
-                '--ro-bind-try', '/etc/ssl/certs/ca-certificates.crt', '/etc/ssl/certs/ca-certificates.crt',
-                '--ro-bind-try', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/pki/tls/certs/ca-bundle.crt']
-
-    def _release_gate(self, descriptor, tool_call, deadline):
-        if self.role == 'tool':
-            _need(self.factory.server is not None and self.factory.server.finite_tools is not None,
-                  "Unselected tool containment has no gate authority.")
-            self.factory.server.finite_tools._require_capture_current()
-            self.factory.server.finite_input.dispatch_registered_gate(
-                descriptor, tool_call, deadline)
-        else:
-            os.set_blocking(descriptor, False)
-            os.write(descriptor, b'1')
-
-    def _bootstrap_command(self, command):
-        entry = [self.factory.spec['validator'], '-I', '-S']
-        if self.provider_network is not None:
-            return [*entry, provider_network.RELAY_MOUNT, str(self.provider_network.child_socket.fileno()),
-                    str(self._access_token_fd), *command]
-        return [*entry, '-c', _BOOTSTRAP, *command]
-
-    def _confirm_mounts(self):
-        _need(select.select([self.process.stdout], [], [], 5)[0], "Trusted namespace bootstrap readiness timed out.")
-        _need(self.process.stdout.readline(64) == _READY, "Trusted namespace bootstrap readiness differs.")
-        self.controller._engine._verified(self.controller._engine._lookup(self.receipt))
-        _need(self._namespace_identity(self._namespace_pid) == self._namespace_birth,
-              "Namespace birth changed after filesystem setup.")
-        root = Path('/proc') / str(self._namespace_pid) / 'root'
-        for source in self.factory._protected_roots():
-            _not_exposed(root, source)
-        self._confirm_login_mount(root)
-        _need(not select.select([self.namespace_handle], [], [], 0)[0], "The inspected namespace has exited.")
-
-    def _confirm_login_mount(self, root):
-        mount = self._managed_mount()
-        if mount is not None:
-            mount.confirm(root, self.factory.home)
-        else:
-            _need(not (root / qualification.LOGIN_MOUNT.relative_to('/')).exists(),
-                  "The managed login projection is visible outside its app-server namespace.")
 
     def _release_command(self, write_gate, observation, tool_call, deadline):
         # Bubblewrap's gate precedes filesystem setup. Only the fixed trusted
@@ -558,486 +265,13 @@ class _Containment:
             qualification.require_executable_schema(factory.spec['executable'], factory.spec['executable_sha256'])
             factory.require_effect()
 
-    def _require_launch_command(self, command):
+    def _require_selected_launch(self) -> None:
         _require_launch_selection(self.factory)
-        self.factory.require_effect()
-        _need((self.role == 'appserver' and command == [self.factory.spec['executable'], 'app-server', '--stdio'])
-              or (self.role == 'tool' and command == ['/usr/bin/sh', '-c', self.factory.spec['command']])
-              or (self.role == 'validator' and command == [self.factory.spec['validator'], '-I', '-S', '-c', _VALIDATOR]),
-              "The trusted containment role has no other executable allowance.")
 
     def _publish_pending_lifetime(self):
         if self.role == 'tool':
             self.factory.server.finite_input.publish_pending_lifetime(self)
 
-    def launch(self, command, home, *, tool_call=None, deadline=None, tool_decision=None):
-        self._require_launch_command(command)
-        self._preflight_tool_launch(tool_call, deadline, tool_decision)
-        self._preflight_qualification_schema()
-        self.command = tuple(command)
-        read_gate, write_gate, read_info, write_info = self._launch_pipes()
-        try:
-            network_fds = self._provider_network_fds()
-            argv = self._command(command, home, read_gate, write_info)
-            arguments = _argument_file()
-            self._fds.append(arguments)
-            encoded = b'\0'.join(part.encode() for part in argv[1:]) + b'\0'
-            _need(len(encoded) <= owned.MAX_ARGV_BYTES, "Registered launcher arguments exceed the original byte bound.")
-            _need(os.write(arguments, encoded) == len(encoded), "The sealed launcher arguments were not completely written.")
-            os.lseek(arguments, 0, os.SEEK_SET)
-            # Linux UAPI: F_ADD_SEALS=1033, F_GET_SEALS=1034; all four seals=15.
-            # Some supported Python builds omit these exported C constants.
-            fcntl.fcntl(arguments, 1033, 15)
-            _need(fcntl.fcntl(arguments, 1034) & 15 == 15, "Immutable argument-file seals were not observed.")
-            backend = _PipeBackend((read_gate, write_info, arguments, *network_fds))
-            self.controller = owned.LinuxOwnedChildController(self.factory.spec['launcher'])
-            self.controller._backend = backend
-            self.controller._engine = owned._LinuxEngine(backend, self.factory.spec['launcher'])
-            result = self.controller.spawn_owned(
-                self.factory.operation_id + {'appserver': '-transport', 'tool': '-tool',
-                                             'validator': '-validation'}[self.role],
-                _launcher_argv(argv[0], arguments, self._bootstrap_command(command)), str(self.factory.host.worker))
-            self._retain(result)
-            self._release_provider_descriptor()
-            _need(result.get('outcome') == 'registered' and self.receipt is not None,
-                  "Retained-child registration is required before startup.")
-            birth = next(item for item in backend.births if item.receipt is self.receipt)
-            self.birth = birth
-            self.process = birth.child
-            self._publish_pending_lifetime()
-            for descriptor in (read_gate, write_info):
-                self._close_fd(descriptor)
-            observation = self._observe(read_info)
-            self.controller._engine._verified(self.controller._engine._lookup(self.receipt))
-            # This is the only gate release. A selected tool must still be the
-            # current issued call when the one-byte, nonblocking gate opens.
-            self._release_command(write_gate, observation, tool_call, deadline)
-            return self.process
-        except BaseException as failure:
-            self._retain(getattr(failure, 'ownership_report', None))
-            self._cleanup_launch_failure(failure)
-            raise
-        finally:
-            for descriptor in self._fds:
-                os.close(descriptor)
-            self._fds = []
-
-    def _cleanup_launch_failure(self, failure):
-        # A published tool birth belongs to the gate even if launch fails
-        # before the producer receives its lifetime. This path must publish
-        # its own bounded observer result, including a timeout, at that gate.
-        if self.role == 'tool' and self.factory.server is not None:
-            gate = self.factory.server.finite_input
-            with gate.lock:
-                published = (gate.pending_lifetime is self or gate.lifetime is self
-                             or gate.closed_lifetime is self)
-            if published:
-                gate.close(failure)
-                return
-        if self.receipt is None:
-            self._close_provider_network(failure)
-        self.cleanup_failure(failure)
-
-    def _release_provider_descriptor(self):
-        if self.provider_network is not None:
-            self.provider_network.child_socket.close()
-        if self._access_token_fd != -1:
-            self._close_fd(self._access_token_fd)
-            self._access_token_fd = -1
-
-    def _close_provider_network(self, primary=None):
-        if self.provider_network is None:
-            return
-        try:
-            self.provider_network.close()
-        except BaseException as secondary:
-            if primary is None:
-                raise
-            admission.ledger_api.add_failure_note(primary,
-                'Provider network cleanup failed: ' + type(secondary).__name__)
-
-    def _retain(self, report):
-        if type(report) is dict and report.get('receipt_available') is True:
-            receipt = report.get('receipt')
-            if type(receipt) is owned.OwnedChildReceipt:
-                self.receipt = receipt
-
-    def _observe(self, descriptor):
-        info = _namespace_info(descriptor)
-        pid = info.get('child-pid')
-        _need(type(pid) is int and pid > 1, "No independent namespace child identity was observed.")
-        facts = self._retain_namespace(pid)
-        return {'child_pid': pid, 'namespaces': facts,
-                'scope': 'credentialless-validator' if self.validator else 'worker-only-' + self.role}
-
-    def _retain_namespace(self, pid):
-        before = self._namespace_identity(pid)
-        descriptor = os.pidfd_open(pid, 0)
-        try:
-            facts = self._check_namespace_handle(pid, descriptor, before)
-        except BaseException:
-            os.close(descriptor)
-            raise
-        # A cleanup handle is issued only after original-parent and birth checks.
-        self.namespace_handle = descriptor
-        self._namespace_pid, self._namespace_birth = pid, before
-        return facts
-
-    def _check_namespace_handle(self, pid, descriptor, before):
-        fdinfo = Path('/proc/self/fdinfo') / str(descriptor)
-        _need('Pid:\t' + str(pid) in fdinfo.read_text().splitlines(), "The namespace birth handle is not bound to the observed child.")
-        _need(self._namespace_identity(pid) == before, "Namespace birth changed while retaining its handle.")
-        child = Path('/proc') / str(pid)
-        status = dict(line.split(':', 1) for line in (child / 'status').read_text().splitlines() if ':' in line)
-        _need(status.get('NSpid', '').split()[-1:] == ['1'], "The retained namespace child is not its PID namespace init.")
-        facts = {kind: os.readlink(child / 'ns' / kind) for kind in ('mnt', 'net', 'pid', 'user')}
-        for kind, observed in facts.items():
-            _need(observed != os.readlink(Path('/proc/self/ns') / kind), "Required namespace separation is absent.")
-        _need('Pid:\t' + str(pid) in fdinfo.read_text().splitlines(), "Namespace lifetime changed during observation.")
-        _need(not select.select([descriptor], [], [], 0)[0], "The blocked namespace has exited.")
-        return facts
-
-    def _namespace_identity(self, pid):
-        registration = self.controller.owned_registration(self.receipt)
-        _need(registration is not None, "The original namespace launcher is no longer retained.")
-        value = parse_proc_stat((Path('/proc') / str(pid) / 'stat').read_text())
-        _need(value.pid == pid and value.ppid == registration.pid,
-              "The namespace is not the original retained launcher's child.")
-        return value.pid, value.ppid, value.start_ticks
-
-    def _stop_namespace(self):
-        _need(self.namespace_handle is not None, "No retained original namespace handle is available.")
-        if not select.select([self.namespace_handle], [], [], .1)[0]:
-            self._signal_namespace()
-        _need(select.select([self.namespace_handle], [], [], 5)[0],
-              "The retained PID namespace init is not confirmed dead; capture is refused.")
-        os.close(self.namespace_handle)
-        self.namespace_handle = None
-
-    def _signal_namespace(self):
-        try:
-            signal.pidfd_send_signal(self.namespace_handle, signal.SIGKILL)
-        except ProcessLookupError:
-            # Natural exit may win after the readiness check. Only the same
-            # retained handle's subsequent exit observation can confirm it.
-            pass
-
-    def terminate(self):
-        # This direct API cannot turn an uncertain prior attempt into a retry.
-        self._revoke_before_ending()
-        with self._lock:
-            _need(not self._ending, "Termination already attempted; unknown termination cannot be retried.")
-            self._ending = True
-            self._termination_owner = threading.get_ident()
-        return self._terminate_claimed()
-
-    def settle_termination(self):
-        self._revoke_before_ending()
-        # Reserve the observation before waiting. Its result commits under the
-        # same short lock before any caller can append a secondary failure note.
-        with self._lock:
-            self._observation_pending += 1
-            claimed = not self._ending
-            if claimed:
-                self._ending = True
-                self._termination_owner = threading.get_ident()
-            owner = self._termination_owner
-        if self.role == 'appserver' and self.factory.server is not None:
-            self.factory.server.finite_input.lifecycle.original_cleanup_event('pending')
-        failure = None
-        try:
-            if claimed:
-                return self._terminate_claimed()
-            if owner == threading.get_ident() and not self._termination_finished.is_set():
-                raise TerminationObservationError(
-                    'reentrant', "The termination owner cannot wait on its own completion.")
-            if not self._termination_finished.wait(10):
-                raise TerminationObservationError(
-                    'timeout', "The original owned-child termination remains in flight.")
-            if self._termination_error is not None:
-                raise self._termination_error
-            _need(self.contained and self.termination_recorded,
-                  "The original owned-child containment or record remains unresolved.")
-            return self.termination
-        except BaseException as secondary:
-            failure = secondary
-            raise
-        finally:
-            self._record_observation(failure, reserved=True)
-
-    def _revoke_before_ending(self):
-        server = self.factory.server
-        if self.provider_network is not None:
-            self.provider_network.revoke()
-        # A clean owned tool may still supply its final empty-poll output.
-        # Transport ending is a connection-wide negative; tool reaping is not.
-        if self.role == 'appserver' and server is not None:
-            server.finite_input.lifecycle.authority_revoke('closed')
-
-    def _terminate_monitor(self):
-        _need(self.receipt is not None, "No original owned-child receipt is available.")
-        try:
-            self.termination = self.controller.terminate(self.receipt, 0.1, allow_kill=True)
-        except BaseException as failure:
-            self.termination = getattr(failure, 'ownership_report', None)
-            raise
-        report = self.termination
-        controlled = report.get('outcome') in {'terminated', 'killed', 'already-exited', 'exited-before-signal'}
-        _need((controlled or self._reaped_monitor_without_exe(report))
-              and report.get('child_exit_confirmed') is True and report.get('child_reaped') is True,
-              "Controlled termination and same-handle reaping are required before capture.")
-        return report
-
-    def _reaped_monitor_without_exe(self, report):
-        """Use completed original custody when natural exit removed the proc link."""
-        birth = self.birth
-        if (report.get('outcome') != 'identity-unavailable' or report.get('signals') != []
-                or birth is None or birth.receipt is not self.receipt):
-            return False
-        if (not birth.exit_confirmed or not birth.reaped or report.get('child_pid') != birth.pid
-                or report.get('registration_committed') is not True or report.get('receipt_available') is not False):
-            return False
-        missing = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), f'/proc/{birth.pid}/exe')
-        return report.get('reason') == str(missing)
-
-    def _stop_namespace_preserving(self, primary):
-        try:
-            if self.namespace_handle is not None:
-                self._stop_namespace()
-        except BaseException as secondary:
-            self._note_namespace_cleanup(primary, secondary)
-
-    @staticmethod
-    def _note_namespace_cleanup(primary, secondary):
-        try:
-            admission.ledger_api.add_failure_note(primary,
-                'Independent retained namespace cleanup failed: ' + validation._exception_text(secondary))
-        except BaseException:
-            pass
-
-    def _terminate_claimed(self):
-        try:
-            try:
-                report = self._terminate_monitor()
-            except BaseException as primary:
-                self._stop_namespace_preserving(primary)
-                raise
-            self._stop_namespace()
-            self.contained = True
-            self._close_provider_network()
-            self.factory.record(self.role + '-terminated',
-                                {key: value for key, value in report.items() if key != 'receipt'})
-            self.termination_recorded = True
-            return report
-        except BaseException as failure:
-            self._termination_error = failure
-            self._close_provider_network(failure)
-            raise
-        finally:
-            self._termination_finished.set()
-
-    def set_observation_listener(self, listener):
-        with self._lock:
-            _need(self._observation_listener is None,
-                  "The original cleanup observation listener is already bound.")
-            self._observation_listener = listener
-
-    def _record_observation(self, failure=None, *, reserved=False, kind=None):
-        with self._lock:
-            if kind is None:
-                if failure is None:
-                    kind = 'completed'
-                elif isinstance(failure, TerminationObservationError):
-                    kind = failure.kind
-                elif failure is self._termination_error:
-                    kind = ('record-failed' if self.contained and not self.termination_recorded
-                            else 'owner-failed')
-                else:
-                    kind = 'observer-failed'
-            observation = CleanupObservation(kind, self.contained, self.termination_recorded)
-            self._observation_results.append(observation)
-            self._observation_failed |= (kind != 'completed' or not self.contained
-                                         or not self.termination_recorded)
-            if reserved:
-                self._observation_pending -= 1
-            listener = self._observation_listener
-        self._observation_local.failure = failure
-        self._observation_local.result = observation
-        self._publish_original_cleanup(observation)
-        if listener is not None:
-            try:
-                listener(self)
-            except BaseException:
-                # The result has already committed. A failed reducer callback
-                # may not turn its observer or the original primary healthy.
-                with self._lock:
-                    self._observation_failed = True
-            finally:
-                # A same-thread listener may reenter and append another result.
-                # Restore this call's immutable result for its own caller.
-                self._observation_local.failure = failure
-                self._observation_local.result = observation
-        return observation
-
-    def _publish_original_cleanup(self, observation):
-        if self.role != 'appserver' or self.factory.server is None:
-            return
-        phase = ('contained' if observation.kind == 'completed'
-                 and observation.physical_contained and observation.termination_recorded
-                 else 'unknown')
-        self.factory.server.finite_input.lifecycle.original_cleanup_event(phase)
-
-    def observation_snapshot(self):
-        with self._lock:
-            return (tuple(self._observation_results), self._observation_pending,
-                    self._observation_failed, self._termination_error is not None,
-                    self.contained, self.termination_recorded, self._ending)
-
-    def cleanup_observation(self, failure):
-        # A patched or exceptional observer may fail before entering
-        # settle_termination. Such a result still becomes authoritative.
-        if (getattr(self._observation_local, 'failure', None) is failure
-                and hasattr(self._observation_local, 'result')):
-            return self._observation_local.result
-        return self._record_observation(failure)
-
-    def cleanup_failure(self, primary):
-        if self.receipt is None and not self._ending:
-            return self._record_observation(kind='unavailable')
-        try:
-            self.settle_termination()
-        except BaseException as secondary:
-            observation = self.cleanup_observation(secondary)
-            try:
-                admission.ledger_api.add_failure_note(
-                    primary, 'Owned containment cleanup failed: ' + type(secondary).__name__)
-            except BaseException:
-                try:
-                    primary.add_note('Owned containment cleanup note publication failed.')
-                except BaseException:
-                    pass
-            return observation
-        return self._observation_local.result
-
-
-class _CoherentServerRequests(RegisteredServerRequests):
-    """Publish original server request facts before releasing their common request lock.
-
-    The original registry owns correlation, revocation and deadline decisions.
-    Its lock is reentrant on this instance so the existing registry methods
-    can execute inside the outer requests -> reducer publication fence.
-    """
-
-    def __init__(self, server):
-        super().__init__(server)
-        self.lock = threading.RLock()
-
-    @staticmethod
-    def _binding(entry):
-        c = entry.correlation
-        return None if c is None else (
-            c.epoch, c.request_id, c.thread_id, c.turn_id, c.item_id, c.approval_id)
-
-    def _latch_negative(self, kind, scope=None):
-        self.server.finite_input.lifecycle.authority_revoke(kind, scope)
-
-    def _commit_ingress(self, entry):
-        lifecycle = self.server.finite_input.lifecycle
-        return lifecycle.authority_dispatch('transport-ingress', self._binding(entry)) is not None
-
-    def _commit_reply(self, entry):
-        return self.server.finite_input.lifecycle.authority_dispatch(
-            'reply-grant', self._binding(entry))
-
-    def _reply_result(self, entry, dispatch, result):
-        if dispatch is not None:
-            self.server.finite_input.lifecycle.authority_result(dispatch, result)
-
-    def _publish_progress(self):
-        gate = getattr(self.server, 'finite_input', None)
-        if gate is None:
-            return
-        lifecycle = gate.lifecycle
-        if self.terminals or self.trusted_terminals or self.cancelled_turn is not None:
-            lifecycle.original_transport_event('terminal')
-        if self.server.transport_failure is not None:
-            lifecycle.original_transport_event('fault')
-        if self.closed:
-            lifecycle.original_transport_event('closed')
-        for key, entry in self.entries.items():
-            binding = self._binding(entry)
-            accepted = entry.state == 'sent' and entry.delivery == 'sent' and entry.accepting
-            lifecycle.original_request_event(
-                key, entry.state, binding=binding, deadline=entry.deadline,
-                expired=entry.expired, accepted=accepted, delivery=entry.delivery)
-        self.server._sync_finite_progress_locked()
-
-    def _original_transition(self, action, *args, **kwargs):
-        """Publish original facts and errors under one requests -> reducer fence.
-
-        A later invalid projection cannot strand an earlier selected fact.
-        Even a rejection before mutation faults before request-lock release, so
-        a concurrent effect cannot use an otherwise live prior phase.
-        """
-        with self.lock:
-            primary = publication = None
-            try:
-                return action(*args, **kwargs)
-            except BaseException as failure:
-                primary = failure
-                # Publish the primary error before any reducer notification can
-                # release a waiter to observe this exceptional transition.
-                self.server._publish_transport_failure(failure)
-                raise
-            finally:
-                try:
-                    self._publish_progress()
-                except BaseException as failure:
-                    publication = failure
-                    if primary is not None:
-                        primary.add_note('Reducer publication also failed: '
-                                         + type(failure).__name__)
-                try:
-                    if primary is not None or publication is not None:
-                        cause = primary if primary is not None else publication
-                        self.server._publish_transport_failure(cause)
-                        if self.server.finite_tools is not None:
-                            self.server.finite_input.lifecycle.finish('fault')
-                finally:
-                    self.wake.set()
-                if publication is not None and primary is None:
-                    raise publication
-
-    def receive(self, message):
-        return self._original_transition(super().receive, message)
-
-    def _take(self):
-        with self.lock:
-            entry = super()._take()
-            self._publish_progress()
-            return entry
-
-    def _ready(self, *args, **kwargs):
-        return self._original_transition(super()._ready, *args, **kwargs)
-
-    def observe(self, message):
-        return self._original_transition(super().observe, message)
-
-    def observe_response(self, message):
-        return self._original_transition(super().observe_response, message)
-
-    def observe_turn_response(self, thread_id, turn):
-        return self._original_transition(super().observe_turn_response, thread_id, turn)
-
-    def observe_trusted_terminal(self, thread_id, turn_id, boundary):
-        return self._original_transition(
-            super().observe_trusted_terminal, thread_id, turn_id, boundary)
-
-    def cancel_turn(self, thread_id, turn_id):
-        return self._original_transition(super().cancel_turn, thread_id, turn_id)
-
-    def close(self):
-        self._original_transition(super()._close)
 
 
 class _RegisteredServer(RegisteredAppServer):
@@ -2579,7 +1813,7 @@ class RegisteredN1Factory:
                 and self._known_output_rejection(self.execution, issued[0]))
 
 
-_FACTORY_METHODS = admitted._method_table(RegisteredN1Factory)
+_FACTORY_METHODS = method_table(RegisteredN1Factory)
 
 
 def _require_launch_selection(factory):
@@ -2602,7 +1836,7 @@ def _qualification_operation_metadata(factory):
 
 
 def require_factory(factory, host):
-    admitted._original_methods(factory, RegisteredN1Factory, _FACTORY_METHODS)
+    require_original_methods(factory, RegisteredN1Factory, _FACTORY_METHODS)
     _need(factory.host is host, "The original registered host identity is required.")
     factory.require_effect()
 

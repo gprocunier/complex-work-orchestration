@@ -31,6 +31,7 @@ from cwo_core import native_pool_qualification_stage as stage
 from cwo_core.invocation_ledger import InvocationLedger
 from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.policy import load_policy
+from cwo_core.supervision import registered_pool_approval
 from tests import test_registered_pool_containment as containment_fixture
 from tests.real_beads_fixture import configure_git_fixture
 from tests.test_beads_ready_set import ready_item
@@ -228,7 +229,7 @@ class _HostedPoolFixture:
         stack.enter_context(patch.object(callbacks, "_measure_action_ms", _measure_synthetic_action))
         stack.enter_context(patch.object(host_records, "configured_store", return_value=self.store))
         stack.enter_context(patch.object(containment, "configured_store", return_value=self.store))
-        for module in (login, prepare, producer):
+        for module in (login, prepare, registered_pool_approval):
             stack.enter_context(patch.object(module, "worker_login_state", return_value=self.login_state))
         stack.enter_context(patch.object(availability, "REGISTERED_CONTAINED_POOL_LIVE_AVAILABLE", True))
         stack.enter_context(patch.object(beads, "require_bd"))
@@ -527,7 +528,10 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1,))
             approval = fixture.approval.read_bytes()
             for changed_name in ("registered_pool_qualification_calibration.py", "worker_patch.py",
-                                 "native_pool_deferred_attestation.py", "native_pool_workspace.py"):
+                                 "native_pool_deferred_attestation.py", "native_pool_workspace.py",
+                                 "registered_host_roots.py", "registered_requests.py",
+                                 "registered_tool_observations.py", "native_pool_qualification_tasks.py",
+                                 "native_pool_qualification_errors.py", "native_pool_qualification_patch.py"):
                 with self.subTest(source=changed_name), \
                         patch.object(callbacks, "_source_file_sha256", side_effect=changed_source), \
                         patch.object(producer, "_cohort", side_effect=AssertionError("Beads admission reached")) as cohort:

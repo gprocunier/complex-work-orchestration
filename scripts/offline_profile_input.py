@@ -24,8 +24,12 @@ import prepare_delivery_closure as closure
 import prepare_server_request_frames as frames
 import profile_preparation_diagnostics as profiles
 from cwo_core import server_request_preparation as requests
+from cwo_core.supervision import offline_profile_adapter as _adapter
 
-_CAPABILITIES = {"EXAMPLE_FINITE": "finite", "EXAMPLE_STDIN": "authorized-stdin"}
+InputError, OfflineProfileAdapter = _adapter.InputError, _adapter.OfflineProfileAdapter
+require_original_adapter = _adapter.require_original_adapter
+_CAPABILITIES, _PROFILE_VALIDATOR = _adapter._CAPABILITIES, _adapter._PROFILE_VALIDATOR
+_encode, _need, _profile_start = _adapter._encode, _adapter._need, _adapter._profile_start
 _FALSE = dict.fromkeys(("effect_authority", "production_ready", "qualified", "accepted_for_use"), False)
 _lock = threading.RLock()
 _selections: weakref.WeakKeyDictionary[InputSelection, _Selection] = weakref.WeakKeyDictionary()
@@ -49,70 +53,9 @@ print(json.dumps({'input_sha256':hashlib.sha256(chars).hexdigest(),
 """
 
 
-class InputError(ValueError):
-    """A pre-effect refusal in the finite fake adapter."""
-
-
-def _need(condition: bool, message: str) -> None:
-    if not condition:
-        raise InputError(message)
-
-
-def _encode(value: object) -> bytes:
-    return closure.validation._snapshot(value, 65536)
-
-
 def _issued(registry: weakref.WeakKeyDictionary[Any, _Issued], kind: type[object], token: object) -> _Issued:
     _need(type(token) is kind and token in registry, "An original issued input token is required.")
     return registry[token]
-
-
-class OfflineProfileAdapter(admitted.native.LiveThreadAdapter):
-    """Original native driver with an explicit fake named-profile start validator."""
-
-    def _validate_effective_boundary(self, boundary: Mapping[str, Any]) -> None:
-        _profile_start(boundary, self.worktree)
-        # Validate the remaining original invariants without changing the actual
-        # issued request, captured boundary, response, or dispatched server.
-        view = copy.deepcopy(boundary)
-        request = view["thread_start"]["request"]
-        for key in ("permissions", "approvalsReviewer", "ephemeral"):
-            request.pop(key)
-        request.update(sandbox="workspace-write" if self.mutable else "read-only", approvalPolicy="never")
-        view["thread_start"]["response"]["approvalPolicy"] = "never"
-        view["thread_response"]["approvalPolicy"] = "never"
-        super()._validate_effective_boundary(view)
-
-
-_PROFILE_VALIDATOR = OfflineProfileAdapter._validate_effective_boundary
-
-
-def require_original_adapter(adapter: object) -> None:
-    _need(type(adapter) is OfflineProfileAdapter, "The exact original or offline profile adapter is required.")
-    for name, (original, static) in admitted.native._METHODS.items():
-        expected = _PROFILE_VALIDATOR if name == "_validate_effective_boundary" else original
-        bound = getattr(adapter, name)
-        observed = bound if static else getattr(bound, "__func__", None)
-        _need(observed is expected and (static or getattr(bound, "__self__", None) is adapter),
-              "Original native adapter methods and the exact offline profile validator are required.")
-
-
-def _profile_start(boundary: Mapping[str, Any], worker: Path) -> str:
-    request = boundary["thread_start"]["request"]
-    response = boundary["thread_start"]["response"]
-    _need(_encode(response) == _encode(boundary["thread_response"])
-          and _encode(response.get("thread")) == _encode(boundary["thread"]),
-          "Original issued response, adapter response and thread must agree before validation.")
-    selected = request.get("permissions")
-    _need(selected in _CAPABILITIES, "The actually issued thread requires a known named profile.")
-    expected = {"model": response["model"], "allowProviderModelFallback": False,
-        "permissions": selected, "approvalPolicy": "untrusted", "approvalsReviewer": "user",
-        "ephemeral": True, "cwd": str(worker), "runtimeWorkspaceRoots": [str(worker)]}
-    _need(_encode(request) == _encode(expected), "Actual thread selectors, approval settings or workspace differ.")
-    _need(response.get("activePermissionProfile") == {"id": selected, "extends": None}
-          and response.get("approvalPolicy") == "untrusted" and response.get("approvalsReviewer") == "user",
-          "Actual named-profile readback or approval settings differ from the issued thread.")
-    return selected
 
 
 def ExampleProfileServer(root, worker, task, preparation):

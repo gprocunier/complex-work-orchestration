@@ -151,7 +151,7 @@ class R5TransportLaunchTests(unittest.TestCase):
     def test_r5_registered_base_probe_refuses_before_home_version_or_config_reads(self):
         with (
             mock.patch.object(registered.RegisteredAppServer, '_requested_home') as home,
-            mock.patch.object(registered, 'prepare_capture_binding') as prepare,
+            mock.patch.object(raw, 'prepare_capture_binding') as prepare,
             mock.patch.object(raw.subprocess, 'run') as version,
             mock.patch.object(raw.subprocess, 'Popen') as launch,
         ):

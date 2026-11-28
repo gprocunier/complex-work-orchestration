@@ -4,19 +4,22 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-import math
 import re
 import sys
 
 import prepare_route_feasibility as planner
+from cwo_core import offline_admission_receipt as _json_input
 
 ledger = importlib.import_module("cwo_core.invocation_ledger")
 WRAPPER_TYPE = "cwo-experimental-route-ledger-preparation"
 SCOPE_TYPE = "cwo-experimental-route-ledger-scope-v1"
-MAX_BYTES, MAX_OUTPUT_BYTES = 4 * 1024 * 1024, 1024 * 1024
-MAX_DEPTH, MAX_ENTRIES, MAX_NODES = 48, 100_000, 256
+MAX_OUTPUT_BYTES = 1024 * 1024
+MAX_BYTES = _json_input.MAX_BYTES
+MAX_DEPTH = _json_input.MAX_DEPTH
+MAX_ENTRIES = _json_input.MAX_ENTRIES
+MAX_NODES = 256
 MAX_ATTEMPTS, MAX_BUDGETS = 1024, 64
-MAX_INTEGER = 2**53 - 1
+MAX_INTEGER = _json_input.MAX_INTEGER
 RESOURCES = planner.RESOURCES
 CONTEXT_FIELDS = (
     "aggregate_id", "parent_id", "run_id", "purpose", "output", "acceptance",
@@ -29,22 +32,15 @@ FALSE_FIELDS = (
 )
 
 
-class InvalidInput(ValueError):
-    """A bounded refusal of supplied preparation data."""
-
-
-def _require(condition, reason):
-    if not condition:
-        raise InvalidInput(reason)
+InvalidInput = _json_input.InvalidInput
+_require = _json_input._require_route_input
+_encode = _json_input.encode_admission_json
+_copy = _json_input._copy
+_snapshot = _json_input.snapshot_route_json
 
 
 def _exact(value, fields, label):
     _require(type(value) is dict and set(value) == set(fields), label + ": fields differ")
-
-
-def _encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=True, allow_nan=False).encode("ascii")
 
 
 def _same(left, right):
@@ -53,42 +49,6 @@ def _same(left, right):
 
 def _digest(value):
     return hashlib.sha256(_encode(value)).hexdigest()
-
-
-def _copy(value, depth, budget):
-    _require(depth <= MAX_DEPTH, "input nesting exceeds the preparation bound")
-    budget[0] += 1
-    _require(budget[0] <= MAX_ENTRIES, "input entries exceed the preparation bound")
-    kind = type(value)
-    if kind in (dict, list):
-        _require(len(value) <= MAX_ENTRIES - budget[0], "input container exceeds the entry bound")
-        if kind is dict:
-            result = {}
-            for key, child in value.items():
-                _require(type(key) is str, "input keys must be exact strings")
-                result[_copy(key, depth + 1, budget)] = _copy(child, depth + 1, budget)
-            return result
-        return [_copy(child, depth + 1, budget) for child in value]
-    if kind is str:
-        try:
-            budget[1] += len(value.encode("utf-8"))
-        except UnicodeError as exc:
-            raise InvalidInput("input text is not valid UTF-8") from exc
-        _require(budget[1] <= MAX_BYTES, "input text exceeds the byte bound")
-    elif kind is int:
-        _require(-MAX_INTEGER <= value <= MAX_INTEGER, "input integer exceeds the preparation bound")
-    elif kind is float:
-        _require(math.isfinite(value), "input numbers must be finite")
-    else:
-        _require(value is None or kind is bool, "input contains an unsupported value type")
-    return value
-
-
-def _snapshot(value):
-    copied = _copy(value, 0, [0, 0])
-    frozen = _encode(copied)
-    _require(len(frozen) <= MAX_BYTES, "input exceeds the encoded byte bound")
-    return copied, frozen
 
 
 def scope_context(route):

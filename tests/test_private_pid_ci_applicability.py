@@ -45,12 +45,13 @@ s._pid_reuse_entry(sys.argv[2:])
 
 # Current source and stack for the unchanged primitive cursor write. The archived
 # fixture retains the original hosted measurement and coordinates.
-_PRIVATE_CURSOR_SOURCE_SHA256 = '9d642d014d9d816b9458875bcfea9e74805d06a74697e5c94218a42f76438b03'
+_PRIVATE_CURSOR_SOURCE_SHA256 = '2f6e98ee6af6d903fb5c2a9e4679edd86ca1b9604ef77bd16726c52be00ee486'
+_PRIVATE_SCHEMA_PROBE_SHA256 = 'a480da377f54e36038e9c1e38dd4826065d09da159eecd739a795d2cb7db5d3d'
 _PRIVATE_CURSOR_LOCATIONS = [
-    {'file': 'selected_native_containment.py', 'function': '_pid_reuse_entry', 'line': 1198},
-    {'file': 'selected_native_containment.py', 'function': '_reuse_case', 'line': 1084},
-    {'file': 'selected_native_containment.py', 'function': '_reuse_sentinel', 'line': 1052},
-    {'file': 'selected_native_containment.py', 'function': '_write_private_pid_cursor', 'line': 907},
+    {'file': 'selected_native_containment.py', 'function': '_pid_reuse_entry', 'line': 1130},
+    {'file': 'selected_native_containment.py', 'function': '_reuse_case', 'line': 1016},
+    {'file': 'selected_native_containment.py', 'function': '_reuse_sentinel', 'line': 984},
+    {'file': 'selected_native_containment.py', 'function': '_write_private_pid_cursor', 'line': 839},
 ]
 _PRIVATE_CURSOR_CAPS = {'CapEff': '000001ffffffffff', 'CapPrm': '000001ffffffffff',
                         'CapInh': '0000000000000000', 'CapAmb': '0000000000000000'}
@@ -65,7 +66,8 @@ def _original_cursor_refusal(report, failure):
             and type(report['locations']) is list
             and all(type(row) is dict and type(row.get('line')) is int for row in report['locations'])
             and report['locations'] == _PRIVATE_CURSOR_LOCATIONS
-            and hashlib.sha256(Path(selected.__file__).read_bytes()).hexdigest() == _PRIVATE_CURSOR_SOURCE_SHA256)
+            and hashlib.sha256(Path(selected.__file__).read_bytes()).hexdigest() == _PRIVATE_CURSOR_SOURCE_SHA256
+            and hashlib.sha256(Path(selected.schema.__file__).read_bytes()).hexdigest() == _PRIVATE_SCHEMA_PROBE_SHA256)
 
 
 def _original_cursor_security(failure):
@@ -377,8 +379,9 @@ class PrivatePidCIApplicabilityTests(unittest.TestCase):
                 mutate(proof['reports'][0])
                 self.assertIsNone(self.classify(owner, proof, metadata, self.refresh_failure(proof, failure)))
         owner, proof, metadata, failure = self.fixture()
-        with patch(__name__ + '._PRIVATE_CURSOR_SOURCE_SHA256', '0' * 64):
-            self.assertIsNone(self.classify(owner, proof, metadata, failure))
+        for name in ('_PRIVATE_CURSOR_SOURCE_SHA256', '_PRIVATE_SCHEMA_PROBE_SHA256'):
+            with self.subTest(source=name), patch(__name__ + '.' + name, '0' * 64):
+                self.assertIsNone(self.classify(owner, proof, metadata, failure))
         self.assertIsNone(self.classify(owner, proof, metadata, ValueError(str(failure))))
         proof['reports'] = []
         self.assertIsNone(self.classify(owner, proof, metadata, failure))

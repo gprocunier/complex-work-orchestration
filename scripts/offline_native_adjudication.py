@@ -16,13 +16,13 @@ import offline_n1_host as host_source
 import prepare_hold_clearance as clearance
 from cwo_core import adjudication, adjudication_binding as binding
 from cwo_core import adjudication_source as source
-from cwo_core import returns
+from cwo_core import offline_validation_snapshot, returns
 
 _FALSE = {"effect_authority": False, "production_ready": False,
           "accepted_for_use": False, "trusted_host_authority": False}
 _CONTEXT_FIELDS = ("task", "scope", "candidate", "dispatch_id", "packet_sha256", "executor")
 _POLICY_NAMES = binding.POLICIES
-_MODULES = (host_source, validation, binding, source, clearance,
+_MODULES = (host_source, validation, offline_validation_snapshot, binding, source, clearance,
             binding.policy, adjudication, returns)
 _FUNCTIONS = tuple((module, name, value) for module in _MODULES
                    for name, value in vars(module).items() if type(value) is FunctionType)

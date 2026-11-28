@@ -23,7 +23,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 import offline_artifact_validation as VALIDATION  # noqa: E402
 import offline_n1_host as HOST  # noqa: E402
 import test_offline_n1_host as FIXTURE  # noqa: E402
+from cwo_core import offline_validation_snapshot as SNAPSHOT  # noqa: E402
 from cwo_core.native_control import NativeControlTurn  # noqa: E402
+from cwo_core.supervision import registered_host_roots as ROOTS  # noqa: E402
 
 
 EXAMPLE_BYTES = b"EXAMPLE_RESULT: independently declared offline bytes\n"
@@ -446,23 +448,23 @@ class PolicyPreflightTests(unittest.TestCase):
 
     def test_plain_strings_are_bounded_before_utf8_allocation(self):
         oversized = "X" * (HOST.MAX_RECORD_BYTES + 1)
-        with patch.object(VALIDATION, "_utf8", wraps=VALIDATION._utf8) as utf8:
+        with patch.object(SNAPSHOT, "_utf8", wraps=SNAPSHOT._utf8) as utf8:
             with self.assertRaises(VALIDATION.ValidationError):
                 VALIDATION._scalar_size(oversized)
             utf8.assert_not_called()
         oversized = "X" * (VALIDATION.MAX_POLICY_BYTES + 1)
         spec = specification(text=oversized)
-        original = VALIDATION._utf8
+        original = SNAPSHOT._utf8
 
         def bounded_encode(text):
             if text is oversized:
                 raise AssertionError("EXAMPLE oversized text reached UTF8 allocation.")
             return original(text)
 
-        with patch.object(VALIDATION, "_utf8", side_effect=bounded_encode):
+        with patch.object(SNAPSHOT, "_utf8", side_effect=bounded_encode):
             with self.assertRaises(VALIDATION.ValidationError):
                 VALIDATION.freeze_policy(spec)
-        with patch.object(VALIDATION, "_utf8", wraps=original) as utf8:
+        with patch.object(SNAPSHOT, "_utf8", wraps=original) as utf8:
             with self.assertRaises(VALIDATION.ValidationError):
                 VALIDATION._snapshot(["EXAMPLE", "EXAMPLE_2"], limit=15)
             utf8.assert_called_once_with("EXAMPLE_2")
@@ -485,8 +487,8 @@ class PolicyPreflightTests(unittest.TestCase):
 
     def test_collection_expansion_and_depth_keep_finite_limits(self):
         values = ([None] * 8, {f"EXAMPLE_{index}": None for index in range(4)})
-        with patch.object(VALIDATION, "MAX_NODES", 8):
-            with patch.object(VALIDATION, "_scalar_size", side_effect=AssertionError("No child inspection is allowed.")):
+        with patch.object(SNAPSHOT, "MAX_NODES", 8):
+            with patch.object(SNAPSHOT, "_scalar_size", side_effect=AssertionError("No child inspection is allowed.")):
                 for value in values:
                     with self.assertRaises(VALIDATION.ValidationError):
                         VALIDATION._snapshot(value)
@@ -696,6 +698,21 @@ class OfflineArtifactValidationTests(unittest.TestCase):
         with patch.object(host, "verify_artifact", return_value={"valid": True}):
             with self.assertRaises(VALIDATION.ValidationError):
                 self.validate(host, report)
+
+    def test_relocated_path_guards_refuse_replacement_before_validation_or_consumption(self):
+        host, report, _adapter, _server = self.fixture.ready()
+        token = self.validate(host, report)
+        guard_names = ((HOST, "_path"), (HOST, "_within"),
+                       (ROOTS, "canonical_host_path"), (ROOTS, "host_path_within"))
+        with patch.object(VALIDATION, "_observe", side_effect=AssertionError("Unexpected observation.")) as observe:
+            for module, name in guard_names:
+                with self.subTest(module=module.__name__, name=name), patch.object(module, name) as replacement:
+                    with self.assertRaisesRegex(VALIDATION.ValidationError, "The original host source functions changed"):
+                        self.validate(host, report)
+                    with self.assertRaisesRegex(VALIDATION.ValidationError, "The original host source functions changed"):
+                        self.consume(host, token, report)
+                    replacement.assert_not_called()
+        observe.assert_not_called()
 
     def test_blob_symlink_special_link_missing_extra_mode_and_size_refuse(self):
         host, report, _adapter, _server = self.fixture.ready()

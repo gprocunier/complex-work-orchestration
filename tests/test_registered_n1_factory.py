@@ -838,7 +838,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
                     descriptors.append(arguments)
                     os.write(arguments, b'\0'.join(part.encode() for part in options[1:]) + b'\0')
                     os.lseek(arguments, 0, os.SEEK_SET)
-                    runtime.fcntl.fcntl(arguments, 1033, 15)
+                    runtime.containment.fcntl.fcntl(arguments, 1033, 15)
                     argv = runtime._launcher_argv(options[0], arguments, command)
                 else:
                     # Isolate mount order from the old command-in-options bug.
@@ -882,7 +882,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
                 stack.callback(os.close, arguments)
                 os.write(arguments, b'\0'.join(part.encode() for part in options[1:]) + b'\0')
                 os.lseek(arguments, 0, os.SEEK_SET)
-                runtime.fcntl.fcntl(arguments, 1033, 15)
+                runtime.containment.fcntl.fcntl(arguments, 1033, 15)
                 argv = runtime._launcher_argv(options[0], arguments, lifetime._bootstrap_command(command))
                 process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, pass_fds=(read_gate, write_info, arguments))
@@ -1573,10 +1573,9 @@ class FactoryTests(unittest.TestCase):
         case.verifier = a.verifier
 
     def _prepare_live_profile(self, case):
-        import selected_native_containment as selected
 
         self.enterContext(patch.object(runtime.live_availability, 'N1_LIVE_AVAILABLE', False))
-        case.schema_check = self.enterContext(patch.object(selected, 'check_codex_capabilities'))
+        case.schema_check = self.enterContext(patch.object(runtime.qualification, 'check_codex_capabilities'))
 
     def _prepare_qualification(self, case):
         directory = case.host.state.parent / runtime.qualification.CAMPAIGN
@@ -1666,7 +1665,7 @@ class FactoryTests(unittest.TestCase):
                 test.namespace_children[pid] = validator
                 os.write(info_fd, json.dumps({'child-pid': pid}).encode())
                 return process
-        self.enterContext(patch.object(runtime, '_PipeBackend', FakeBackend))
+        self.enterContext(patch.object(runtime.containment, '_PipeBackend', FakeBackend))
         # Run the *actual* namespace observer. Fake only its kernel readlinks;
         # info-fd bytes traverse real pipes and every accepting check stays real.
         self.namespace_children = {}
@@ -1761,12 +1760,12 @@ class FactoryTests(unittest.TestCase):
 
     def test_nested_fixture_boundaries_use_original_backend_without_native_birth(self):
         self.case()
-        outer = runtime._PipeBackend
+        outer = runtime.containment._PipeBackend
         nested = FactoryTests('runTest')
         nested.setUp()
         self.addCleanup(cleanup_helper, self, nested)
         nested.case()
-        self.assertIsNot(runtime._PipeBackend, outer)
+        self.assertIsNot(runtime.containment._PipeBackend, outer)
         self.assertEqual(self.spawned, [])
         self.assertEqual(nested.spawned, [])
         self.assertEqual(self.tables, [])

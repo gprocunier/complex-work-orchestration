@@ -5,12 +5,18 @@ from __future__ import annotations
 import os
 import stat
 import threading
-from dataclasses import fields
 from pathlib import Path
 
 import offline_n1_host as native
 import prepare_local_admission as admission_api
 from cwo_core.invocation_ledger import EffectResult, InvocationLedger
+from cwo_core.offline_admission_receipt import admission_snapshot as _admission_snapshot
+from cwo_core.supervision.offline_admitted_methods import (
+    OfflineAdmittedN1Error as OfflineAdmittedN1Error,
+    method_table as _method_table,
+    require as _require,
+    require_original_methods as _original_methods,
+)
 
 reconciliation = admission_api.reconciliation
 FALSE_FIELDS = (
@@ -23,28 +29,6 @@ _STATUS = native.OfflineN1Host.status
 _VERIFY = native.OfflineN1Host.verify_artifact
 _CLIENT_LOCK = threading.Lock()
 _CLIENT_CLAIMS = {}
-
-
-class OfflineAdmittedN1Error(native.OfflineHostError):
-    """A refused bridge operation; attached observations confer no authority."""
-
-    def __init__(self, message, *, native_report=None, verification=None):
-        super().__init__(message)
-        self.native_report = native_report
-        self.verification = verification
-
-
-def _require(condition, reason):
-    if not condition:
-        raise OfflineAdmittedN1Error(reason)
-
-
-def _method_table(cls):
-    return {
-        name: (getattr(cls, name), isinstance(descriptor, staticmethod))
-        for name, descriptor in vars(cls).items()
-        if callable(getattr(cls, name))
-    }
 
 
 _HOST_METHODS = _method_table(native.OfflineN1Host)
@@ -114,35 +98,6 @@ class _ClientClaim:
     def __exit__(self, _kind, failure, _traceback):
         self._release(failure)
         return False
-
-
-def _original_methods(value, cls, methods):
-    _require(type(value) is cls, "The exact original library object is required.")
-    for name, (original, static) in methods.items():
-        bound = getattr(value, name)
-        observed = bound if static else getattr(bound, "__func__", None)
-        _require(observed is original and (static or getattr(bound, "__self__", None) is value),
-                 "Original bound library methods are required.")
-
-
-def _admission_snapshot(value):
-    if type(value) is not admission_api.PreparedAdmission:
-        raise admission_api.AdmissionError("A complete immutable offline admission is required.")
-    values = {}
-    for item in fields(admission_api.PreparedAdmission):
-        admission_api._require(hasattr(value, item.name), "Offline admission record is incomplete.")
-        current = getattr(value, item.name)
-        if not item.init:
-            admission_api._require(current is False, "Offline admission cannot carry authority.")
-        elif item.name in ("issued_at", "expires_at"):
-            values[item.name] = current
-        else:
-            expected = bytes if item.name.endswith("_bytes") else str
-            admission_api._require(type(current) is expected and len(current) <= reconciliation.MAX_BYTES,
-                                   "Offline admission fields require bounded exact immutable types.")
-            values[item.name] = current
-    admission_api._times(values["issued_at"], values["expires_at"])
-    return admission_api.PreparedAdmission(**values)
 
 
 def _require_primary(admission):

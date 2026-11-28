@@ -7,12 +7,12 @@ import json
 import os
 from pathlib import Path
 import stat
-from typing import Callable
 
 import delegate_internal_work as delegation
 import prepare_local_admission as admission
 import registered_n1_workflow as native
 from cwo_core import host_records, manual_delivery, workspace_capture
+from cwo_core.supervision.registered_pool_approval import PoolSignatureCheck as PoolSignatureCheck, project_controller_actor
 from delegate_internal_work import PROJECT_CONTROLLER_IDENTITY as IDENTITY_SOURCE
 
 
@@ -25,7 +25,6 @@ _KEY_DIRECTORY = 'standing-delegation-authority'
 _RETIRED = 'retired-delegation'
 _MAX_KEY_BYTES = 4096
 _VERSION = 1
-PoolSignatureCheck = Callable[[], str]
 
 
 class StandingApprovalMissing(ValueError):
@@ -49,10 +48,6 @@ def protected_controller_store(*roots: str | os.PathLike[str]) -> host_records.H
     native.boundary.require_private_roots((store.state_root,), visible_paths=(
         scripts, scripts.parent / 'policy', scripts.parent / 'schemas'))
     return store
-
-
-def project_controller_actor() -> str:
-    return f"uid:{os.getuid()}"
 
 
 @contextmanager

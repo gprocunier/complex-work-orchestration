@@ -2,66 +2,25 @@
 from __future__ import annotations
 
 import json
-import math
-from dataclasses import dataclass, field, fields
+from dataclasses import fields
 from pathlib import Path
 
 import prepare_route_feasibility as planner
 import prepare_route_ledger_reconciliation as reconciliation
+from cwo_core import offline_admission_receipt as _receipt_values
 from cwo_core.invocation_ledger import InvocationLedger, request_sha256
 
 ledger_api = reconciliation.ledger
 POLICY_PATH = Path(__file__).resolve().parents[1] / "policy" / "native-worker-execution.yaml"
-MAX_LIFETIME_SECONDS = 3600
 FALSE_FIELDS = ("production_ready", "effect_authority", "operative", "qualified")
 
-
-class AdmissionError(ValueError):
-    """An offline admission failed a required consistency check."""
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedAdmission:
-    """Immutable offline bindings; construction alone does not authenticate custody."""
-
-    route_input_bytes: bytes
-    node_id: str
-    selected_node_bytes: bytes
-    request_bytes: bytes
-    policy_bytes: bytes
-    plan_bytes: bytes
-    aggregate_context_bytes: bytes
-    scope_sha256: str
-    budget_id: str
-    amounts_bytes: bytes
-    limits_bytes: bytes
-    planned_totals_bytes: bytes
-    execution_bytes: bytes
-    issued_at: int | float
-    expires_at: int | float
-    production_ready: bool = field(default=False, init=False)
-    effect_authority: bool = field(default=False, init=False)
-    operative: bool = field(default=False, init=False)
-    qualified: bool = field(default=False, init=False)
-
-
-def _require(condition, reason):
-    if not condition:
-        raise AdmissionError(reason)
-
-
-def _time(value):
-    _require(type(value) in (int, float), "Offline admission time must be a finite number.")
-    if type(value) is float:
-        _require(math.isfinite(value), "Offline admission time must be finite.")
-    _require(0 <= value <= ledger_api.MAX_TIME, "Offline admission time exceeds the ledger bound.")
-
-
-def _times(now, expires_at):
-    _time(now)
-    _time(expires_at)
-    _require(0 < expires_at - now <= MAX_LIFETIME_SECONDS,
-             "Offline admission expiry must follow issue time by at most one hour.")
+MAX_LIFETIME_SECONDS = _receipt_values.MAX_LIFETIME_SECONDS
+AdmissionError = _receipt_values.AdmissionError
+PreparedAdmission = _receipt_values.PreparedAdmission
+_require = _receipt_values._require
+_time = _receipt_values._time
+_times = _receipt_values._times
+_receipt_sha256 = _receipt_values.receipt_sha256
 
 
 def _read_policy_bytes():
@@ -130,14 +89,6 @@ def _same_admission(received, expected):
         and getattr(received, item.name) == getattr(expected, item.name)
         for item in fields(PreparedAdmission)
     )
-
-
-def _receipt_sha256(admission):
-    values = {}
-    for item in fields(PreparedAdmission):
-        value = getattr(admission, item.name)
-        values[item.name] = value.decode("utf-8") if type(value) is bytes else value
-    return request_sha256(reconciliation._encode(values))
 
 
 def _callbacks(effect, observer):

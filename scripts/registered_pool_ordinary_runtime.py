@@ -15,7 +15,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from cwo_core import native_live_availability as availability
 from cwo_core import native_pool_qualification_stage as stage
-from cwo_core.invocation_ledger import InvocationLedger, MAX_UNITS
+from cwo_core.invocation_ledger import MAX_UNITS
 from cwo_core.native_pool_admission import BeadsClaimAdapter, PoolAdmissionReservation, canonical_admission_sha256
 from cwo_core.native_pool_config import ADMITTED_RENDER_REQUEST_SCHEMA, RENDER_REQUEST_TYPE
 from cwo_core.native_pool_contracts import (
@@ -27,6 +27,13 @@ from cwo_core.native_pool_preflight import (
     ADMITTED_PREFLIGHT_REQUEST_SCHEMA,
     default_callback_certification,
     effective_child_packet_sha256,
+)
+from cwo_core.native_pool_qualification_patch import read_pool_patch_file, require_patch_preimage
+from cwo_core.native_pool_qualification_tasks import (
+    CALIBRATION_POOL_MODE as _CALIBRATION_MODE,
+    ordinary_pool_spools as _spools,
+    ordinary_pool_tasks as ordinary_pool_tasks,
+    require_ordinary_pool_condition as _require,
 )
 from cwo_core.native_pool_transaction import (
     PLAN_SCHEMA,
@@ -49,13 +56,16 @@ from cwo_core.native_tool_isolation import (
 )
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.private_artifact import PrivateDirectory
+from cwo_core.supervision import registered_pool_approval as approval
+from cwo_core.supervision.registered_pool_approval import (
+    calibration_limits as calibration_limits, ordinary_budget_id as ordinary_budget_id,
+    ordinary_calibration_operation as ordinary_calibration_operation,
+    require_ordinary_custody as require_ordinary_custody, require_ordinary_runtime_source as require_ordinary_runtime_source,
+)
 from cwo_core.supervision.transport.app_server import prepare_native_request_frame as _prepare_native_frame
 from cwo_core.workspace_capture import pin_private_directory, read_at
-from registered_n1_qualification import EFFORT, MODEL, TIER
 from registered_pool_configuration import PoolContainmentError, thread_start_selectors
-from registered_pool_containment import read_pool_patch_file
 from registered_pool_qualification import (
-    CALIBRATION_POOL_MODE as _CALIBRATION_MODE,
     CALLBACK_OPPORTUNITY_FIELD as _OPPORTUNITY_FIELD,
     ORDINARY_POOL_MODE as _ORDINARY_MODE,
     ORDINARY_POOL_SCOPE as _ORDINARY_SCOPE,
@@ -68,7 +78,6 @@ from registered_pool_qualification_calibration import measure_original_controls
 from registered_pool_qualification_capability import (
     ConnectedPoolCallbackCapability,
     begin_ordinary_connected_callback_calibration,
-    callback_implementation_sha256,
 )
 
 if TYPE_CHECKING:
@@ -87,33 +96,9 @@ _BINDING_FIELDS = (
     "worker_commitment_sha256", "lease_scope_sha256", "worktree_identity_sha256",
     "requested_model", "admitted_child_sha256",
 )
-_BUDGET_PREFIX = "registered-contained-pool:"
+_BUDGET_PREFIX = approval._BUDGET_PREFIX
 _PATCH_DIGEST_FIELDS = ("patch_preimage_sha256", "request_sha256", "diff_sha256", "content_sha256")
 _PATCH_OBSERVATION_FIELDS = {*_PATCH_DIGEST_FIELDS, "path", "call_id"}
-
-
-def _require(condition, reason):
-    if not condition:
-        raise NativePoolTransactionError("registered-contained-pool-" + reason)
-
-
-def require_ordinary_custody(approved):
-    from registered_contained_pool_host import ApprovedOrdinaryPool
-
-    availability.require_registered_contained_pool_live()
-    _require(type(approved) is ApprovedOrdinaryPool and type(approved.ledger) is InvocationLedger,
-             "original-ordinary-approval-required")
-    approved.require_current()
-    require_ordinary_runtime_source(approved)
-    _require((approved.model, approved.effort, approved.service_tier) == (MODEL, EFFORT, TIER),
-             "unsupported-run-selection")
-
-
-def require_ordinary_runtime_source(approved):
-    source = stage._registered_factory_path()
-    stage._registered_factory_source(str(source), approved.runtime_adapter_sha256)
-    _require(approved.callback_implementation_sha256 == callback_implementation_sha256(),
-             "callback-implementation-digest-mismatch")
 
 
 def _hard_budget(estimate):
@@ -147,34 +132,6 @@ def _screen_worker_start(worktree, *, patch_mode: bool = False):
         _prepare_native_frame({"id": 1, "method": "thread/start", "params": params}, "thread/start")
     except OutboundRefused as error:
         raise NativePoolTransactionError("registered-contained-pool-worker-start-screening-refused") from error
-
-
-def ordinary_pool_tasks(approved, children, authority):
-    """Select the same signed checkout and callback input used by both phases."""
-    selected = approved.children
-    _require({row["child_id"] for row in children} == selected.keys(), "ordinary-child-set-drift")
-    _require(authority["fixture_root"] == str(approved.root / "workspaces")
-             and authority["host"] == dict(approved.host_inputs)
-             and authority["render_request"]["control_turn_id"] == approved.control_turn_id
-             and authority["spools"] == _spools(approved, authority["mode"]), "ordinary-phase-scope-drift")
-    tasks = {}
-    for row in children:
-        child = selected[row["child_id"]]
-        _require((row["bead_id"], row["worktree_identity_sha256"], row["write_paths"], row["requested_model"])
-                 == (child.bead_id, child.worktree_identity_sha256, [child.write_path], approved.model),
-                 "ordinary-child-scope-drift")
-        task = {"worker_slot": child.worktree.name, "prompt": child.prompt,
-                "write_path": child.write_path, "expected_utf8": child.expected_utf8,
-                "completion_marker": child.completion_marker}
-        if child.patch_preimage_sha256 is not None:
-            task["patch_preimage_sha256"] = child.patch_preimage_sha256
-        tasks[row["child_id"]] = task
-    return tasks
-
-
-def _spools(approved, mode):
-    field = "calibration_spool" if mode == _CALIBRATION_MODE else "productive_spool"
-    return {child_id: str(getattr(child, field)) for child_id, child in approved.children.items()}
 
 
 def _iso(when):
@@ -329,19 +286,6 @@ def _seal_phase(approved, admission, packets, mode, *, capability=None, opportun
     return replace(run, ordinary_policy_children=policy)
 
 
-def calibration_limits(approved):
-    return {"sessions": len(approved.children), "tool_calls": 1, "runtime_seconds": approved.calibration_seconds}
-
-
-def ordinary_budget_id(approved):
-    return _BUDGET_PREFIX + approved.binding_sha256
-
-
-def ordinary_calibration_operation(approved, plan):
-    return canonical_sha256({"scope": "ordinary-contained-callback-calibration", "approval_sha256": approved.binding_sha256,
-                             "plan_sha256": plan["plan_sha256"], "control_turn_id": approved.control_turn_id})
-
-
 def _productive_limits(packets):
     return {"sessions": len(packets), **{key: sum(row["hard_budget"][key] for row in packets)
                                        for key in ("tool_calls", "runtime_seconds")}}
@@ -376,8 +320,6 @@ def _require_original_output(child: OrdinaryPoolChild) -> None:
     if child.patch_preimage_sha256 is None:
         _require(not os.path.lexists(child.worktree / child.write_path), "ordinary-writer-target-already-present")
         return
-    from registered_contained_pool_host import require_patch_preimage
-
     try:
         require_patch_preimage(child)
     except (OSError, ValueError) as error:

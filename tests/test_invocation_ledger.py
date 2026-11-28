@@ -1057,22 +1057,26 @@ class SchemaAndContainmentTests(unittest.TestCase):
             "scripts/cwo_core/cyber_fallback.py",
             "scripts/cwo_core/local_invocation.py",
             "scripts/cwo_core/native_pool_qualification_stage.py",
+            # Offline receipt timestamps share the existing ledger numeric bound.
+            "scripts/cwo_core/offline_admission_receipt.py",
+            # Registered containment reads the original invocation ledger.
+            "scripts/cwo_core/supervision/registered_containment.py",
+            # The signed ordinary pool approval constructs its protected ledger.
+            "scripts/cwo_core/supervision/registered_pool_approval.py",
+            # The ordinary callback capability verifies the original shared ledger.
+            "scripts/cwo_core/supervision/registered_pool_qualification_capability.py",
+            # The registered reply registry preserves the first fault when adding a note.
+            "scripts/cwo_core/supervision/transport/registered_requests.py",
             "scripts/dispatch_work.py",
             "scripts/local_http_admission.py",
             # Experimental fake host reads persisted admission; production stays disabled.
             "scripts/offline_admitted_n1.py",
             "scripts/prepare_local_admission.py",
             "scripts/qualified_review_dispatch.py",
-            # The signed ordinary pool host constructs the protected ledger for one approval.
-            "scripts/registered_contained_pool_host.py",
             # Preparation checks that the proposed limits fit the ledger's numeric bound.
             "scripts/registered_contained_pool_preparation.py",
             # The ordinary runtime checks the exact ledger and shares its allowance across both phases.
             "scripts/registered_pool_ordinary_runtime.py",
-            # The ordinary callback capability verifies the original shared ledger.
-            "scripts/registered_pool_qualification_capability.py",
-            # The registered reply registry preserves the first fault when adding a note.
-            "scripts/registered_server_requests.py",
         ])
         self.assertEqual(self.importers_of("local_invocation"), [
             "scripts/local_http_admission.py", "scripts/qualified_review_dispatch.py",
