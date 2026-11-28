@@ -374,7 +374,7 @@
     "policy/expert-registry.yaml": "91161757dfda43cd2fef0218a58f6f28e54a1dc014b4890ebc08f65af58849e5",
     "policy/harness-registry.yaml": "c6f55fdb4d97d39e522c2aedf7c362c446c4f152eca796b669f42e011674da2c",
     "policy/install-projection.yaml": "d17b014bffa51e2bd74465d0d5c91826f1b2f93eaa5633119ea5cca0d08d0cbe",
-    "policy/model-identity-scope.yaml": "7c6cc3f600a7beeb30a858524bb953f5679a4e35406349e4ba75c941195d97c7",
+    "policy/model-identity-scope.yaml": "d29cfaecb6eec821f658c5a0b105939ee371ac632dd65cc38bde0aca514580fa",
     "policy/model-profiles.yaml": "3c7f592fbfb15e5cbafd6f50f7dd008116df1cbad60ea1b9c2a2e0f644f7d44f",
     "policy/native-worker-execution.yaml": "b57f578e64407d7780b8b0d256ccbc4ed7f88fdaf6c2c627e2a72fc3944cc461",
     "policy/outbound-screening.yaml": "94566e213284364be699123d155bb2a2d79d452482e4929f518b296ec31b5e33",
