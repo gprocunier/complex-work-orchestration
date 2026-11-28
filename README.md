@@ -188,7 +188,8 @@ explicit OpenAI disclosure consent and a dedicated worker login. The host
 checks the selected model, software, workspace and tool profile. Its app
 server has provider-only network access. After the protected controller retains
 the approval, run `cwo delegate` from the project checkout to send the exact
-eligible assignment and post a bound delivery for hand acceptance. See the
+eligible assignment and post a bound delivery for hand acceptance. The host
+fences pending server-request replies before reporting a transport failure. See the
 [configured host and single-worker requirements](references/native-live-route-holds.md#standing-approved-delegation).
 
 The [registered contained pool](references/native-supervision-pools.md)

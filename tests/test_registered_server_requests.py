@@ -444,10 +444,12 @@ class RegisteredRequestsTests(unittest.TestCase):
             self.assertEqual(self.fixture.attempt(case)['charge'],
                              self.fixture.attempt(case)['amount'])
 
-    def held_accept_outcome(self, event, kernel='write'):
+    def held_accept_outcome(self, event, kernel='write', *, fail_fence=False):
         deciding, decide, writing, release = (threading.Event() for _ in range(4))
         target = {}
+        fault_at_fence = []
         original_decision, original_write = runtime._RegisteredServer._decision, os.write
+        original_dup2 = os.dup2
         def decision(server, method, params):
             result = original_decision(server, method, params)
             deciding.set()
@@ -465,8 +467,16 @@ class RegisteredRequestsTests(unittest.TestCase):
                 if kernel == 'partial':
                     return original_write(descriptor, data[:len(data) // 2])
             return original_write(descriptor, data)
+        def fence(source, descriptor, *args, **kwargs):
+            if fail_fence and descriptor == target.get('fd'):
+                raise OSError('EXAMPLE descriptor fence failed')
+            result = original_dup2(source, descriptor, *args, **kwargs)
+            if event == 'deadline' and descriptor == target.get('fd'):
+                fault_at_fence.append((server.transport_failure, getattr(server, 'request_failure', None),
+                                       server.finite_input.lifecycle.authority_global_revoked))
+            return result
         with patch.object(runtime._RegisteredServer, '_decision', decision), patch.object(
-                os, 'write', atomic):
+                os, 'write', atomic), patch.object(os, 'dup2', fence):
             case = self.pipe_case()
             factory, done, results = self.running(case)
             try:
@@ -484,6 +494,13 @@ class RegisteredRequestsTests(unittest.TestCase):
                     self.assertTrue(server.requests.closed)
                 elif event == 'deadline':
                     self.assertTrue(until(lambda: isinstance(server.transport_failure, TimeoutError), 5.7))
+                    if fail_fence:
+                        primary = server.transport_failure
+                        self.assertEqual(str(primary), 'registered-reply-deadline')
+                        self.assertTrue(until(lambda: server.requests.closed and server.finite_input.state == 'revoked'))
+                        self.assertIn('Reply descriptor fence failed: OSError', primary.__notes__)
+                    else:
+                        self.assertEqual(fault_at_fence, [(None, None, False)])
                 elif event == 'terminal':
                     process.stdout.put({'method': 'turn/completed', 'params': {
                         'threadId': case.scenario.thread_id,
@@ -497,6 +514,12 @@ class RegisteredRequestsTests(unittest.TestCase):
                 done.wait(12)
             self.assertIsInstance(results[0], BaseException)
             self.assertIsNone(factory.token)
+            if fail_fence:
+                self.assertIs(results[0].__cause__, primary)
+                self.assertIs(server.transport_failure, primary)
+                self.assertIs(server.request_failure, primary)
+                self.assertTrue(server.lifetime.contained)
+                self.assertTrue(server.lifetime.termination_recorded)
             accepts = [r for r in process.replies
                        if r.get('result') == {'decision': 'accept'}]
             self.assertEqual(len(accepts), int(kernel == 'written'))
@@ -693,6 +716,9 @@ class RegisteredRequestsTests(unittest.TestCase):
 
     def test_deadline_fences_inflight_accept_and_keeps_full_charge(self):
         self.held_accept_outcome('deadline')
+
+    def test_deadline_cleanup_continues_after_descriptor_fence_failure(self):
+        self.held_accept_outcome('deadline', kernel='backpressure', fail_fence=True)
 
     def test_backpressure_after_terminal_does_not_retry_old_accept(self):
         self.held_accept_outcome('terminal', kernel='backpressure')
