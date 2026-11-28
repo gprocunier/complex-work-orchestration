@@ -322,8 +322,6 @@
     "scripts/cwo_core/supervision/transport/app_server.py::AppServer.close": 22,
     "scripts/cwo_core/supervision/transport/app_server.py::AppServer.contain_ambiguous_turn_dispatch": 75,
     "scripts/cwo_core/supervision/transport/app_server.py::AppServer.contain_ambiguous_turn_dispatch.persist_exact_audited_success": 17,
-    "scripts/cwo_core/supervision/transport/app_server.py::AppServer.request": 16,
-    "scripts/cwo_core/supervision/transport/app_server.py::AppServer.request_once_with_guard": 20,
     "scripts/cwo_core/supervision/transport/app_server.py::AppServer.same_process_containment_proof": 32,
     "scripts/cwo_core/supervision/transport/app_server.py::AppServer.start_thread": 28,
     "scripts/cwo_core/supervision/transport/app_server.py::AppServer.start_turn": 48,

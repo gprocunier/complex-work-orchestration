@@ -545,7 +545,7 @@
     "scripts/cwo_core/supervision/registered_host_roots.py": "25d8a8132c9abb08b45c3f4c3d5708f225ed5e912453bc686b9ab19e13c4ce87",
     "scripts/cwo_core/supervision/session_evidence.py": "9a989445b2a63eef515aa3949e66b1ae8ca88c7d81266b97ca4526c29fded6e3",
     "scripts/cwo_core/supervision/transport/__init__.py": "a65e521ee9e997c481559de0e91962f8a0c19d6ba434c8525b3ee8ee8a97190d",
-    "scripts/cwo_core/supervision/transport/app_server.py": "bd678cd27c458323a9d8345eac2ee76e2f88944ab35a570d9ee0b7dfa620d76d",
+    "scripts/cwo_core/supervision/transport/app_server.py": "c439ae1d1181e56921c13da269aa65297031ef60e4d6ba26f02728660e080fba",
     "scripts/cwo_core/supervision/transport/errors.py": "c9f369f618ad326ea3f15f7981ddc9a8a3423ce6552fe02953928a4b02908cdb",
     "scripts/cwo_core/supervision/transport/private_io.py": "deb1dcf609d17149a8a16c910d57ce68ca095ccc1f6f4c493b8ecdcafabcf2e9",
     "scripts/cwo_core/supervision/transport/registered.py": "d2d1048ca5bfd52a17aa57da12375e056509c2e319b256cea76676bf0523a77f",

@@ -1021,41 +1021,8 @@ class AppServer:
             started = time.monotonic_ns()
             _require_native_rpc(method, self)
             deadline = self._write_payload(payload, method=method, timeout=timeout)
-            while request_id not in self._responses:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise AppServerError(f"app-server-request-timeout:{method}")
-                self._raise_reader_fault()
-                if self.process.poll() is not None:
-                    raise AppServerError(f"app-server-exited:{method}:{self.process.returncode}")
-                self._condition.wait(timeout=remaining)
-            self._raise_reader_fault()
-            message = self._pop_response(request_id)
-        latency_ms = (time.monotonic_ns() - started) / 1_000_000
-        self.rpc_latencies.setdefault(method, []).append(latency_ms)
-        if type(message.get("id")) is not int or message.get("id") != request_id:
-            raise AppServerError(f"app-server-response-id-invalid:{method}")
-        if "error" in message:
-            if "result" in message or not isinstance(message.get("error"), Mapping):
-                raise AppServerError(f"app-server-error-response-invalid:{method}")
-            error = message["error"]
-            code = error.get("code")
-            if (
-                type(code) is not int
-                or not isinstance(error.get("message"), str)
-            ):
-                raise AppServerError(f"app-server-error-response-invalid:{method}")
-            raise AppServerRpcError(
-                method=method,
-                code=code,
-                request_id=request_id,
-                latency_ms=latency_ms,
-                qualification_thread_unmaterialized=_qualification_thread_unmaterialized(self, payload, error),
-            )
-        result = message.get("result")
-        if not isinstance(result, dict):
-            raise AppServerError(f"app-server-result-invalid:{method}")
-        return result, latency_ms
+            message = AppServer._await_rpc_response(self, method, request_id, deadline, guarded=False)
+        return AppServer._rpc_response_result(self, method, request_id, message, started, qualification_payload=payload)
 
     def request_once_with_guard(
         self,
@@ -1099,21 +1066,35 @@ class AppServer:
                 raise AppServerError(
                     f"app-server-guarded-request-dispatch-ambiguous:{method}"
                 ) from exc
-            while request_id not in self._responses:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise AppServerError(
-                        f"app-server-guarded-request-response-ambiguous:{method}"
-                    )
-                if self.process.poll() is not None:
-                    raise AppServerError(
-                        f"app-server-guarded-request-response-ambiguous:{method}"
-                    )
+            message = AppServer._await_rpc_response(self, method, request_id, deadline, guarded=True)
+        result, latency_ms = AppServer._rpc_response_result(self, method, request_id, message, started)
+        return result, latency_ms, guarded, request_id, payload_sha256
+
+    def _await_rpc_response(
+        self, method: str, request_id: int, deadline: float, *, guarded: bool,
+    ) -> Mapping[str, Any]:
+        """Wait and consume the response under the original caller's condition."""
+        while request_id not in self._responses:
+            remaining = deadline - time.monotonic()
+            if guarded:
+                if remaining <= 0 or self.process.poll() is not None:
+                    raise AppServerError(f"app-server-guarded-request-response-ambiguous:{method}")
                 if self._reader_error:
                     raise AppServerError(self._reader_error)
-                self._condition.wait(timeout=remaining)
-            self._raise_reader_fault()
-            message = self._pop_response(request_id)
+            else:
+                if remaining <= 0:
+                    raise AppServerError(f"app-server-request-timeout:{method}")
+                self._raise_reader_fault()
+                if self.process.poll() is not None:
+                    raise AppServerError(f"app-server-exited:{method}:{self.process.returncode}")
+            self._condition.wait(timeout=remaining)
+        self._raise_reader_fault()
+        return self._pop_response(request_id)
+
+    def _rpc_response_result(
+        self, method: str, request_id: int, message: Mapping[str, Any], started: int, *,
+        qualification_payload: Mapping[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], float]:
         latency_ms = (time.monotonic_ns() - started) / 1_000_000
         self.rpc_latencies.setdefault(method, []).append(latency_ms)
         if type(message.get("id")) is not int or message.get("id") != request_id:
@@ -1130,11 +1111,15 @@ class AppServer:
                 code=code,
                 request_id=request_id,
                 latency_ms=latency_ms,
+                qualification_thread_unmaterialized=(
+                    qualification_payload is not None
+                    and _qualification_thread_unmaterialized(self, qualification_payload, error)
+                ),
             )
         result = message.get("result")
         if not isinstance(result, dict):
             raise AppServerError(f"app-server-result-invalid:{method}")
-        return result, latency_ms, guarded, request_id, payload_sha256
+        return result, latency_ms
 
     def model_discovery(self) -> dict[str, Any]:
         result, latency = self.request("model/list", {"includeHidden": True})
