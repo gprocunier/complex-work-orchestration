@@ -107,11 +107,10 @@ class ReleaseEffectRoutesTests(unittest.TestCase):
         return R.check(root, output, "EXAMPLE-review.json", R.digest(raw))
 
     def test_registered_pipe_keeps_actual_release_declarations_unambiguous(self):
-        factory = "scripts/registered_n1_factory.py"
         for path, symbol in (
             ("scripts/cwo_core/supervision/transport/protocol_pipes.py", "ProtocolPipeChild"),
             ("scripts/cwo_core/supervision/registered_containment.py", "RetainedNamespace.launch"),
-            (factory, "_RegisteredServer.request"),
+            ("scripts/cwo_core/supervision/transport/app_server.py", "_RegisteredServer.request"),
         ):
             with self.subTest(path=path, symbol=symbol):
                 point, text = R.body({path: (ROOT / path).read_bytes()}, {"path": path, "symbol": symbol})

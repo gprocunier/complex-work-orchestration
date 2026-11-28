@@ -1055,31 +1055,33 @@ class SchemaAndContainmentTests(unittest.TestCase):
         self.assertEqual(self.importers_of("invocation_ledger"), [
             # The optional parent fallback records a same-budget child attempt.
             "scripts/cwo_core/cyber_fallback.py",
+            "scripts/cwo_core/local_http_admission.py",
             "scripts/cwo_core/local_invocation.py",
             "scripts/cwo_core/native_pool_qualification_stage.py",
+            "scripts/cwo_core/offline_admission.py",
             # Offline receipt timestamps share the existing ledger numeric bound.
             "scripts/cwo_core/offline_admission_receipt.py",
+            # Experimental fake host reads persisted admission; production stays disabled.
+            "scripts/cwo_core/supervision/offline_admitted_n1.py",
             # Registered containment reads the original invocation ledger.
             "scripts/cwo_core/supervision/registered_containment.py",
             # The signed ordinary pool approval constructs its protected ledger.
             "scripts/cwo_core/supervision/registered_pool_approval.py",
             # The ordinary callback capability verifies the original shared ledger.
             "scripts/cwo_core/supervision/registered_pool_qualification_capability.py",
+            "scripts/cwo_core/supervision/registered_review.py",
+            "scripts/cwo_core/supervision/transport/app_server.py",
             # The registered reply registry preserves the first fault when adding a note.
             "scripts/cwo_core/supervision/transport/registered_requests.py",
             "scripts/dispatch_work.py",
-            "scripts/local_http_admission.py",
-            # Experimental fake host reads persisted admission; production stays disabled.
-            "scripts/offline_admitted_n1.py",
-            "scripts/prepare_local_admission.py",
-            "scripts/qualified_review_dispatch.py",
             # Preparation checks that the proposed limits fit the ledger's numeric bound.
             "scripts/registered_contained_pool_preparation.py",
             # The ordinary runtime checks the exact ledger and shares its allowance across both phases.
             "scripts/registered_pool_ordinary_runtime.py",
         ])
         self.assertEqual(self.importers_of("local_invocation"), [
-            "scripts/local_http_admission.py", "scripts/qualified_review_dispatch.py",
+            "scripts/cwo_core/local_http_admission.py",
+            "scripts/cwo_core/supervision/registered_review.py",
         ])
 
 
