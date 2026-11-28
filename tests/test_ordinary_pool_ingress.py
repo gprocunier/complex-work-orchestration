@@ -60,7 +60,8 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
 
     def wire(self, child, *, calibration):
         selected = SimpleNamespace(**{**child, "worktree": self.checkout})
-        parent = SimpleNamespace(_ordinary=SimpleNamespace(children={"worker-1": selected}),
+        ordinary = SimpleNamespace(children={"worker-1": selected}, selection=("gpt-6-luna", "high", "default"))
+        parent = SimpleNamespace(_ordinary=ordinary,
                                  calibration_only=calibration, limits=SimpleNamespace(deadline=None))
         worker = pool_adapter._PoolWorker(parent, {"child_id": "worker-1"}, child, self.checkout, None, 1)
         worker.thread_id = "worker-thread"
@@ -160,13 +161,48 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             self.assertEqual(json.loads(stdout.getvalue()), observed)
             self.assertEqual(stderr.getvalue(), "")
 
-    def test_unsupported_model_refuses_before_project_and_beads(self):
-        proposal = {"epic_id": "epic", "model": "gpt-6-luna", "effort": "high", "service_tier": "default",
+    def test_configured_pool_models_and_effort(self):
+        proposal = {"epic_id": "epic", "effort": "high", "service_tier": "default",
                     "assignments": [{}, {}]}
+        for model in ("gpt-6-luna", "gpt-6.1-terra"):
+            with self.subTest(model=model):
+                _, selection, _ = preparation._proposal(dict(proposal, model=model))
+                self.assertEqual(selection, (model, "high", "default"))
+
+    def test_retained_pool_selection_rechecks_role_file_with_a_warm_cache(self):
+        from cwo_core import policy
+
+        snapshot = policy.load_policy("model-roles")
+        roles = policy.load_policy("model-roles")
+        roles["roles"]["terra"].update(pin="gpt-6.2-terra", reasoning_effort="medium")
+        proposal = {"epic_id": "epic", "model": "gpt-6.2-terra", "effort": "medium",
+                    "service_tier": "default", "assignments": [{}, {}]}
+        now = datetime.now(timezone.utc)
+        directive = {"issued_at": now.isoformat(), "parent_receipt_sha256": None}
+        signed = dict.fromkeys(contained._SCOPE_FIELDS)
+        signed.update(scope=contained.APPROVAL_SCOPE, expires_at=now.timestamp() + 60,
+                      provider="openai", disclosure="provider-only")
+        with TemporaryDirectory() as scratch, patch.object(policy, "POLICY_DIR", Path(scratch)):
+            path = Path(scratch) / "model-roles.yaml"
+            path.write_text(json.dumps(roles), encoding="utf-8")
+            signed["selection"] = preparation._proposal(proposal)[1]
+            self.assertEqual(signed["selection"], ("gpt-6.2-terra", "medium", "default"))
+            contained._verify(signed, directive, lambda: "complete-task", now.timestamp())
+            roles["roles"]["terra"]["reasoning_effort"] = "high"
+            path.write_text(json.dumps(roles), encoding="utf-8")
+            self.assertEqual(policy.load_policy("model-roles"), snapshot)
+            with self.assertRaisesRegex(ValueError, "exact contained pool model, effort"):
+                contained._verify(signed, directive, lambda: "complete-task", now.timestamp())
+
+    def test_unsupported_model_refuses_before_project_and_beads(self):
+        proposal = {"epic_id": "epic", "effort": "high", "service_tier": "default", "assignments": [{}, {}]}
         with (patch.object(availability, "REGISTERED_CONTAINED_POOL_LIVE_AVAILABLE", True),
               patch.object(contained, "project_root") as discovery):
-            with self.assertRaisesRegex(ValueError, "model, effort and tier are unavailable"):
-                with preparation.prepare_pool(Path.cwd(), proposal):
+            for model, effort in (("gpt-6-luna", "xhigh"), ("gpt-6.2-sol", "xhigh"),
+                                  ("gpt-5.6-luna", "high"), ("unknown", "high")):
+                with self.subTest(model=model, effort=effort), self.assertRaisesRegex(
+                    ValueError, "model, effort and tier are unavailable",
+                ), preparation.prepare_pool(Path.cwd(), dict(proposal, model=model, effort=effort)):
                     self.fail("unsupported selection reached approval")
             discovery.assert_not_called()
 
@@ -178,14 +214,14 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             database = {"selector": str(project), "storage": str(project), "sha256": "test-database"}
             manifest = dict.fromkeys(contained._SCOPE_FIELDS)
             manifest.update(scope=contained.APPROVAL_SCOPE, pool_id=root.name, project=str(project), database=database,
-                            provider="openai", disclosure="provider-only", selection=list(contained.SUPPORTED_SELECTION),
+                            provider="openai", disclosure="provider-only", selection=["gpt-6-luna", "high", "default"],
                             expires_at=int(datetime.now(timezone.utc).timestamp()) + 600)
             key = b"ordinary-pool-test-directive-key"
             directive = sign_controller_directive(
                 verification_key=key, actor_id=contained.actor(), identity_source=contained.IDENTITY_SOURCE,
                 action_sha256=canonical_authority_sha256(manifest), directive_id="inert-original-approval",
             )
-            manifest["selection"][0] = "gpt-6-luna"
+            manifest["selection"][0] = "gpt-6.1-terra"
             with PrivateDirectory.open(root, create=True) as handle:
                 handle.write(contained.APPROVAL_FILE, contained.encode({"manifest": manifest, "directive": directive}))
             ledger = Mock(side_effect=AssertionError("invalid signature reached ledger construction"))
@@ -200,7 +236,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             ledger.assert_not_called()
 
     def test_generated_pool_checkout_coordinate_passes_original_outbound_screen(self):
-        proposal = {"epic_id": "epic", "model": "gpt-6.2-sol", "effort": "xhigh", "service_tier": "default",
+        proposal = {"epic_id": "epic", "model": "gpt-6-luna", "effort": "high", "service_tier": "default",
                     "assignments": [{}, {}]}
         budget = {"aggregate_hard_budget": {"tool_calls": 2, "runtime_seconds": 180}}
         assignments = [({"bead_id": "a", "write_path": "a.txt"}, budget),
@@ -237,7 +273,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
 
     @staticmethod
     def _thread_start(checkout):
-        return {"id": 2, "method": "thread/start", "params": pool_config.thread_start_selectors(checkout)}
+        return {"id": 2, "method": "thread/start", "params": pool_config.thread_start_selectors(checkout, ("gpt-6-luna", "high", "default"))}
 
     def test_authorize_pool_foreground_declines_or_retains_original_cohort(self):
         with hosted._pool_test_directory() as directory, ExitStack() as stack:
@@ -327,24 +363,25 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
                    "--ro-bind", "/fixture/codex", "/offline/codex", "--setenv", "HOME", "/offline",
                    "--setenv", "CODEX_HOME", "/offline", "--chdir", "/offline", "--", "/offline/codex",
                    "debug", "models", "--bundled"]
+        selection = ("gpt-6.1-terra", "high", "default")
         inert = contained.encode({"models": [
-            {"slug": "gpt-6.2-sol", "tool_mode": "code_mode_only", "experimental_supported_tools": ["clock"]},
+            {"slug": "gpt-6.1-terra", "tool_mode": "code_mode_only", "experimental_supported_tools": ["clock"]},
             {"slug": "unselected-model"},
         ]})
         replies = [subprocess.CompletedProcess(command, 0, stdout=inert),
                    subprocess.CalledProcessError(1, command)]
         with patch.object(preparation.subprocess, "run", side_effect=replies) as export:
-            catalog = preparation._bundled_catalog(host)
-            fallback = preparation._bundled_catalog(host)
+            catalog = preparation._bundled_catalog(host, selection[0])
+            fallback = preparation._bundled_catalog(host, selection[0])
         invocation = call(command, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30)
         self.assertEqual(export.call_args_list, [invocation, invocation])
-        self.assertEqual(json.loads(catalog), {"models": [{"slug": "gpt-6.2-sol", "tool_mode": "direct",
+        self.assertEqual(json.loads(catalog), {"models": [{"slug": "gpt-6.1-terra", "tool_mode": "direct",
                                                            "experimental_supported_tools": [],
                                                            "supports_search_tool": False}]})
         self.assertIsNone(fallback)
         worker, spool = Path("/fixture/worker"), Path("/fixture/spool")
-        selected = pool_config.configuration_files(worker, spool, catalog=catalog)
-        stock = pool_config.configuration_files(worker, spool, catalog=fallback)
+        selected = pool_config.configuration_files(worker, spool, selection, catalog=catalog)
+        stock = pool_config.configuration_files(worker, spool, selection, catalog=fallback)
         self.assertEqual(selected[pool_config.CATALOG_NAME], catalog)
         self.assertNotIn(pool_config.CATALOG_NAME, stock)
         self.assertTrue(tomllib.loads(stock["config.toml"].decode())["features"]["code_mode"]["enabled"])

@@ -153,26 +153,53 @@ class DelegationPreparationTests(unittest.TestCase):
         self.assertFalse((pending._host.worker / 'result.txt').exists())
         self.assertFalse(pending._host.worker.is_relative_to(self.store.state_root))
 
-    def test_prepared_scope_retains_worker_effort_across_policy_changes(self):
+    def test_prepared_scope_uses_the_configured_worker_effort(self):
         pending = self.prepare(task="Review the network controls for the worker.")
         self.addCleanup(preparation.discard_unretained, pending)
-        expected = {"reasoning_effort": "xhigh", "reasoning_effort_reason": "security-or-containment"}
+        expected = {"reasoning_effort": "high", "reasoning_effort_reason": "default"}
         plan, _ = json.loads(pending._plans)[0]
-        self.assertEqual(plan['registered_n1']['effort'], "xhigh")
-        self.assertIn('model_reasoning_effort = "xhigh"', plan['registered_n1']['configuration_files']['config.toml'])
+        self.assertEqual(plan['registered_n1']['effort'], "high")
+        self.assertIn('model_reasoning_effort = "high"', plan['registered_n1']['configuration_files']['config.toml'])
         self.assertEqual(pending.approval_scope['codex_reasoning'], expected)
-        from cwo_core.policy import load_policy
-
-        policy = load_policy("model-roles")
-        policy['roles']['sol']['escalation_reasoning_effort'] = "high"
-        with patch("cwo_core.reasoning_effort.load_policy", return_value=policy):
-            workflow = self.fixture_redeem(pending)
-            task = json.loads(pending._receipt.selected_node_bytes)['prompt']
-            native, publication = [bundle[1] for bundle in json.loads(pending._plans)]
-            delegation, packet = preparation.workflow.D.authorize(workflow, task, native, publication,
-                                                                    database=self.database)
-        self.assertEqual(packet['execution']['effort'], "xhigh")
+        workflow = self.fixture_redeem(pending)
+        task = json.loads(pending._receipt.selected_node_bytes)['prompt']
+        native, publication = [bundle[1] for bundle in json.loads(pending._plans)]
+        delegation, packet = preparation.workflow.D.authorize(workflow, task, native, publication,
+                                                               database=self.database)
+        self.assertEqual(packet['execution']['effort'], "high")
         self.assertEqual(delegation['approval']['scope']['codex_reasoning'], expected)
+
+    def test_terra_assignment_binds_exact_model_and_effort_for_dispatch(self):
+        pending = self.prepare(model='gpt-6.1-terra')
+        self.addCleanup(preparation.discard_unretained, pending)
+        plan, native = json.loads(pending._plans)[0]
+        spec = plan['registered_n1']
+        self.assertEqual((spec['model'], spec['effort']), ('gpt-6.1-terra', 'high'))
+        self.assertIn('model = "gpt-6.1-terra"', spec['configuration_files']['config.toml'])
+        workflow = self.fixture_redeem(pending)
+        task = json.loads(pending._receipt.selected_node_bytes)['prompt']
+        publication = json.loads(pending._plans)[1][1]
+        _, packet = preparation.workflow.D.authorize(workflow, task, native, publication, database=self.database)
+        self.assertEqual((packet['execution']['executor'], packet['execution']['model'], packet['execution']['effort']),
+                         ('internal_worker_terra', 'gpt-6.1-terra', 'high'))
+        with patch.object(preparation.runtime, 'registered_worker_models',
+                          return_value={'gpt-6.1-terra': ('terra', 'medium')}):
+            with self.assertRaisesRegex(ValueError, 'configured worker model and its exact effort'):
+                workflow._production_selected()
+
+    def test_foreground_cannot_reuse_current_approval_for_another_model(self):
+        _, _, approved = self.foreground_offer(offline.OUTPUT.decode())
+        self.assertFalse(approved['isError'], approved)
+        _, _, refused = self.foreground_offer(offline.OUTPUT.decode(), expect_question=False, model='gpt-6.1-terra')
+        self.assertTrue(refused['isError'])
+        self.assertIn('selected model differs', refused['content'][0]['text'])
+
+    def test_unknown_and_unconfigured_single_worker_models_refuse_before_custody(self):
+        with patch.object(preparation, '_worker_home') as login:
+            for model in ('gpt-6.2-sol', 'gpt-5.6-luna', 'gpt-99-terra', 'unknown'):
+                with self.subTest(model=model), self.assertRaisesRegex(ValueError, 'configured worker model'):
+                    self.prepare(model=model)
+            login.assert_not_called()
 
     def test_prepare_refuses_unbound_or_unsafe_requests_before_key_creation(self):
         failures = ({'database': '0' * 64}, {'output_path': '../result.txt'}, {'output_path': '.beads/data'},
@@ -511,17 +538,19 @@ class DelegationPreparationTests(unittest.TestCase):
             parent_receipt_sha256=verifier._directive_hash)
         return pending.create_workflow(directive)
 
-    def foreground_offer(self, output, *, accept=True, expect_question=True):
+    def foreground_offer(self, output, *, accept=True, expect_question=True, model=None):
         task = 'Update the project documentation for the scoped result file.'
         baseline = self.project / 'EXAMPLE-baseline.json'
         baseline.write_text(json.dumps(self.chain['baseline']), encoding='utf-8')
         decision = {'action': 'accept', 'content': {'approve': True}} if accept else {'action': 'decline'}
         request_id = 'cwo-standing-EXAMPLE'
+        arguments = {'task': task, 'baseline': baseline.name, 'output_path': 'result.txt', 'output_text': output}
+        if model is not None:
+            arguments['model'] = model
         frames = [
             {'id': 1, 'method': 'initialize', 'params': {'capabilities': {'elicitation': {'form': {}}}}},
             {'method': 'notifications/initialized'},
-            {'id': 2, 'method': 'tools/call', 'params': {'name': 'authorize_assignment', 'arguments': {
-                'task': task, 'baseline': baseline.name, 'output_path': 'result.txt', 'output_text': output}}},
+            {'id': 2, 'method': 'tools/call', 'params': {'name': 'authorize_assignment', 'arguments': arguments}},
             {'id': request_id, 'result': decision},
         ]
         source = StringIO(''.join(json.dumps({'jsonrpc': '2.0', **frame}) + '\n' for frame in frames))

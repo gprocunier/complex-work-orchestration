@@ -18,10 +18,9 @@ import sys
 import registered_delegation_approval as approval
 import registered_delegation_entry as entry
 from cwo_core import host_records, manual_delivery, outbound_screen, requirement_baseline, workspace_capture
-from cwo_core.model_identities import resolve_model
+from cwo_core.model_identities import registered_worker_models
 from cwo_core.paths import BLOCKED_OUTPUT_PATH_PARTS, reject_secret_like_output_path
 from cwo_core.private_artifact import PrivateDirectory
-from cwo_core.routing import classify_work
 
 workflow, runtime, authority = approval.workflow, approval.runtime, approval.authority
 admission = approval.admission
@@ -242,10 +241,9 @@ def _configuration(worker, model, effort):
         f'[features.code_mode]\nenabled = true\ndirect_only_tool_namespaces = {namespaces}\n')}
 
 
-def _specification(host, ledger, command, policy, policy_sha256, effort):
+def _specification(host, ledger, command, policy, policy_sha256, model: str, effort):
     codex = shutil.which('codex')
     _need(codex is not None, 'The installed Codex CLI is required for delegation.')
-    model = resolve_model('luna')
     approval_policy = runtime.qualification.APPROVAL_POLICY
     spec = {'model': model, 'provider': runtime.qualification.PROVIDER, 'effort': effort,
             'command': command, 'validation_policy': policy, 'expected_token': 'CWO_DELEGATION_COMPLETE',
@@ -285,7 +283,7 @@ def _estimate(task, bead, path, spec, diff_lines):
                              'commands': [{'argv': ['/usr/bin/sh', '-c', spec['command']]}], 'source_mutation_paths': [path]}}
 
 
-def _route(task, bead, path, identity, spec, policy, diff_lines):
+def _route(task, bead, path, identity, spec, policy, diff_lines, role: str):
     source = _estimate(task, bead, path, spec, diff_lines)
     sizing = planner.work_sizing
     unit = sizing.evaluate_work_estimate(source, policy=policy)
@@ -293,7 +291,7 @@ def _route(task, bead, path, identity, spec, policy, diff_lines):
           'The proposed replacement exceeds the bounded single-worker route.')
     required = {'id': _NODE, 'role': 'product', 'depends_on': []}
     execution = {**{field: spec[field] for field in ('model', 'provider', 'effort')},
-                 'options': {'registered_n1': spec}, 'executor': 'internal_worker_luna',
+                 'options': {'registered_n1': spec}, 'executor': f'internal_worker_{role}',
                  'tool_surface': ['cwo_finite.finite_command', 'cwo_finite.finite_poll'], 'output_tokens_upper': 8192}
     node = {**required, 'kind': 'primary', 'lineage_parent': None, 'execution': execution, 'prompt': task,
             'wrappers': [], 'attachments': [], 'sources': [], 'estimate_source': source, 'unit_estimate': unit,
@@ -356,12 +354,16 @@ def _mission(host, directory, identity, route, chain, model, key):
     return verifier, directive
 
 
-def prepare(*, project, database, task, chain, output_path, output_text) -> approval.PendingDelegationApproval:
+def prepare(*, project, database, task, chain, output_path, output_text, model: str | None = None) -> approval.PendingDelegationApproval:
     """Offer one literal replacement. A verified foreground decision redeems it separately."""
     encode_delegation_text(task)
     _need(bool(task.strip()), 'The original lead task is required.')
     command, validation, data = _known_output(output_path, output_text)
     require_clean_delegation_text(task, output_text)
+    models = registered_worker_models()
+    model = next(iter(models)) if model is None else model
+    _need(type(model) is str and model in models, 'Select an exact configured worker model for this assignment.')
+    role, effort = models[model]
     protected_login = _worker_home()
     project = _project(project, database, chain)
     store = entry.protected_controller_store(project, *protected_login)
@@ -372,11 +374,10 @@ def prepare(*, project, database, task, chain, output_path, output_text) -> appr
         diff_lines = len(original.splitlines()) + len(data.splitlines())
         ledger = admission.ledger_api.InvocationLedger(control / 'ledger')
         policy_bytes = admission._read_policy_bytes()
-        reasoning = classify_work(task, text_segments=[task], file_paths=[output_path])['codex_reasoning']['worker']
-        spec = _specification(host, ledger, command, validation, sha256(policy_bytes).hexdigest(),
-                              reasoning['reasoning_effort'])
+        reasoning = {'reasoning_effort': effort, 'reasoning_effort_reason': 'default'}
+        spec = _specification(host, ledger, command, validation, sha256(policy_bytes).hexdigest(), model, effort)
         identity = 'delegation-' + secrets.token_hex(16)
-        route = _route(task, chain['bead_id'], output_path, identity, spec, json.loads(policy_bytes), diff_lines)
+        route = _route(task, chain['bead_id'], output_path, identity, spec, json.loads(policy_bytes), diff_lines, role)
         workflow.D._route(route['nodes'][0], None)
         key = _project_key(store, project, database)
         verifier, mission = _mission(host, control / 'authority', identity, route, chain, spec['model'], key)

@@ -28,6 +28,9 @@ import registered_pool_qualification as pool
 from cwo_core import native_live_availability as availability
 
 
+POOL_SELECTION = ('gpt-6-luna', 'high', 'default')
+
+
 class PoolConfigurationTests(unittest.TestCase):
     def test_open_source_still_refuses_a_raw_worker_before_private_paths(self):
         with patch.object(containment, 'canonical_host_path', side_effect=AssertionError('private path reached')) as path:
@@ -60,18 +63,20 @@ class PoolConfigurationTests(unittest.TestCase):
 
     def test_immutable_configuration_and_writer_registration(self):
         worker, spool = Path('/fixture/worker'), Path('/fixture/private-spool')
-        raw = (b'{"models":[{"slug":"gpt-6.2-sol","tool_mode":"code_mode_only","multi_agent_version":"v2",'
+        raw = (b'{"models":[{"slug":"gpt-6-luna","tool_mode":"code_mode_only","multi_agent_version":"v2",'
                b'"experimental_supported_tools":["clock","test_sync_tool","send_message_to_user_async"],'
                b'"apply_patch_tool_type":"freeform"}]}')
-        catalog = config.trim_model_catalog(raw, source_sha256=sha256(raw).hexdigest())
-        config.require_trimmed_model_catalog(catalog, sha256(catalog).hexdigest())
+        catalog = config.trim_model_catalog(raw, model=POOL_SELECTION[0], source_sha256=sha256(raw).hexdigest())
+        config.require_trimmed_model_catalog(catalog, sha256(catalog).hexdigest(), model=POOL_SELECTION[0])
         with self.assertRaises(config.PoolContainmentError):
-            config.require_trimmed_model_catalog(raw, sha256(raw).hexdigest())
+            config.require_trimmed_model_catalog(catalog, sha256(catalog).hexdigest(), model='gpt-6.1-terra')
+        with self.assertRaises(config.PoolContainmentError):
+            config.require_trimmed_model_catalog(raw, sha256(raw).hexdigest(), model=POOL_SELECTION[0])
         self.assertNotIn(b'apply_patch_tool_type', catalog)
         self.assertNotIn(b'multi_agent_version', catalog)
         self.assertIn(b'"experimental_supported_tools":[]', catalog)
         self.assertIn(b'"tool_mode":"direct"', catalog)
-        files = config.configuration_files(worker, spool, catalog=catalog)
+        files = config.configuration_files(worker, spool, POOL_SELECTION, catalog=catalog)
         settings = tomllib.loads(files['config.toml'].decode())
         self.assertEqual(settings['model_catalog_json'], str(spool / config.CATALOG_NAME))
         self.assertFalse(settings['features']['code_mode']['enabled'])
@@ -81,10 +86,10 @@ class PoolConfigurationTests(unittest.TestCase):
         self.assertEqual(permission, {'filesystem': {'/': 'deny', str(worker): 'read',
                                                        str(qualification.LOGIN_MOUNT): 'deny'},
                                       'network': {'enabled': False}})
-        fallback = tomllib.loads(config.configuration_files(worker, spool)['config.toml'].decode())
+        fallback = tomllib.loads(config.configuration_files(worker, spool, POOL_SELECTION)['config.toml'].decode())
         self.assertNotIn('model_catalog_json', fallback)
         self.assertEqual(fallback['features']['code_mode']['direct_only_tool_namespaces'], ['cwo_finite'])
-        registered, = config.thread_start_selectors(worker)['dynamicTools']
+        registered, = config.thread_start_selectors(worker, POOL_SELECTION)['dynamicTools']
         self.assertEqual(registered['name'], 'cwo_finite')
         tool, = registered['tools']
         self.assertEqual(tool['name'], 'write_selected_fixture')
@@ -94,45 +99,48 @@ class PoolConfigurationTests(unittest.TestCase):
 
     def test_default_tier_contract(self):
         worker, spool = Path('/fixture/worker'), Path('/fixture/private-spool')
-        catalog = b'{"models":[{"slug":"gpt-6.2-sol"}]}'
+        catalog = b'{"models":[{"slug":"gpt-6-luna"}]}'
         for model_catalog in (None, catalog):
             with self.subTest(trimmed=model_catalog is not None):
-                raw = config.configuration_files(worker, spool, catalog=model_catalog)['config.toml']
+                raw = config.configuration_files(worker, spool, POOL_SELECTION, catalog=model_catalog)['config.toml']
                 settings = tomllib.loads(raw.decode())
                 self.assertEqual(settings['service_tier'], 'default')
                 self.assertNotIn('fast_mode', settings['features'])
-        self.assertEqual(config.thread_start_selectors(worker)['serviceTier'], 'default')
+        self.assertEqual(config.thread_start_selectors(worker, POOL_SELECTION)['serviceTier'], 'default')
 
         response = {'cwd': str(worker), 'runtimeWorkspaceRoots': [str(worker)],
                     'activePermissionProfile': {'id': config.PROFILE, 'extends': None},
-                    'model': qualification.MODEL, 'modelProvider': qualification.PROVIDER,
+                    'model': POOL_SELECTION[0], 'modelProvider': qualification.PROVIDER,
                     'approvalPolicy': qualification.APPROVAL_POLICY, 'approvalsReviewer': 'user',
-                    'reasoningEffort': qualification.EFFORT,
+                    'reasoningEffort': POOL_SELECTION[1],
                     'thread': {'id': 'thread-one', 'turns': [], 'ephemeral': False,
                                'historyMode': qualification.HISTORY_MODE}}
-        config.require_thread_readback(worker, {**response, 'serviceTier': 'default'})
+        config.require_thread_readback(worker, {**response, 'serviceTier': 'default'}, POOL_SELECTION)
+        for drift in ({'model': 'gpt-6.1-terra'}, {'reasoningEffort': 'medium'}):
+            with self.subTest(drift=drift), self.assertRaises(config.PoolContainmentError):
+                config.require_thread_readback(worker, {**response, 'serviceTier': 'default', **drift}, POOL_SELECTION)
         rejected = [response, *({**response, 'serviceTier': value} for value in (None, 'fast', 'priority', 'flex'))]
         for drift in rejected:
             with self.subTest(tier=drift.get('serviceTier', 'missing')), self.assertRaises(config.PoolContainmentError):
-                config.require_thread_readback(worker, drift)
+                config.require_thread_readback(worker, drift, POOL_SELECTION)
 
     def test_later_turn_cannot_widen_its_selectors(self):
-        turn = {'threadId': 'thread-one', 'model': qualification.MODEL, 'effort': qualification.EFFORT,
-                'serviceTier': qualification.TIER, 'input': []}
-        config.require_turn_selectors(turn, thread_id='thread-one')
+        turn = {'threadId': 'thread-one', 'model': POOL_SELECTION[0], 'effort': POOL_SELECTION[1],
+                'serviceTier': POOL_SELECTION[2], 'input': []}
+        config.require_turn_selectors(turn, thread_id='thread-one', selection=POOL_SELECTION)
         for drift in ({'model': 'default'}, {'serviceTier': None}, {'serviceTier': 'fast'},
                       {'serviceTier': 'priority'}, {'serviceTier': 'flex'}, {'effort': 'max'},
                       {'threadId': 'thread-two'}, {'cwd': '/outside'}, {'permissions': ':workspace'},
                       {'sandboxPolicy': {'type': 'dangerFullAccess'}}, {'approvalPolicy': 'on-request'}):
             with self.subTest(drift=drift), self.assertRaises(config.PoolContainmentError):
-                config.require_turn_selectors({**turn, **drift}, thread_id='thread-one')
+                config.require_turn_selectors({**turn, **drift}, thread_id='thread-one', selection=POOL_SELECTION)
         del turn['serviceTier']
         with self.assertRaises(config.PoolContainmentError):
-            config.require_turn_selectors(turn, thread_id='thread-one')
+            config.require_turn_selectors(turn, thread_id='thread-one', selection=POOL_SELECTION)
 
     def test_named_profile_refuses_a_missing_or_widened_login_deny_rule(self):
         worktree = Path('/fixture/worker')
-        raw = config.configuration_files(worktree, Path('/fixture/spool'))['config.toml']
+        raw = config.configuration_files(worktree, Path('/fixture/spool'), POOL_SELECTION)['config.toml']
         rule = f'"{qualification.LOGIN_MOUNT}" = "deny"\n'.encode()
         config.require_named_deny_policy(worktree, raw)
         for changed in (raw.replace(rule, b''), raw.replace(rule, rule.replace(b'"deny"', b'"read"'))):
@@ -321,7 +329,7 @@ assert sys.stdin.read() == ''
     def _original_effect(self, effect, worker_id, worktree, spool, slot, containment=None):
         effect()
         home = self.configured[slot] if self.production_home is None else self.production_home
-        return home, self.login_homes
+        return home, self.login_homes, POOL_SELECTION
 
     def _select_production_login(self, name='configured-login'):
         self.production_home = self.root / name

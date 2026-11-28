@@ -525,7 +525,7 @@ class PoolWorkerContainment:
                  patch_preimage_sha256: str | None = None):
         require(type(worker_id) is str and _ID.fullmatch(worker_id) is not None,
                 'The original protected worker and effect check are required.')
-        login_home, login_homes = _require_original_worker(require_effect, worker_id, worktree, spool, login_slot)
+        login_home, login_homes, self._selection = _require_original_worker(require_effect, worker_id, worktree, spool, login_slot)
         _route_available()
         require(isinstance(login_home, Path), 'The original configured worker login is required.')
         self._authorize_effect = require_effect
@@ -595,20 +595,19 @@ class PoolWorkerContainment:
         for root in set(roots):
             n1._disjoint((Path(executable), root))
 
-    @staticmethod
-    def _select_catalog(selection):
+    def _select_catalog(self, selection) -> bytes | None:
         if selection is None:
             return None
         require(type(selection) is tuple and len(selection) == 2, 'The optional model catalog needs bytes and a pin.')
         raw, digest = selection
-        config.require_trimmed_model_catalog(raw, digest)
+        config.require_trimmed_model_catalog(raw, digest, model=self._selection[0])
         return raw
 
     def _configure_spec(self):
         keys = ('executable', 'launcher', 'validator')
         spec = {key: pin[0] for key, pin in zip(keys, self._executables)}
         spec.update({key + '_sha256': pin[1] for key, pin in zip(keys, self._executables)})
-        self._files = config.configuration_files(self.host.worker, self.home, catalog=self._catalog)
+        self._files = config.configuration_files(self.host.worker, self.home, self._selection, catalog=self._catalog)
         config.require_named_deny_policy(self.host.worker, self._files['config.toml'])
         self.spec = MappingProxyType(dict(spec, configuration_files=tuple(self._files)))
 
@@ -642,10 +641,9 @@ class PoolWorkerContainment:
     def require_effect(self):
         _route_available()
         require(not self._closed and not self._failed, 'The original worker is no longer open.')
-        home, homes = _require_original_worker(self._authorize_effect, self.operation_id, self.host.worker, self.home,
-                                               self._slot, self)
-        require((home, homes) == (self._login_home, self._login_homes),
-                'The original configured worker login changed.')
+        original = _require_original_worker(self._authorize_effect, self.operation_id, self.host.worker, self.home, self._slot, self)
+        require(original[:2] == (self._login_home, self._login_homes), 'The original configured worker login changed.')
+        require(original[2] == self._selection, 'The original worker model, effort or service tier changed.')
         require((self.host.worker, self.home) == (self._paths[0], self._paths[2])
                 and tuple(_directory_identity(path) for path in self._paths) == self._identities,
                 'An original contained directory changed.')
@@ -703,9 +701,7 @@ class PoolWorkerContainment:
                 raise
 
     def thread_start_selectors(self):
-        if self._patch_preimage_sha256 is not None:
-            return config.thread_start_selectors(self.host.worker, patch_mode=True)
-        return config.thread_start_selectors(self.host.worker)
+        return config.thread_start_selectors(self.host.worker, self._selection, patch_mode=self._patch_preimage_sha256 is not None)
 
     def require_thread_start(self, params):
         require(type(params) is dict and n1._snapshot(self.thread_start_selectors()) == n1._snapshot(params),
@@ -713,12 +709,11 @@ class PoolWorkerContainment:
 
     def require_thread_readback(self, response):
         self.require_effect()
-        config.require_thread_readback(self.host.worker, response)
+        config.require_thread_readback(self.host.worker, response, self._selection)
         self.record('named-profile-config', {'id': config.PROFILE, 'managed_login_access': 'deny'})
 
-    @staticmethod
-    def require_turn_selectors(params, *, thread_id):
-        return config.require_turn_selectors(params, thread_id=thread_id)
+    def require_turn_selectors(self, params, *, thread_id) -> None:
+        config.require_turn_selectors(params, thread_id=thread_id, selection=self._selection)
 
     def _owner_identity(self, observation, birth):
         return n1.canonical_sha256({'worker_id': self.operation_id, 'worktree': str(self.host.worker),

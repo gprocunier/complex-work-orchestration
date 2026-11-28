@@ -119,9 +119,14 @@ homes separate from all three.
 
 From the original project checkout, use `authorize_pool` in the foreground
 `cwo-delegation` tool to approve the ordered group and its shared allowance.
-Each assignment needs its own Bead, worktree and output scope. The registered
-contained selection is `gpt-6.2-sol` at xhigh effort on the default tier. The
-operator approves the whole selection and the provider disclosure together.
+Each assignment needs its own Bead, worktree and output scope. Supply the exact
+configured `model` and `effort` from `policy/model-roles.yaml` and set
+`service_tier` to `default`. The shipped worker settings are `gpt-6-luna` and
+`gpt-6.1-terra`, both at `high` effort. Use one selection for the whole cohort,
+including calibration, and use that model in each Bead's work plan. The operator
+approves the whole selection and provider disclosure together. The host checks
+the app-server settings and rollout for the same selection and records it in
+`worker_selection` in the final report.
 
 For a worker-authored change, set `output_mode` to `unified-diff` and set
 `output_path` to one existing UTF-8 file in the assigned checkout, using a

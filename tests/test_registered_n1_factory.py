@@ -1477,8 +1477,8 @@ class FactoryTests(unittest.TestCase):
             spec = runtime.qualification.bind_model_selection(spec, managed_login=managed_login)
         if is_production:
             spec.update(production_live=True, provider=runtime.qualification.PROVIDER,
-                        model=changes.pop('production_model', spec['model']),
-                        effort=changes.pop('production_effort', spec['effort']))
+                        model=changes.pop('production_model', resolve_model('luna')),
+                        effort=changes.pop('production_effort', 'high'))
         if live_profile:
             spec['thread_start'].update(approvalPolicy='never', ephemeral=False)
             spec['profile_readback']['approvalPolicy'] = 'never'

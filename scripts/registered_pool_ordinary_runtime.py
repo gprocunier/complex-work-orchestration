@@ -107,13 +107,13 @@ def _hard_budget(estimate):
             "compactions": limits["max_compactions"], "full_suite_runs": 0, "mutations": 1}
 
 
-def build_registered_contained_pool_packet(child_id, child, work_estimate):
+def build_registered_contained_pool_packet(child_id, child, work_estimate, selection: tuple[str, str, str]):
     """Bind the original ordinary task and one-file scope before claiming the cohort."""
     prospective = f"{child_id}-prospective"
     policy = contained_pool_tool_policy()
     prompt_preflight = scan_prompt_against_policy(child.prompt, policy)
     _require(prompt_preflight["accepted"], "ordinary-prompt-refused")
-    _screen_worker_start(child.worktree, patch_mode=child.patch_preimage_sha256 is not None)
+    _screen_worker_start(child.worktree, selection, patch_mode=child.patch_preimage_sha256 is not None)
     packet = {
         "child_id": child_id, "packet_id": str(uuid4()), "lease_id": str(uuid4()),
         "attempt_nonce": str(uuid4()), "session_id": prospective, "agent_id": prospective,
@@ -126,9 +126,9 @@ def build_registered_contained_pool_packet(child_id, child, work_estimate):
     return {**packet, "packet_sha256": effective_child_packet_sha256(packet)}
 
 
-def _screen_worker_start(worktree, *, patch_mode: bool = False):
+def _screen_worker_start(worktree, selection: tuple[str, str, str], *, patch_mode: bool = False):
     try:
-        params = thread_start_selectors(worktree, patch_mode=patch_mode)
+        params = thread_start_selectors(worktree, selection, patch_mode=patch_mode)
         _prepare_native_frame({"id": 1, "method": "thread/start", "params": params}, "thread/start")
     except OutboundRefused as error:
         raise NativePoolTransactionError("registered-contained-pool-worker-start-screening-refused") from error
@@ -468,6 +468,7 @@ def run_registered_contained_pool(approved, admission, *, packets):
     runtime = _bound_productive_runtime(approved, productive, limits)
     result = _run_phase(productive, runtime, allowance, limits)
     result["request_pool_id"] = approved.pool_id
+    result["worker_selection"] = dict(zip(("model", "effort", "service_tier"), approved.selection, strict=True))
     result["ordinary_pool_accounting"] = {"calibration": calibration, "productive": result["qualification_accounting"],
                                           "aggregate": approved.ledger.summary(allowance.budget_id)}
     return result

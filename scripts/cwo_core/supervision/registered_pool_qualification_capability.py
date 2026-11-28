@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 from threading import Lock, get_ident
 from time import monotonic_ns
-from typing import Any, Mapping
+from typing import Any
 from weakref import WeakKeyDictionary
 
 from cwo_core.invocation_ledger import InvocationLedger
@@ -50,10 +50,12 @@ _SOURCE_PATHS = (
     "registered_worker_login_config.py",
     "registered_app_server_transport.py",
     "cwo_core/supervision/transport/registered.py",
+    "cwo_core/model_identities.py", "cwo_core/policy.py",
     "cwo_core/protocol_frames.py",
     "registered_finite_tool_calls.py",
     "registered_server_requests.py",
     "cwo_core/native_pool.py",
+    "cwo_core/native_pool_deferred_context.py",
     "cwo_core/native_pool_deferred_attestation.py",
     "cwo_core/native_pool_qualification_evidence.py",
     "cwo_core/native_pool_qualification_stage.py",
@@ -111,32 +113,20 @@ def _source_file_sha256(path: Path) -> str:
 
 def callback_adapter_scope_sha256(parent: object) -> str:
     """Bind stock executable, adapter sources, containment selection and requested capacity."""
-    from cwo_core.native_pool_deferred_context import QUALIFICATION_MODEL
+    from cwo_core.native_pool_deferred_context import QUALIFICATION_ADAPTER_VERSION, QUALIFICATION_PROFILE
 
-    _require(is_original_pool_parent(parent) and parent.plan["selected_model"] == QUALIFICATION_MODEL,
+    _require(is_original_pool_parent(parent) and parent.plan["selected_model"] == parent._ordinary.model,
              "original-calibration-adapter-required")
+    ordinary = parent._ordinary
     return canonical_sha256({
-        "adapter_scope": _adapter_scope_sha256(parent.plan, parent.authority, len(parent.children)),
-        "ordinary_scope": parent._ordinary.binding_sha256,
-    })
-
-
-def _adapter_scope_sha256(plan: Mapping[str, Any], authority: Mapping[str, Any], cohort_size: int) -> str:
-    from cwo_core.native_pool_deferred_context import (
-        QUALIFICATION_ADAPTER_VERSION, QUALIFICATION_EFFORT, QUALIFICATION_MODEL, QUALIFICATION_PROFILE, QUALIFICATION_TIER,
-    )
-
-    return canonical_sha256({
+        "ordinary_scope": ordinary.binding_sha256,
         "implementation_sha256": callback_implementation_sha256(),
-        "runtime_adapter_sha256": plan["runtime_adapter_sha256"],
+        "runtime_adapter_sha256": parent.plan["runtime_adapter_sha256"],
         "adapter_version": QUALIFICATION_ADAPTER_VERSION,
-        "host": authority["host"],
-        "model": QUALIFICATION_MODEL,
-        "effort": QUALIFICATION_EFFORT,
-        "service_tier": QUALIFICATION_TIER,
+        "host": parent.authority["host"], "selection": ordinary.selection,
         "profile": QUALIFICATION_PROFILE,
-        "cohort_size": cohort_size,
-        "control_turn_id": authority["render_request"]["control_turn_id"],
+        "cohort_size": len(parent.children),
+        "control_turn_id": parent.authority["render_request"]["control_turn_id"],
     })
 
 
@@ -230,17 +220,15 @@ def _contained_owner(control: object) -> tuple[str, str, int]:
 
 
 def _require_original_thread(control: object, owner: str) -> None:
-    from cwo_core.native_pool_deferred_context import (
-        ProvisionalWorkerStartup, QUALIFICATION_EFFORT, QUALIFICATION_MODEL, QUALIFICATION_PROFILE,
-    )
+    from cwo_core.native_pool_deferred_context import ProvisionalWorkerStartup, QUALIFICATION_PROFILE
 
     worker = control.worker
     startup = worker._startup
     _require(type(startup) is ProvisionalWorkerStartup and startup.owner_identity_sha256 == owner
              and startup.child_id == worker.child_id and startup.session_id == worker.thread_id
              and startup.connection_epoch_sha256 == worker.wire.connection_epoch_sha256
-             and (startup.model, startup.effort, startup.profile) == (
-                 QUALIFICATION_MODEL, QUALIFICATION_EFFORT, QUALIFICATION_PROFILE),
+             and (startup.model, startup.effort, startup.service_tier) == worker.selection
+             and startup.profile == QUALIFICATION_PROFILE,
              "original-calibration-thread-required")
 
 

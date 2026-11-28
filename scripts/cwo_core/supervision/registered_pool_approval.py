@@ -14,6 +14,7 @@ from typing import Callable
 from cwo_core import beads, native_live_availability as availability
 from cwo_core import native_pool_qualification_stage as stage
 from cwo_core.invocation_ledger import InvocationLedger
+from cwo_core.model_identities import registered_worker_models
 from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_contracts import canonical_sha256
@@ -21,7 +22,7 @@ from cwo_core.native_pool_qualification_patch import pool_patch_path, require_pa
 from cwo_core.native_pool_qualification_tasks import require_ordinary_pool_condition as _require
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.private_artifact import PrivateDirectory
-from .registered_n1_qualification import EFFORT, MODEL, TIER, pool_worker_login_mount, worker_login_state
+from .registered_n1_qualification import TIER, pool_worker_login_mount, worker_login_state
 from .registered_worker_login_config import read_pool_worker_login_homes
 
 PoolSignatureCheck = Callable[[], str]
@@ -32,8 +33,6 @@ APPROVAL_FILE = "approval.json"
 APPROVAL_MAX_BYTES = 65_536
 
 PATCH_OUTPUT_MODE = "unified-diff"
-
-SUPPORTED_SELECTION = (MODEL, EFFORT, TIER)
 
 _ISSUER = object()
 
@@ -54,6 +53,10 @@ def project_controller_actor() -> str:
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def configured_pool_selection(selection: tuple[str, str, str]) -> bool:
+    return selection in tuple((model, effort, TIER) for model, (_, effort) in registered_worker_models().items())
 
 
 def directory_identity(path):
@@ -160,6 +163,10 @@ class ApprovedOrdinaryPool:
         return self._approval[0]
 
     @property
+    def selection(self) -> tuple[str, str, str]:
+        return self.model, self.effort, self.service_tier
+
+    @property
     def login_homes(self) -> tuple[Path, ...]:
         return tuple(child.login_home for child in self.children.values())
 
@@ -212,7 +219,7 @@ def _verify(scope, directive, signature: PoolSignatureCheck, now):
     require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
             and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
             "The ordinary pool approval expired or does not authorize this cohort.")
-    require(scope["scope"] == APPROVAL_SCOPE and tuple(scope["selection"]) == SUPPORTED_SELECTION
+    require(scope["scope"] == APPROVAL_SCOPE and configured_pool_selection(tuple(scope["selection"]))
             and scope["provider"] == "openai" and scope["disclosure"] == "provider-only",
             "The exact contained pool model, effort, tier and provider disclosure are required.")
 
@@ -229,8 +236,7 @@ def require_ordinary_custody(approved):
              "original-ordinary-approval-required")
     approved.require_current()
     require_ordinary_runtime_source(approved)
-    _require((approved.model, approved.effort, approved.service_tier) == (MODEL, EFFORT, TIER),
-             "unsupported-run-selection")
+    _require(configured_pool_selection(approved.selection), "unsupported-run-selection")
 
 
 def require_ordinary_runtime_source(approved):

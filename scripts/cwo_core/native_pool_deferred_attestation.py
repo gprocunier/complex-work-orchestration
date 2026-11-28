@@ -47,6 +47,7 @@ class ProvisionalWorkerStartup:
     owner_identity_sha256: str
     model: str
     effort: str
+    service_tier: str
     profile: str
     prompt_sha256: str
     startup_exchange: ObservedExchangeDigest
@@ -124,7 +125,7 @@ def _startup_rollout(readback: Mapping[str, Any]) -> tuple[str | None, str | Non
 def verify_deferred_startup(
     plan: Mapping[str, Any], *, journal: TransactionJournal, child_id: str, approved_plan_sha256: str,
     trusted_factories: Mapping[str, str], readback: Mapping[str, Any], worktree: Path,
-    session_path: Path, connection_epoch_sha256: str, effort: str, profile: str, prompt_sha256: str,
+    session_path: Path, connection_epoch_sha256: str, selection: tuple[str, str, str], prompt_sha256: str,
     deadline: float,
 ) -> ProvisionalWorkerStartup:
     """Capture startup and any original rollout prefix preceding the first turn.
@@ -132,22 +133,21 @@ def verify_deferred_startup(
     The caller supplies the registry and observation from its protected Python
     context. The factory loader still owns source verification and execution.
     """
-    from .native_pool_deferred_context import QUALIFICATION_EFFORT, QUALIFICATION_MODEL, QUALIFICATION_PROFILE, QUALIFICATION_TIER
+    from .native_pool_deferred_context import QUALIFICATION_PROFILE
     from .native_pool_transaction import PLAN_VERSION, require_current_worker_allocation_intent, validate_transaction_plan
 
     _deadline(deadline)
     _require(not validate_transaction_plan(plan) and plan["version"] == PLAN_VERSION
              and plan["prelude_session_count"] == 0, "ordinary-plan-required")
     _require(plan["plan_sha256"] == approved_plan_sha256, "plan-unapproved")
-    _require(plan["selected_model"] == QUALIFICATION_MODEL and effort == QUALIFICATION_EFFORT
-             and profile == QUALIFICATION_PROFILE,
-             "qualification-model-selection-mismatch")
+    model, effort, tier = selection
+    _require(plan["selected_model"] == model, "qualification-model-selection-mismatch")
     _require(trusted_factories.get(plan["runtime_adapter_path"]) == plan["runtime_adapter_sha256"], "factory-unapproved")
     child, intent = require_current_worker_allocation_intent(plan, journal, child_id)
     _require(worktree.is_absolute() and session_path.is_absolute() and session_path.suffix == ".jsonl",
              "startup-path-invalid")
-    selections = {"model": QUALIFICATION_MODEL, "effort": QUALIFICATION_EFFORT, "service_tier": QUALIFICATION_TIER,
-                  "profile": _text(profile, "profile-invalid"), "worktree": str(worktree),
+    selections = {"model": model, "effort": effort, "service_tier": tier,
+                  "profile": QUALIFICATION_PROFILE, "worktree": str(worktree),
                   "session_path": str(session_path), "epoch": _digest(connection_epoch_sha256, "epoch-invalid")}
     _require(all(readback.get(key) == selected for key, selected in selections.items()), "startup-selection-mismatch")
     _require(readback.get("worktree_identity_sha256") == child["worktree_identity_sha256"], "startup-worktree-mismatch")
@@ -166,9 +166,7 @@ def verify_deferred_startup(
         session_path=str(session_path),
         connection_epoch_sha256=connection_epoch_sha256,
         owner_identity_sha256=owner_identity,
-        model=selections["model"],
-        effort=effort,
-        profile=profile,
+        model=model, effort=effort, service_tier=tier, profile=QUALIFICATION_PROFILE,
         prompt_sha256=_digest(prompt_sha256, "prompt-digest-invalid"),
         startup_exchange=wire,
         startup_rollout_sha256=rollout_sha256,

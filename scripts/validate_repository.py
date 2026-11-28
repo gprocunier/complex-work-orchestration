@@ -139,7 +139,7 @@ CWO_CORE_ALLOWED_IMPORTS = {
         "supervision.transport.registered_tool_observations",
     },
     "supervision.registered_n1": {
-        "host_records", "host_return_intake", "maintenance_authority", "native_control",
+        "host_records", "host_return_intake", "maintenance_authority", "model_identities", "native_control",
         "native_live_availability", "native_pool_contracts", "peer_review_identity", "supervision",
         "supervision.offline_admitted_methods", "supervision.offline_admitted_n1",
         "supervision.offline_artifact_validation", "supervision.registered_containment",
@@ -182,7 +182,7 @@ CWO_CORE_ALLOWED_IMPORTS = {
         "supervision.registered_n1_qualification", "worker_patch",
     },
     "supervision.registered_pool_approval": {
-        "beads", "invocation_ledger", "native_authority", "native_live_availability",
+        "beads", "invocation_ledger", "model_identities", "native_authority", "native_live_availability",
         "native_pool_admission", "native_pool_contracts", "native_pool_qualification_patch",
         "native_pool_qualification_stage", "native_pool_qualification_tasks", "native_pool_workspace",
         "private_artifact", "supervision.registered_n1_qualification",
@@ -196,7 +196,7 @@ CWO_CORE_ALLOWED_IMPORTS = {
         "native_pool_qualification_errors", "native_pool_qualification_evidence",
         "native_pool_qualification_stage", "native_pool_qualification_tasks", "native_pool_transaction",
         "native_pool_workspace", "native_session_boundary", "native_tool_isolation", "policy_schema",
-        "supervision.registered_host_roots", "supervision.registered_n1_qualification",
+        "supervision.registered_host_roots", "supervision.registered_pool_configuration",
         "supervision.registered_pool_containment", "supervision.registered_pool_qualification_capability",
         "supervision.transport", "supervision.transport.app_server", "supervision.transport.private_io",
         "supervision.transport.registered_requests", "supervision.transport.registered_tool_observations",
@@ -415,7 +415,7 @@ CWO_CORE_ALLOWED_IMPORTS = {
                         "process_identity", "requirement_baseline", "util"},
     "stage_evidence": set(),
     "stage_completion": {"stage_evidence", "checked_command", "native_pool_transaction"},
-    "native_pool_deferred_context": {"native_pool_contracts", "native_pool_deferred_attestation", "native_pool_qualification_stage"},
+    "native_pool_deferred_context": {"native_pool_deferred_attestation", "native_pool_qualification_stage"},
     "native_pool_deferred_attestation": {"native_pool_deferred_context", "native_pool_transaction", "native_tool_isolation", "worker_patch"},
     "worker_patch": {"path_contract"},
     "native_pool_qualification_evidence": {
@@ -431,7 +431,7 @@ CWO_CORE_ALLOWED_IMPORTS = {
         "native_pool_leases",
         "native_pool_transaction",
         "native_tool_isolation",
-        "policy_schema",
+        "policy_schema", "supervision.registered_pool_approval",
         "workspace_capture",
     },
     "native_pool_transaction": {

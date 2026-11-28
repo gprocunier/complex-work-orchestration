@@ -42,6 +42,7 @@ from .workspace_capture import Budget, BudgetExhausted, pin_private_directory, r
 
 if TYPE_CHECKING:
     from .native_pool_transaction import AdmittedPoolLaunch, NativePoolTransactionError, TransactionJournal, TransactionRuntime
+    from .supervision.registered_pool_approval import ApprovedOrdinaryPool
 
 _POOL_LIMITS = ("tool_calls", "runtime_seconds")
 _LIMITS = ("sessions", *_POOL_LIMITS)
@@ -140,7 +141,7 @@ class ContainedPoolSelection:
     bind_limits: Callable[..., None]
     cleanup: Callable[[float], bool]
     issuer: InitVar[object]
-    ordinary: object | None = None
+    ordinary: ApprovedOrdinaryPool
 
     def __post_init__(self, issuer: object) -> None:
         _require_attestation(issuer is _RUNTIME_TOKEN, "contained-runtime-construction-refused")
@@ -163,8 +164,11 @@ def contained_selection_binding(
     expected = (plan["plan_sha256"], plan["runtime_adapter_path"], plan["runtime_adapter_sha256"])
     _require_attestation((selection.plan_sha256, selection.factory_path, selection.factory_sha256) == expected,
                          "contained-factory-plan-mismatch")
-    from .native_pool_deferred_context import contained_plan_binding
-    return contained_plan_binding(plan)
+    from .native_pool_deferred_context import QUALIFICATION_PROFILE
+    model, effort, tier = selection.ordinary.selection
+    return canonical_sha256({"scope": "stock-codex-contained-pool", "plan_sha256": expected[0],
+        "runtime_adapter_path": expected[1], "runtime_adapter_sha256": expected[2],
+        "model": model, "effort": effort, "service_tier": tier, "profile": QUALIFICATION_PROFILE})
 
 
 class ContainedPoolAdmission:
@@ -178,7 +182,6 @@ class ContainedPoolAdmission:
         calibration: QualificationCalibration | None = None,
     ) -> None:
         _require_attestation(issuer is _ADMISSION_TOKEN, "contained-admission-construction-refused")
-        from .native_pool_deferred_context import QUALIFICATION_MODEL
         self._selection = selection
         self._plan = plan
         self._journal_path = journal_path
@@ -192,7 +195,7 @@ class ContainedPoolAdmission:
         self._runtime: object | None = None
         self._startups: dict[str, ProvisionalWorkerStartup] = {}
         self._proofs: dict[str, tuple[DeferredWorkerTurnEvidence, int]] = {}
-        self._tool_scope = _ContainedPoolToolScope(policy_children, QUALIFICATION_MODEL, self._check_tool_scope,
+        self._tool_scope = _ContainedPoolToolScope(policy_children, plan["selected_model"], self._check_tool_scope,
                                                     _CONTAINED_POOL_TOKEN)
         self._launch_inputs: tuple[object, ...] | None = None
         self._launch_artifacts_sha256: str | None = None
@@ -231,12 +234,11 @@ class ContainedPoolAdmission:
     ) -> dict[str, Any]:
         self._guard()
         _require_attestation(self._claimed and type(startup) is ProvisionalWorkerStartup, "contained-provisional-worker-required")
-        from .native_pool_deferred_context import QUALIFICATION_EFFORT, QUALIFICATION_MODEL
         child_id = child["child_id"]
         expected = (self._selection.plan_sha256, allocation_id, intent_sha256, child_id,
-                    child["worktree_identity_sha256"], QUALIFICATION_MODEL, QUALIFICATION_EFFORT, self._cutoff)
+                    child["worktree_identity_sha256"], *self._selection.ordinary.selection, self._cutoff)
         actual = (startup.plan_sha256, startup.allocation_id, startup.allocation_intent_event_sha256,
-                  startup.child_id, startup.worktree_identity_sha256, startup.model, startup.effort, startup.deadline)
+                  startup.child_id, startup.worktree_identity_sha256, startup.model, startup.effort, startup.service_tier, startup.deadline)
         _require_attestation(actual == expected and child_id not in self._startups, "contained-provisional-startup-mismatch")
         existing = self._startups.values()
         _require_attestation(all((startup.session_id != item.session_id and startup.session_path != item.session_path
@@ -417,11 +419,10 @@ def select_contained_pool_runtime(plan: Mapping[str, Any], create_runtime: Calla
     _require(module is not None and type(create_runtime) is FunctionType
              and vars(module).get(_FACTORY_ENTRY) is create_runtime,
              "registered-factory-required")
-    from .native_pool_deferred_context import QUALIFICATION_MODEL
     from .native_pool_transaction import PLAN_VERSION, TransactionRuntime, validate_transaction_plan
     selected = deepcopy(dict(plan))
     _require(not validate_transaction_plan(selected) and selected["version"] == PLAN_VERSION
-             and selected["prelude_session_count"] == 0 and selected["selected_model"] == QUALIFICATION_MODEL,
+             and selected["prelude_session_count"] == 0,
              "contained-plan-required")
     path = selected["runtime_adapter_path"]
     digest = selected["runtime_adapter_sha256"]

@@ -80,7 +80,7 @@ calibration = '/calibration-spool-' in os.environ['CODEX_SQLITE_HOME']
 sys.argv[1] = json.dumps({'home': str(login), 'login': str(login), 'worktree': str(worktree),
     'worker': worktree.name, 'marker': f'CWO_POOL_WORKER_{slot}_DONE',
     'existing': slot == 2, 'behavior': calibration_behavior if calibration else '',
-    'namespace': 'cwo_finite', 'tool': 'write_selected_fixture', 'effort': 'xhigh'})
+    'namespace': 'cwo_finite', 'tool': 'write_selected_fixture', 'effort': worker_selection['effort']})
 """
 
 
@@ -126,7 +126,7 @@ class _DisposableBeads:
 
 
 class _HostedPoolFixture:
-    def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=()):
+    def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model="gpt-6-luna"):
         self.root = Path(root)
         self.calibration_behavior = calibration_behavior
         self.patches = {slot: _existing_file_patch(slot) for slot in patch_slots}
@@ -143,7 +143,7 @@ class _HostedPoolFixture:
             auth = home / "auth.json"
             auth.write_text(f"synthetic pool login {slot}\n", encoding="utf-8")
             auth.chmod(0o600)
-        self.args, items = self._assignments(size)
+        self.args, items = self._assignments(size, model)
         self.database = _DisposableBeads(self.project, items)
         self.executable = self._inert_appserver()
         self._replace_host_boundaries(stack)
@@ -158,10 +158,10 @@ class _HostedPoolFixture:
         subprocess.run(["git", "-C", str(self.project), *args], check=True, timeout=10,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
-    def _assignments(self, size):
+    def _assignments(self, size, model):
         assignments, items = [], []
         policy = load_policy("native-worker-execution")
-        model, effort, tier = producer.SUPPORTED_SELECTION
+        effort, tier = "high", "default"
         for slot in range(1, size + 1):
             bead_id = f"pool-task-{slot}"
             patch_mode = slot in self.patches
@@ -200,6 +200,8 @@ class _HostedPoolFixture:
         outputs = {slot: row["output_path"] for slot, row in enumerate(self.args["assignments"], 1)}
         replacements = {slot: after.decode() for slot, (_, _, after, _) in self.patches.items()}
         check_prompt = f"""
+        assert all(params[key] == worker_selection[selection] for key, selection in
+                   (('model', 'model'), ('effort', 'effort'), ('serviceTier', 'service_tier')))
         prompt = params['input'][0]['text']
         assert f'ordinary assignment {{slot}}.' in prompt
         assert {outputs!r}[slot] in prompt and marker in prompt
@@ -214,12 +216,13 @@ class _HostedPoolFixture:
 """
         peer = _PEER.replace("        assert 'permissions' not in params",
                              "        assert 'permissions' not in params\n" + check_prompt)
-        header = f"#!{_PYTHON}\ncalibration_behavior = {self.calibration_behavior!r}\n"
+        selection = {key: self.args[key] for key in ("model", "effort", "service_tier")}
+        header = f"#!{_PYTHON}\ncalibration_behavior = {self.calibration_behavior!r}\nworker_selection = {selection!r}\n"
         executable.write_text(header + _PEER_ENTRY + peer, encoding="utf-8")
         executable.chmod(0o700)
         return executable
 
-    def _host_inputs(self, _root):
+    def _host_inputs(self, _root, _model):
         inputs = {}
         for key, path in (("executable", self.executable), ("launcher", _LAUNCHER), ("validator", _PYTHON)):
             inputs[key], inputs[key + "_sha256"], _ = containment.n1._file(path.resolve(strict=True))
@@ -262,7 +265,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         self._exercise_cohort(2)
 
     def test_signed_n3_settles_exact_writes_and_shared_accounting(self):
-        self._exercise_cohort(3)
+        self._exercise_cohort(3, model="gpt-6.1-terra")
 
     def test_signed_n3_settles_simultaneous_existing_file_patches(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
@@ -398,9 +401,9 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertIn("signed worker patch preimage changed", errors)
             self.assertFalse(fixture.database.commands.claim_order)
 
-    def _exercise_cohort(self, size):
+    def _exercise_cohort(self, size, **settings):
         with _pool_test_directory() as scratch, ExitStack() as stack:
-            fixture = _HostedPoolFixture(scratch, size, stack)
+            fixture = _HostedPoolFixture(scratch, size, stack, **settings)
             exit_code, raw, errors = fixture.submit()
             self.assertEqual(exit_code, 0, (raw, errors))
             self.assertEqual(errors, "")
@@ -643,7 +646,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             records.append({"type": "session_meta", "payload": {"id": worker.thread_id,
                             "cwd": str(worker.worktree), "history_mode": "legacy"}})
         records.append({"type": "turn_context", "payload": {"turn_id": worker.turn_id,
-                        "model": adapter.MODEL, "effort": adapter.EFFORT}})
+                        "model": worker.selection[0], "effort": worker.selection[1]}})
         with worker._rollout.open("a", encoding="utf-8") as stream:
             for record in records:
                 stream.write(json.dumps(record) + "\n")
@@ -782,6 +785,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
 
     def _assert_shared_settlement(self, fixture, size, report):
         self.assertEqual(report["execution_route"], "registered-contained-pool")
+        self.assertEqual(report["worker_selection"], {key: fixture.args[key] for key in ("model", "effort", "service_tier")})
         self.assertEqual(report["state"], "ACCEPTED")
         self.assertTrue(report["accepted"])
         settlement = report["validation"]["qualification_settlement"]
