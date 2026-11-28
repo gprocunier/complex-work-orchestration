@@ -14,6 +14,7 @@ import threading
 import time
 
 from cwo_core import protocol_frames as protocol
+from cwo_core.invocation_ledger import add_failure_note
 
 # Captured command/file item terminal states; projections grant no context.
 _ITEM_TERMINAL = frozenset({'completed', 'failed', 'declined'})
@@ -289,9 +290,11 @@ class RegisteredServerRequests:
         if entry.state == 'revoked':
             return
         if entry.state == 'committing':
-            self._abort_inflight_reply()
+            fence_failure = self._abort_inflight_reply()
             entry.state, entry.delivery, entry.frame = 'revoked', 'ambiguous', None
             entry.refusal = reason
+            if fence_failure is not None:
+                raise fence_failure
             return
         # Preserve the originating fatal reply; other revoked entries cannot
         # authorize execution or preempt that required error's delivery.
@@ -301,11 +304,20 @@ class RegisteredServerRequests:
             'decision': 'cancel' if cancel else 'decline'}
         self._ready(entry, result, reason)
 
-    def _abort_inflight_reply(self):
-        # Called inside the short request fence, before publishing negative
-        # evidence. This descriptor replacement never waits for the writer.
+    def _abort_inflight_reply(self, origin: BaseException | None = None) -> BaseException | None:
+        # The request lock covers the nonblocking descriptor replacement.
+        # An unlatched fence error can become the primary.
         if any(e.state == 'committing' for e in self.entries.values()):
-            self.server.process.stdin.abort()
+            try:
+                self.server.process.stdin.abort()
+            except BaseException as failure:
+                primary = self.server.transport_failure
+                if primary is None:
+                    primary = origin
+                if primary is None:
+                    return failure
+                add_failure_note(primary, 'Reply descriptor fence failed: ' + type(failure).__name__)
+        return None
 
     def _publish_progress(self):
         # The plain registry has no reducer; the registered host overrides it.
@@ -466,8 +478,9 @@ class RegisteredServerRequests:
             entry.expired = True
             self._refuse(entry, 'Registered reply deadline exceeded.', cancel=True)
             self._publish_progress()
+            primary = self.server.transport_failure
         self.wake.set()
-        self.server._fail_transport(failure)
+        self.server._fail_transport(primary)
 
     def _deliver(self, entry, now):
         with self.lock:
@@ -534,13 +547,19 @@ class RegisteredServerRequests:
             self.wake.wait(.01)
 
     def close(self):
+        fence_failure = self._close()
+        if fence_failure is not None:
+            raise fence_failure
+
+    def _close(self) -> BaseException | None:
         with self.lock:
             self._latch_negative('closed')
-            self._abort_inflight_reply()
+            fence_failure = self._abort_inflight_reply()
             if not self.closed and any(e.expired or e.state != 'sent' or e.refusal is not None
                                        for e in self.entries.values()):
-                self.server._publish_transport_failure(protocol.PreparationError(
-                    'Registered connection closed with an unresolved or fatal required reply.'))
+                failure = fence_failure if fence_failure is not None else protocol.PreparationError(
+                    'Registered connection closed with an unresolved or fatal required reply.')
+                self.server._publish_transport_failure(failure)
             self.closed = True
             self.queue.clear()
             for entry in self.entries.values():
@@ -549,3 +568,4 @@ class RegisteredServerRequests:
                 entry.state = 'revoked'
                 entry.frame = None
         self.wake.set()
+        return fence_failure

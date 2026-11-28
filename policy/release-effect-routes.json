@@ -914,7 +914,7 @@
 
 "ap":[49,344,{"$":94}],
 
-"ar":[64,"_RegisteredServer.request",1409,"F7qUf87ct4grQA3qqyu0PPu8grnCDj62kKmQ705-mW4"],
+"ar":[64,"_RegisteredServer.request",1407,"F7qUf87ct4grQA3qqyu0PPu8grnCDj62kKmQ705-mW4"],
 
 "as":[76,1404,"try_dep(blocked, blocker, dependency_type, binding=binding)",16,1404,75],
 
@@ -1150,7 +1150,7 @@
 
 "d5":[131,"ReleaseFilesystemTests.test_actual_source_snapshot_and_runtime_identities_are_bound",110,"uokk8eUBk0pq-hUSUMkia9VSdFHonvZfozOLMpYr9fg"],
 
-"d7":[64,"RegisteredN1Factory._isolated_validation",2442,"lV1uatFeb1_o1Wo2xgdf2i_oPFVR6tVwLOBP_ik74Pg"],
+"d7":[64,"RegisteredN1Factory._isolated_validation",2439,"lV1uatFeb1_o1Wo2xgdf2i_oPFVR6tVwLOBP_ik74Pg"],
 
 "d8":[39,1189,"self._capability()",12,1189,30],
 
@@ -1310,7 +1310,7 @@
 
 "eY":[37,1510,"if isinstance(raw_issue_ids, list) and len(raw_issue_ids) >= 4:"],
 
-"eZ":[64,"_RegisteredServer._launch_process",1439,"N7eg3RFZseWKgsd2KqONT4gGNm0KLLEu4nl33F_xSOo"],
+"eZ":[64,"_RegisteredServer._launch_process",1437,"N7eg3RFZseWKgsd2KqONT4gGNm0KLLEu4nl33F_xSOo"],
 
 "ea":[21,"main",46,"IgAulEK2M7iX9IUlv4Ss0OGT_gtWptNcqagr_ax3WaA"],
 
@@ -1460,7 +1460,7 @@
 
 "ft":[197,795,{"$":284}],
 
-"fu":[64,"RegisteredN1Factory.run",2500,"IZu2lD7TLSVi0FJqPDheYiAeVlvscicNeqcNEHGBHls"],
+"fu":[64,"RegisteredN1Factory.run",2497,"IZu2lD7TLSVi0FJqPDheYiAeVlvscicNeqcNEHGBHls"],
 
 "fv":[132,"RequiredExpertTests.test_a_route_missing_a_required_expert_is_refused_by_the_review_and_scaffold_commands",702,"KciK5sHaQpwjMVJzvdvG45L4EMa0UO3njoiKhj3_uHU"],
 
@@ -1548,7 +1548,7 @@
 
 "gb":[211,"OutboundApprovalTests.test_forged_packet_and_audit_pointer_need_current_host_approval",199,"NAbONf6SsZSMQM_kemsLn8Zyr4SHKVSo8fim2XPk6kU"],
 
-"gc":[64,"_CoherentServerRequests",923,"WHQAqI5qLWkUlS6RhWFnt6_gTxVwDFwr_zUN_V1DKW0"],
+"gc":[64,"_CoherentServerRequests",923,"K1vGuamrCn1Z819a2vqJX1ia_6Vc01xd4bOW_ns7_T0"],
 
 "gd":[74,"main",336,"z9vXY2UFchMer9IP0rQXWAsX_F8-925aOEj5SQV24no"],
 
@@ -1598,7 +1598,7 @@
 
 "h":[185,"RegisteredLeadProjectTests.test_project_database_changes_do_not_drift_registered_target_or_retry",33,"VEN-CyQcFdT_LUlahTIfNrzf8Lk63OzfG3aerIE-9-U"],
 
-"h0":[64,"RegisteredN1Factory._effect",2328,"aUKu2mEXEH2NQsTqkU12SXxsHPX-aotDGGDPrRtUpac"],
+"h0":[64,"RegisteredN1Factory._effect",2325,"aUKu2mEXEH2NQsTqkU12SXxsHPX-aotDGGDPrRtUpac"],
 
 "h1":[209,56,"if any(grant[key] != actual.get(key) for key in _SCOPE):"],
 
@@ -1644,7 +1644,7 @@
 
 "hN":[25,305,"if lint.returncode != 0:"],
 
-"hO":[69,412,"count = os.write(writer.descriptor, frame)"],
+"hO":[69,424,"count = os.write(writer.descriptor, frame)"],
 
 "hP":[118,"ProductionClosureTests.test_gate_first_registration_and_consumption_before_validation_or_io",585,"ug2xa73xV5_Uk9Se95BK231VkjHDbYHr9-OhjHYGhJE"],
 
@@ -1698,7 +1698,7 @@
 
 "hp":[43,"trusted_git_output",517,"CUouc3t5O1FHYJsnfRoPzWeSSdTPED_7kHR2eJ_BpzI"],
 
-"hq":[69,"RegisteredServerRequests._write",383,"FwSoST3nJBiIVZMl97m1pu9gwjFWZDhkntjhQ59oLxs"],
+"hq":[69,"RegisteredServerRequests._write",395,"FwSoST3nJBiIVZMl97m1pu9gwjFWZDhkntjhQ59oLxs"],
 
 "hr":[37,1530,"if not productive:"],
 
@@ -1996,7 +1996,7 @@
 
 "kP":[27,153,"subprocess.run(\n        [str(binary), \"--version\"],\n        check=False,\n        capture_output=True,\n        text=True,\n        timeout=10,\n        env=None if codex_home is None else dict(os.environ, CODEX_HOME=str(codex_home),\n                                                PATH=str(binary.parent) + os.pathsep + os.defpath),\n    )",16,161,5],
 
-"kQ":[64,1512,"self.request('thread/start', params, timeout=10)",29,1512,77],
+"kQ":[64,1509,"self.request('thread/start', params, timeout=10)",29,1509,77],
 
 "kR":[42,323,"self.request(\n                \"initialize\",\n                {\n                    \"clientInfo\": {\n                        \"name\": \"cwo-supervisor-concurrency-canary\",\n                        \"title\": \"CWO supervisor concurrency canary\",\n                        \"version\": \"1.0.0\",\n                    },\n                    \"capabilities\": {\"experimentalApi\": True},\n                },\n                timeout=10,\n            )",24,334,13],
 
@@ -2110,7 +2110,7 @@
 
 "lM":[204,523,"_allowance(approved, calibration_run, limits)",16,523,61],
 
-"lN":[64,1411,"super().request(*args, **kwargs)",17,1411,49],
+"lN":[64,1409,"super().request(*args, **kwargs)",17,1409,49],
 
 "lO":[203,"ApprovedOrdinaryPool.require_current",165,"cPepXN_Wf1FU2gtAiOeK4eRju5PS80SR99mC1_CZoFc"],
 
@@ -2162,7 +2162,7 @@
 
 "lo":[77,1356,{"$":366},24,1356,43],
 
-"lp":[64,2075,"_need(type(self._model_task) is bytes\n              and self._model_task == _model_task(self.receipt, self.spec, self.policy.report),\n              'The model task changed from its original admitted inputs.')",8,2077,74],
+"lp":[64,2072,"_need(type(self._model_task) is bytes\n              and self._model_task == _model_task(self.receipt, self.spec, self.policy.report),\n              'The model task changed from its original admitted inputs.')",8,2074,74],
 
 "lq":[203,{"$":133},182,"YA-QlhyAXfhNHmqckuT_pa8T8WWQ36Jbl036xF7g27A"],
 
@@ -2170,15 +2170,15 @@
 
 "lu":[204,115,"_require(approved.callback_implementation_sha256 == callback_implementation_sha256(),"],
 
-"lv":[64,1822,"_need(boundary['adapter']['registered_task'] == binding\n              and boundary['control_contract']['task_sha256'] == binding['model_task_sha256'],\n              'The original admission, actual model task and native control binding differ.')",8,1824,93],
+"lv":[64,1819,"_need(boundary['adapter']['registered_task'] == binding\n              and boundary['control_contract']['task_sha256'] == binding['model_task_sha256'],\n              'The original admission, actual model task and native control binding differ.')",8,1821,93],
 
 "lw":[64,124,"_need(admission.planner.render_request(selected).encode('utf-8') == receipt.request_bytes\n          and _snapshot(selected['execution']) == receipt.execution_bytes,\n          'The model task requires the exact original admitted request and execution.')",4,126,87],
 
-"lx":[64,1795,"_need(factory is not None, 'Only the original registered factory can bind the model task.')",8,1795,99],
+"lx":[64,1792,"_need(factory is not None, 'Only the original registered factory can bind the model task.')",8,1792,99],
 
 "ly":[64,134,"_need(0 < len(data) <= min(len(receipt.request_bytes), native.MAX_TASK_BYTES),\n          'The complete model task exceeds its original admitted byte allowance.')",4,135,82],
 
-"lz":[64,1820,"_need(self.prompt.encode() == factory.model_task_bytes() and self.worktree == factory.host.worker,\n              \"Task or workspace identity differs from the original admission.\")",8,1821,80],
+"lz":[64,1817,"_need(self.prompt.encode() == factory.model_task_bytes() and self.worktree == factory.host.worker,\n              \"Task or workspace identity differs from the original admission.\")",8,1818,80],
 
 "m":[176,"_worker_home",20,"aa7aH3zNOZjhPyZ36mNWUgnBumUFg5uhi5ZLCzRbYZw"],
 
@@ -2344,7 +2344,7 @@
 
 "nH":[126,"RegisteredFiniteToolWiringTests.test_prequeued_poll_refusal_waits_for_original_reply_publication",5006,"RT_laVUqRXyolUYIargaAmVK7jbM1r3ZQbEieAoFGyA"],
 
-"nI":[64,1441,"self.lifetime.launch(command, self.factory.home)",18,1441,66],
+"nI":[64,1439,"self.lifetime.launch(command, self.factory.home)",18,1439,66],
 
 "nJ":[17,422,{"$":325}],
 
@@ -2356,7 +2356,7 @@
 
 "nN":[59,552,"_bd(state, [\"show\", \"--json\", \"--include-comments\", \"--\", expected[\"id\"]])",10,552,84],
 
-"nO":[64,2447,"lifetime.launch([self.spec['validator'], '-I', '-S', '-c', _VALIDATOR], None)",22,2447,99],
+"nO":[64,2444,"lifetime.launch([self.spec['validator'], '-I', '-S', '-c', _VALIDATOR], None)",22,2444,99],
 
 "nP":[13,25,"print(json.dumps(result, sort_keys=True))"],
 
@@ -2518,27 +2518,27 @@
 
 "of":[64,"_observe_adapter_failure",139,"hpzfwQ8mBH9zF6YM1qzj5YQqcytJGKVDsfavTIzgXJw"],
 
-"og":[64,"RegisteredN1Factory._make_adapter",2305,"wbcNE2IyYkvPWG5C_M1iXnyHYzG9MROVUrZ1aathkLI"],
+"og":[64,"RegisteredN1Factory._make_adapter",2302,"wbcNE2IyYkvPWG5C_M1iXnyHYzG9MROVUrZ1aathkLI"],
 
-"oh":[64,"RegisteredN1Factory.model_task_binding",2083,"rFFaH63QKt-lUJ3zJ_Bi_GpXaMiCzG2k2kVCN53Wir8"],
+"oh":[64,"RegisteredN1Factory.model_task_binding",2080,"rFFaH63QKt-lUJ3zJ_Bi_GpXaMiCzG2k2kVCN53Wir8"],
 
-"oi":[64,"RegisteredAdapter._current_effective_boundary",1793,"ULO97QSgLcOZtDcdlARmjTWRDAlvO6x3AYNSQiQR0mA"],
+"oi":[64,"RegisteredAdapter._current_effective_boundary",1790,"ULO97QSgLcOZtDcdlARmjTWRDAlvO6x3AYNSQiQR0mA"],
 
-"oj":[64,"RegisteredN1Factory.model_task_bytes",2079,"Fb6GXxGxZt8KgOR6jhjglAUN4L9Ng0dqaP0pz6eXNAQ"],
+"oj":[64,"RegisteredN1Factory.model_task_bytes",2076,"Fb6GXxGxZt8KgOR6jhjglAUN4L9Ng0dqaP0pz6eXNAQ"],
 
 "ok":[111,"NativeOutboundScreenTests.test_registered_model_task_preserves_complete_original_context_and_acceptance",279,"9y16XlSkcrysBQL0a2Ob5Gv3uKSfw5-tLyjj9nIOq4k"],
 
-"ol":[64,"RegisteredN1Factory._require_model_task",2074,"Mu8Y6yJs0cjEufxfKsB7jW1sD0eQ6Moyq6-gJ32YRB4"],
+"ol":[64,"RegisteredN1Factory._require_model_task",2071,"Mu8Y6yJs0cjEufxfKsB7jW1sD0eQ6Moyq6-gJ32YRB4"],
 
-"om":[64,"RegisteredN1Factory.record_dispatch",2115,"8k7FbO7rEM9_mDqTloamBmZEGArZer7UAX77kz3ziWA"],
+"om":[64,"RegisteredN1Factory.record_dispatch",2112,"8k7FbO7rEM9_mDqTloamBmZEGArZer7UAX77kz3ziWA"],
 
-"on":[64,2124,"self.host_records.write_dispatch(\n            dispatch_id=self.dispatch_id,\n            dispatch_role='peer-review' if self.review_target is not None else 'executor',\n            provider=self.spec['provider'], model_family=registered.get('model_family'),\n            model_id=self.spec['model'], reasoning_effort=self.spec['effort'], session_id=session_id,\n            request_sha256=hashlib.sha256(self.receipt.request_bytes).hexdigest(),\n            review_target=self.review_target,\n            evaluation_metadata={'peer_review_required': True, 'dispatch_mode': 'registered-native-n1',\n                                 'registered_task': self.model_task_binding(), **metadata},\n            **dispatch,\n        )",38,2134,9],
+"on":[64,2121,"self.host_records.write_dispatch(\n            dispatch_id=self.dispatch_id,\n            dispatch_role='peer-review' if self.review_target is not None else 'executor',\n            provider=self.spec['provider'], model_family=registered.get('model_family'),\n            model_id=self.spec['model'], reasoning_effort=self.spec['effort'], session_id=session_id,\n            request_sha256=hashlib.sha256(self.receipt.request_bytes).hexdigest(),\n            review_target=self.review_target,\n            evaluation_metadata={'peer_review_required': True, 'dispatch_mode': 'registered-native-n1',\n                                 'registered_task': self.model_task_binding(), **metadata},\n            **dispatch,\n        )",38,2131,9],
 
 "oo":[111,"NativeOutboundScreenTests.test_model_task_drift_and_serialized_binding_never_grant_authority",301,"e_lzs-blPA5sX-cXHerQcqElVq1QqatY6inlvDz7vWQ"],
 
-"op":[64,"RegisteredN1Factory.guard",2045,"stDXBtnz2K6H9lZmtQhAdn68-gNtbOhAKsiiLlPngMM"],
+"op":[64,"RegisteredN1Factory.guard",2042,"stDXBtnz2K6H9lZmtQhAdn68-gNtbOhAKsiiLlPngMM"],
 
-"oq":[64,"_registered_adapter_method",1874,"iLQKqWL_nrWYOXLR4BiWwEAEHD3AiUIHnOBfRBhrya4"],
+"oq":[64,"_registered_adapter_method",1871,"iLQKqWL_nrWYOXLR4BiWwEAEHD3AiUIHnOBfRBhrya4"],
 
 "or":[127,"FactoryTests.test_original_rpc_useful_capture_validation_and_no_redispatch",1810,"FwR9HgDaABFr_JRcu_UpXdD1uIHT4Si_09gL_CaKXEs"],
 
@@ -2546,11 +2546,11 @@
 
 "ot":[64,"_model_task",121,"Hn-Dr7okp3PbzphVkHhutWqCwMXzDUDiTLJd7u-rOPE"],
 
-"ou":[64,"RegisteredAdapter.final_summary",1800,"Jql7wPHXszyMNqaTu3C3yB4DBgmo9L6nWVR37XiX2_E"],
+"ou":[64,"RegisteredAdapter.final_summary",1797,"Jql7wPHXszyMNqaTu3C3yB4DBgmo9L6nWVR37XiX2_E"],
 
 "ov":[111,"NativeOutboundScreenTests.test_original_useful_host_keeps_strict_path_screening_under_long_temporary_parent",313,"RIv_gYRzdZe_LPkQSogGI8fwx7NtkUcvBCP1xa3ste0"],
 
-"ow":[64,"RegisteredAdapter._validate_effective_boundary",1812,"eLsln12pCzI5bEHJwkYE0t2fcif4Ihoevhoz8TRLOgQ"],
+"ow":[64,"RegisteredAdapter._validate_effective_boundary",1809,"eLsln12pCzI5bEHJwkYE0t2fcif4Ihoevhoz8TRLOgQ"],
 
 "ox":[64,"_require_summary_primary",151,"7iUyYKiYLsqPm5t2F6xtvb30nc-2Vq5HkCc4AfPpzeY"],
 
@@ -3020,7 +3020,7 @@
 
 "uu":[153,"WorkflowTests.assert_unstarted",256,"c6Lr1V3xkHMxJ-HAT_ueKkb0X1pTYyhDb2OxFroHS40"],
 
-"uv":[64,2183,"_need(self.production_live and type(server) is _RegisteredServer and self.server is server"],
+"uv":[64,2180,"_need(self.production_live and type(server) is _RegisteredServer and self.server is server"],
 
 "uw":[149,130,"_need(not _login_overlap(home, root.absolute()) and not _login_overlap(home, root.resolve()),"],
 
@@ -3048,7 +3048,7 @@
 
 "vF":[11,39,"if lane not in CONTRACT[\"interpreters\"]:"],
 
-"vH":[64,2165,{"$":13}],
+"vH":[64,2162,{"$":13}],
 
 "vI":[52,94,"if path.read_bytes() != expected and not force:"],
 
@@ -3158,7 +3158,7 @@
 
 "xG":[64,"_Containment._confirm_login_mount",521,"BNDnkhNmB8dgn5r6TWg3AmfNFxhfdguiLjxIOZJJLu0"],
 
-"xH":[64,"RegisteredN1Factory._retire_managed_login",2480,"BSr1Rv-gKTTsbIt2LyEC43c3F_Lr10nP5h21aFX0IcQ"],
+"xH":[64,"RegisteredN1Factory._retire_managed_login",2477,"BSr1Rv-gKTTsbIt2LyEC43c3F_Lr10nP5h21aFX0IcQ"],
 
 "xI":[63,"QualifiedToolEvidence._project",259,"R8FoXs-UmY3cvB_ltC1XtYKrWO_YgrgIN6SwYgeC7lk"],
 
@@ -3170,7 +3170,7 @@
 
 "xM":[146,313,"message, descriptors, flags, _address = socket.recv_fds(control, 1, 1, socket.MSG_CMSG_CLOEXEC)"],
 
-"xN":[64,"RegisteredN1Factory.record_qualification_start",2191,"7-6oJl_rlkQOkQfSrjBL922xWA2hA4MNTp5ktaOUfLs"],
+"xN":[64,"RegisteredN1Factory.record_qualification_start",2188,"7-6oJl_rlkQOkQfSrjBL922xWA2hA4MNTp5ktaOUfLs"],
 
 "xO":[146,"_receive_handoff",312,"vXrhJRSpHqI8AEWglWg16aKC7q2sYtqxBqDpBCbxQU0"],
 
@@ -3328,7 +3328,7 @@
 
 "z":[34,"_create_beads_graph",775,"6Vh_3JzQK1AINUhq5sKIKnhKAajQho4aSgPb2FeIT1M"],
 
-"z0":[64,"RegisteredN1Factory._require_qualification_selection",2170,"Qz5okE9G9JWuMX7YrlQTkQVxdl7FwPbZQGegtKeNZJI"],
+"z0":[64,"RegisteredN1Factory._require_qualification_selection",2167,"Qz5okE9G9JWuMX7YrlQTkQVxdl7FwPbZQGegtKeNZJI"],
 
 "z1":[147,"ProviderNetworkTests.test_a_private_provider_dns_result_is_refused",141,"eqjCvMW3CCfISe33c0PPQWNj9NI41DSaLJWGVsBwvro"],
 
@@ -3340,11 +3340,11 @@
 
 "z5":[158,"RegisteredPoolQualificationTests.test_two_original_pipes_join_distinct_workers_and_both_startup_shapes",287,"2pNX4WGhJ16yELyinNR73Hmw6ls8Xwat2t4rP8P3QcQ"],
 
-"z6":[152,"RegisteredRequestsTests.test_original_control_interrupt_waits_for_the_staged_archive",1403,"oJI0tM2ygXBHCkoYrxkZkaIG-rTlLffdcjcf44IEDVk"],
+"z6":[152,"RegisteredRequestsTests.test_original_control_interrupt_waits_for_the_staged_archive",1429,"oJI0tM2ygXBHCkoYrxkZkaIG-rTlLffdcjcf44IEDVk"],
 
 "z7":[225,"_check_method_envelope",197,"hu6yJz90FBnQf8ynDVYTZoKrixNvW355dFVb14Gn6aw"],
 
-"z8":[64,"RegisteredN1Factory._select_managed_login",1982,"ZPw9bCnf6BPcUN6hutMrHwdVv9qjgga6RFl19IMM_2U"],
+"z8":[64,"RegisteredN1Factory._select_managed_login",1979,"ZPw9bCnf6BPcUN6hutMrHwdVv9qjgga6RFl19IMM_2U"],
 
 "z9":[141,"_check_n1_qualification",432,"kWd8OSW8_vOS8Ljmdk7q5100nfjnjQ4PavgqdZg01hA"],
 
@@ -3440,7 +3440,7 @@
 
 "zv":[63,"QualifiedToolEvidence._wait_original_call",285,"WamUfl3W5z51Ipe0azl4MPNwf677FbTglClMsnB0ZGQ"],
 
-"zw":[64,"RegisteredN1Factory._selected_access_token",2456,"y-ubfOinocuB-QU8UC4Q4EE7BojqmKlpF2nOpkGV6Co"],
+"zw":[64,"RegisteredN1Factory._selected_access_token",2453,"y-ubfOinocuB-QU8UC4Q4EE7BojqmKlpF2nOpkGV6Co"],
 
 "zx":[127,"FactoryTests.assert_terminal_worker_failure",1829,"osH5ulByQ7HU651Sb7wBNY402iq8B6v1Tq1oNutli60"],
 
@@ -5351,31 +5351,31 @@
 
 [62,957,15,957,57,{"$":59},"YiyIzxAv_U_JDC7uT3WU7te8Ihk8_JkWz1uYxNxzHh4",[{"$":9},"XR361"]],
 
-[62,1354,20,1354,53,{"$":59},"DTGKO9_mjpzQwNF3MtKFrv5wqbwe8zs_NOZd4JaNlzU",[{"$":9},"XR362"]],
+[62,1352,20,1352,53,{"$":59},"DTGKO9_mjpzQwNF3MtKFrv5wqbwe8zs_NOZd4JaNlzU",[{"$":9},"XR362"]],
 
-[62,1411,17,1411,49,{"$":3},"0z7F7yRuDVVTIPn6WdMC0qlZxPtep2P9mcX96KpCUP0",["route","N10.6","lN"]],
+[62,1409,17,1409,49,{"$":3},"0z7F7yRuDVVTIPn6WdMC0qlZxPtep2P9mcX96KpCUP0",["route","N10.6","lN"]],
 
-[62,1421,49,1421,81,{"$":59},"RnNOsygFkRuDL81h2NxB4bwNG5t3uOVsAoVPQIJKl3U",[{"$":9},"XR363"]],
+[62,1419,49,1419,81,{"$":59},"RnNOsygFkRuDL81h2NxB4bwNG5t3uOVsAoVPQIJKl3U",[{"$":9},"XR363"]],
 
-[62,1441,18,1441,66,"browser","zmCcyt2dke5OTN1AiQPN3my8VkfbMLM9aZSqqyk3tVI",[{"$":9},"B"]],
+[62,1439,18,1439,66,"browser","zmCcyt2dke5OTN1AiQPN3my8VkfbMLM9aZSqqyk3tVI",[{"$":9},"B"]],
 
-[62,1512,29,1512,77,{"$":3},"udmEtbj5U_8PXIx6UP2PgYO43SxyOTOdpLvnebVnh3k",["route","N10.6","kQ"]],
+[62,1509,29,1509,77,{"$":3},"udmEtbj5U_8PXIx6UP2PgYO43SxyOTOdpLvnebVnh3k",["route","N10.6","kQ"]],
 
-[62,1682,16,1682,43,{"$":59},"qbWE7DrZwLSJ2mFbRJZ53dvBb-coSe2MijoLYRYMzJY",[{"$":9},"XR366"]],
+[62,1679,16,1679,43,{"$":59},"qbWE7DrZwLSJ2mFbRJZ53dvBb-coSe2MijoLYRYMzJY",[{"$":9},"XR366"]],
 
-[62,1840,17,1840,39,{"$":59},{"$":52},[{"$":9},"XR367"]],
+[62,1837,17,1837,39,{"$":59},{"$":52},[{"$":9},"XR367"]],
 
-[62,1841,39,1841,72,{"$":59},"l4PA6AzmpUtJI4ZCJAHVgJPNq3_fLh0eif_cKBLK57k",[{"$":9},"XR368"]],
+[62,1838,39,1838,72,{"$":59},"l4PA6AzmpUtJI4ZCJAHVgJPNq3_fLh0eif_cKBLK57k",[{"$":9},"XR368"]],
 
-[62,1860,15,1860,76,{"$":59},"6KgYHWpYCqDYhILhgFNtUbvDYEbs_pUxz8L17SroC4s",[{"$":9},"XR446"]],
+[62,1857,15,1857,76,{"$":59},"6KgYHWpYCqDYhILhgFNtUbvDYEbs_pUxz8L17SroC4s",[{"$":9},"XR446"]],
 
-[62,1891,16,1891,65,{"$":59},"taWAQjeqYUJYPS-7kvGZlgqbBCpfhMYv4SsyVEVl_FY",[{"$":9},"XR369"]],
+[62,1888,16,1888,65,{"$":59},"taWAQjeqYUJYPS-7kvGZlgqbBCpfhMYv4SsyVEVl_FY",[{"$":9},"XR369"]],
 
-[62,1893,18,1893,60,{"$":59},"Rl9WAtFVKrEOBeiivDt7rwNfsjO75kPMLcbsqS0arcU",[{"$":9},"XR370"]],
+[62,1890,18,1890,60,{"$":59},"Rl9WAtFVKrEOBeiivDt7rwNfsjO75kPMLcbsqS0arcU",[{"$":9},"XR370"]],
 
-[62,2336,29,2336,68,{"$":59},"fhfug4pVqP_zZDhZxqqr-fclFY1wLUlr2DRLJ2-EYGU",[{"$":9},"XR371"]],
+[62,2333,29,2333,68,{"$":59},"fhfug4pVqP_zZDhZxqqr-fclFY1wLUlr2DRLJ2-EYGU",[{"$":9},"XR371"]],
 
-[62,2447,22,2447,99,"browser","KoHYQ-S_GWNvLSOJmeTLuFRk4W-tsneY42M9zv9Iijk",[{"$":9},"G"]],
+[62,2444,22,2444,99,"browser","KoHYQ-S_GWNvLSOJmeTLuFRk4W-tsneY42M9zv9Iijk",[{"$":9},"G"]],
 
 [64,112,27,112,56,{"$":3},"Bf5YRTux5v119JuBFIN1QHLGBWmcxE2yTWvRoc2dFE8",[{"$":9},"XR374"]],
 
@@ -6936,7 +6936,7 @@
 
 "@151":["wiORGQLdKDfRj5VzoSnBhwaTRaWlq-IvPMJuJCBecMc",420,31557],
 
-"@152":["wGpVDmPUI7FYQe8B-296k-TEvDC359Gqi0iR_Rg1wCQ",420,91592],
+"@152":["YVJlZDzHXLmLlVgqu7V1KmQUQC3I2g4P3qHak4adcUw",420,93275],
 
 "@153":["HXzrKlw_VfNHJtROOZQNuySgGMj1ypRMStqidJMJ0sw",420,62515],
 
@@ -7178,7 +7178,7 @@
 
 "@63":["Mc5B2mSA_elbcJNX2UzhA9NPfj_N6sfiYnA8HaB0ZbI",420,53619],
 
-"@64":["7Lx7gGdzVBq56OuubdeuYj4YuVbn4mYH-B1Hk79puR0",420,134167],
+"@64":["yxdMQ_l59I_jiYIfrAvZica-GNj1GJXd74kiJ_wX0vc",420,134037],
 
 "@65":["odr9LK8dX80gBumPK6RCCxFlbjPJkuyvlT8fNBkUhfo",420,48616],
 
@@ -7188,7 +7188,7 @@
 
 "@68":["jEzZvm-SJDhOyf4Vp8a95wH_6Sv0yeYAx63KaU3ipI4",420,2448],
 
-"@69":["wmtJyTYjymA6bg6Mz2FJJoRVj-OJtl9e8lPBiWbzLTo",420,24896],
+"@69":["UgdNmyfyCUxOSAxqzGBnf7RbouLG0wTB6u-Esq9CNco",420,25810],
 
 "@7":["ly4ad5EcFBrHw4IjFrEdtFUPGtrJHn_7ck9GEB4XV8s",420,8003],
 
@@ -7634,7 +7634,7 @@
 
 "scripts/workspace_mutation_guard.py":["JP4HVc4FaiQ01dyvaCPPpK59WqIH6CL1BkibvKcnT8Q",493,3115],
 
-"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["e__gw0JriUcG5Vz7686kyDo9Twt2IoIGwEoqhOxJ20g",420,147018],
+"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["7ZdArfHEZ1Ckdxo06gTDZV7tBvEm6g3QL8suSk1_a0w",420,147018],
 
 "tests/fixtures/browser-capture-v5/host/audit.jsonl":["_gqR3Q40vhVYoV4og0-Nm0Rm7UQ1kOBh4fuT3wia1CU",420,3656],
 

@@ -1037,7 +1037,7 @@ class _CoherentServerRequests(RegisteredServerRequests):
         return self._original_transition(super().cancel_turn, thread_id, turn_id)
 
     def close(self):
-        return self._original_transition(super().close)
+        self._original_transition(super()._close)
 
 
 class _RegisteredServer(RegisteredAppServer):
@@ -1326,15 +1326,12 @@ class _RegisteredServer(RegisteredAppServer):
             self._sync_finite_progress_locked()
 
     def _publish_transport_failure(self, failure):
+        # A committed writer may already be paused outside the request lock.
+        self.requests._abort_inflight_reply(failure)
         self.finite_input.lifecycle.authority_revoke('fault')
         if self.transport_failure is None:
             self.transport_failure = failure
             self.request_failure = failure
-        try:
-            self.requests._abort_inflight_reply()
-        except BaseException as secondary:
-            self.transport_failure.add_note('Reply descriptor fence failed: '
-                                            + type(secondary).__name__)
         self.finite_input.lifecycle.original_transport_event('fault')
         self._reader_error = 'registered-transport-fault'
 
@@ -1345,12 +1342,13 @@ class _RegisteredServer(RegisteredAppServer):
         with self.requests.lock:
             self._publish_transport_failure(failure)
             self._sync_finite_progress_locked()
+            primary = self.transport_failure
         self.requests.wake.set()
         self.requests.close()
         if self.finite_tools is None:
-            self.finite_input.close(failure)
+            self.finite_input.close(primary)
         else:
-            self._schedule_tool_cleanup(failure)
+            self._schedule_tool_cleanup(primary)
         condition = getattr(self, '_condition', None)
         if condition is not None:
             with condition:
@@ -1447,7 +1445,6 @@ class _RegisteredServer(RegisteredAppServer):
         try:
             self._route_method(message)
         except Exception as failure:
-            self.request_failure = failure
             self._fail_transport(failure)
 
     def _route_method(self, message):

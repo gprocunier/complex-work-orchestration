@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fence pending server-request replies before publishing a registered transport failure. Preserve the original fault through cleanup and account for any writes already in flight.
 - Share native worker packet validation between maintenance and the CLI, and reduce private imports in native supervision. Renew registered approvals bound to earlier source digests after upgrading.
 - Keep protected pool signing in the key owner, share the host audit writer with quarantine recovery, and expose the transport proof digest helpers.
 - Keep native pool issuance and retained Linux ownership with the checks that govern their creation and cleanup.

@@ -34,8 +34,10 @@ request. Its digest and the actual model-task digest are bound separately throug
 the factory guard, native control, adapter boundary and dispatch provenance.
 Changing either binding refuses; projecting the task grants no authority or new
 budget. Final model/context and finite tool-reply bytes are screened before
-physical writes. A failed action remains primary through later cleanup and
-success-only summary checks.
+physical writes. When a transport fails, the host attempts to fence pending
+server-request replies before reporting the fault. A write already in flight can
+have ambiguous delivery and keeps its full charge. The original fault stays
+primary through cleanup, including when the descriptor fence fails.
 
 `FactoryTests.test_original_registered_useful_then_forbidden_effect_matrix` in
 `tests/test_registered_n1_factory.py` first produces useful output with a tool

@@ -1071,6 +1071,8 @@ class SchemaAndContainmentTests(unittest.TestCase):
             "scripts/registered_pool_ordinary_runtime.py",
             # The ordinary callback capability verifies the original shared ledger.
             "scripts/registered_pool_qualification_capability.py",
+            # The registered reply registry preserves the first fault when adding a note.
+            "scripts/registered_server_requests.py",
         ])
         self.assertEqual(self.importers_of("local_invocation"), [
             "scripts/local_http_admission.py", "scripts/qualified_review_dispatch.py",
