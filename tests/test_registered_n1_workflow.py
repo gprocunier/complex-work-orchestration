@@ -24,6 +24,7 @@ from tests import test_registered_n1_factory as F  # noqa: E402
 import tests.test_workflow_adjudication as E  # noqa: E402
 import tests.test_registered_finite_tool_wiring as tools  # noqa: E402
 from cwo_core import host_records  # noqa: E402
+from cwo_core import supervision  # noqa: E402
 from tests.test_finite_fixture_progress_acknowledgment import original_poll_ticket_clock  # noqa: E402
 
 
@@ -265,9 +266,19 @@ class WorkflowTests(unittest.TestCase):
         # Fake process replacement: real fresh module registries, host, policy,
         # verifier and ledger objects. No old host/token/capability is retained.
         self.enterContext(patch.dict(sys.modules))
-        for name in ('offline_artifact_validation', 'guarded_artifact_target',
-                     'registered_n1_factory', 'registered_n1_workflow'):
-            sys.modules.pop(name, None)
+        package = vars(supervision)
+        self.enterContext(patch.dict(package))
+        # Relative imports can reuse cached children on the parent package.
+        for flat, canonical in (
+            ('offline_artifact_validation', 'offline_artifact_validation'),
+            ('guarded_artifact_target', 'guarded_artifact_target'),
+            ('registered_n1_factory', 'registered_n1'),
+            ('delegate_internal_work', 'delegate_internal_work'),
+            ('registered_n1_workflow', 'registered_n1_workflow'),
+        ):
+            sys.modules.pop(flat, None)
+            sys.modules.pop(f'{supervision.__name__}.{canonical}', None)
+            package.pop(canonical, None)
         module = importlib.import_module('registered_n1_workflow')
         evidence = self.settings['evidence']
         self.settings['evidence'] = module.EvidenceInputs(evidence.root, evidence.source,
