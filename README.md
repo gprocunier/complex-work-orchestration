@@ -2,6 +2,12 @@
 
 **Delegate the work. Keep the definition of done.**
 
+Teams expect to know where their code came from and what checked it. As models
+write more of it, the reasoning is what goes missing: why it was built this way,
+what was ruled out, who decided it was finished. CWO keeps that trail in the
+project record while the work happens, so months and many sessions later you can
+still say how something was put together and why.
+
 CWO is a Codex skill that brings approved cloud specialists and your own
 vLLM-hosted models into a project as reviewers. vLLM serves models through an
 endpoint you control. Give reviewers focused questions, check what comes back,
