@@ -507,7 +507,8 @@
     "scripts/cwo_core/synthesis_inputs.py::_summary_lane": "Retained cooperative adjudication and summary normalization complexity; no diagnostic or import debt admitted.",
     "scripts/cwo_core/synthesis_inputs.py::adjudication_record_view": "Retained cooperative adjudication and summary normalization complexity; no diagnostic or import debt admitted.",
     "scripts/cwo_core/synthesis_inputs.py::input_view": "Retained cooperative adjudication and summary normalization complexity; no diagnostic or import debt admitted.",
-    "scripts/cwo_core/native_control.py::NativeControlTurn._finalize_failure::Exception": "The existing finalization callback catch moved out of step and still records adapter failures."
+    "scripts/cwo_core/native_control.py::NativeControlTurn._finalize_failure::Exception": "The existing finalization callback catch moved out of step and still records adapter failures.",
+    "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._abort_inflight_reply::BaseException": "Carry the existing descriptor fence catch to the canonical request registry with the same count."
   },
   "created": "Existing diagnostic, import and complexity debt recorded when change-focused ratchets were introduced; inline suppressions are ignored.",
   "repeated": {
@@ -1374,6 +1375,7 @@
     "scripts/cwo_core/supervision/transport/app_server.py::_note_native_cleanup::BaseException": 1,
     "scripts/cwo_core/supervision/transport/registered.py::DeadlineProtocolInput.write::BaseException": 1,
     "scripts/cwo_core/supervision/transport/registered.py::ProtocolPipeBackend.status::BaseException": 1,
+    "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._abort_inflight_reply::BaseException": 1,
     "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._decide_loop::BaseException": 1,
     "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._monitor::BaseException": 1,
     "scripts/cwo_core/supervision/transport/registered_requests.py::_CoherentServerRequests._original_transition::BaseException": 2,
@@ -1455,7 +1457,6 @@
     "scripts/registered_n1_factory.py::_RegisteredServer._close_transport::BaseException": 1,
     "scripts/registered_n1_factory.py::_RegisteredServer._drain_stderr::BaseException": 1,
     "scripts/registered_n1_factory.py::_RegisteredServer._protocol_lines::BaseException": 1,
-    "scripts/registered_n1_factory.py::_RegisteredServer._publish_transport_failure::BaseException": 1,
     "scripts/registered_n1_factory.py::_RegisteredServer._read_stdout::BaseException": 1,
     "scripts/registered_n1_factory.py::_RegisteredServer._receive_method::Exception": 1,
     "scripts/registered_n1_factory.py::_RegisteredServer._schedule_tool_cleanup.cleanup::BaseException": 1,
@@ -1509,8 +1510,7 @@
   "private_imports": {
     "registered_n1_factory -> cwo_core.supervision.transport.app_server::_PRODUCTION_RPC": 1,
     "registered_n1_factory -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1,
-    "registered_pool_qualification -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1,
-    "registered_pool_qualification -> cwo_core.supervision.transport.app_server::_qualification_wire_guard": 1
+    "registered_pool_qualification -> cwo_core.supervision.transport.app_server::_QUALIFICATION_RPC": 1
   },
   "annotations": {
     "scripts/cwo_core/native_pool_qualification_stage.py::PoolQualificationRunLimits._start_worker::ANN001::child": 1,
@@ -1736,7 +1736,6 @@
     "scripts/cwo_core/supervision/transport/registered.py::ProtocolPipeChild._set_returncode::ANN001::value": 1,
     "scripts/cwo_core/supervision/transport/registered.py::ProtocolPipeChild._set_returncode::ANN202::<return>": 1,
     "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests.__init__::ANN001::server": 1,
-    "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._abort_inflight_reply::ANN202::<return>": 1,
     "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._begin_reply_dispatch::ANN001::entry": 1,
     "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._begin_reply_dispatch::ANN001::frame": 1,
     "scripts/cwo_core/supervision/transport/registered_requests.py::RegisteredServerRequests._begin_reply_dispatch::ANN202::<return>": 1,

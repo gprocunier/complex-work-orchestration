@@ -377,7 +377,7 @@
     "policy/synthesis-policy.yaml": "655bda872d459679c7c662b324d1ce689dd40193e124f235094121a20371eb7d",
     "policy/workspace-host-state.json": "ad57cd6ca174763f472ac1147dbdfe25b6fd051fc1eab96af220c77f2896f72c",
     "policy/zero-trust-consensus-policy.yaml": "4eba29e36f3a7f66a18352f5661ad0afef1f9e057a0259773045ef9c167bddd5",
-    "references/registered-effect-contract.md": "369178f79205b91241a3e02a00484586382de062a2b69d6260a496f240923d9b",
+    "references/registered-effect-contract.md": "8a41414524ce443b75d5da2a67b164a4bfa6772d8be2ebc53fc9a39f662ba157",
     "schemas/acceptance-policy.schema.json": "64ac135b13921e248321940906616b37ee47f442959ed48ba8f584a979d07430",
     "schemas/access-profiles.schema.json": "ea0c9059787a8b4c6eb06749043cc77ee8e1dd5d64b0bc354747e6fb5bd0e7ac",
     "schemas/audit-event.schema.json": "ecc2267a45d7440dae06efc234b7aeaf768de8b4639461ba2d931dbce9aff76c",
@@ -547,11 +547,11 @@
     "scripts/cwo_core/supervision/registered_provider_network.py": "01769c5e05bc26def2f6a03ebecbcb6eb2e60292824316155f3798e71f20fa79",
     "scripts/cwo_core/supervision/session_evidence.py": "9a989445b2a63eef515aa3949e66b1ae8ca88c7d81266b97ca4526c29fded6e3",
     "scripts/cwo_core/supervision/transport/__init__.py": "a65e521ee9e997c481559de0e91962f8a0c19d6ba434c8525b3ee8ee8a97190d",
-    "scripts/cwo_core/supervision/transport/app_server.py": "c439ae1d1181e56921c13da269aa65297031ef60e4d6ba26f02728660e080fba",
+    "scripts/cwo_core/supervision/transport/app_server.py": "add26f2279328165e1beb3c13dd9f526e0359c448130db97ce64c690d55557df",
     "scripts/cwo_core/supervision/transport/errors.py": "c9f369f618ad326ea3f15f7981ddc9a8a3423ce6552fe02953928a4b02908cdb",
     "scripts/cwo_core/supervision/transport/private_io.py": "deb1dcf609d17149a8a16c910d57ce68ca095ccc1f6f4c493b8ecdcafabcf2e9",
     "scripts/cwo_core/supervision/transport/registered.py": "d2d1048ca5bfd52a17aa57da12375e056509c2e319b256cea76676bf0523a77f",
-    "scripts/cwo_core/supervision/transport/registered_requests.py": "61d19676e121eb3d23107cf1b7e879197823295452362a0bbd57ebfbaa99e728",
+    "scripts/cwo_core/supervision/transport/registered_requests.py": "cacf4a358d606519774618df1123833d8e5d665e4fe56f4864c292d4a4b0c642",
     "scripts/cwo_core/supervision/transport/registered_tool_observations.py": "f7acb317f1735f31cfaa0c078008d13ced9f5539eba4681da92de91933eadeb5",
     "scripts/cwo_core/supervision/turn_observations.py": "1e28ced04c8a439287179e18a683e4be076d22ec23ed6ca5bbd09bcbc5c206f2",
     "scripts/cwo_core/synthesis.py": "85fdbfb92e42884cbce19846a60d85a6990244b4a4482568479810fe198f6d2f",
@@ -605,7 +605,7 @@
     "scripts/registered_finite_input.py": "3aac7d45842d2934ef1afcdce4b946ad29f35874d410283c7d4548915c76e866",
     "scripts/registered_finite_tool_calls.py": "9f4fc0f6e88d990bc8805a393efd4c52f8887b9a92f8c5a536f8ebc99ff8660f",
     "scripts/registered_host_root_boundary.py": "c3a62ba88d83deca046e5c0791a0184032f1e0cd162ac21f2ef412424fb8f360",
-    "scripts/registered_n1_factory.py": "bb89354fe4f502fa1529dec7dfa9ba08e45d865a20f1edbfa7d85bdaa491c148",
+    "scripts/registered_n1_factory.py": "e51f4bad90aea3cbe7374e127863c01d21b3d3393434b9f5ee74e3bccb5a531f",
     "scripts/registered_n1_qualification.py": "5a614e0d32e5be1f6b54e6d2fb880f5cc1940f434a1d8f97ce8a3a4b5cb9bfbc",
     "scripts/registered_n1_workflow.py": "1f5d6e938a0bfb15978ec94ad96b6e38ada369e7b207ee70188e6b8762ce3ca5",
     "scripts/registered_native_pool_client.py": "ea40866a13c1b0492d9ec095804220f024e43cb9a4f9b711f548e1b2fc2c9b9d",
@@ -640,7 +640,7 @@
     "tests/test_beads_ready_set.py": "f0d40bac7c5596fbef8e9d2739b0823eb3df1abd1b10fe8a5bca183d2983a8cc",
     "tests/test_codex_tool_surface.py": "5527d43f3b5658669a99ee02e6403b0ed57f1cc6f8491f6a3f373eb5bfd1d9b8",
     "tests/test_finite_fixture_progress_acknowledgment.py": "966f50fde466583060fcb0dce898c6bd7e479efba639f551bcc2e2f3444637d2",
-    "tests/test_invocation_ledger.py": "d54a4c1a023256e3ac8d3165c2dd6eaba792c5063599fa2e500f811172aad3c4",
+    "tests/test_invocation_ledger.py": "703610d016c18574bf069903d7b507967132f1fbea8578a1fa8610050992dfe8",
     "tests/test_linux_owned_children.py": "95c50998fb7e5cbc961ca6c7bbc53af6b703d5dfc39fff9df9106722db2b9e92",
     "tests/test_local_admission_preparation.py": "e57e952c8e0f908b535e18971f0dbefc7606648f2b87c910bbd47e9290547551",
     "tests/test_maintenance_authority.py": "aa834050333ec749804ce51dc2cf51b343ae4cfb6348d95a02a98995c870641d",
@@ -677,7 +677,7 @@
     "tests/test_registered_native_pool_profiles.py": "d2be1853a7672e84c7f3cdcc5e460baf0758af549dad295c1c76b2d4dc893889",
     "tests/test_registered_outbound_screen.py": "de9f7f9b071365afef9236a20fbeef321d55cbdf941a4c3673646612a7b5949c",
     "tests/test_registered_provider_network.py": "dcad39f3aa3e9c8aeccc6ab5f800ff2cc322baa8b8cc9dc4e388d7c965fc9c78",
-    "tests/test_registered_server_requests.py": "c06a550e63d423b15841ef01fb6f7a93e4c4bc30b7e7d1aa8b4891fd1835c024",
+    "tests/test_registered_server_requests.py": "615265643cc75cb98b95582abbb5752a6414402dc8da0e0fdea1da93869d714c",
     "tests/test_registered_startup_publication.py": "7a1373dbc5d536b33f70c398726119713675afb8a851bcdd02b574d2ccb766e7",
     "tests/test_route_feasibility_preparation.py": "45b615f5e7ad013c166846ba499c34c525452011539ed5de4eecbab6c8a5416f",
     "tests/test_run_admitted_native_pool_transaction.py": "64f8894fa8d1e6de82ea71c6a7abe06edb097058102056c2cca09a186fda984c",
@@ -1701,6 +1701,7 @@
     ],
     "scripts/cwo_core/supervision/transport/registered_requests.py": [
       "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/invocation_ledger.py",
       "scripts/cwo_core/protocol_frames.py"
     ],
     "scripts/cwo_core/supervision/transport/registered_tool_observations.py": [
@@ -2816,11 +2817,11 @@
   ],
   "registered_current_scope": "Current imports, source bytes/modes and neutral offline compatibility inputs are independently bound. verify_fixture_checkpoint is explicitly fixture-only: archived IDs are non-reverified metadata, historical_artifacts_verified=false and all effect/current/semantic authority is false. verify_checkpoint and the process entry remain strict original Git verification without fixture fallback. Signed qualification permit and provider relay dependencies and their offline witnesses are separately bound current source; fixture mode confers no qualification or live effect authority.",
   "registered_source_callers": {
-    "references/registered-effect-contract.md": "369178f79205b91241a3e02a00484586382de062a2b69d6260a496f240923d9b",
+    "references/registered-effect-contract.md": "8a41414524ce443b75d5da2a67b164a4bfa6772d8be2ebc53fc9a39f662ba157",
     "tests/test_registered_n1_factory.py": "c0a45a279acbb038ae249328df7dd776be97913c74005148035e206095140ab2",
     "tests/test_registered_n1_qualification.py": "67d0be4b236ce65aac06f95e62ec464ed11bbc8fe6164005cf024b2b1fa51d92",
     "tests/test_registered_provider_network.py": "dcad39f3aa3e9c8aeccc6ab5f800ff2cc322baa8b8cc9dc4e388d7c965fc9c78",
-    "tests/test_registered_server_requests.py": "c06a550e63d423b15841ef01fb6f7a93e4c4bc30b7e7d1aa8b4891fd1835c024"
+    "tests/test_registered_server_requests.py": "615265643cc75cb98b95582abbb5752a6414402dc8da0e0fdea1da93869d714c"
   },
   "roots": [
     "scripts/check_codex_worker_surface.py",
