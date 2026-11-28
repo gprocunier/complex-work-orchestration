@@ -103,14 +103,14 @@ class TestReceiptReservationCompatibility(unittest.TestCase):
                 cases[1]["precommit_receipt"]["receipt_sha256"],
             )
             with (
-                mock.patch.object(native, "reserve_precommit_receipt",
-                                  wraps=native.reserve_precommit_receipt) as reserve,
-                mock.patch.object(native, "_build_native_worker_packet_unreserved",
-                                  wraps=native._build_native_worker_packet_unreserved) as body,
-                mock.patch.object(native, "commit_precommit_receipt_reservation",
-                                  wraps=native.commit_precommit_receipt_reservation) as commit,
-                mock.patch.object(native, "release_precommit_receipt_reservation",
-                                  wraps=native.release_precommit_receipt_reservation) as release,
+                mock.patch.object(native._builder, "reserve_precommit_receipt",
+                                  wraps=native._builder.reserve_precommit_receipt) as reserve,
+                mock.patch.object(native._builder, "_build_native_worker_packet_unreserved",
+                                  wraps=native._builder._build_native_worker_packet_unreserved) as body,
+                mock.patch.object(native._builder, "commit_precommit_receipt_reservation",
+                                  wraps=native._builder.commit_precommit_receipt_reservation) as commit,
+                mock.patch.object(native._builder, "release_precommit_receipt_reservation",
+                                  wraps=native._builder.release_precommit_receipt_reservation) as release,
             ):
                 packet = native.build_native_worker_packet(**cases[0])
                 reserve.assert_called_once_with(cases[0]["precommit_receipt"], mock.ANY)
@@ -135,12 +135,12 @@ class TestReceiptReservationCompatibility(unittest.TestCase):
                 subprocess, "Popen",
                 side_effect=AssertionError("current refusal must not start subprocesses"),
             ) as processes,
-            mock.patch.object(native, "validate_precommit_receipt",
-                              wraps=native.validate_precommit_receipt) as validate,
-            mock.patch.object(native, "reserve_precommit_receipt",
-                              wraps=native.reserve_precommit_receipt) as reserve,
-            mock.patch.object(native, "_build_native_worker_packet_unreserved",
-                              wraps=native._build_native_worker_packet_unreserved) as body,
+            mock.patch.object(native._builder, "validate_precommit_receipt",
+                              wraps=native._builder.validate_precommit_receipt) as validate,
+            mock.patch.object(native._builder, "reserve_precommit_receipt",
+                              wraps=native._builder.reserve_precommit_receipt) as reserve,
+            mock.patch.object(native._builder, "_build_native_worker_packet_unreserved",
+                              wraps=native._builder._build_native_worker_packet_unreserved) as body,
         ):
             with self.assertRaises(SystemExit) as raised:
                 native.build_native_worker_packet(**cases[1])

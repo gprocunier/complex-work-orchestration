@@ -57,7 +57,7 @@ def _store(verifier):
 def _custody(host, ledger, store, controller_state, publication_state, project):
     roots = workflow.V._host(host)
     workflow._need(type(ledger) is admission.ledger_api.InvocationLedger, 'The original invocation ledger is required.')
-    scripts = Path(runtime.__file__).resolve().parent
+    scripts = Path(runtime.FACTORY_SOURCE).resolve().parent
     private = (host.target, host.state, ledger.root, store.directory, controller_state, publication_state)
     if project != host.target:
         private = (*private, project)
@@ -200,9 +200,9 @@ def _assignment_operations(verifier, host, receipt, specification, native_id, pu
                    'tool_calls': amounts['tool_calls'], 'runtime_seconds': amounts['runtime_seconds']}
     shared = {'generation': verifier._current()['revocation_generation'], 'model': specification['model'],
               'paths': paths, 'reservation': reservation}
-    native = _operation(verifier, identity=native_id, factory=_factory_id(verifier, runtime.__file__),
+    native = _operation(verifier, identity=native_id, factory=_factory_id(verifier, runtime.FACTORY_SOURCE),
                         workspace=host.worker, specification=specification, **shared)
-    publication = _operation(verifier, identity=publication_id, factory=_factory_id(verifier, workflow.G.__file__),
+    publication = _operation(verifier, identity=publication_id, factory=_factory_id(verifier, workflow.G._SOURCE_PATH),
                              workspace=host.target, **shared)
     runtime.require_production_scope(specification, *native, route)
     return native, publication

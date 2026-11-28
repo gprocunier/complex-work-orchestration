@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import test_registered_n1_factory as family
+from cwo_core import protocol_frames as protocol
 
 runtime = family.runtime
 
@@ -217,8 +218,8 @@ class RegisteredRequestsTests(unittest.TestCase):
 
     def test_file_and_permission_refusals_preserve_typed_ids_before_useful_command(self):
         case = self.pipe_case(request_probes=[
-            (7, runtime.protocol.FILE, {'reason': 'EXAMPLE renamed to reassuring text'}),
-            ('7', runtime.protocol.PERMISSIONS, {'cwd': 'EXAMPLE-cwd', 'permissions': {'network': {'enabled': True}}}),
+            (7, protocol.FILE, {'reason': 'EXAMPLE renamed to reassuring text'}),
+            ('7', protocol.PERMISSIONS, {'cwd': 'EXAMPLE-cwd', 'permissions': {'network': {'enabled': True}}}),
         ])
         factory = self.fixture.factory(case)
         try:
@@ -248,7 +249,7 @@ class RegisteredRequestsTests(unittest.TestCase):
 
     def test_fresh_identical_actions_get_distinct_actual_decisions(self):
         case = self.pipe_case(defer_complete=True, request_probes=[
-            ('EXAMPLE-first', runtime.protocol.COMMAND, {'approvalId': 'EXAMPLE-first-approval',
+            ('EXAMPLE-first', protocol.COMMAND, {'approvalId': 'EXAMPLE-first-approval',
                 'kind': 'command', 'command': family.fixtures.host_fixtures.FAKE_WRITE_COMMAND,
                 'cwd': 'EXAMPLE-placeholder', 'availableDecisions': ['accept', 'decline']}),
         ])
@@ -913,7 +914,7 @@ class RegisteredRequestsTests(unittest.TestCase):
                 original_receive(process, message)
                 self.assertEqual([(frame.get('method'), frame.get('id')) for frame in frames],
                                  [(method, None), (None, message['id']),
-                                  ('item/started', None), (runtime.protocol.COMMAND, 'EXAMPLE-request')])
+                                  ('item/started', None), (protocol.COMMAND, 'EXAMPLE-request')])
 
         with (patch.object(family.RpcProcess, 'result', result),
               patch.object(family.RpcProcess, 'receive', receive)):
@@ -1268,7 +1269,7 @@ class RegisteredRequestsTests(unittest.TestCase):
 
     def wait_for_interrupt_reply(self, process):
         requests = process.case.factory.server.requests
-        key = runtime.protocol._id_key('EXAMPLE-request')
+        key = protocol._id_key('EXAMPLE-request')
 
         def settled():
             with requests.lock:
@@ -1565,7 +1566,7 @@ class RegisteredRequestsTests(unittest.TestCase):
             original_receive(process, message)
             if message.get('id') == 'EXAMPLE-request' and message.get('result') == {'decision': 'accept'}:
                 case = process.case
-                process.stdout.put({'id': 'EXAMPLE-second', 'method': runtime.protocol.COMMAND,
+                process.stdout.put({'id': 'EXAMPLE-second', 'method': protocol.COMMAND,
                     'params': {'itemId': 'EXAMPLE-item', 'threadId': case.scenario.thread_id,
                         'turnId': case.scenario.turn_id, 'startedAtMs': 1001,
                         'approvalId': 'EXAMPLE-second-approval', 'kind': 'command',

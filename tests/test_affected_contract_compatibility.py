@@ -158,8 +158,11 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
         owner = "scripts/cwo_core/ownership_producer.py"
         self.assertIn(atomic, manifest["local_import_edges"][owner])
         self.assertIn(owner, manifest["local_import_edges"]["scripts/linux_owned_children.py"])
-        self.assertIn("scripts/linux_owned_children.py",
-                      manifest["local_import_edges"]["scripts/registered_n1_factory.py"])
+        factory = "scripts/cwo_core/supervision/registered_n1.py"
+        containment = "scripts/cwo_core/supervision/registered_containment.py"
+        self.assertIn(factory, manifest["local_import_edges"]["scripts/registered_n1_factory.py"])
+        self.assertIn(containment, manifest["local_import_edges"][factory])
+        self.assertIn(owner, manifest["local_import_edges"][containment])
         self.assertIn("scripts/cwo_core/ownership_producer.py",
                       manifest["local_import_edges"]["scripts/cleanup_stale_agents.py"])
         self.assertEqual(observed["behavior_observations"]["registered_consumers"]["hostless_execution_refusal"],
@@ -170,14 +173,18 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
         self.assertIn(preview, manifest["files"])
         self.assertIn(preview, manifest["installed_child_probe"]["roots"])
         self.assertIn(preview, manifest["local_import_edges"][manifest["installed_child_probe"]["producer"]])
-        self.assertIn("scripts/qualified_review_dispatch.py",
-                      manifest["local_import_edges"]["scripts/dispatch_work.py"])
+        local_http = "scripts/cwo_core/local_http_dispatch.py"
+        registered_review = "scripts/cwo_core/supervision/registered_review.py"
+        self.assertIn(local_http, manifest["local_import_edges"]["scripts/dispatch_work.py"])
+        self.assertIn(registered_review, manifest["local_import_edges"][local_http])
+        self.assertIn(registered_review, manifest["local_import_edges"]["scripts/qualified_review_dispatch.py"])
         planner = "scripts/cwo_core/route_feasibility.py"
         self.assertIn(planner, observed["loaded_python_files"]["loaded_local_paths"])
         self.assertIn(planner, manifest["local_import_edges"]["scripts/prepare_route_feasibility.py"])
         self.assertEqual(
             set(manifest["local_import_edges"]["tests/test_local_admission_preparation.py"]),
-            {"scripts/prepare_local_admission.py", "scripts/prepare_route_feasibility.py",
+            {"scripts/cwo_core/__init__.py", planner,
+             "scripts/prepare_local_admission.py", "scripts/prepare_route_feasibility.py",
              "scripts/prepare_route_ledger_reconciliation.py", "tests/test_invocation_ledger.py",
              "tests/test_route_feasibility_preparation.py"})
         before, after = list(checkpoint.HISTORY)[1:3]
@@ -435,7 +442,9 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
             checkpoint.verify_files(root, manifest["files"])
             for name in ("scripts/prepare_local_admission.py", "scripts/run_native_pool_activation_preview.py",
                          "scripts/cwo_core/routing.py", "scripts/cwo_core/risk_features.py",
-                         "scripts/dispatch_work.py", "scripts/qualified_review_dispatch.py"):
+                         "scripts/dispatch_work.py", "scripts/cwo_core/local_http_dispatch.py",
+                         "scripts/qualified_review_dispatch.py",
+                         "scripts/cwo_core/supervision/registered_review.py"):
                 changed = root / name
                 original = changed.read_bytes()
                 changed.write_bytes(original + b"\n# EXAMPLE drift\n")

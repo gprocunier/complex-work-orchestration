@@ -16,7 +16,7 @@ import json
 import re
 from threading import Lock
 from pathlib import Path
-from typing import Any, Callable, Mapping, Protocol, Sequence
+from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 import uuid
 
 from .beads import BdCommandResult, run_bd_structured
@@ -97,7 +97,7 @@ CHILD_BINDING_FIELDS = frozenset(
         "admitted_child_sha256",
     }
 )
-CLAIM_FIELDS = frozenset(
+_COMMAND_TRANSITION_FIELDS = frozenset(
     {
         "bead_id",
         "actor",
@@ -107,24 +107,19 @@ CLAIM_FIELDS = frozenset(
         "command_sha256",
         "command_returncode",
         "command_timed_out",
-        "owned",
-        "claim_sha256",
     }
 )
-CLOSE_FIELDS = frozenset(
-    {
-        "bead_id",
-        "actor",
-        "outcome",
-        "reason_sha256",
-        "pre_show_sha256",
-        "post_show_sha256",
-        "command_sha256",
-        "command_returncode",
-        "command_timed_out",
-        "closed",
-        "close_sha256",
-    }
+CLAIM_FIELDS = _COMMAND_TRANSITION_FIELDS | {"owned", "claim_sha256"}
+CLOSE_FIELDS = _COMMAND_TRANSITION_FIELDS | {"reason_sha256", "closed", "close_sha256"}
+_RESERVATION_DIGEST_FIELDS = (
+    "readiness_snapshot_sha256",
+    "readiness_evidence_sha256",
+    "work_estimate_set_sha256",
+    "native_worker_policy_sha256",
+    "proportionality_policy_sha256",
+    "proportionality_assessment_sha256",
+    "selected_cohort_sha256",
+    "fixed_cohort_sha256",
 )
 RESERVATION_FIELDS_V2 = frozenset(
     {
@@ -135,13 +130,7 @@ RESERVATION_FIELDS_V2 = frozenset(
         "admission_nonce",
         "created_at",
         "claim_actor",
-        "readiness_snapshot_sha256",
-        "readiness_evidence_sha256",
-        "work_estimate_set_sha256",
-        "native_worker_policy_sha256",
-        "proportionality_policy_sha256",
-        "proportionality_assessment_sha256",
-        "selected_cohort_sha256",
+        *_RESERVATION_DIGEST_FIELDS,
         "candidate_mode",
         "issue_ids",
         "child_bindings",
@@ -151,7 +140,6 @@ RESERVATION_FIELDS_V2 = frozenset(
         "retained_owned_issue_ids",
         "recompute_count",
         "status",
-        "fixed_cohort_sha256",
         "authority",
         "dispatch_authorized",
         "reservation_sha256",
@@ -262,12 +250,31 @@ def _strict(value: Any, fields: frozenset[str], label: str) -> dict[str, Any]:
     return dict(value)
 
 
-def _verify_seal(value: Mapping[str, Any], field: str, label: str) -> None:
+def _verify_seal(
+    value: Mapping[str, Any], field: str, label: str, *, suffix: str = "",
+) -> None:
     observed = value.get(field)
     unsigned = dict(value)
     unsigned.pop(field, None)
     if not _sha256(observed) or observed != canonical_admission_sha256(unsigned):
-        raise NativePoolAdmissionError(f"{label}-sha256-mismatch")
+        raise NativePoolAdmissionError(f"{label}-sha256-mismatch{suffix}")
+
+
+def _require_fields(
+    record: Mapping[str, Any], fields: Iterable[str], check: Callable[[Any], bool], label: str,
+) -> None:
+    for field in fields:
+        if not check(record.get(field)):
+            raise NativePoolAdmissionError(f"{label}-{field.replace('_', '-')}-invalid")
+
+
+def _require_receipt_header(record: Mapping[str, Any], label: str, kind: str, schema: str) -> None:
+    if (
+        record.get(f"{label}_type") != kind
+        or record.get("version") != ADMISSION_VERSION
+        or record.get("schema") != schema
+    ):
+        raise NativePoolAdmissionError(f"{label}-header-invalid")
 
 
 @dataclass(frozen=True, slots=True)
@@ -766,6 +773,24 @@ def _close_receipt(
     )
 
 
+def _read_command_transition_fields(
+    receipt: Mapping[str, Any], kind: str, state_field: str,
+) -> tuple[str | None, str | None]:
+    _require_fields(
+        receipt, ("post_show_sha256", "command_sha256"), lambda value: value is None or _sha256(value), kind,
+    )
+    if type(receipt.get("command_timed_out")) is not bool or type(receipt.get(state_field)) is not bool:
+        raise NativePoolAdmissionError(f"{kind}-state-invalid")
+    return receipt["post_show_sha256"], receipt["command_sha256"]
+
+
+_CLOSE_COMMAND_EXPECTATIONS = (
+    ("closed", "success", False, lambda code: code != 0),
+    ("closed-after-timeout", "timeout", True, lambda code: code is not None),
+    ("closed-after-command-error", "error", False, lambda code: code in (None, 0)),
+)
+
+
 def validate_close_receipt(value: Any) -> list[str]:
     try:
         receipt = _strict(value, CLOSE_FIELDS, "close")
@@ -777,19 +802,7 @@ def validate_close_receipt(value: Any) -> list[str]:
             or not _sha256(receipt.get("pre_show_sha256"))
         ):
             raise NativePoolAdmissionError("close-identity-invalid")
-        post_hash = receipt.get("post_show_sha256")
-        if post_hash is not None and not _sha256(post_hash):
-            raise NativePoolAdmissionError(
-                "close-post-show-sha256-invalid"
-            )
-        command_hash = receipt.get("command_sha256")
-        if command_hash is not None and not _sha256(command_hash):
-            raise NativePoolAdmissionError("close-command-sha256-invalid")
-        if (
-            type(receipt.get("command_timed_out")) is not bool
-            or type(receipt.get("closed")) is not bool
-        ):
-            raise NativePoolAdmissionError("close-state-invalid")
+        post_hash, command_hash = _read_command_transition_fields(receipt, "close", "closed")
         returncode = receipt.get("command_returncode")
         if returncode is not None and (
             isinstance(returncode, bool) or not isinstance(returncode, int)
@@ -810,30 +823,13 @@ def validate_close_receipt(value: Any) -> list[str]:
             raise NativePoolAdmissionError(
                 "close-preclosed-command-forbidden"
             )
-        if receipt["outcome"] == "closed" and (
-            command_hash is None
-            or returncode != 0
-            or receipt["command_timed_out"]
-        ):
-            raise NativePoolAdmissionError(
-                "close-success-command-evidence-invalid"
-            )
-        if receipt["outcome"] == "closed-after-timeout" and (
-            command_hash is None
-            or returncode is not None
-            or receipt["command_timed_out"] is not True
-        ):
-            raise NativePoolAdmissionError(
-                "close-timeout-command-evidence-invalid"
-            )
-        if receipt["outcome"] == "closed-after-command-error" and (
-            command_hash is None
-            or returncode in (None, 0)
-            or receipt["command_timed_out"]
-        ):
-            raise NativePoolAdmissionError(
-                "close-error-command-evidence-invalid"
-            )
+        for outcome, label, expected_timeout, invalid_returncode in _CLOSE_COMMAND_EXPECTATIONS:
+            if receipt["outcome"] == outcome and (
+                command_hash is None
+                or invalid_returncode(returncode)
+                or receipt["command_timed_out"] is not expected_timeout
+            ):
+                raise NativePoolAdmissionError(f"close-{label}-command-evidence-invalid")
         if receipt["closed"] is not receipt["outcome"].startswith("closed"):
             raise NativePoolAdmissionError("close-outcome-state-mismatch")
         if receipt["closed"] and post_hash is None:
@@ -855,17 +851,7 @@ def validate_claim_receipt(value: Any) -> list[str]:
             raise NativePoolAdmissionError("claim-outcome-invalid")
         if not _sha256(receipt.get("pre_show_sha256")):
             raise NativePoolAdmissionError("claim-pre-show-sha256-invalid")
-        post_hash = receipt.get("post_show_sha256")
-        if post_hash is not None and not _sha256(post_hash):
-            raise NativePoolAdmissionError("claim-post-show-sha256-invalid")
-        command_hash = receipt.get("command_sha256")
-        if command_hash is not None and not _sha256(command_hash):
-            raise NativePoolAdmissionError("claim-command-sha256-invalid")
-        if (
-            type(receipt.get("command_timed_out")) is not bool
-            or type(receipt.get("owned")) is not bool
-        ):
-            raise NativePoolAdmissionError("claim-state-invalid")
+        post_hash, _ = _read_command_transition_fields(receipt, "claim", "owned")
         if receipt["owned"] is not (receipt["outcome"].startswith("claimed")):
             raise NativePoolAdmissionError("claim-owned-outcome-mismatch")
         if receipt["owned"] is True and post_hash is None:
@@ -893,10 +879,7 @@ def _snapshot(value: Mapping[str, Any]) -> dict[str, Any]:
     ):
         raise NativePoolAdmissionError("readiness-snapshot-header-invalid")
     observed = result.get("snapshot_sha256")
-    unsigned = dict(result)
-    unsigned.pop("snapshot_sha256", None)
-    if not _sha256(observed) or observed != canonical_admission_sha256(unsigned):
-        raise NativePoolAdmissionError("readiness-snapshot-sha256-mismatch")
+    _verify_seal(result, "snapshot_sha256", "readiness-snapshot")
     if readiness.get("beads_readiness_snapshot_sha256") != observed:
         raise NativePoolAdmissionError("readiness-top-level-snapshot-sha256-mismatch")
     return result
@@ -913,15 +896,25 @@ def _projections(snapshot: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         issue_id = item["id"]
         if issue_id in result:
             raise NativePoolAdmissionError("readiness-issue-projection-duplicate")
-        observed = item.get("issue_projection_sha256")
-        unsigned = dict(item)
-        unsigned.pop("issue_projection_sha256", None)
-        if not _sha256(observed) or observed != canonical_admission_sha256(unsigned):
-            raise NativePoolAdmissionError(
-                f"readiness-issue-projection-sha256-mismatch:{issue_id}"
-            )
+        _verify_seal(item, "issue_projection_sha256", "readiness-issue-projection", suffix=f":{issue_id}")
         result[issue_id] = dict(item)
     return result
+
+
+def _estimate_hard_budget(allowance: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "tool_calls": allowance.get("tool_calls_hard"),
+        "runtime_seconds": allowance.get("runtime_seconds_hard"),
+        "compactions": allowance.get("max_compactions"),
+    }
+
+
+def _valid_binding_budget(budget: Mapping[str, Any]) -> bool:
+    return (
+        all(type(item) is int and item >= 0 for item in budget.values())
+        and budget["tool_calls"] >= 1
+        and budget["runtime_seconds"] >= 1
+    )
 
 
 def build_admission_child_binding(
@@ -956,16 +949,8 @@ def build_admission_child_binding(
     requested_model = estimate.get("requested_model")
     if type(allowance) is not dict:
         raise NativePoolAdmissionError("child-binding-work-budget-missing")
-    hard_budget = {
-        "tool_calls": allowance.get("tool_calls_hard"),
-        "runtime_seconds": allowance.get("runtime_seconds_hard"),
-        "compactions": allowance.get("max_compactions"),
-    }
-    if (
-        any(type(item) is not int or item < 0 for item in hard_budget.values())
-        or hard_budget["tool_calls"] < 1
-        or hard_budget["runtime_seconds"] < 1
-    ):
+    hard_budget = _estimate_hard_budget(allowance)
+    if not _valid_binding_budget(hard_budget):
         raise NativePoolAdmissionError("child-binding-work-budget-invalid")
     if not _nonempty(requested_model):
         raise NativePoolAdmissionError("child-binding-requested-model-invalid")
@@ -1012,40 +997,24 @@ def validate_admission_child_binding(
 ) -> list[str]:
     try:
         binding = _strict(value, CHILD_BINDING_FIELDS, "child-binding")
-        for field in (
-            "bead_id",
-            "work_unit_id",
-            "child_id",
-            "packet_id",
-            "requested_model",
-        ):
-            if not _nonempty(binding.get(field)):
-                raise NativePoolAdmissionError(
-                    f"child-binding-{field.replace('_', '-')}-invalid"
-                )
-        for field in CHILD_BINDING_FIELDS - {
+        text_fields = ("bead_id", "work_unit_id", "child_id", "packet_id", "requested_model")
+        _require_fields(binding, text_fields, _nonempty, "child-binding")
+        hash_fields = CHILD_BINDING_FIELDS - {
             "bead_id",
             "work_unit_id",
             "child_id",
             "packet_id",
             "hard_budget",
             "requested_model",
-        }:
-            if not _sha256(binding.get(field)):
-                raise NativePoolAdmissionError(
-                    f"child-binding-{field.replace('_', '-')}-invalid"
-                )
+        }
+        _require_fields(binding, hash_fields, _sha256, "child-binding")
         _verify_seal(binding, "admitted_child_sha256", "child-binding")
         budget = _strict(
             binding.get("hard_budget"),
             frozenset({"tool_calls", "runtime_seconds", "compactions"}),
             "child-binding-hard-budget",
         )
-        if (
-            any(type(item) is not int or item < 0 for item in budget.values())
-            or budget["tool_calls"] < 1
-            or budget["runtime_seconds"] < 1
-        ):
+        if not _valid_binding_budget(budget):
             raise NativePoolAdmissionError("child-binding-hard-budget-invalid")
         if bead_id is not None and binding["bead_id"] != bead_id:
             raise NativePoolAdmissionError("child-binding-bead-mismatch")
@@ -1079,12 +1048,7 @@ def validate_admission_child_binding(
             allowance = estimate.get("aggregate_allowance")
             if type(allowance) is not dict:
                 raise NativePoolAdmissionError("child-binding-estimate-budget-missing")
-            expected_budget = {
-                "tool_calls": allowance.get("tool_calls_hard"),
-                "runtime_seconds": allowance.get("runtime_seconds_hard"),
-                "compactions": allowance.get("max_compactions"),
-            }
-            if binding["hard_budget"] != expected_budget:
+            if binding["hard_budget"] != _estimate_hard_budget(allowance):
                 raise NativePoolAdmissionError("child-binding-hard-budget-mismatch")
             if binding["requested_model"] != estimate.get("requested_model"):
                 raise NativePoolAdmissionError("child-binding-requested-model-mismatch")
@@ -1149,6 +1113,11 @@ def _cohort_for_candidate(
     if mode not in {"single", "released-capacity", "offline-unreleased-candidate"}:
         raise NativePoolAdmissionError("selected-cohort-candidate-mode-invalid")
     return list(issue_ids), cohort_hash, str(mode)
+
+
+def _fixed_cohort_items(bindings: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    fields = ("bead_id", "work_unit_id", "admitted_child_sha256")
+    return [{field: binding[field] for field in fields} for binding in bindings]
 
 
 def _validate_candidate(
@@ -1278,14 +1247,7 @@ def _validate_candidate(
         packet_ids.add(binding["packet_id"])
         work_unit_ids.add(binding["work_unit_id"])
         normalized.append(binding)
-    fixed_items = [
-        {
-            "bead_id": binding["bead_id"],
-            "work_unit_id": binding["work_unit_id"],
-            "admitted_child_sha256": binding["admitted_child_sha256"],
-        }
-        for binding in normalized
-    ]
+    fixed_items = _fixed_cohort_items(normalized)
     try:
         cohort_identity = fixed_cohort_sha256(fixed_items)
     except RecoveryAuthorityError as exc:
@@ -1677,34 +1639,12 @@ def reserve_pool_cohort(
 def validate_reservation_receipt(value: Any) -> list[str]:
     try:
         receipt = _strict(value, RESERVATION_FIELDS, "reservation")
-        if (
-            receipt.get("reservation_type") != RESERVATION_TYPE
-            or receipt.get("version") != ADMISSION_VERSION
-            or receipt.get("schema") != RESERVATION_SCHEMA
-        ):
-            raise NativePoolAdmissionError("reservation-header-invalid")
+        _require_receipt_header(receipt, "reservation", RESERVATION_TYPE, RESERVATION_SCHEMA)
         if not _sha256(receipt.get("reservation_id")):
             raise NativePoolAdmissionError("reservation-id-invalid")
-        for field in ("admission_nonce", "claim_actor"):
-            if not _nonempty(receipt.get(field)):
-                raise NativePoolAdmissionError(
-                    f"reservation-{field.replace('_', '-')}-invalid"
-                )
+        _require_fields(receipt, ("admission_nonce", "claim_actor"), _nonempty, "reservation")
         _iso(receipt.get("created_at"))
-        for field in (
-            "readiness_snapshot_sha256",
-            "readiness_evidence_sha256",
-            "work_estimate_set_sha256",
-            "native_worker_policy_sha256",
-            "proportionality_policy_sha256",
-            "proportionality_assessment_sha256",
-            "selected_cohort_sha256",
-            "fixed_cohort_sha256",
-        ):
-            if not _sha256(receipt.get(field)):
-                raise NativePoolAdmissionError(
-                    f"reservation-{field.replace('_', '-')}-invalid"
-                )
+        _require_fields(receipt, _RESERVATION_DIGEST_FIELDS, _sha256, "reservation")
         if receipt.get("candidate_mode") not in {
             "single",
             "released-capacity",
@@ -1740,16 +1680,7 @@ def validate_reservation_receipt(value: Any) -> list[str]:
         if receipt["child_bindings_sha256"] != canonical_admission_sha256(bindings):
             raise NativePoolAdmissionError("reservation-child-bindings-sha256-mismatch")
         try:
-            expected_fixed = fixed_cohort_sha256(
-                [
-                    {
-                        "bead_id": binding["bead_id"],
-                        "work_unit_id": binding["work_unit_id"],
-                        "admitted_child_sha256": binding["admitted_child_sha256"],
-                    }
-                    for binding in bindings
-                ]
-            )
+            expected_fixed = fixed_cohort_sha256(_fixed_cohort_items(bindings))
         except RecoveryAuthorityError as exc:
             raise NativePoolAdmissionError("reservation-fixed-cohort-invalid") from exc
         if receipt["fixed_cohort_sha256"] != expected_fixed:
@@ -1892,11 +1823,7 @@ def build_dispatch_context(
         "preflight_result_sha256": preflight_result_sha256,
         "lease_set_sha256": lease_set_sha256,
     }
-    for field, value in supplied.items():
-        if not _sha256(value):
-            raise NativePoolAdmissionError(
-                f"dispatch-context-{field.replace('_', '-')}-invalid"
-            )
+    _require_fields(supplied, supplied, _sha256, "dispatch-context")
     return {
         "reservation_sha256": reservation_receipt["reservation_sha256"],
         "fixed_cohort_sha256": reservation_receipt["fixed_cohort_sha256"],
@@ -1913,11 +1840,7 @@ def build_dispatch_context(
 def validate_dispatch_context(value: Any) -> list[str]:
     try:
         context = _strict(value, DISPATCH_CONTEXT_FIELDS, "dispatch-context")
-        for field in DISPATCH_CONTEXT_FIELDS:
-            if not _sha256(context.get(field)):
-                raise NativePoolAdmissionError(
-                    f"dispatch-context-{field.replace('_', '-')}-invalid"
-                )
+        _require_fields(context, DISPATCH_CONTEXT_FIELDS, _sha256, "dispatch-context")
     except NativePoolAdmissionError as exc:
         return [str(exc)]
     return []
@@ -1930,12 +1853,7 @@ def validate_dispatch_receipt(
 ) -> list[str]:
     try:
         receipt = _strict(value, DISPATCH_FIELDS, "dispatch")
-        if (
-            receipt.get("dispatch_type") != DISPATCH_TYPE
-            or receipt.get("version") != ADMISSION_VERSION
-            or receipt.get("schema") != DISPATCH_SCHEMA
-        ):
-            raise NativePoolAdmissionError("dispatch-header-invalid")
+        _require_receipt_header(receipt, "dispatch", DISPATCH_TYPE, DISPATCH_SCHEMA)
         if not _nonempty(receipt.get("dispatch_id")):
             raise NativePoolAdmissionError("dispatch-id-invalid")
         _iso(receipt.get("consumed_at"))

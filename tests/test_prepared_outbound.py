@@ -29,7 +29,7 @@ PREPARATION = json.loads(helpers._corpus_text("disclosure-surfaces.json"))["prep
 def setUpModule():
     from tests.local_invocation_fixtures import isolate_local_invocation_ledgers
     isolate_local_invocation_ledgers()
-    enabled = patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True)
+    enabled = patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True)
     enabled.start()
     unittest.addModuleCleanup(enabled.stop)
 
@@ -361,7 +361,7 @@ class PreparedLocalTests(helpers._OutboundHelpers, unittest.TestCase):
         self.assertFalse(PREPARATION["value"] in str(caught.exception), "private diagnostic content")
 
     def test_mutable_message_source_changed_during_screen_refuses_before_resolution(self):
-        original = dispatch_work.screen_request
+        original = dispatch_work.local_http.screen_request
         opener = self.Opener()
         env = {"CWO_OPENSHIFT_AI_VLLM_BASE_URL": "http://127.0.0.1:8000", "CWO_OPENSHIFT_AI_VLLM_MODEL": "test-model"}
         with patch.dict(os.environ, env):
@@ -370,8 +370,8 @@ class PreparedLocalTests(helpers._OutboundHelpers, unittest.TestCase):
                 token = original(*args, **kwargs)
                 envelope["messages"].append({"role": "user", "content": PREPARATION["value"]})
                 return token
-            with patch.object(dispatch_work, "screen_request", side_effect=change), \
-                    patch.object(dispatch_work, "pinned_local_endpoint_address") as resolve, \
+            with patch.object(dispatch_work.local_http, "screen_request", side_effect=change), \
+                    patch.object(dispatch_work.local_http, "pinned_local_endpoint_address") as resolve, \
                     patch.object(dispatch_work.request, "build_opener", return_value=opener), self.assertRaises(OutboundRefused):
                 dispatch_work.execute_local_envelope(envelope, route["selected_executor"], args)
         self.assertEqual(resolve.call_count, 0, "refusal reached an effect")
@@ -415,7 +415,7 @@ class PreparedLocalTests(helpers._OutboundHelpers, unittest.TestCase):
 
     def test_unchanged_local_source_sends_exact_screened_body(self):
         bodies = []
-        original = dispatch_work.screen_request
+        original = dispatch_work.local_http.screen_request
 
         def record(*args, **kwargs):
             screened = original(*args, **kwargs)
@@ -423,7 +423,7 @@ class PreparedLocalTests(helpers._OutboundHelpers, unittest.TestCase):
                 bodies.append(screened.body.data)
             return screened
 
-        with patch.object(dispatch_work, "screen_request", side_effect=record):
+        with patch.object(dispatch_work.local_http, "screen_request", side_effect=record):
             result, failure, sent = self._observed(lambda e: None)
         self.assertIsNone(failure)
         self.assertTrue(result)

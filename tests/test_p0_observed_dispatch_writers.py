@@ -46,7 +46,7 @@ class ObservedWriterChecks(unittest.TestCase):
             self.assertEqual(recorded['provider_key'], 'local_inference')
             self.assertIsNone(recorded['model_id'])
             return fixture.resolve(*args, **kwargs)
-        with patch.object(dispatch, 'pinned_local_endpoint_address', side_effect=resolve):
+        with patch.object(dispatch.local_http, 'pinned_local_endpoint_address', side_effect=resolve):
             result = fixture.run_ticket()
         self.assertTrue(result['review']['usable_final_content'])
         self.assertEqual(len(fixture.http.calls), 1)

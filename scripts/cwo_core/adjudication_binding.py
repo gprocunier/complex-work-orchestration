@@ -129,6 +129,40 @@ class SupportObservation:
     raw: bytes
 
 
+def observe_boundary_policy(metadata_bytes):
+    """Observe the existing boundary roster only when the evaluation uses it."""
+    metadata = _parse(metadata_bytes)
+    if type(metadata) is not dict:
+        raise ValueError('independent evaluation metadata must be an object')
+    if metadata.get('share_boundary') is None:
+        return b''
+    raw = (policy.POLICY_DIR / 'share-boundaries.yaml').read_bytes()
+    if _json(_parse(raw)) != _json(
+            _policy_call(policy.load_policy, 'share-boundaries')):
+        raise ValueError('share-boundary policy cache/bytes mismatch')
+    return raw
+
+
+@dataclass(frozen=True)
+class ControlObservation:
+    """Independent exact declaration obtained from the pinned control adapter.
+
+    Constructing this value does not issue a permit. Support contains the actual
+    artifacts observed by that control, not caller assertions about their hashes.
+    """
+    context: ExpectedContext
+    return_path: str
+    dispatch_path: str
+    raw_return: bytes
+    dispatch_bytes: bytes
+    evaluation_bytes: bytes
+    policy_bytes: bytes
+    record_bytes: bytes
+    support: tuple[SupportObservation, ...]
+    evaluation_metadata_bytes: bytes
+    boundary_policy_bytes: bytes = b''
+
+
 @dataclass(frozen=True)
 class PreparedAdjudication:
     context: ExpectedContext

@@ -12,7 +12,6 @@ from cwo_core import offline_admission_receipt as _json_input
 
 ledger = importlib.import_module("cwo_core.invocation_ledger")
 WRAPPER_TYPE = "cwo-experimental-route-ledger-preparation"
-SCOPE_TYPE = "cwo-experimental-route-ledger-scope-v1"
 MAX_OUTPUT_BYTES = 1024 * 1024
 MAX_BYTES = _json_input.MAX_BYTES
 MAX_DEPTH = _json_input.MAX_DEPTH
@@ -21,11 +20,6 @@ MAX_NODES = 256
 MAX_ATTEMPTS, MAX_BUDGETS = 1024, 64
 MAX_INTEGER = _json_input.MAX_INTEGER
 RESOURCES = planner.RESOURCES
-CONTEXT_FIELDS = (
-    "aggregate_id", "parent_id", "run_id", "purpose", "output", "acceptance",
-    "task_contract", "policy_sha256", "estimator_version", "projection_policy",
-    "bound_input_sha256",
-)
 FALSE_FIELDS = (
     "operative", "qualified", "effect_authority", "ledger_snapshot_authenticated",
     "external_completeness_authenticated", "actual_quota_known", "actual_provider_billing_known",
@@ -37,28 +31,11 @@ _require = _json_input._require_route_input
 _encode = _json_input.encode_admission_json
 _copy = _json_input._copy
 _snapshot = _json_input.snapshot_route_json
-
-
-def _exact(value, fields, label):
-    _require(type(value) is dict and set(value) == set(fields), label + ": fields differ")
-
-
-def _same(left, right):
-    return _encode(left) == _encode(right)
-
-
-def _digest(value):
-    return hashlib.sha256(_encode(value)).hexdigest()
-
-
-def scope_context(route):
-    """Identify supplied route context; this does not authenticate its source."""
-    return {field: route[field] for field in CONTEXT_FIELDS}
-
-
-def scope_sha256(context):
-    """Hash the documented context record without granting provenance."""
-    return _digest({"scope_type": SCOPE_TYPE, "context": context})
+_exact, _same, _digest = _json_input._exact, _json_input._same, _json_input._digest
+scope_context, scope_sha256 = _json_input.scope_context, _json_input.scope_sha256
+SCOPE_TYPE, CONTEXT_FIELDS = _json_input.SCOPE_TYPE, _json_input.CONTEXT_FIELDS
+_parse_integer, _pairs, _constant = _json_input._parse_integer, _json_input._pairs, _json_input._constant
+_scan, _decode = _json_input._scan, _json_input.decode_route_json
 
 
 def _bounded_records(payload):
@@ -221,64 +198,6 @@ def prepare(payload):
         return result
     except InvalidInput:
         return _invalid()
-
-
-def _parse_integer(text):
-    _require(len(text.lstrip("-")) <= 16, "JSON integer exceeds the preparation bound")
-    value = int(text)
-    _require(-MAX_INTEGER <= value <= MAX_INTEGER, "JSON integer exceeds the preparation bound")
-    return value
-
-
-def _pairs(pairs):
-    result = {}
-    for key, value in pairs:
-        _require(key not in result, "JSON object repeats a textual key")
-        result[key] = value
-    return result
-
-
-def _constant(_text):
-    raise InvalidInput("JSON numbers must be finite")
-
-
-def _scan(text):
-    depth, entries, quoted, escaped, atom = 0, 0, False, False, False
-    for char in text:
-        if quoted:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                quoted = False
-        elif char == '"':
-            quoted = True
-            entries += 1
-            atom = False
-        elif char in "[{":
-            depth += 1
-            entries += 1
-            atom = False
-        elif char in "]}":
-            depth -= 1
-            atom = False
-        elif char in ",: \t\r\n":
-            atom = False
-        elif not atom:
-            entries += 1
-            atom = True
-        _require(depth <= MAX_DEPTH + 1 and entries <= MAX_ENTRIES, "JSON structure exceeds the preparation bound")
-
-
-def _decode(raw):
-    _require(type(raw) is bytes and len(raw) <= MAX_BYTES, "stdin exceeds the UTF-8 byte bound")
-    try:
-        text = raw.decode("utf-8")
-        _scan(text)
-        return json.loads(text, object_pairs_hook=_pairs, parse_int=_parse_integer, parse_constant=_constant)
-    except (ValueError, OverflowError, RecursionError, UnicodeError) as exc:
-        raise InvalidInput("stdin is not supported bounded JSON") from exc
 
 
 def main(stdin=None, stdout=None):

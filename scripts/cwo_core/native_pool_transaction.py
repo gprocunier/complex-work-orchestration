@@ -21,7 +21,7 @@ import stat
 from typing import Any, Callable, Mapping, Sequence
 
 from .native_pool_admitted import run_admitted_native_pool
-from .native_pool_contracts import canonical_sha256
+from .native_pool_contracts import artifact_sha256, canonical_sha256
 from .native_pool_deferred_context import ContainedPoolAdmission, ProvisionalWorkerStartup
 from .native_pool_deferred_context import require_deferred_attestation as _require
 from .policy_schema import json_equal
@@ -79,6 +79,14 @@ TRANSACTION_CALL_GRAPH_SHA256 = canonical_sha256(
 )
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
+_RECOVERY_PLAN_SCHEMAS = {
+    RECOVERY_PLAN_VERSION: RECOVERY_PLAN_SCHEMA,
+    CAMPAIGN_RECOVERY_PLAN_VERSION: CAMPAIGN_RECOVERY_PLAN_SCHEMA,
+    FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION: FINAL_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
+    SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION: SEVENTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
+    EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION: EIGHTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
+    NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION: NINTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
+}
 _STATE_TRANSITIONS = {
     None: frozenset({"PREPARED"}),
     "PREPARED": frozenset({"RESERVED", "CONTAINED", "DEFERRED"}),
@@ -92,27 +100,24 @@ _STATE_TRANSITIONS = {
     "CONTAINED": frozenset(),
     "DEFERRED": frozenset(),
 }
+_PLAN_TEXT_FIELDS = ("transaction_id", "phase_id", "runtime_adapter_path", "selected_model")
+_PLAN_DIGEST_FIELDS = (
+    "candidate_manifest_sha256", "controller_overlay_sha256", "authority_sha256",
+    "call_graph_sha256", "runtime_adapter_sha256", "plan_sha256",
+)
 _PLAN_FIELDS = frozenset(
     {
         "plan_type",
         "version",
         "schema",
-        "transaction_id",
-        "phase_id",
-        "candidate_manifest_sha256",
-        "controller_overlay_sha256",
-        "authority_sha256",
-        "call_graph_sha256",
-        "runtime_adapter_path",
-        "runtime_adapter_sha256",
+        *_PLAN_TEXT_FIELDS,
+        *_PLAN_DIGEST_FIELDS,
         "created_at",
-        "selected_model",
         "prelude_session_count",
         "required_session_count",
         "budget",
         "startup_bounds_ms",
         "children",
-        "plan_sha256",
     }
 )
 _RECOVERY_FIELDS = frozenset(
@@ -230,31 +235,13 @@ class NativePoolItemError(RuntimeError):
         self.evidence = deepcopy(dict(evidence or {}))
 
 
-def _strict(value: Any, fields: frozenset[str], label: str) -> dict[str, Any]:
-    if type(value) is not dict:
-        raise NativePoolTransactionError(f"{label}-must-be-object")
-    missing = sorted(fields - set(value))
-    extra = sorted(set(value) - fields)
-    if missing or extra:
-        details: list[str] = []
-        if missing:
-            details.append("missing=" + ",".join(missing))
-        if extra:
-            details.append("unknown=" + ",".join(extra))
-        raise NativePoolTransactionError(f"{label}-fields-invalid:" + ";".join(details))
-    return dict(value)
-
-
-def _strict_with_optional(
-    value: Any,
-    required_fields: frozenset[str],
-    optional_fields: frozenset[str],
-    label: str,
+def _strict(
+    value: Any, fields: frozenset[str], label: str, *, optional_fields: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     if type(value) is not dict:
         raise NativePoolTransactionError(f"{label}-must-be-object")
-    missing = sorted(required_fields - set(value))
-    extra = sorted(set(value) - required_fields - optional_fields)
+    missing = sorted(fields - set(value))
+    extra = sorted(set(value) - fields - optional_fields)
     if missing or extra:
         details: list[str] = []
         if missing:
@@ -303,22 +290,8 @@ def _iso(value: dt.datetime) -> str:
     )
 
 
-def _plan_hash(value: Mapping[str, Any]) -> str:
-    return canonical_sha256(
-        {key: item for key, item in value.items() if key != "plan_sha256"}
-    )
-
-
-def _readiness_hash(value: Mapping[str, Any]) -> str:
-    return canonical_sha256(
-        {key: item for key, item in value.items() if key != "readiness_sha256"}
-    )
-
-
 def _event_hash(value: Mapping[str, Any]) -> str:
-    return canonical_sha256(
-        {key: item for key, item in value.items() if key != "event_sha256"}
-    )
+    return artifact_sha256(value, "event_sha256")
 
 
 def execution_authoritative_bead_projection(issue: Mapping[str, Any]) -> dict[str, Any]:
@@ -427,54 +400,32 @@ def validate_transaction_plan(value: Any) -> list[str]:
             raise NativePoolTransactionError("transaction-plan-must-be-object")
         if type(value.get("version")) is not int:
             raise NativePoolTransactionError("transaction-plan-version-must-be-integer")
-        maintenance_version = value["version"] == MAINTENANCE_PLAN_VERSION
-        recovery_version = value["version"] in (RECOVERY_PLAN_VERSION, CAMPAIGN_RECOVERY_PLAN_VERSION, FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION, SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION, EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION, NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION)
-        campaign_recovery_version = value["version"] in (CAMPAIGN_RECOVERY_PLAN_VERSION, FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION, SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION, EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION, NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION)
-        final_campaign_recovery_version = value["version"] == FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION
-        seventh_campaign_recovery_version = value["version"] == SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION
-        eighth_campaign_recovery_version = value["version"] == EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION
-        ninth_campaign_recovery_version = value["version"] == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION
+        version = value["version"]
+        maintenance_version = version == MAINTENANCE_PLAN_VERSION
+        recovery_version = version in _RECOVERY_PLAN_SCHEMAS
+        campaign_recovery_version = recovery_version and version != RECOVERY_PLAN_VERSION
+        final_campaign_recovery_version = version == FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION
+        seventh_campaign_recovery_version = version == SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION
+        eighth_campaign_recovery_version = version == EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION
+        ninth_campaign_recovery_version = version == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION
         plan = _strict(
             value,
             _PLAN_FIELDS | ({"campaign_recovery"} if ninth_campaign_recovery_version else ({"infrastructure_recovery"} if recovery_version else set())),
             "transaction-plan",
         )
         if plan.get("plan_type") != PLAN_TYPE or (
-            value["version"] == RECOVERY_PLAN_VERSION
-            and plan.get("schema") != RECOVERY_PLAN_SCHEMA
-        ) or (
-            value["version"] == CAMPAIGN_RECOVERY_PLAN_VERSION
-            and plan.get("schema") != CAMPAIGN_RECOVERY_PLAN_SCHEMA
-        ) or (
-            final_campaign_recovery_version
-            and plan.get("schema") != FINAL_CAMPAIGN_RECOVERY_PLAN_SCHEMA
-        ) or (
-            seventh_campaign_recovery_version
-            and plan.get("schema") != SEVENTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA
-        ) or (
-            eighth_campaign_recovery_version
-            and plan.get("schema") != EIGHTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA
-        ) or (
-            ninth_campaign_recovery_version
-            and plan.get("schema") != NINTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA
-        ) or (
-            not recovery_version and not maintenance_version
-            and (plan.get("version") != PLAN_VERSION or plan.get("schema") != PLAN_SCHEMA)
+            not maintenance_version and (
+                (not recovery_version and version != PLAN_VERSION)
+                or plan.get("schema") != _RECOVERY_PLAN_SCHEMAS.get(version, PLAN_SCHEMA)
+            )
         ):
             raise NativePoolTransactionError("transaction-plan-header-invalid")
         if maintenance_version and plan.get("schema") != MAINTENANCE_PLAN_SCHEMA:
             raise NativePoolTransactionError("transaction-maintenance-schema-invalid")
-        for field in ("transaction_id", "phase_id", "runtime_adapter_path", "selected_model"):
+        for field in _PLAN_TEXT_FIELDS:
             _nonempty(plan.get(field), f"transaction-plan.{field}")
         _parse_time(plan.get("created_at"), "transaction-plan.created_at")
-        for field in (
-            "candidate_manifest_sha256",
-            "controller_overlay_sha256",
-            "authority_sha256",
-            "call_graph_sha256",
-            "runtime_adapter_sha256",
-            "plan_sha256",
-        ):
+        for field in _PLAN_DIGEST_FIELDS:
             _hash(plan.get(field), f"transaction-plan.{field}")
         if plan["call_graph_sha256"] != TRANSACTION_CALL_GRAPH_SHA256:
             raise NativePoolTransactionError("transaction-plan-call-graph-mismatch")
@@ -548,9 +499,7 @@ def validate_transaction_plan(value: Any) -> list[str]:
                 _nonempty(recovery.get(field), "transaction-plan.infrastructure-recovery." + field)
             for field in ("authority_sha256", "prior_failure_evidence_sha256", "grant_sha256"):
                 _hash(recovery.get(field), "transaction-plan.infrastructure-recovery." + field)
-            if recovery["grant_sha256"] != canonical_sha256(
-                {key: item for key, item in recovery.items() if key != "grant_sha256"}
-            ):
+            if recovery["grant_sha256"] != artifact_sha256(recovery, "grant_sha256"):
                 raise NativePoolTransactionError("transaction-plan-recovery-grant-hash-mismatch")
             ledger_path = Path(recovery["opportunity_ledger_path"])
             if not ledger_path.is_absolute() or ".." in ledger_path.parts:
@@ -576,11 +525,11 @@ def validate_transaction_plan(value: Any) -> list[str]:
         work_units: set[str] = set()
         owned_paths: set[str] = set()
         for index, raw_child in enumerate(children):
-            child = _strict_with_optional(
+            child = _strict(
                 raw_child,
                 _CHILD_FIELDS,
-                _CHILD_OPTIONAL_FIELDS,
                 f"transaction-plan.child[{index}]",
+                optional_fields=_CHILD_OPTIONAL_FIELDS,
             )
             for field in ("child_id", "bead_id", "segment_id", "work_unit_id", "requested_model"):
                 _nonempty(child.get(field), f"transaction-plan.child[{index}].{field}")
@@ -615,7 +564,7 @@ def validate_transaction_plan(value: Any) -> list[str]:
                 if value in seen:
                     raise NativePoolTransactionError(f"transaction-plan-{error}-duplicate")
                 seen.add(value)
-        if plan["plan_sha256"] != _plan_hash(plan):
+        if plan["plan_sha256"] != artifact_sha256(plan, "plan_sha256"):
             raise NativePoolTransactionError("transaction-plan-canonical-hash-mismatch")
     except (NativePoolTransactionError, TypeError, ValueError) as exc:
         return [str(exc)]
@@ -624,7 +573,7 @@ def validate_transaction_plan(value: Any) -> list[str]:
 
 def seal_transaction_plan(value: Mapping[str, Any]) -> dict[str, Any]:
     plan = deepcopy(dict(value))
-    plan["plan_sha256"] = _plan_hash(plan)
+    plan["plan_sha256"] = artifact_sha256(plan, "plan_sha256")
     errors = validate_transaction_plan(plan)
     if errors:
         raise NativePoolTransactionError("invalid-transaction-plan:" + ";".join(errors))
@@ -799,7 +748,7 @@ def build_readiness_record(
         "valid_through": _iso(current + dt.timedelta(milliseconds=required_ms)),
         "readiness_sha256": "",
     }
-    record["readiness_sha256"] = _readiness_hash(record)
+    record["readiness_sha256"] = artifact_sha256(record, "readiness_sha256")
     errors = validate_readiness_record(record, plan=plan)
     if errors:
         raise NativePoolTransactionError("invalid-readiness-record:" + ";".join(errors))
@@ -913,7 +862,7 @@ def validate_readiness_record(
             )
             if required_ms != expected_required:
                 raise NativePoolTransactionError("readiness-record-required-lifetime-mismatch")
-        if record.get("readiness_sha256") != _readiness_hash(record):
+        if record.get("readiness_sha256") != artifact_sha256(record, "readiness_sha256"):
             raise NativePoolTransactionError("readiness-record-canonical-hash-mismatch")
     except (NativePoolTransactionError, TypeError, ValueError) as exc:
         return [str(exc)]

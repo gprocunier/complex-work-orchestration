@@ -11,6 +11,79 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 
 ALLOWED_IMPORTS = {
+    "local_http_admission": {
+        "host_records", "invocation_ledger", "local_invocation", "offline_admission",
+        "offline_admission_receipt", "packets", "return_advisory",
+    },
+    "local_http_dispatch": {
+        "access_profiles", "adjudication", "host_acceptance", "host_records", "local_http_admission",
+        "outbound_screen", "policy", "prepared_outbound", "private_artifact", "return_advisory",
+        "return_language", "supervision.registered_review", "util",
+    },
+    "native_worker_packet_builder": {
+        "checked_command_sequence", "model_identities", "native_containment", "native_precommit",
+        "native_tool_isolation", "native_worker_contracts", "native_worker_packet", "operative_routing",
+        "paths", "policy", "util", "work_sizing",
+    },
+    "supervision.completed_adjudication": {
+        "adjudication", "adjudication_binding", "adjudication_source", "host_acceptance", "host_records",
+        "host_return_intake", "peer_review", "peer_review_identity", "policy", "supervision",
+        "supervision.registered_review",
+    },
+    "supervision.delegate_internal_work": {
+        "model_identities", "native_authority", "native_worker_packet_builder", "offline_admission", "routing",
+        "standing_delegation", "supervision", "supervision.registered_n1", "util",
+    },
+    "supervision.guarded_artifact_target": {
+        "maintenance_authority", "native_authority", "offline_validation_snapshot", "supervision",
+        "supervision.offline_artifact_validation", "supervision.offline_host_files",
+    },
+    "supervision.offline_admitted_n1": {
+        "invocation_ledger", "offline_admission", "offline_admission_receipt", "supervision",
+        "supervision.offline_admitted_methods", "supervision.offline_n1_host",
+    },
+    "supervision.offline_artifact_validation": {
+        "maintenance_authority", "offline_validation_snapshot", "supervision", "supervision.offline_host_files",
+        "supervision.offline_n1_host", "supervision.registered_host_roots",
+    },
+    "supervision.offline_n1_host": {
+        "git_store", "native_control", "offline_validation_snapshot", "supervision", "supervision.live_thread",
+        "supervision.offline_host_files", "supervision.offline_profile_adapter",
+        "supervision.registered_host_roots", "supervision.registered_n1", "supervision.transport.errors",
+        "workspace_capture",
+    },
+    "supervision.registered_finite_input": {
+        "ownership_producer", "prepared_outbound", "protocol_frames", "supervision",
+        "supervision.registered_n1",
+    },
+    "supervision.registered_finite_tool_calls": {
+        "protocol_frames", "supervision", "supervision.registered_finite_input", "supervision.registered_n1",
+        "supervision.transport.registered_tool_observations",
+    },
+    "supervision.registered_n1": {
+        "host_records", "host_return_intake", "maintenance_authority", "native_control",
+        "native_live_availability", "native_pool_contracts", "peer_review_identity", "supervision",
+        "supervision.offline_admitted_methods", "supervision.offline_admitted_n1",
+        "supervision.offline_artifact_validation", "supervision.registered_containment",
+        "supervision.registered_containment_observations", "supervision.registered_finite_tool_calls",
+        "supervision.registered_host_roots", "supervision.registered_n1_qualification",
+        "supervision.registered_n1_workflow", "supervision.registered_provider_network",
+        "supervision.transport", "supervision.transport.app_server", "supervision.transport.errors",
+        "supervision.transport.registered", "supervision.transport.registered_requests",
+        "supervision.turn_observations",
+    },
+    "supervision.registered_n1_workflow": {
+        "adjudication_binding", "adjudication_source", "maintenance_authority", "native_authority",
+        "supervision", "supervision.completed_adjudication", "supervision.delegate_internal_work",
+        "supervision.guarded_artifact_target", "supervision.offline_artifact_validation",
+        "supervision.registered_host_roots", "supervision.registered_n1", "supervision.registered_review",
+        "supervision.offline_host_files", "supervision.registered_worker_login_config",
+    },
+    "supervision.registered_review": {
+        "invocation_ledger", "local_http_dispatch", "local_invocation", "offline_admission",
+        "offline_admission_receipt", "routing",
+    },
+    "offline_admission": {"invocation_ledger", "offline_admission_receipt", "route_feasibility"},
     "supervision.transport.protocol_pipes": {"ownership_producer", "supervision.transport.errors"},
     "supervision.registered_worker_login_config": {"host_records"},
     "supervision.registered_schema_probe": set(),
@@ -139,6 +212,7 @@ ALLOWED_IMPORTS = {
     },
     "supervision.transport.private_io": {"native_live_campaign_contracts", "supervision.transport.errors"},
     "supervision.transport.app_server": {
+        "invocation_ledger", "supervision.registered_containment", "supervision.registered_finite_input", "supervision.registered_finite_tool_calls", "supervision.registered_n1",
         "codex_protocol_capabilities", "codex_tool_surface", "native_canary_contracts",
         "native_live_allocation_ledger", "native_live_availability", "native_pool_contracts",
         "native_pool_deferred_attestation", "native_pool_deferred_context",

@@ -202,12 +202,12 @@ class PrivateWorkspaceFixtureIsolationTests(unittest.TestCase):
             with (
                 self._observer(source, "issue_precommit_receipt", inside=True) as calls,
                 mock.patch.object(
-                    receipt_subject.native, "reserve_precommit_receipt",
-                    wraps=receipt_subject.native.reserve_precommit_receipt,
+                    receipt_subject.native._builder, "reserve_precommit_receipt",
+                    wraps=receipt_subject.native._builder.reserve_precommit_receipt,
                 ) as reserve,
                 mock.patch.object(
-                    receipt_subject.native, "_build_native_worker_packet_unreserved",
-                    wraps=receipt_subject.native._build_native_worker_packet_unreserved,
+                    receipt_subject.native._builder, "_build_native_worker_packet_unreserved",
+                    wraps=receipt_subject.native._builder._build_native_worker_packet_unreserved,
                 ) as body,
             ):
                 with self.assertRaisesRegex(AssertionError, "precommit receipt is non-accepting"):

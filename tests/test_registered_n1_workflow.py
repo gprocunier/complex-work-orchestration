@@ -24,6 +24,7 @@ from tests import test_registered_n1_factory as F  # noqa: E402
 import tests.test_workflow_adjudication as E  # noqa: E402
 import tests.test_registered_finite_tool_wiring as tools  # noqa: E402
 from cwo_core import host_records  # noqa: E402
+from cwo_core import supervision  # noqa: E402
 from tests.test_finite_fixture_progress_acknowledgment import original_poll_ticket_clock  # noqa: E402
 
 
@@ -180,8 +181,8 @@ class WorkflowTests(unittest.TestCase):
         c, a = self.case, self.fixture.authority
         a.mission['scope']['workspace_roots'].append(str(c.host.target))
         a.mission['scope']['factory_ids'].append('EXAMPLE-publication')
-        a.registry['EXAMPLE-publication'] = {'adapter_path': str(Path(W.G.__file__).resolve()),
-            'adapter_sha256': hashlib.sha256(Path(W.G.__file__).read_bytes()).hexdigest()}
+        a.registry['EXAMPLE-publication'] = {'adapter_path': str(W.G._SOURCE_PATH),
+            'adapter_sha256': hashlib.sha256(W.G._SOURCE_PATH.read_bytes()).hexdigest()}
         a.mission_hash = F.authorities.mission_sha256(a.mission)
         a.directive = a.sign(a.mission_hash, 'EXAMPLE_WORKFLOW_MISSION')
         plan = c.capability.bound_plan()
@@ -265,9 +266,19 @@ class WorkflowTests(unittest.TestCase):
         # Fake process replacement: real fresh module registries, host, policy,
         # verifier and ledger objects. No old host/token/capability is retained.
         self.enterContext(patch.dict(sys.modules))
-        for name in ('offline_artifact_validation', 'guarded_artifact_target',
-                     'registered_n1_factory', 'registered_n1_workflow'):
-            sys.modules.pop(name, None)
+        package = vars(supervision)
+        self.enterContext(patch.dict(package))
+        # Relative imports can reuse cached children on the parent package.
+        for flat, canonical in (
+            ('offline_artifact_validation', 'offline_artifact_validation'),
+            ('guarded_artifact_target', 'guarded_artifact_target'),
+            ('registered_n1_factory', 'registered_n1'),
+            ('delegate_internal_work', 'delegate_internal_work'),
+            ('registered_n1_workflow', 'registered_n1_workflow'),
+        ):
+            sys.modules.pop(flat, None)
+            sys.modules.pop(f'{supervision.__name__}.{canonical}', None)
+            package.pop(canonical, None)
         module = importlib.import_module('registered_n1_workflow')
         evidence = self.settings['evidence']
         self.settings['evidence'] = module.EvidenceInputs(evidence.root, evidence.source,

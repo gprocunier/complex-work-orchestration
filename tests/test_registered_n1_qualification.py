@@ -23,6 +23,7 @@ from cwo_core.codex_protocol_capabilities import CapabilityError
 from cwo_core import model_identities
 from cwo_core.maintenance_authority import MaintenanceAuthorityError, canonical_authority_sha256
 from cwo_core.outbound_screen import OutboundRefused
+from cwo_core.supervision import registered_containment as containment
 from cwo_core.supervision.transport.app_server import AppServer
 from tests.historical_campaign_launcher import pinned_git
 
@@ -142,7 +143,7 @@ class ManagedLoginNamespaceTests(unittest.TestCase):
         self.launcher = '/usr/bin/bwrap'
         if not Path(self.launcher).is_file():
             self.skipTest('The actual bubblewrap executable is unavailable.')
-        supported, reason = runtime.owned.atomic_spawn.supported()
+        supported, reason = containment.owned.atomic_spawn.supported()
         if not supported:
             self.skipTest(reason)
         help_text = subprocess.run([self.launcher, '--help'], check=True, capture_output=True, timeout=5).stdout

@@ -8,7 +8,7 @@ its effect boundaries in spies:
 - persistence: ``record_audit_event`` in each caller's namespace and in ``cwo_core.audit``,
   the audit file itself, and ``build_contractor_packet.atomic_write_text`` (packet files);
 - promotion: ``native_release._register_canary`` (release registry) and ``write_release_evidence``;
-- acceptance: verdicts returned by ``evaluate_return.make_acceptance_decision``.
+- acceptance: verdicts returned by ``host_acceptance.make_acceptance_decision``.
 
 Each refusal has a positive control: the same invocation with the shipped policy. The
 positive controls reach the stdout artifacts, ``record_audit_event`` in ``dispatch_work``,
@@ -44,7 +44,7 @@ import build_contractor_packet  # noqa: E402
 import dispatch_work  # noqa: E402
 import evaluate_return  # noqa: E402
 import route_work  # noqa: E402
-from cwo_core import audit, native_release, operative_routing, packets, policy, return_risk  # noqa: E402
+from cwo_core import audit, host_acceptance, native_release, operative_routing, packets, policy, return_risk  # noqa: E402
 from cwo_core.errors import CWOError  # noqa: E402
 from cwo_core.paths import cwo_temp_dir  # noqa: E402
 from cwo_core.host_records import HostRecordStore, using_test_store  # noqa: E402
@@ -130,7 +130,7 @@ class EffectSpies:
         "promotion: native_release._register_canary": (native_release, "_register_canary"),
         "promotion: native_release.write_release_evidence": (native_release, "write_release_evidence"),
     }
-    ACCEPTANCE = "acceptance: evaluate_return.make_acceptance_decision verdicts"
+    ACCEPTANCE = "acceptance: host_acceptance.make_acceptance_decision verdicts"
 
     def __enter__(self) -> "EffectSpies":
         self._stack = contextlib.ExitStack()
@@ -139,14 +139,14 @@ class EffectSpies:
             for label, (module, attribute) in self.BOUNDARIES.items()
         }
         self.verdicts: list[Any] = []
-        real_decision = evaluate_return.make_acceptance_decision
+        real_decision = host_acceptance.make_acceptance_decision
 
         def decision(*args: Any, **kwargs: Any) -> Any:
             result = real_decision(*args, **kwargs)
             self.verdicts.append(result)
             return result
 
-        self._stack.enter_context(mock.patch.object(evaluate_return, "make_acceptance_decision", side_effect=decision))
+        self._stack.enter_context(mock.patch.object(host_acceptance, "make_acceptance_decision", side_effect=decision))
         self.stdout = io.StringIO()
         self._stack.enter_context(contextlib.redirect_stdout(self.stdout))
         return self

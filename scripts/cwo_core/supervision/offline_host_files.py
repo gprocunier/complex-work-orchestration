@@ -1,6 +1,7 @@
 """Bounded, descriptor-relative reads and writes used by registered host custody."""
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import os
 import re
@@ -11,6 +12,23 @@ from .registered_host_roots import canonical_host_path
 from .transport.errors import OfflineHostError
 
 _FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+@contextmanager
+def preserve_cleanup_failure(cleanup: Callable[[], object],
+                             note: Callable[[BaseException, BaseException, str], None],
+                             message: str) -> Iterator[None]:
+    """Propagate cleanup failure only when the protected operation succeeded."""
+    try:
+        yield
+    except BaseException as primary:
+        try:
+            cleanup()
+        except BaseException as secondary:
+            note(primary, secondary, message)
+        raise
+    else:
+        cleanup()
 
 
 @contextmanager

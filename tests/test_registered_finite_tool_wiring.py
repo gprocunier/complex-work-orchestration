@@ -20,7 +20,9 @@ from tests.test_registered_finite_input import ToolLines
 import registered_finite_input as gate_module
 import registered_finite_tool_calls as finite_tools
 import run_native_pool_live_canaries as live
+from cwo_core import protocol_frames as protocol
 from cwo_core.supervision import live_thread as LIVE_THREAD
+from cwo_core.supervision.transport import app_server as TRANSPORT
 
 
 class ReplyPublicationRow(NamedTuple):
@@ -235,7 +237,7 @@ class DynamicRpcProcess(family.RpcProcess):
                                                or getattr(self.case, 'typed_distinct_request_ids', False)):
             permission_id = 7 if getattr(self.case, 'typed_distinct_request_ids', False) else request_id
             if self.stdout.put({'id': permission_id,
-                                    'method': family.runtime.protocol.PERMISSIONS, 'params': {
+                                    'method': protocol.PERMISSIONS, 'params': {
                     'threadId': scenario.thread_id, 'turnId': scenario.turn_id, 'itemId': call,
                     'startedAtMs': 1000, 'cwd': 'EXAMPLE-cwd',
                     'permissions': {'network': {'enabled': True}}}}, process=self.process) is False:
@@ -248,7 +250,7 @@ class DynamicRpcProcess(family.RpcProcess):
             return
         if call == 'EXAMPLE-command-call' and getattr(self.case, 'colliding_permission_after_command', False):
             self.stdout.put({'id': request_id,
-                             'method': family.runtime.protocol.PERMISSIONS, 'params': {
+                             'method': protocol.PERMISSIONS, 'params': {
                 'threadId': scenario.thread_id, 'turnId': scenario.turn_id, 'itemId': call,
                 'startedAtMs': 1000, 'cwd': 'EXAMPLE-cwd',
                 'permissions': {'network': {'enabled': True}}}}, process=self.process)
@@ -264,7 +266,7 @@ class DynamicRpcProcess(family.RpcProcess):
                 return
             scenario = self.case.scenario
             if getattr(self.case, 'reused_id_after_command_answer', False):
-                self.stdout.put({'id': message['id'], 'method': family.runtime.protocol.PERMISSIONS,
+                self.stdout.put({'id': message['id'], 'method': protocol.PERMISSIONS,
                                  'params': {'threadId': scenario.thread_id, 'turnId': scenario.turn_id,
                                             'itemId': 'EXAMPLE-command-call', 'startedAtMs': 1000,
                                             'cwd': 'EXAMPLE-cwd',
@@ -500,7 +502,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 # reconciliation. Do not publish the next request or terminal
                 # records until that original reply bookkeeping is visible.
                 lifecycle = factory.server.finite_input.lifecycle
-                key = family.runtime.protocol._id_key(message['id'])
+                key = protocol._id_key(message['id'])
                 self.assertTrue(lifecycle.condition.acquire(timeout=3))
                 try:
                     self.assertTrue(lifecycle.condition.wait_for(
@@ -1713,7 +1715,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
         self.assertEqual(observation['epoch'], catalog['epoch'])
         self.assertEqual(observation['tool_session'], factory.operation_id + '-tool')
         self.assertEqual(observation['stdin_pipe'][1], os.fstat(case.tool_read).st_ino)
-        request = family.runtime.protocol.classify_message({
+        request = protocol.classify_message({
             'id': 'EXAMPLE-request-EXAMPLE-poll-call', 'method': 'item/tool/call', 'params': {
                 'threadId': case.scenario.thread_id, 'turnId': case.scenario.turn_id,
                 'callId': 'EXAMPLE-poll-call', 'tool': 'finite_poll', 'namespace': 'cwo_finite',
@@ -2576,7 +2578,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 charged_before = charged[0]
                 if action in {'terminal', 'exceptional'}:
                     if action == 'exceptional':
-                        with self.assertRaisesRegex(family.runtime.protocol.PreparationError,
+                        with self.assertRaisesRegex(protocol.PreparationError,
                                                     'registered-terminal-before-bound-turn'):
                             factory.server.requests.observe_response({'result': {'thread': {
                                 'id': case.scenario.thread_id, 'turns': [
@@ -2884,7 +2886,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                     case.command_release.set()
                     self.assertTrue(entered.wait(5))
                     if exceptional:
-                        with self.assertRaisesRegex(family.runtime.protocol.PreparationError,
+                        with self.assertRaisesRegex(protocol.PreparationError,
                                                     'registered-terminal-before-bound-turn'):
                             factory.server.requests.observe_response({'result': {'thread': {
                                 'id': case.scenario.thread_id, 'turns': [
@@ -3002,7 +3004,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 gate = factory.server.finite_input
                 self.assertEqual(gate.output_bytes_seen, 0)
                 if exceptional:
-                    with self.assertRaisesRegex(family.runtime.protocol.PreparationError,
+                    with self.assertRaisesRegex(protocol.PreparationError,
                                                 'registered-terminal-before-bound-turn'):
                         factory.server.requests.observe_response({'result': {'thread': {
                             'id': case.scenario.thread_id, 'turns': [
@@ -3445,7 +3447,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
         clock = SimpleNamespace(monotonic=lambda: 100.0)
         cases = ((True, 'finite_command', 130.0), (True, 'finite_poll', 115.0),
                  (False, 'finite_command', 115.0), (True, 'unregistered', 115.0))
-        with patch.object(family.runtime, 'time', clock), patch.object(finite_tools, 'time', clock):
+        with patch.object(TRANSPORT, 'time', clock), patch.object(finite_tools, 'time', clock):
             for production, tool, expected in cases:
                 with self.subTest(production=production, tool=tool):
                     lifecycle = gate_module._FiniteLifecycle(clock=clock.monotonic)
@@ -4742,7 +4744,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 server = factory.server
                 lifecycle = server.finite_input.lifecycle
                 self.assertEqual(lifecycle.phase, 'pending-birth')
-                command_key = family.runtime.protocol._id_key(
+                command_key = protocol._id_key(
                     'EXAMPLE-request-EXAMPLE-command-call')
                 command_deadline = lifecycle.pending[command_key][2]
                 process = self.fixture.spawned[0]
@@ -4753,7 +4755,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 while len(lifecycle.pending) != 2:
                     self.assertLess(time.monotonic(), end)
                     time.sleep(.001)
-                poll_key = family.runtime.protocol._id_key(
+                poll_key = protocol._id_key(
                     'EXAMPLE-request-EXAMPLE-late-poll')
                 self.assertGreater(lifecycle.pending[poll_key][2], command_deadline)
                 self.assertEqual(lifecycle.pending[command_key][2], command_deadline)
@@ -4789,7 +4791,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
             command = (message.get('params', {}).get('tool') == 'finite_command'
                        and response.get('result', {}).get('success') is True)
             if command:
-                key = family.runtime.protocol._id_key(message['id'])
+                key = protocol._id_key(message['id'])
                 deadline = server.finite_input.lifecycle.pending[key][2]
                 request_bounds.append(deadline)
                 clock[0] = deadline - .001
@@ -4822,7 +4824,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
             server = factory.server
             lifecycle = server.finite_input.lifecycle
             self.assertEqual(lifecycle.phase, 'command-replied')
-            key = family.runtime.protocol._id_key(
+            key = protocol._id_key(
                 'EXAMPLE-request-EXAMPLE-command-call')
             # The committed wire reply has retired its intake deadline.
             self.assertNotIn(key, lifecycle.pending)
@@ -4912,7 +4914,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 result.append(failure)
 
         def received(call):
-            key = family.runtime.protocol._id_key('EXAMPLE-request-' + call)
+            key = protocol._id_key('EXAMPLE-request-' + call)
             return key in factory.server._request_ids
 
         with patch.object(family, 'RpcProcess', DynamicRpcProcess), patch.object(
@@ -5066,7 +5068,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 {'commandCallId': 'EXAMPLE-command-call', 'chars': ''},
                 case.scenario)
             end = time.monotonic() + 2
-            while family.runtime.protocol._id_key(
+            while protocol._id_key(
                     'EXAMPLE-request-EXAMPLE-late-after-refusal') not in server._request_ids:
                 self.assertLess(time.monotonic(), end)
                 time.sleep(.001)
@@ -5298,7 +5300,7 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
             {'id': 'EXAMPLE-unrelated', 'status': 'completed', 'items': []}]}}}
         with patch.object(server.requests, '_publish_progress',
                           side_effect=RuntimeError('EXAMPLE publication failure')):
-            with self.assertRaisesRegex(family.runtime.protocol.PreparationError,
+            with self.assertRaisesRegex(protocol.PreparationError,
                                         'registered-terminal-before-bound-turn') as caught:
                 server.requests.observe_response(projection)
         self.assertIn(server._wire_turn[:2], server.requests.terminals)

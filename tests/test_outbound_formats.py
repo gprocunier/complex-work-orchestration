@@ -21,7 +21,7 @@ from tests.test_outbound_screen import _OutboundHelpers, packet_with  # noqa: E4
 
 
 def setUpModule() -> None:
-    enabled = patch.object(dispatch_work, "LOCAL_INVOCATION_AVAILABLE", True)
+    enabled = patch.object(dispatch_work.local_http, "LOCAL_INVOCATION_AVAILABLE", True)
     enabled.start()
     unittest.addModuleCleanup(enabled.stop)
     isolate_local_invocation_ledgers()
@@ -92,7 +92,7 @@ class OutboundFormatTests(_OutboundHelpers, unittest.TestCase):
         with patch.dict(os.environ, env):
             envelope, route, args = self._envelope("Documentation review for internal example notes.")
             envelope["attachments"] = [{"path": "notes.txt"}]
-            with patch.object(dispatch_work, "pinned_local_endpoint_address", return_value="127.0.0.1") as resolve, \
+            with patch.object(dispatch_work.local_http, "pinned_local_endpoint_address", return_value="127.0.0.1") as resolve, \
                     patch.object(dispatch_work.request, "build_opener", return_value=self.Opener()) as opener:
                 with self.assertRaises(screening.OutboundRefused):
                     dispatch_work.execute_local_envelope(envelope, route["selected_executor"], args)

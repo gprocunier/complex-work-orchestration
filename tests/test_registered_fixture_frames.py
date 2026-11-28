@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from tests import test_registered_n1_factory as family
+from cwo_core import protocol_frames as protocol
 from tests import test_registered_finite_tool_wiring as wiring
 from tests import test_registered_server_requests as requests
 
@@ -269,7 +270,7 @@ class FrameLifecycleTests(unittest.TestCase):
                     record('active_complete', alive=process.process.alive)
                     return original_complete(process)
                 def unsupported(stream, value, **kwargs):
-                    if kind == 'error' and type(value) is dict and value.get('method') == family.runtime.protocol.COMMAND:
+                    if kind == 'error' and type(value) is dict and value.get('method') == protocol.COMMAND:
                         value = dict(value, method='EXAMPLE/unsupported')
                     return original_put(stream, value, **kwargs)
                 def run():

@@ -114,8 +114,7 @@ with patch.object(Path, "read_text", side_effect=AssertionError("unexpected file
                 self.assertEqual(completed.stderr, refusal + "\n")
 
     def test_static_scan_finds_no_other_reference_to_the_effects(self) -> None:
-        """Supporting evidence, not proof of complete effect coverage: names, attributes and import
-        aliases of the local effect entry point appear only in its public and qualified dispatch modules."""
+        """Bind the local effect references across the CLI, shared HTTP and registered review modules."""
         effects = {"execute_local_envelope": "dispatch_work.py", "PlaywrightChatGPTRunner": "chatgpt_browser_review.py"}
         found: set[tuple[str, str]] = set()
         for path in sorted((ROOT / "scripts").rglob("*.py")):
@@ -132,7 +131,7 @@ with patch.object(Path, "read_text", side_effect=AssertionError("unexpected file
                     names = [node.name]
                 found.update((name, path.name) for name in names if name in effects)
         self.assertEqual({name: sorted({where for found_name, where in found if found_name == name}) for name in effects},
-                         {"execute_local_envelope": ["dispatch_work.py", "qualified_review_dispatch.py"],
+                         {"execute_local_envelope": ["dispatch_work.py", "local_http_dispatch.py", "registered_review.py"],
                           "PlaywrightChatGPTRunner": []})
 
     def test_planning_without_execute_local_still_writes_the_envelope(self) -> None:

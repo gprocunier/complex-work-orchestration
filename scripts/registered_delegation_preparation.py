@@ -120,7 +120,7 @@ def _existing_output(worker, path):
 def _custody(store, protected_login, project, stack):
     sibling = _offer_parent(store)
     runtime._disjoint((store.state_root, sibling, project, *protected_login))
-    scripts = Path(runtime.__file__).resolve().parent
+    scripts = Path(runtime.FACTORY_SOURCE).resolve().parent
     runtime.require_private_roots((sibling, *protected_login), visible_paths=(scripts, scripts.parent / 'policy', scripts.parent / 'schemas'))
     os.close(host_records._directory(sibling, create=True, private=True))
     runtime_root = sibling / f'offer-{new_custody_ticket()}'
@@ -334,7 +334,7 @@ def _standing(route, chain, database, now, project, reasoning):
 
 def _mission(host, directory, identity, route, chain, model, key):
     registry = {}
-    for name, filename in (('registered-native', runtime.__file__), ('registered-publication', workflow.G.__file__)):
+    for name, filename in (('registered-native', runtime.FACTORY_SOURCE), ('registered-publication', workflow.G._SOURCE_PATH)):
         path = Path(filename).resolve(strict=True)
         registry[name] = {'adapter_path': str(path), 'adapter_sha256': sha256(path.read_bytes()).hexdigest()}
     mission = {'mission_type': 'cwo-maintenance-mission', 'version': 1, 'mission_id': identity,

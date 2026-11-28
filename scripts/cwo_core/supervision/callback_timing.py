@@ -111,6 +111,8 @@ REGISTERED_POOL_ADAPTER_SOURCES = (
     "cwo_core/supervision/callback_timing.py",
     "cwo_core/supervision/offline_host_files.py",
     "cwo_core/supervision/registered_containment.py",
+    "cwo_core/supervision/registered_finite_input.py",
+    "cwo_core/supervision/registered_finite_tool_calls.py",
     "cwo_core/supervision/registered_host_roots.py",
     "cwo_core/supervision/registered_n1_qualification.py",
     "cwo_core/supervision/registered_pool.py",

@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from cwo_core import maintenance_authority  # noqa: E402
 from cwo_core.maintenance_authority import (  # noqa: E402
     MaintenanceAuthorityError,
     MaintenanceAuthorityVerifier,
@@ -277,6 +278,36 @@ class MaintenanceAuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(MaintenanceAuthorityError, "factory-adapter-drift"):
             capability.read_adapter_source()
         self.assertNotEqual(source, self.adapter.read_bytes())
+
+    def test_approved_publisher_bytes_pin_the_installed_implementation(self) -> None:
+        scripts = self.root / "scripts"
+        owner = scripts / "cwo_core/supervision"
+        owner.mkdir(parents=True)
+        selected = ((owner / "guarded_artifact_target.py", b"# EXAMPLE original publisher\n"),
+                    (owner / "offline_host_files.py", b"# EXAMPLE original publisher cleanup\n"))
+        for path, original in selected:
+            path.write_bytes(original)
+        self.adapter = scripts / "guarded_artifact_target.py"
+        flat = (f"# cwo-publisher-source-sha256: {hashlib.sha256(selected[0][1]).hexdigest()}\n"
+                f"# cwo-publisher-cleanup-sha256: {hashlib.sha256(selected[1][1]).hexdigest()}\n").encode("ascii")
+        self.adapter.write_bytes(flat)
+        self.registry["installed-native-v1"] = {"adapter_path": str(self.adapter),
+                                               "adapter_sha256": hashlib.sha256(flat).hexdigest()}
+        verifier = self.make_verifier()
+        with mock.patch.object(maintenance_authority, "_SCRIPTS_ROOT", scripts):
+            capability = verifier.verify_operation(*self.operation())
+            for path, original in selected:
+                with self.subTest(file=path.name):
+                    path.write_bytes(b"# EXAMPLE different publisher source\n")
+                    with self.assertRaisesRegex(MaintenanceAuthorityError, "factory-adapter-drift"):
+                        capability.claim()
+                    with self.assertRaisesRegex(MaintenanceAuthorityError, "factory-adapter-drift"):
+                        verifier.verify_operation(*self.operation())
+                    self.assertEqual(self.store.read_state()["operations"], {})
+                    self.assertEqual(self.adapter.read_bytes(), flat)
+                    path.write_bytes(original)
+            capability.claim()
+            self.assertEqual(capability.read_adapter_source(), flat)
 
     def test_workspace_inode_replacement_rejected(self) -> None:
         capability = self.verifier.verify_operation(*self.operation())
