@@ -3,11 +3,31 @@
 ## Unreleased
 
 - Hold Daybreak Blue security-work marks in the protected authority host. Publish them with `lead_authority_host.py publish security-work-mark` and resolve them with `AuthorityMarkStore`; the fallback controller now refuses a file-based mark unless the caller opts in for fixtures with `allow_file_marks=True`.
+- Fence pending server-request replies before publishing a registered transport failure. Preserve the original fault through cleanup and account for any writes already in flight.
+- Share native worker packet validation between maintenance and the CLI, and reduce private imports in native supervision. Renew registered approvals bound to earlier source digests after upgrading.
+- Keep protected pool signing in the key owner, share the host audit writer with quarantine recovery, and expose the transport proof digest helpers.
+- Keep native pool issuance and retained Linux ownership with the checks that govern their creation and cleanup.
+- Place registered transport, strict frame decoding and deterministic message classification in the core package while preserving the existing import paths.
+- Share app-server startup preparation, cleanup reporting and response binding checks across the raw and registered transports.
+- Keep registered pool frame checks with the app-server transport. Renew registered delegation and pool approvals bound to earlier installed source digests.
+- Place the original pool receiver and its RPC enrollment and revocation in the app-server transport. Keep the signed flat factory path and renew approvals bound to earlier installed source digests.
+- Keep the original single-worker receiver with the app-server RPC registry. Renew registered and publication approvals bound to earlier source digests after upgrading.
+- Include the approved file's screened source in registered pool patch turns. Refuse changed files and reduce the starting-file limit from 64 KiB to 8 KiB to bound disclosure.
 - Let a registered pool worker submit a bounded unified diff for one existing approved file. The host checks the patch against the signed starting file and verifies the isolated writer's result. A three-worker qualification can use the existing dedicated logins as a complete roster.
+- Bind project task lookups, work-graph changes, and continuation to the calling project's Beads database. If Beads cannot identify that database, stop before reading or changing tasks.
 - Publish the [six-case workshop handoff comparison](references/evaluation-evidence.md#workshop-handoff-comparison) with check outcomes, elapsed time, and token use for CWO and plain Codex.
+- Publish a [three-pair interrupted handoff comparison](references/evaluation-evidence.md#interrupted-print-preview-comparison) with accepted previews, retained requirements, recovery time, operator interventions, and token use.
 - Update the public guides for protected review approvals and sizing, return screening, delivery readiness, saved runs and plan analysis, architecture design, and retired native controls.
 - Explain how approved workers in a registered contained pool propose one-file patches and how the host verifies the writer’s result.
 - Summarize the measured workshop handoff comparison and explain the code-health check and required documentation terms. [Examples](docs/use-cases.html#workshop-handoff-comparison) · [Reference](docs/reference.html#maintain)
+- Slim `route_work.py --json`. Read `ranked_experts` in place of the removed top-level `required_experts` alias, and add `--include-catalog` for full ranked expert and executor details. Risk-required experts are still listed at `risk_assessment.required_experts`.
+- Tighten the code-health baseline and consolidate repeated checks in native worker and pool validators. Renew registered delegation and pool approvals bound to earlier source digests after upgrading.
+- Reject malformed structured research evidence with specific errors and evaluate each inspection or validation claim in its own clause. Use JSON integers for research scores in place of strings or decimals. See the [held-out advisory comparison](references/evaluation-evidence.md#optional-local-advisory).
+- Show capability readiness and the deployed revision on Pages, refresh the peer comparison, and verify the local first-project walkthrough with a fresh task database.
+
+### Tests
+
+- Make the hosted pool calibration and signed writer cutoff fixtures deterministic.
 
 ## 1.49.0 - 2026-11-28
 
