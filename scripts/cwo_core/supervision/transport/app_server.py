@@ -229,12 +229,6 @@ def _require_native_rpc(method: str, transport=None) -> None:
             raise live_availability.NativeLiveUnavailable(reason)
 
 
-def _qualification_wire_guard(transport, method, payload):
-    binding = _registered_rpc_binding(transport)
-    if binding is not None and method in _REGISTERED_EFFECT_RPCS:
-        binding[1](method, payload)
-
-
 def _qualification_turn_options(transport):
     binding = _registered_rpc_binding(transport)
     return {} if binding is None else {"serviceTier": binding[2]}
@@ -670,10 +664,15 @@ class AppServer:
                 self._write_fault("app-server-request-write-failed:" + method)
             offset += count
 
+    def _qualification_wire_guard(self, method: str, payload: Mapping[str, Any]) -> None:
+        binding = _registered_rpc_binding(self)
+        if binding is not None and method in _REGISTERED_EFFECT_RPCS:
+            binding[1](method, payload)
+
     def _write_payload(self, payload, *, method, timeout):
         """Serialize frames while releasing the reader lock under backpressure."""
         deadline = time.monotonic() + timeout
-        _qualification_wire_guard(self, method, payload)
+        AppServer._qualification_wire_guard(self, method, payload)
         frame, binding = _prepare_native_frame(payload, method)
         while getattr(self, "_wire_writing", False):
             self._raise_reader_fault()

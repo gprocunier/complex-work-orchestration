@@ -60,10 +60,10 @@ from cwo_core.native_session_boundary import (
     trusted_turn_context,
 )
 from cwo_core.supervision.transport.app_server import (
+    AppServer,
     AppServerError,
     _QUALIFICATION_RPC,
     check_native_request_frame as _checked_native_frame,
-    _qualification_wire_guard,
 )
 from cwo_core.supervision.transport.private_io import load_private_bytes
 from cwo_core.policy_schema import strict_json_loads
@@ -239,10 +239,10 @@ class _WorkerWire(RegisteredAppServer):
         method = "turn/start"
         params = self.factory.turn_parameters()
         frame = {"id": self._request_id + 1, "method": method, "params": params}
-        _qualification_wire_guard(self, method, frame)
+        AppServer._qualification_wire_guard(self, method, frame)
         widened = {**frame, "params": {**params, "permissions": ":workspace-write"}}
         try:
-            _qualification_wire_guard(self, method, widened)
+            AppServer._qualification_wire_guard(self, method, widened)
         except PoolContainmentError as failure:
             _require(str(failure) == "Unexpected qualification turn selectors.", "wrong-profile-guard-refusal")
             return True
