@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Use the configured Luna and Terra model IDs and reasoning efforts for registered single-worker assignments and contained pools. Renew approvals bound to earlier installed sources before dispatch.
+- Record the [nine-run configured-role coding comparison](references/evaluation-evidence.md#configured-role-coding-comparison), including test outcomes, admission stops, screening, model cost estimates and record reconstruction.
 
 ## 1.50.0 - 2026-11-28
 

@@ -184,11 +184,16 @@ fallback attempt. Unmarked work and every other failure keep their normal path.
 Parallel work requires independent tasks, separate write ownership and an
 approved, qualified environment.
 
-The workshop handoff comparison records decisions, elapsed time, and token
-use for CWO and plain Codex on six fixed cases. [Evaluation evidence](references/evaluation-evidence.md#workshop-handoff-comparison)
-Three paired print-preview runs also measured what a fresh session retained
-and how long both workflows took to recover a corrected proof.
-[Interrupted handoff comparison](references/evaluation-evidence.md#interrupted-print-preview-comparison)
+In nine room-booking runs, every sealed candidate passed the public and hidden
+checks. The three CWO leads held acceptance after ordinary pool readiness
+excluded their assignments and no independently reviewed candidate was
+available. The six plain-fanout leads accepted their candidates. Five of
+those runs accessed the installed CWO distribution. [Configured-role coding comparison](references/evaluation-evidence.md#configured-role-coding-comparison)
+
+Two earlier comparisons used Sol for leads and workers in both workflows.
+The workshop run measured decisions, elapsed time and token use. The paired
+print-preview runs also measured what a fresh session retained and how long
+it took to verify a corrected proof. [Workshop handoff](references/evaluation-evidence.md#workshop-handoff-comparison) · [Interrupted handoff](references/evaluation-evidence.md#interrupted-print-preview-comparison)
 
 [![CWO delegation, fanout, live supervision and acceptance flow](docs/illustrations/supervised-delegation.svg)](https://gprocunier.github.io/complex-work-orchestration/#supervised-execution)
 
