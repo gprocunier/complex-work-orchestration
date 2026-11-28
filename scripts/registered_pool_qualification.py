@@ -18,6 +18,7 @@ from types import MethodType
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from cwo_core import native_live_availability, protocol_frames as protocol
+from cwo_core import native_pool_qualification_tasks as ordinary_tasks
 from cwo_core.beads import run_bd_structured
 from cwo_core.native_control import build_control_turn_contract
 from cwo_core.native_pool_admission import (
@@ -39,6 +40,8 @@ from cwo_core.native_pool_deferred_attestation import writer_arguments_match
 from cwo_core.native_pool_deferred_context import DeferredAttestationError
 from cwo_core.native_pool_leases import PoolLeaseRegistry
 from cwo_core.native_pool_preflight import effective_child_packet_sha256, run_pool_preflight
+from cwo_core.native_pool_qualification_errors import PoolContainmentError, require
+from cwo_core.native_pool_qualification_patch import require_patch_preimage
 from cwo_core.native_pool_transaction import (
     PLAN_VERSION,
     AdmittedPoolLaunch,
@@ -59,6 +62,7 @@ from cwo_core.native_session_boundary import (
     trusted_terminal_event,
     trusted_turn_context,
 )
+from cwo_core.supervision.registered_host_roots import require_private_roots
 from cwo_core.supervision.transport.app_server import (
     AppServer,
     AppServerError,
@@ -66,14 +70,15 @@ from cwo_core.supervision.transport.app_server import (
     check_native_request_frame as _checked_native_frame,
 )
 from cwo_core.supervision.transport.private_io import load_private_bytes
+from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests
+from cwo_core.supervision.transport.registered_tool_observations import (
+    FINITE_TOOL_NAMESPACE, FiniteToolError, QualifiedToolEvidence, parse_finite_tool_request,
+)
 from cwo_core.policy_schema import strict_json_loads
 from cwo_core.protocol_frames import decode_protocol_frame
 from registered_app_server_transport import DeadlineProtocolInput, RegisteredAppServer
-from registered_finite_tool_calls import FiniteToolError, QualifiedToolEvidence, RegisteredFiniteToolCalls
-from registered_n1_qualification import EFFORT, FINITE_TOOL_NAMESPACE, LOGIN_MOUNT, MODEL, TIER
-from registered_host_root_boundary import require_private_roots
-from registered_pool_configuration import PoolContainmentError, WRITER_TOOL, require
-from registered_server_requests import RegisteredServerRequests
+from registered_n1_qualification import EFFORT, LOGIN_MOUNT, MODEL, TIER
+from registered_pool_configuration import WRITER_TOOL
 
 if TYPE_CHECKING:
     from registered_pool_containment import PoolWorkerContainment
@@ -85,7 +90,7 @@ _ROLLOUT_RECHECK_SECONDS = .01
 _CALLBACK_REPLY_BYTES = 4096
 _ORDINARY_SCOPE = "stock-codex-registered-contained-pool"
 _ORDINARY_MODE = "ordinary"
-_CALIBRATION_MODE = "callback-calibration"
+_CALIBRATION_MODE = ordinary_tasks.CALIBRATION_POOL_MODE
 _CALIBRATION_REFUSAL = b"The registered writer is closed during callback calibration."
 _OPPORTUNITY_FIELD = "capability_opportunity_sha256"
 _AUTHORITY_FIELDS = frozenset({
@@ -286,8 +291,6 @@ class _WorkerWire(RegisteredAppServer):
     def _checked_write_frame(self, binding, frame, deadline, method):
         try:
             if method == "turn/start" and self.factory.patch_mode:
-                from registered_contained_pool_host import require_patch_preimage
-
                 require_patch_preimage(self.factory.parent._ordinary.children[self.factory.child_id], deadline=deadline)
             return _checked_native_frame(binding, frame, deadline, method)
         except Exception as failure:
@@ -364,7 +367,7 @@ class _WorkerWire(RegisteredAppServer):
         self._callback_thread = thread
 
     def _take_writer(self, message):
-        request, params = RegisteredFiniteToolCalls._params(
+        request, params = parse_finite_tool_request(
             message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,))
         _require(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode), "writer-policy")
         classified, digest = self._ingress
@@ -1195,11 +1198,9 @@ class _PoolParent:
         return self._ordinary.children[child_id].worktree
 
     def _prepare_children(self):
-        from registered_pool_ordinary_runtime import ordinary_pool_tasks
-
         children = self.plan["children"]
         self.children = {row["child_id"]: row for row in children}
-        self.tasks = ordinary_pool_tasks(self._ordinary, children, self.authority)
+        self.tasks = ordinary_tasks.ordinary_pool_tasks(self._ordinary, children, self.authority)
         spools = self.authority["spools"]
         _require(type(spools) is dict and spools.keys() == self.children.keys(), "worker-spool-set-drift")
         self.spools = {key: _private_path(value) for key, value in spools.items()}

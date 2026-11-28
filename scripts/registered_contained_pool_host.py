@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -16,6 +15,7 @@ from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import AdmissionCandidate, BeadsClaimAdapter, build_admission_child_binding, reserve_pool_cohort
 from cwo_core.native_pool_preflight import effective_child_packet_sha256
 from cwo_core.native_pool_proportionality import pool_proportionality_check
+from cwo_core.native_pool_qualification_patch import pool_patch_path, require_patch_preimage
 from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.private_artifact import PrivateDirectory
@@ -95,8 +95,6 @@ class OrdinaryPoolChild:
     @classmethod
     def from_scope(cls, row):
         if "output_mode" in row or "patch_preimage_sha256" in row:
-            from registered_pool_containment import pool_patch_path
-
             digest = row.get("patch_preimage_sha256")
             require(row.get("output_mode") == PATCH_OUTPUT_MODE and row["expected_utf8"] is None
                     and type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
@@ -222,16 +220,6 @@ def _worktree_identity(child):
     if child.patch_preimage_sha256 is not None:
         require_patch_preimage(child)
     return canonical_authority_sha256(capture_workspace_snapshot(child.worktree, allowed_paths=[child.write_path])["identity"])
-
-
-def require_patch_preimage(child: OrdinaryPoolChild, *, deadline: float | None = None) -> None:
-    from registered_pool_containment import MAX_POOL_PATCH_SOURCE_BYTES, read_pool_patch_file, render_pool_patch_prompt
-
-    current = read_pool_patch_file(child.worktree, child.write_path, maximum_bytes=MAX_POOL_PATCH_SOURCE_BYTES, deadline=deadline)
-    digest = sha256(current).hexdigest()
-    require(digest == child.patch_preimage_sha256, "The signed worker patch preimage changed.")
-    require(child.prompt == render_pool_patch_prompt(child.task, child.write_path, child.completion_marker, current, digest),
-            "The signed worker patch prompt differs from the checked source.")
 
 
 def _cohort(approved):

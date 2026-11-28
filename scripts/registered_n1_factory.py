@@ -24,14 +24,12 @@ import time
 import tomllib
 import weakref
 from types import MethodType
-from typing import NamedTuple
 
 import linux_owned_children as owned
 import offline_admitted_n1 as admitted
 import offline_artifact_validation as validation
 import registered_n1_qualification as qualification
 import registered_provider_network as provider_network
-from registered_server_requests import RegisteredServerRequests
 from registered_finite_input import RegisteredFiniteInput
 import registered_finite_tool_calls as finite_calls
 from cwo_core.protocol_frames import decode_protocol_frame
@@ -43,18 +41,28 @@ from cwo_core import native_live_availability as live_availability
 from cwo_core.host_records import configured_store
 from cwo_core.host_return_intake import record_received_return
 from cwo_core.process_identity import parse_proc_stat
+from cwo_core.supervision import registered_containment_observations as _containment_observations
+from cwo_core.supervision.registered_host_roots import require_private_roots
 from cwo_core.supervision.transport.app_server import (
     AppServerError, _PRODUCTION_RPC, _QUALIFICATION_RPC, domain_sha256,
     check_native_request_frame as _checked_native_frame, prepare_native_request_frame as _prepare_native_frame,
 )
 from cwo_core.supervision.transport.errors import AppServerRpcError
+from cwo_core.supervision.transport.registered_requests import (
+    CoherentServerRequests as _CoherentServerRequests,
+    RegisteredServerRequests as RegisteredServerRequests,
+)
 from cwo_core.supervision.turn_observations import provider_policy_blocker
 import registered_app_server_transport as transport
-from registered_host_root_boundary import require_private_roots
 
 RegisteredAppServer = transport.RegisteredAppServer
 _argument_file, _DeadlineInput = transport.protocol_argument_file, transport.DeadlineProtocolInput
 _PipeBackend, _PipeChild = transport.ProtocolPipeBackend, transport.ProtocolPipeChild
+CleanupObservation = _containment_observations.CleanupObservation
+TerminationObservationError = _containment_observations.TerminationObservationError
+_launcher_argv = _containment_observations.launcher_argv
+_namespace_info = _containment_observations.namespace_info
+_namespace_info_bytes = _containment_observations.namespace_info_bytes
 native = admitted.native
 admission = admitted.admission_api
 PRODUCTION_LIVE = 'production_live'
@@ -154,37 +162,6 @@ def _require_summary_primary(adapter):
         primary = adapter.server.transport_failure
     if primary is not None:
         raise primary
-
-
-def _launcher_argv(launcher, arguments, command):
-    # Bubblewrap's argument file carries options; COMMAND must be real argv.
-    return [launcher, '--args', str(arguments), '--', *command]
-
-
-def _namespace_info_bytes(descriptor):
-    """Read the one closed startup-info stream under one total budget."""
-    deadline, raw = time.monotonic() + 5, bytearray()
-    while True:
-        remaining = deadline - time.monotonic()
-        _need(remaining > 0 and select.select([descriptor], [], [], remaining)[0],
-              "Namespace startup observation timed out.")
-        chunk = os.read(descriptor, 4097 - len(raw))
-        _need(time.monotonic() < deadline, "Namespace startup observation timed out.")
-        if not chunk:
-            _need(bool(raw), "Namespace startup report closed before a complete object.")
-            return bytes(raw)
-        raw.extend(chunk)
-        _need(len(raw) <= 4096, "Namespace startup report exceeds its bound.")
-
-
-def _namespace_info(descriptor):
-    raw = _namespace_info_bytes(descriptor)
-    try:
-        info = decode_protocol_frame(raw)
-    except (ValueError, RecursionError) as exc:
-        raise native.OfflineHostError("Namespace startup report is not one complete bounded JSON object.") from exc
-    _need(type(info) is dict, "Namespace startup report must be one JSON object.")
-    return info
 
 
 def implementation_sha256():
@@ -329,22 +306,6 @@ def _production_guard_owner(guard):
     _need(type(owner) is RegisteredN1Workflow and guard.__func__ is PRODUCTION_EXECUTION_GUARD
           and type(owner.config) is ControllerConfiguration, "The original registered workflow guard is required.")
     return owner
-
-
-class CleanupObservation(NamedTuple):
-    """One caller's immutable observation of the original cleanup owner."""
-
-    kind: str
-    physical_contained: bool
-    termination_recorded: bool
-
-
-class TerminationObservationError(native.OfflineHostError):
-    """A bounded observer failed independently of the effect owner's result."""
-
-    def __init__(self, kind, message):
-        super().__init__(message)
-        self.kind = kind
 
 
 class _Containment:
@@ -918,126 +879,6 @@ class _Containment:
                     pass
             return observation
         return self._observation_local.result
-
-
-class _CoherentServerRequests(RegisteredServerRequests):
-    """Publish original server request facts before releasing their common request lock.
-
-    The original registry owns correlation, revocation and deadline decisions.
-    Its lock is reentrant on this instance so the existing registry methods
-    can execute inside the outer requests -> reducer publication fence.
-    """
-
-    def __init__(self, server):
-        super().__init__(server)
-        self.lock = threading.RLock()
-
-    @staticmethod
-    def _binding(entry):
-        c = entry.correlation
-        return None if c is None else (
-            c.epoch, c.request_id, c.thread_id, c.turn_id, c.item_id, c.approval_id)
-
-    def _latch_negative(self, kind, scope=None):
-        self.server.finite_input.lifecycle.authority_revoke(kind, scope)
-
-    def _commit_ingress(self, entry):
-        lifecycle = self.server.finite_input.lifecycle
-        return lifecycle.authority_dispatch('transport-ingress', self._binding(entry)) is not None
-
-    def _commit_reply(self, entry):
-        return self.server.finite_input.lifecycle.authority_dispatch(
-            'reply-grant', self._binding(entry))
-
-    def _reply_result(self, entry, dispatch, result):
-        if dispatch is not None:
-            self.server.finite_input.lifecycle.authority_result(dispatch, result)
-
-    def _publish_progress(self):
-        gate = getattr(self.server, 'finite_input', None)
-        if gate is None:
-            return
-        lifecycle = gate.lifecycle
-        if self.terminals or self.trusted_terminals or self.cancelled_turn is not None:
-            lifecycle.original_transport_event('terminal')
-        if self.server.transport_failure is not None:
-            lifecycle.original_transport_event('fault')
-        if self.closed:
-            lifecycle.original_transport_event('closed')
-        for key, entry in self.entries.items():
-            binding = self._binding(entry)
-            accepted = entry.state == 'sent' and entry.delivery == 'sent' and entry.accepting
-            lifecycle.original_request_event(
-                key, entry.state, binding=binding, deadline=entry.deadline,
-                expired=entry.expired, accepted=accepted, delivery=entry.delivery)
-        self.server._sync_finite_progress_locked()
-
-    def _original_transition(self, action, *args, **kwargs):
-        """Publish original facts and errors under one requests -> reducer fence.
-
-        A later invalid projection cannot strand an earlier selected fact.
-        Even a rejection before mutation faults before request-lock release, so
-        a concurrent effect cannot use an otherwise live prior phase.
-        """
-        with self.lock:
-            primary = publication = None
-            try:
-                return action(*args, **kwargs)
-            except BaseException as failure:
-                primary = failure
-                # Publish the primary error before any reducer notification can
-                # release a waiter to observe this exceptional transition.
-                self.server._publish_transport_failure(failure)
-                raise
-            finally:
-                try:
-                    self._publish_progress()
-                except BaseException as failure:
-                    publication = failure
-                    if primary is not None:
-                        primary.add_note('Reducer publication also failed: '
-                                         + type(failure).__name__)
-                try:
-                    if primary is not None or publication is not None:
-                        cause = primary if primary is not None else publication
-                        self.server._publish_transport_failure(cause)
-                        if self.server.finite_tools is not None:
-                            self.server.finite_input.lifecycle.finish('fault')
-                finally:
-                    self.wake.set()
-                if publication is not None and primary is None:
-                    raise publication
-
-    def receive(self, message):
-        return self._original_transition(super().receive, message)
-
-    def _take(self):
-        with self.lock:
-            entry = super()._take()
-            self._publish_progress()
-            return entry
-
-    def _ready(self, *args, **kwargs):
-        return self._original_transition(super()._ready, *args, **kwargs)
-
-    def observe(self, message):
-        return self._original_transition(super().observe, message)
-
-    def observe_response(self, message):
-        return self._original_transition(super().observe_response, message)
-
-    def observe_turn_response(self, thread_id, turn):
-        return self._original_transition(super().observe_turn_response, thread_id, turn)
-
-    def observe_trusted_terminal(self, thread_id, turn_id, boundary):
-        return self._original_transition(
-            super().observe_trusted_terminal, thread_id, turn_id, boundary)
-
-    def cancel_turn(self, thread_id, turn_id):
-        return self._original_transition(super().cancel_turn, thread_id, turn_id)
-
-    def close(self):
-        self._original_transition(super()._close)
 
 
 class _RegisteredServer(RegisteredAppServer):

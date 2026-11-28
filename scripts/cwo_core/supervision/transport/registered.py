@@ -1,32 +1,26 @@
-"""Registered-only seam for the recorded app-server transport.
-
-Bounded registered phases preserve the approved initialization and stdout-reader
-transitions. Other RPC, lifecycle, and cleanup behavior is inherited unchanged.
-"""
+"""Registered protocol pipes and compatibility exports for app-server callers."""
 from __future__ import annotations
 
-import json
 import os
-from pathlib import Path
 import select
 import subprocess
 import threading
 import time
-from typing import Any, Mapping
 
 from ... import ownership_producer as owned
 from .app_server import (
-    AppServer as RecordedAppServer,
-    AppServerError,
-    CodexToolSurfaceError,
-    EXACT_MODEL,
-    IdentityCapabilityRegistry as _IdentityCapabilityRegistry,
-    TurnNegativeResponseObserverBinding as _TurnNegativeResponseObserverBinding,
-    domain_sha256,
-    prepare_capture_binding,
-    require_capture_binding,
+    AppServer as _AppServer,
+    AppServerError as AppServerError,
+    CodexToolSurfaceError as CodexToolSurfaceError,
+    EXACT_MODEL as EXACT_MODEL,
+    RegisteredAppServer as RegisteredAppServer,
+    domain_sha256 as domain_sha256,
+    prepare_capture_binding as prepare_capture_binding,
+    require_capture_binding as require_capture_binding,
 )
 from .errors import OfflineHostError
+
+RecordedAppServer = _AppServer
 
 
 def protocol_argument_file() -> int:
@@ -208,263 +202,3 @@ class ProtocolPipeBackend(owned._LinuxBackend):
                 raise
             finally:
                 self._finish_operation(birth, primary)
-
-
-class RegisteredAppServer(RecordedAppServer):
-    """Approved registered hooks over the original recorded transport."""
-
-    def __init__(
-        self,
-        *,
-        requested_model: str = EXACT_MODEL,
-        reasoning_effort: str = "low",
-        tool_surface_proof: Mapping[str, Any] | None = None,
-        tool_surface_probe_catalog: Path | None = None,
-        tool_surface_probe_binding: Mapping[str, Any] | None = None,
-        operation_metadata: Mapping[str, str] | None = None,
-    ) -> None:
-        RecordedAppServer._init_construction_state(self)
-        try:
-            if type(self) is RegisteredAppServer:
-                raise AppServerError("registered-app-server-launcher-required")
-            self._validate_settings(requested_model, reasoning_effort, operation_metadata,
-                                    tool_surface_proof)
-            home, binding, startup_config = self._prepare_tool_binding(
-                tool_surface_proof, tool_surface_probe_catalog, tool_surface_probe_binding
-            )
-            self._launch_registered_transport(home, binding, startup_config)
-            self._prepare_rpc_state()
-            self._start_readers()
-            self._initialize_protocol(home, binding)
-        except BaseException as exc:
-            cleanup = self._construction_cleanup(exc)
-            if isinstance(exc, CodexToolSurfaceError):
-                wrapped = AppServerError(str(exc))
-                wrapped.app_server_cleanup = cleanup
-                raise wrapped from exc
-            raise
-
-    def _prepare_tool_binding(self, tool_surface_proof, tool_surface_probe_catalog,
-                              tool_surface_probe_binding):
-        home = self._requested_home()
-        startup_config: dict[str, Any] = {}
-        binding = RecordedAppServer._verify_tool_binding(
-            self, tool_surface_proof, tool_surface_probe_catalog, tool_surface_probe_binding)
-        if tool_surface_proof is None and tool_surface_probe_binding is None and tool_surface_probe_catalog is not None:
-            binding = prepare_capture_binding(home, requested_model=self.requested_model,
-                permitted_tools=["exec_command", "write_stdin"], catalog_projection=tool_surface_probe_catalog)
-        if binding is not None:
-            home = Path(binding["codex_home"])
-            startup_config = binding["startup_config"]
-        return home, binding, startup_config
-
-    def _launch_registered_transport(self, home, binding, startup_config):
-        RecordedAppServer._initialize_mcp_state(self, binding)
-        self.launched_executable = binding["codex_binary"] if binding else self._default_executable()
-        command = RecordedAppServer._startup_command(self, startup_config)
-        # The requested home is process-local, never a global config mutation.
-        environment = dict(os.environ, CODEX_HOME=str(home))
-        self.process = self._launch_process(command, environment)
-        if self.process.stdin is None or self.process.stdout is None or self.process.stderr is None:
-            raise AppServerError("app-server-pipes-unavailable")
-
-    def _initialize_protocol(self, home, binding):
-        result, _ = self.request(
-            "initialize",
-            {
-                "clientInfo": {
-                    "name": "cwo-supervisor-concurrency-canary",
-                    "title": "CWO supervisor concurrency canary",
-                    "version": "1.0.0",
-                },
-                "capabilities": {"experimentalApi": True},
-            },
-            timeout=10,
-        )
-        if (not isinstance(result, Mapping) or not isinstance(result.get("codexHome"), str)
-                or not result["codexHome"].strip()):
-            raise AppServerError("app-server-initialize-invalid")
-        self.codex_home = Path(result["codexHome"]).resolve()
-        if self.codex_home != home:
-            raise AppServerError("codex-tool-surface-home-drift")
-        self._ensure_startup_open()
-        if binding is not None:
-            require_capture_binding(binding)
-        self.notify("initialized", {})
-        self._ensure_startup_open()
-
-    def _default_executable(self) -> str:
-        """A PATH executable is not an admitted registered launcher."""
-        raise AppServerError("registered-app-server-launcher-required")
-
-    def _requested_home(self) -> Path:
-        return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")).resolve()
-
-    def _launch_process(self, command, environment):
-        """Only a registered host may supply the admitted launch boundary."""
-        raise AppServerError(
-            "registered-app-server-launcher-required: "
-            "a registered subclass must provide the launch boundary"
-        )
-
-    def _receive_method(self, message):
-        self._observe_mcp_notification(message)
-        self._notifications.append((time.monotonic_ns(), dict(message)))
-
-    def _protocol_lines(self):
-        return self.process.stdout
-
-    def _read_stdout(self) -> None:
-        assert self.process.stdout is not None
-        try:
-            for raw in self._protocol_lines():
-                self._consume_raw_stdout_line(raw)
-        finally:
-            with self._condition:
-                if self.process.poll() is None:
-                    self._reader_error = "app-server-output-closed"
-                self._condition.notify_all()
-
-    def _reader_fault(self, reason):
-        with self._condition:
-            self._reader_error = reason
-            self._condition.notify_all()
-
-    def _consume_raw_stdout_line(self, raw):
-        """Only raw stdout enters this parser and its observation transition."""
-        try:
-            message = json.loads(raw)
-        except json.JSONDecodeError:
-            self._reader_fault("app-server-non-json-output")
-            return
-        if not isinstance(message, Mapping):
-            self._reader_fault("app-server-non-object-output")
-            return
-        with self._condition:
-            if type(message.get("id")) is int and (
-                "result" in message or "error" in message
-            ):
-                response_id = int(message["id"])
-                pending = getattr(
-                    self, "_pending_turn_start_response_observers", {}
-                ).pop(response_id, None)
-                observed_capability: object | None = None
-                error = message.get("error")
-                exact_negative = (
-                    "result" not in message
-                    and isinstance(error, Mapping)
-                    and type(error.get("code")) is int
-                    and isinstance(error.get("message"), str)
-                )
-                if isinstance(pending, Mapping):
-                    pending_capability = pending.get("capability")
-                    if self._pending_negative_matches(
-                        pending, response_id, exact_negative
-                    ):
-                        witness = {
-                            "request_id": response_id,
-                            "connection_epoch_sha256": str(
-                                pending["connection_epoch_sha256"]
-                            ),
-                            "wire_request_sha256": str(
-                                pending["wire_request_sha256"]
-                            ),
-                            "code": int(error["code"]),
-                            "response_sha256": domain_sha256(
-                                dict(message),
-                                domain=(
-                                    "app-server-turn-start-negative-response"
-                                ),
-                            ),
-                        }
-                        # Security boundary: keep the pending-to-observed
-                        # transition in the sole raw-stdout parser. Do not
-                        # extract this into a helper that accepts a caller-
-                        # supplied response mapping.
-                        observed_candidate = object()
-                        ledger_observed = self._register_ledger_negative(
-                            pending, pending_capability, response_id,
-                            observed_candidate, witness
-                        )
-                        if ledger_observed:
-                            self._register_local_negative(
-                                observed_candidate, witness, response_id
-                            )
-                            observed_capability = observed_candidate
-                    self._discard_pending_negative(
-                        pending_capability, observed_capability
-                    )
-                if response_id in self._responses:
-                    self._reader_error = "app-server-duplicate-response-id"
-                    if observed_capability is not None:
-                        self._discard_observed_negative(observed_capability, response_id)
-                else:
-                    self._responses[response_id] = dict(message)
-            elif isinstance(message.get("method"), str):
-                self._receive_method(message)
-            self._condition.notify_all()
-
-    def _pending_negative_matches(self, pending: Mapping[str, Any], response_id: int, exact_negative: bool) -> bool:
-        return bool(exact_negative and pending.get("capability") is not None
-                    and RecordedAppServer._pending_response_binding_matches(self, pending, response_id))
-
-    def _register_ledger_negative(self, pending, pending_capability, response_id,
-                                  observed_candidate, witness):
-        ledger = self.allocation_ledger
-        if ledger is None:
-            return True
-        with ledger._instance_lock:
-            try:
-                pending_binding = ledger._pending_turn_negative_response_observer_capabilities.pop(
-                    pending_capability
-                )
-            except (KeyError, TypeError):
-                pending_binding = None
-            if pending_binding is None or not self._ledger_binding_matches(
-                pending_binding, pending, response_id
-            ):
-                return False
-            ledger._turn_negative_response_observer_capabilities.register(
-                observed_candidate,
-                _TurnNegativeResponseObserverBinding(
-                    thread_id=str(pending["thread_id"]),
-                    turn_intent_id=str(pending["turn_intent_id"]),
-                    request_id=response_id,
-                    connection_epoch_sha256=str(pending["connection_epoch_sha256"]),
-                    wire_request_sha256=str(pending["wire_request_sha256"]),
-                    response_sha256=str(witness["response_sha256"]),
-                    response_code=int(witness["code"]),
-                ),
-            )
-            return True
-
-    def _register_local_negative(self, observed_candidate, witness, response_id):
-        capabilities = getattr(self, "_negative_turn_response_capabilities", None)
-        if capabilities is None:
-            capabilities = _IdentityCapabilityRegistry()
-            self._negative_turn_response_capabilities = capabilities
-        by_request = getattr(
-            self, "_observed_negative_turn_response_capabilities_by_request", None
-        )
-        if by_request is None:
-            by_request = {}
-            self._observed_negative_turn_response_capabilities_by_request = by_request
-        capabilities.register(observed_candidate, witness)
-        by_request[response_id] = observed_candidate
-
-    def _discard_pending_negative(self, pending_capability, observed_capability):
-        ledger = self.allocation_ledger
-        if (observed_capability is None and ledger is not None
-                and pending_capability is not None):
-            ledger._discard_turn_negative_response_observer_capability(pending_capability)
-
-    def _discard_observed_negative(self, observed_capability, response_id):
-        getattr(self, "_negative_turn_response_capabilities", {}).pop(
-            observed_capability, None
-        )
-        getattr(self, "_observed_negative_turn_response_capabilities_by_request", {}).pop(
-            response_id, None
-        )
-        ledger = self.allocation_ledger
-        if ledger is not None:
-            ledger._discard_turn_negative_response_observer_capability(observed_capability)

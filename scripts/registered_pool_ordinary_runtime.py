@@ -28,6 +28,13 @@ from cwo_core.native_pool_preflight import (
     default_callback_certification,
     effective_child_packet_sha256,
 )
+from cwo_core.native_pool_qualification_patch import read_pool_patch_file, require_patch_preimage
+from cwo_core.native_pool_qualification_tasks import (
+    CALIBRATION_POOL_MODE as _CALIBRATION_MODE,
+    ordinary_pool_spools as _spools,
+    ordinary_pool_tasks as ordinary_pool_tasks,
+    require_ordinary_pool_condition as _require,
+)
 from cwo_core.native_pool_transaction import (
     PLAN_SCHEMA,
     PLAN_TYPE,
@@ -53,9 +60,7 @@ from cwo_core.supervision.transport.app_server import prepare_native_request_fra
 from cwo_core.workspace_capture import pin_private_directory, read_at
 from registered_n1_qualification import EFFORT, MODEL, TIER
 from registered_pool_configuration import PoolContainmentError, thread_start_selectors
-from registered_pool_containment import read_pool_patch_file
 from registered_pool_qualification import (
-    CALIBRATION_POOL_MODE as _CALIBRATION_MODE,
     CALLBACK_OPPORTUNITY_FIELD as _OPPORTUNITY_FIELD,
     ORDINARY_POOL_MODE as _ORDINARY_MODE,
     ORDINARY_POOL_SCOPE as _ORDINARY_SCOPE,
@@ -90,11 +95,6 @@ _BINDING_FIELDS = (
 _BUDGET_PREFIX = "registered-contained-pool:"
 _PATCH_DIGEST_FIELDS = ("patch_preimage_sha256", "request_sha256", "diff_sha256", "content_sha256")
 _PATCH_OBSERVATION_FIELDS = {*_PATCH_DIGEST_FIELDS, "path", "call_id"}
-
-
-def _require(condition, reason):
-    if not condition:
-        raise NativePoolTransactionError("registered-contained-pool-" + reason)
 
 
 def require_ordinary_custody(approved):
@@ -147,34 +147,6 @@ def _screen_worker_start(worktree, *, patch_mode: bool = False):
         _prepare_native_frame({"id": 1, "method": "thread/start", "params": params}, "thread/start")
     except OutboundRefused as error:
         raise NativePoolTransactionError("registered-contained-pool-worker-start-screening-refused") from error
-
-
-def ordinary_pool_tasks(approved, children, authority):
-    """Select the same signed checkout and callback input used by both phases."""
-    selected = approved.children
-    _require({row["child_id"] for row in children} == selected.keys(), "ordinary-child-set-drift")
-    _require(authority["fixture_root"] == str(approved.root / "workspaces")
-             and authority["host"] == dict(approved.host_inputs)
-             and authority["render_request"]["control_turn_id"] == approved.control_turn_id
-             and authority["spools"] == _spools(approved, authority["mode"]), "ordinary-phase-scope-drift")
-    tasks = {}
-    for row in children:
-        child = selected[row["child_id"]]
-        _require((row["bead_id"], row["worktree_identity_sha256"], row["write_paths"], row["requested_model"])
-                 == (child.bead_id, child.worktree_identity_sha256, [child.write_path], approved.model),
-                 "ordinary-child-scope-drift")
-        task = {"worker_slot": child.worktree.name, "prompt": child.prompt,
-                "write_path": child.write_path, "expected_utf8": child.expected_utf8,
-                "completion_marker": child.completion_marker}
-        if child.patch_preimage_sha256 is not None:
-            task["patch_preimage_sha256"] = child.patch_preimage_sha256
-        tasks[row["child_id"]] = task
-    return tasks
-
-
-def _spools(approved, mode):
-    field = "calibration_spool" if mode == _CALIBRATION_MODE else "productive_spool"
-    return {child_id: str(getattr(child, field)) for child_id, child in approved.children.items()}
 
 
 def _iso(when):
@@ -376,8 +348,6 @@ def _require_original_output(child: OrdinaryPoolChild) -> None:
     if child.patch_preimage_sha256 is None:
         _require(not os.path.lexists(child.worktree / child.write_path), "ordinary-writer-target-already-present")
         return
-    from registered_contained_pool_host import require_patch_preimage
-
     try:
         require_patch_preimage(child)
     except (OSError, ValueError) as error:

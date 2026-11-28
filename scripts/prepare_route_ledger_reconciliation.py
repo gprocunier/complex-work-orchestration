@@ -9,11 +9,12 @@ import re
 import sys
 
 import prepare_route_feasibility as planner
+from cwo_core.offline_admission_receipt import MAX_BYTES as MAX_BYTES, encode_admission_json as _encode
 
 ledger = importlib.import_module("cwo_core.invocation_ledger")
 WRAPPER_TYPE = "cwo-experimental-route-ledger-preparation"
 SCOPE_TYPE = "cwo-experimental-route-ledger-scope-v1"
-MAX_BYTES, MAX_OUTPUT_BYTES = 4 * 1024 * 1024, 1024 * 1024
+MAX_OUTPUT_BYTES = 1024 * 1024
 MAX_DEPTH, MAX_ENTRIES, MAX_NODES = 48, 100_000, 256
 MAX_ATTEMPTS, MAX_BUDGETS = 1024, 64
 MAX_INTEGER = 2**53 - 1
@@ -40,11 +41,6 @@ def _require(condition, reason):
 
 def _exact(value, fields, label):
     _require(type(value) is dict and set(value) == set(fields), label + ": fields differ")
-
-
-def _encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=True, allow_nan=False).encode("ascii")
 
 
 def _same(left, right):

@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'tests')]
-import registered_host_root_boundary as roots
+from cwo_core.supervision import registered_host_roots as roots
 import registered_n1_factory as R
 import registered_native_pool_host as P
 from tests import test_registered_n1_factory as N

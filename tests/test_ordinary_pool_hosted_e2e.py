@@ -527,7 +527,10 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1,))
             approval = fixture.approval.read_bytes()
             for changed_name in ("registered_pool_qualification_calibration.py", "worker_patch.py",
-                                 "native_pool_deferred_attestation.py", "native_pool_workspace.py"):
+                                 "native_pool_deferred_attestation.py", "native_pool_workspace.py",
+                                 "registered_host_roots.py", "registered_requests.py",
+                                 "registered_tool_observations.py", "native_pool_qualification_tasks.py",
+                                 "native_pool_qualification_errors.py", "native_pool_qualification_patch.py"):
                 with self.subTest(source=changed_name), \
                         patch.object(callbacks, "_source_file_sha256", side_effect=changed_source), \
                         patch.object(producer, "_cohort", side_effect=AssertionError("Beads admission reached")) as cohort:

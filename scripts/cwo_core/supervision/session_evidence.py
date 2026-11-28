@@ -1781,6 +1781,20 @@ def bind_tool_receipt_workdirs(
             typed_result["kind"] = "paired-recoverable-workdir-input-error"
 
 
+def _empty_tool_evidence_summary() -> dict[str, Any]:
+    return {
+        "trusted_tool_calls": 0,
+        "trusted_completed_tool_calls": 0,
+        "trusted_tool_evidence_sha256": [],
+        "trusted_tool_names": [],
+        "trusted_tool_activity": [],
+        "trusted_tool_receipts": [],
+        "trusted_tool_trace_sha256": canonical_sha256([]),
+        "trusted_tool_authority_receipts": [],
+        "trusted_tool_authority_receipts_sha256": canonical_sha256([]),
+    }
+
+
 def trusted_tool_evidence_summary(
     records: list[Mapping[str, Any]],
     *,
@@ -1792,17 +1806,7 @@ def trusted_tool_evidence_summary(
 ) -> dict[str, Any]:
     """Summarize tool activity only from the descriptor-bound session boundary."""
 
-    empty = {
-        "trusted_tool_calls": 0,
-        "trusted_completed_tool_calls": 0,
-        "trusted_tool_evidence_sha256": [],
-        "trusted_tool_names": [],
-        "trusted_tool_activity": [],
-        "trusted_tool_receipts": [],
-        "trusted_tool_trace_sha256": canonical_sha256([]),
-        "trusted_tool_authority_receipts": [],
-        "trusted_tool_authority_receipts_sha256": canonical_sha256([]),
-    }
+    empty = _empty_tool_evidence_summary()
     if turn_id is None:
         return empty
     context_indices = [
@@ -2052,16 +2056,37 @@ def session_boundary_summary(
             "reroutes": 0,
             "observation_type": "unmaterialized-nonattesting",
             "terminal_event": None,
-            "trusted_tool_calls": 0,
-            "trusted_completed_tool_calls": 0,
-            "trusted_tool_evidence_sha256": [],
-            "trusted_tool_names": [],
-            "trusted_tool_activity": [],
-            "trusted_tool_receipts": [],
-            "trusted_tool_trace_sha256": canonical_sha256([]),
-            "trusted_tool_authority_receipts": [],
-            "trusted_tool_authority_receipts_sha256": canonical_sha256([]),
+            **_empty_tool_evidence_summary(),
         }
+    return _materialized_session_summary(
+        located, boundary, records, turn_id=turn_id, tool_transport=tool_transport,
+        expected_workdir=expected_workdir, stringify_payload_type=True,
+        registered_tool_projector=registered_tool_projector,
+    )
+
+
+def captured_session_boundary_summary(
+    located: LocatedSession,
+    boundary: Mapping[str, Any],
+    records: list[dict[str, Any]],
+    *,
+    turn_id: str | None,
+    tool_transport: str = DIRECT_TOOL_TRANSPORT,
+    expected_workdir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Summarize an already descriptor-bound session boundary."""
+
+    return _materialized_session_summary(
+        located, boundary, records, turn_id=turn_id, tool_transport=tool_transport,
+        expected_workdir=expected_workdir, stringify_payload_type=False,
+    )
+
+
+def _materialized_session_summary(
+    located: LocatedSession, boundary: Mapping[str, Any], records: list[dict[str, Any]], *,
+    turn_id: str | None, tool_transport: str, expected_workdir: Path | str | None,
+    stringify_payload_type: bool, registered_tool_projector: Callable[..., None] | None = None,
+) -> dict[str, Any]:
     controller_workdir = (
         _canonical_controller_workdir(expected_workdir)
         if expected_workdir is not None
@@ -2088,8 +2113,11 @@ def session_boundary_summary(
             effort = payload.get("effort") or payload.get("reasoning_effort")
             if isinstance(effort, str):
                 efforts.append(effort)
-        payload_type = str(payload.get("type", ""))
-        marker = f"{record_type}:{payload_type}".lower()
+        if stringify_payload_type:
+            payload_type = str(payload.get("type", ""))
+            marker = f"{record_type}:{payload_type}".lower()
+        else:
+            marker = f"{record_type}:{payload.get('type', '')}".lower()
         if "compact" in marker:
             compactions += 1
         if "rerout" in marker:
@@ -2101,79 +2129,6 @@ def session_boundary_summary(
         tool_transport=tool_transport,
         expected_workdir=controller_workdir,
         registered_tool_projector=registered_tool_projector,
-    )
-    return {
-        "available": True,
-        "record_count": boundary["record_count"],
-        "byte_offset": boundary["byte_offset"],
-        "boundary_sha256": boundary["boundary_sha256"],
-        "token_snapshot": boundary.get("token_snapshot"),
-        "source_identity_sha256": located.source_identity_sha256,
-        "trailing_partial": False,
-        "attested_models": sorted(set(models)),
-        "attested_efforts": sorted(set(efforts)),
-        "compactions": compactions,
-        "reroutes": reroutes,
-        "observation_type": "trusted-complete-boundary",
-        "terminal_event": terminal_event,
-        **tool_evidence,
-    }
-
-
-def captured_session_boundary_summary(
-    located: LocatedSession,
-    boundary: Mapping[str, Any],
-    records: list[dict[str, Any]],
-    *,
-    turn_id: str | None,
-    tool_transport: str = DIRECT_TOOL_TRANSPORT,
-    expected_workdir: Path | str | None = None,
-) -> dict[str, Any]:
-    """Summarize an already descriptor-bound session boundary."""
-
-    controller_workdir = (
-        _canonical_controller_workdir(expected_workdir)
-        if expected_workdir is not None
-        else None
-    )
-    if controller_workdir is not None:
-        require_trusted_session_workdir(records, controller_workdir)
-    models: list[str] = []
-    efforts: list[str] = []
-    compactions = 0
-    reroutes = 0
-    terminal_event = None
-    if turn_id is not None:
-        try:
-            terminal_event = trusted_terminal_event(records, turn_id=turn_id)
-        except NativeSessionBoundaryError as exc:
-            raise AppServerError(
-                f"session-terminal-grammar-invalid:{exc}"
-            ) from exc
-    for record in records:
-        record_type = record.get("type")
-        payload = (
-            record.get("payload")
-            if isinstance(record.get("payload"), Mapping)
-            else {}
-        )
-        if record_type == "turn_context":
-            if isinstance(payload.get("model"), str):
-                models.append(str(payload["model"]))
-            effort = payload.get("effort") or payload.get("reasoning_effort")
-            if isinstance(effort, str):
-                efforts.append(effort)
-        marker = f"{record_type}:{payload.get('type', '')}".lower()
-        if "compact" in marker:
-            compactions += 1
-        if "rerout" in marker:
-            reroutes += 1
-    tool_evidence = trusted_tool_evidence_summary(
-        records,
-        turn_id=turn_id,
-        terminal_event=terminal_event,
-        tool_transport=tool_transport,
-        expected_workdir=controller_workdir,
     )
     return {
         "available": True,

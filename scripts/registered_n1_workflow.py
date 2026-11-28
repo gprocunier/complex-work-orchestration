@@ -18,7 +18,6 @@ from types import MethodType
 
 import delegate_internal_work as D
 import registered_n1_factory as R
-import registered_host_root_boundary as boundary
 import registered_worker_login_config as login_config
 import guarded_artifact_target as G
 import offline_artifact_validation as V
@@ -27,6 +26,7 @@ from cwo_core import adjudication_source as S
 from cwo_core import adjudication_binding as B
 from cwo_core import maintenance_authority as A
 from cwo_core.native_authority import canonical_authority_sha256 as digest
+from cwo_core.supervision import registered_host_roots as boundary
 
 H = V.HOST
 _encode = V._snapshot

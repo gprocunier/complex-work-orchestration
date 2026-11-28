@@ -21,6 +21,7 @@ from cwo_core import host_records
 from cwo_core import maintenance_authority as authority
 from cwo_core import native_session_boundary
 from cwo_core.model_identities import MODEL_ROLES
+from cwo_core.supervision.transport.registered_tool_observations import FINITE_TOOL_NAMESPACE
 
 CAMPAIGN = 'native-single-worker-host-qualification'
 START_LIMIT = 20
@@ -387,9 +388,6 @@ def require_model_selection(spec, plan, operation):
 
 def thread_selectors():
     return {'modelProvider': PROVIDER, 'serviceTier': TIER, 'historyMode': HISTORY_MODE}
-
-
-FINITE_TOOL_NAMESPACE = 'cwo_finite'
 
 
 def disabled_features():

@@ -17,14 +17,15 @@ import stat
 from types import FunctionType
 
 import offline_artifact_validation as V
-from cwo_core import maintenance_authority as A
+from cwo_core import maintenance_authority as A, offline_validation_snapshot as S
 from cwo_core.native_authority import canonical_authority_sha256, verify_operator_directive
 
 H = V.HOST
 _FALSE = {**H._FLAGS_FALSE, "operative": False}
-_MODULES = (V, A)
+_MODULES = (V, A, S)
 _FUNCTIONS = {(module, name): value for module in _MODULES for name, value in vars(module).items()
               if type(value) is FunctionType and value.__module__ == module.__name__}
+_FUNCTIONS.update({(V, name): value for (module, name), value in _FUNCTIONS.items() if module is S})
 _CLASSES = (A.MaintenanceAuthorityVerifier, A.VerifiedMaintenanceOperation, A.MaintenanceStateStore)
 _METHODS = {(cls, name): value for cls in _CLASSES for name, value in vars(cls).items()
             if type(value) is FunctionType}

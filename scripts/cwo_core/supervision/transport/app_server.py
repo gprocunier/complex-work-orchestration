@@ -2644,15 +2644,14 @@ class AppServer:
             return None
         return proof
 
-    def archive_acceptance_proof(
-        self,
-        thread_id: str,
-    ) -> dict[str, Any] | None:
+    def archive_acceptance_proof(self, thread_id: str) -> dict[str, Any] | None:
+        return AppServer._acceptance_proof(self, thread_id, delete=False)
+
+    def _acceptance_proof(self, thread_id: str, *, delete: bool) -> dict[str, Any] | None:
         proof = _validated_same_process_proof(
-            getattr(
-                self,
-                "_archive_acceptance_proofs",
-                {},
+            (
+                getattr(self, "_delete_acceptance_proofs", {})
+                if delete else getattr(self, "_archive_acceptance_proofs", {})
             ).get(thread_id),
             domain="app-server-connection-local-thread-proof",
             expected_fields={
@@ -2661,18 +2660,16 @@ class AppServer:
                 "kind",
                 "thread_id_sha256",
                 "connection_epoch_sha256",
-                "archive_response_sha256",
+                "delete_response_sha256" if delete else "archive_response_sha256",
             },
         )
         if (
             proof is None
-            or proof.get("proof_type")
-            != "app-server-connection-local-thread-proof"
+            or proof.get("proof_type") != "app-server-connection-local-thread-proof"
             or proof.get("version") != 1
-            or proof.get("kind") != "archive-accepted"
+            or proof.get("kind") != ("delete-accepted" if delete else "archive-accepted")
             or proof.get("thread_id_sha256") != sha256_text(thread_id)
-            or proof.get("connection_epoch_sha256")
-            != self.connection_epoch_sha256
+            or proof.get("connection_epoch_sha256") != self.connection_epoch_sha256
         ):
             return None
         return proof
@@ -2692,38 +2689,8 @@ class AppServer:
         with self._condition:
             return getattr(self, "_staged_archives", {}).get(thread_id)
 
-    def delete_acceptance_proof(
-        self,
-        thread_id: str,
-    ) -> dict[str, Any] | None:
-        proof = _validated_same_process_proof(
-            getattr(
-                self,
-                "_delete_acceptance_proofs",
-                {},
-            ).get(thread_id),
-            domain="app-server-connection-local-thread-proof",
-            expected_fields={
-                "proof_type",
-                "version",
-                "kind",
-                "thread_id_sha256",
-                "connection_epoch_sha256",
-                "delete_response_sha256",
-            },
-        )
-        if (
-            proof is None
-            or proof.get("proof_type")
-            != "app-server-connection-local-thread-proof"
-            or proof.get("version") != 1
-            or proof.get("kind") != "delete-accepted"
-            or proof.get("thread_id_sha256") != sha256_text(thread_id)
-            or proof.get("connection_epoch_sha256")
-            != self.connection_epoch_sha256
-        ):
-            return None
-        return proof
+    def delete_acceptance_proof(self, thread_id: str) -> dict[str, Any] | None:
+        return AppServer._acceptance_proof(self, thread_id, delete=True)
 
     def record_terminal_archive_containment(
         self,
@@ -2765,89 +2732,44 @@ class AppServer:
         proofs[thread_id] = proof
         return dict(proof)
 
-    def record_never_turned_archive_containment(
-        self,
-        thread_id: str,
-    ) -> dict[str, Any]:
+    def record_never_turned_archive_containment(self, thread_id: str) -> dict[str, Any]:
         """Bind a fresh no-turn allocation to this connection's accepted archive."""
+        return AppServer._record_never_turned_containment(self, thread_id, delete=False)
 
-        fresh_proof = self.fresh_never_turned_thread_proof(thread_id)
-        archive_proof = self.archive_acceptance_proof(thread_id)
-        dispatch_record = getattr(
-            self,
-            "_turn_dispatch_records",
-            {},
-        ).get(thread_id)
-        if (
-            self.started_threads.get(thread_id) is not None
-            or dispatch_record is not None
-            or fresh_proof is None
-            or archive_proof is None
-        ):
-            raise AppServerError("never-turned-archive-containment-proof-invalid")
-        proof = _seal_same_process_proof(
-            {
-                "proof_type": "app-server-same-process-containment",
-                "version": 1,
-                "kind": "never-turned-archived",
-                "thread_id_sha256": sha256_text(thread_id),
-                "turn_id_sha256": None,
-                "connection_epoch_sha256": self.connection_epoch_sha256,
-                "fresh_thread_proof_sha256": fresh_proof[
-                    "proof_sha256"
-                ],
-                "archive_acceptance_sha256": archive_proof[
-                    "proof_sha256"
-                ],
-                "terminal_evidence_sha256": None,
-            },
-            domain="app-server-same-process-containment",
-        )
-        proofs = getattr(self, "_same_process_containment_proofs", None)
-        if proofs is None:
-            proofs = {}
-            self._same_process_containment_proofs = proofs
-        proofs[thread_id] = proof
-        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(
-            thread_id,
-            None,
-        )
-        return dict(proof)
-
-    def record_never_turned_delete_containment(
-        self,
-        thread_id: str,
-    ) -> dict[str, Any]:
+    def record_never_turned_delete_containment(self, thread_id: str) -> dict[str, Any]:
         """Bind a fresh no-turn allocation to this connection's accepted delete."""
+        return AppServer._record_never_turned_containment(self, thread_id, delete=True)
 
+    def _record_never_turned_containment(self, thread_id: str, *, delete: bool) -> dict[str, Any]:
         fresh_proof = self.fresh_never_turned_thread_proof(thread_id)
-        delete_proof = self.delete_acceptance_proof(thread_id)
-        dispatch_record = getattr(
-            self,
-            "_turn_dispatch_records",
-            {},
-        ).get(thread_id)
+        if delete:
+            acceptance_proof = self.delete_acceptance_proof(thread_id)
+            version, kind = 2, "never-turned-deleted"
+            acceptance_field = "delete_acceptance_sha256"
+            error = "never-turned-delete-containment-proof-invalid"
+        else:
+            acceptance_proof = self.archive_acceptance_proof(thread_id)
+            version, kind = 1, "never-turned-archived"
+            acceptance_field = "archive_acceptance_sha256"
+            error = "never-turned-archive-containment-proof-invalid"
+        dispatch_record = getattr(self, "_turn_dispatch_records", {}).get(thread_id)
         if (
             self.started_threads.get(thread_id) is not None
             or dispatch_record is not None
             or fresh_proof is None
-            or delete_proof is None
+            or acceptance_proof is None
         ):
-            raise AppServerError("never-turned-delete-containment-proof-invalid")
+            raise AppServerError(error)
         proof = _seal_same_process_proof(
             {
                 "proof_type": "app-server-same-process-containment",
-                "version": 2,
-                "kind": "never-turned-deleted",
+                "version": version,
+                "kind": kind,
                 "thread_id_sha256": sha256_text(thread_id),
                 "turn_id_sha256": None,
                 "connection_epoch_sha256": self.connection_epoch_sha256,
-                "fresh_thread_proof_sha256": fresh_proof[
-                    "proof_sha256"
-                ],
-                "delete_acceptance_sha256": delete_proof[
-                    "proof_sha256"
-                ],
+                "fresh_thread_proof_sha256": fresh_proof["proof_sha256"],
+                acceptance_field: acceptance_proof["proof_sha256"],
                 "terminal_evidence_sha256": None,
             },
             domain="app-server-same-process-containment",
@@ -2857,10 +2779,7 @@ class AppServer:
             proofs = {}
             self._same_process_containment_proofs = proofs
         proofs[thread_id] = proof
-        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(
-            thread_id,
-            None,
-        )
+        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(thread_id, None)
         return dict(proof)
 
     def same_process_containment_proof(
@@ -3133,3 +3052,263 @@ prepare_native_request_frame = _prepare_native_frame
 check_native_request_frame = _checked_native_frame
 canonical_controller_workdir = _canonical_controller_workdir
 _seal_same_process_proof, _validated_same_process_proof = seal_same_process_proof, validated_same_process_proof
+
+
+class RegisteredAppServer(AppServer):
+    """Approved registered hooks over the original recorded transport."""
+
+    def __init__(
+        self,
+        *,
+        requested_model: str = EXACT_MODEL,
+        reasoning_effort: str = "low",
+        tool_surface_proof: Mapping[str, Any] | None = None,
+        tool_surface_probe_catalog: Path | None = None,
+        tool_surface_probe_binding: Mapping[str, Any] | None = None,
+        operation_metadata: Mapping[str, str] | None = None,
+    ) -> None:
+        AppServer._init_construction_state(self)
+        try:
+            if type(self) is RegisteredAppServer:
+                raise AppServerError("registered-app-server-launcher-required")
+            self._validate_settings(requested_model, reasoning_effort, operation_metadata,
+                                    tool_surface_proof)
+            home, binding, startup_config = self._prepare_tool_binding(
+                tool_surface_proof, tool_surface_probe_catalog, tool_surface_probe_binding
+            )
+            self._launch_registered_transport(home, binding, startup_config)
+            self._prepare_rpc_state()
+            self._start_readers()
+            self._initialize_protocol(home, binding)
+        except BaseException as exc:
+            cleanup = self._construction_cleanup(exc)
+            if isinstance(exc, CodexToolSurfaceError):
+                wrapped = AppServerError(str(exc))
+                wrapped.app_server_cleanup = cleanup
+                raise wrapped from exc
+            raise
+
+    def _prepare_tool_binding(self, tool_surface_proof, tool_surface_probe_catalog,
+                              tool_surface_probe_binding):
+        home = self._requested_home()
+        startup_config: dict[str, Any] = {}
+        binding = AppServer._verify_tool_binding(
+            self, tool_surface_proof, tool_surface_probe_catalog, tool_surface_probe_binding)
+        if tool_surface_proof is None and tool_surface_probe_binding is None and tool_surface_probe_catalog is not None:
+            binding = prepare_capture_binding(home, requested_model=self.requested_model,
+                permitted_tools=["exec_command", "write_stdin"], catalog_projection=tool_surface_probe_catalog)
+        if binding is not None:
+            home = Path(binding["codex_home"])
+            startup_config = binding["startup_config"]
+        return home, binding, startup_config
+
+    def _launch_registered_transport(self, home, binding, startup_config):
+        AppServer._initialize_mcp_state(self, binding)
+        self.launched_executable = binding["codex_binary"] if binding else self._default_executable()
+        command = AppServer._startup_command(self, startup_config)
+        # The requested home is process-local, never a global config mutation.
+        environment = dict(os.environ, CODEX_HOME=str(home))
+        self.process = self._launch_process(command, environment)
+        if self.process.stdin is None or self.process.stdout is None or self.process.stderr is None:
+            raise AppServerError("app-server-pipes-unavailable")
+
+    def _initialize_protocol(self, home, binding):
+        result, _ = self.request(
+            "initialize",
+            {
+                "clientInfo": {
+                    "name": "cwo-supervisor-concurrency-canary",
+                    "title": "CWO supervisor concurrency canary",
+                    "version": "1.0.0",
+                },
+                "capabilities": {"experimentalApi": True},
+            },
+            timeout=10,
+        )
+        if (not isinstance(result, Mapping) or not isinstance(result.get("codexHome"), str)
+                or not result["codexHome"].strip()):
+            raise AppServerError("app-server-initialize-invalid")
+        self.codex_home = Path(result["codexHome"]).resolve()
+        if self.codex_home != home:
+            raise AppServerError("codex-tool-surface-home-drift")
+        self._ensure_startup_open()
+        if binding is not None:
+            require_capture_binding(binding)
+        self.notify("initialized", {})
+        self._ensure_startup_open()
+
+    def _default_executable(self) -> str:
+        """A PATH executable is not an admitted registered launcher."""
+        raise AppServerError("registered-app-server-launcher-required")
+
+    def _requested_home(self) -> Path:
+        return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")).resolve()
+
+    def _launch_process(self, command, environment):
+        """Only a registered host may supply the admitted launch boundary."""
+        raise AppServerError(
+            "registered-app-server-launcher-required: "
+            "a registered subclass must provide the launch boundary"
+        )
+
+    def _receive_method(self, message):
+        self._observe_mcp_notification(message)
+        self._notifications.append((time.monotonic_ns(), dict(message)))
+
+    def _protocol_lines(self):
+        return self.process.stdout
+
+    def _read_stdout(self) -> None:
+        assert self.process.stdout is not None
+        try:
+            for raw in self._protocol_lines():
+                self._consume_raw_stdout_line(raw)
+        finally:
+            with self._condition:
+                if self.process.poll() is None:
+                    self._reader_error = "app-server-output-closed"
+                self._condition.notify_all()
+
+    def _reader_fault(self, reason):
+        with self._condition:
+            self._reader_error = reason
+            self._condition.notify_all()
+
+    def _consume_raw_stdout_line(self, raw):
+        """Only raw stdout enters this parser and its observation transition."""
+        try:
+            message = json.loads(raw)
+        except json.JSONDecodeError:
+            self._reader_fault("app-server-non-json-output")
+            return
+        if not isinstance(message, Mapping):
+            self._reader_fault("app-server-non-object-output")
+            return
+        with self._condition:
+            if type(message.get("id")) is int and (
+                "result" in message or "error" in message
+            ):
+                response_id = int(message["id"])
+                pending = getattr(
+                    self, "_pending_turn_start_response_observers", {}
+                ).pop(response_id, None)
+                observed_capability: object | None = None
+                error = message.get("error")
+                exact_negative = (
+                    "result" not in message
+                    and isinstance(error, Mapping)
+                    and type(error.get("code")) is int
+                    and isinstance(error.get("message"), str)
+                )
+                if isinstance(pending, Mapping):
+                    pending_capability = pending.get("capability")
+                    if self._pending_negative_matches(
+                        pending, response_id, exact_negative
+                    ):
+                        witness = {
+                            "request_id": response_id,
+                            "connection_epoch_sha256": str(
+                                pending["connection_epoch_sha256"]
+                            ),
+                            "wire_request_sha256": str(
+                                pending["wire_request_sha256"]
+                            ),
+                            "code": int(error["code"]),
+                            "response_sha256": domain_sha256(
+                                dict(message),
+                                domain=(
+                                    "app-server-turn-start-negative-response"
+                                ),
+                            ),
+                        }
+                        # Security boundary: keep the pending-to-observed
+                        # transition in the sole raw-stdout parser. Do not
+                        # extract this into a helper that accepts a caller-
+                        # supplied response mapping.
+                        observed_candidate = object()
+                        ledger_observed = self._register_ledger_negative(
+                            pending, pending_capability, response_id,
+                            observed_candidate, witness
+                        )
+                        if ledger_observed:
+                            self._register_local_negative(
+                                observed_candidate, witness, response_id
+                            )
+                            observed_capability = observed_candidate
+                    self._discard_pending_negative(
+                        pending_capability, observed_capability
+                    )
+                if response_id in self._responses:
+                    self._reader_error = "app-server-duplicate-response-id"
+                    if observed_capability is not None:
+                        self._discard_observed_negative(observed_capability, response_id)
+                else:
+                    self._responses[response_id] = dict(message)
+            elif isinstance(message.get("method"), str):
+                self._receive_method(message)
+            self._condition.notify_all()
+
+    def _pending_negative_matches(self, pending: Mapping[str, Any], response_id: int, exact_negative: bool) -> bool:
+        return bool(exact_negative and pending.get("capability") is not None
+                    and AppServer._pending_response_binding_matches(self, pending, response_id))
+
+    def _register_ledger_negative(self, pending, pending_capability, response_id,
+                                  observed_candidate, witness):
+        ledger = self.allocation_ledger
+        if ledger is None:
+            return True
+        with ledger._instance_lock:
+            try:
+                pending_binding = ledger._pending_turn_negative_response_observer_capabilities.pop(
+                    pending_capability
+                )
+            except (KeyError, TypeError):
+                pending_binding = None
+            if pending_binding is None or not self._ledger_binding_matches(
+                pending_binding, pending, response_id
+            ):
+                return False
+            ledger._turn_negative_response_observer_capabilities.register(
+                observed_candidate,
+                _TurnNegativeResponseObserverBinding(
+                    thread_id=str(pending["thread_id"]),
+                    turn_intent_id=str(pending["turn_intent_id"]),
+                    request_id=response_id,
+                    connection_epoch_sha256=str(pending["connection_epoch_sha256"]),
+                    wire_request_sha256=str(pending["wire_request_sha256"]),
+                    response_sha256=str(witness["response_sha256"]),
+                    response_code=int(witness["code"]),
+                ),
+            )
+            return True
+
+    def _register_local_negative(self, observed_candidate, witness, response_id):
+        capabilities = getattr(self, "_negative_turn_response_capabilities", None)
+        if capabilities is None:
+            capabilities = _IdentityCapabilityRegistry()
+            self._negative_turn_response_capabilities = capabilities
+        by_request = getattr(
+            self, "_observed_negative_turn_response_capabilities_by_request", None
+        )
+        if by_request is None:
+            by_request = {}
+            self._observed_negative_turn_response_capabilities_by_request = by_request
+        capabilities.register(observed_candidate, witness)
+        by_request[response_id] = observed_candidate
+
+    def _discard_pending_negative(self, pending_capability, observed_capability):
+        ledger = self.allocation_ledger
+        if (observed_capability is None and ledger is not None
+                and pending_capability is not None):
+            ledger._discard_turn_negative_response_observer_capability(pending_capability)
+
+    def _discard_observed_negative(self, observed_capability, response_id):
+        getattr(self, "_negative_turn_response_capabilities", {}).pop(
+            observed_capability, None
+        )
+        getattr(self, "_observed_negative_turn_response_capabilities_by_request", {}).pop(
+            response_id, None
+        )
+        ledger = self.allocation_ledger
+        if ledger is not None:
+            ledger._discard_turn_negative_response_observer_capability(observed_capability)

@@ -34,8 +34,10 @@ CORE = Path("scripts/cwo_core")
 RUFF_RULES = "F,E9"
 ANNOTATION_RULES = "ANN001,ANN201,ANN202"
 ANNOTATION_PREFIXES = {"scripts": ("registered_", "offline_"),
-                       "scripts/cwo_core": ("native_pool_qualification",),
-                       "scripts/cwo_core/supervision/transport": ("registered.py",)}
+                       "scripts/cwo_core": ("native_pool_qualification", "offline_validation_snapshot.py"),
+                       "scripts/cwo_core/supervision": ("registered_host_roots.py", "offline_profile_adapter.py", "registered_containment_observations.py"),
+                       "scripts/cwo_core/supervision/transport": (
+                           "registered.py", "registered_requests.py", "registered_tool_observations.py")}
 SIZE_LIMITS = {"definition_length": 100, "suite_nesting": 5}
 COUNT_LABELS = {"f_e9": "F/E9 diagnostic", "annotations": "annotation diagnostic",
                 "broad_catches": "broad catch", "private_imports": "private import"}
@@ -706,17 +708,20 @@ def current_state(root: Path, diagnostics: Diagnostics) -> dict:
     state["imports"] = sorted(edges)
     annotation_codes = set(ANNOTATION_RULES.split(","))
     for identity, count in diagnostic_identities(root, records, scopes).items():
-        relative, _, rule, _ = identity.split("::", 3)
+        relative, scope, rule, _ = identity.split("::", 3)
         if rule not in annotation_codes:
             state["f_e9"][identity] = count
-        elif _in_annotation_scope(relative):
+        elif _in_annotation_scope(relative, scope):
             state["annotations"][identity] = count
     return state
 
 
-def _in_annotation_scope(relative: str) -> bool:
+def _in_annotation_scope(relative: str, scope: str) -> bool:
     directory, _, filename = relative.rpartition("/")
-    return filename.endswith(".py") and filename.startswith(ANNOTATION_PREFIXES.get(directory, ()))
+    return (filename.endswith(".py") and filename.startswith(ANNOTATION_PREFIXES.get(directory, ()))) or (
+        relative == "scripts/cwo_core/supervision/transport/app_server.py"
+        and _unnumbered(scope).startswith("RegisteredAppServer.")
+    )
 
 
 def _record_structure(state: dict, relative: str, tree: ast.Module, definitions: Definitions) -> None:

@@ -1057,6 +1057,10 @@ class SchemaAndContainmentTests(unittest.TestCase):
             "scripts/cwo_core/cyber_fallback.py",
             "scripts/cwo_core/local_invocation.py",
             "scripts/cwo_core/native_pool_qualification_stage.py",
+            # Offline receipt timestamps share the existing ledger numeric bound.
+            "scripts/cwo_core/offline_admission_receipt.py",
+            # The registered reply registry preserves the first fault when adding a note.
+            "scripts/cwo_core/supervision/transport/registered_requests.py",
             "scripts/dispatch_work.py",
             "scripts/local_http_admission.py",
             # Experimental fake host reads persisted admission; production stays disabled.
@@ -1071,8 +1075,6 @@ class SchemaAndContainmentTests(unittest.TestCase):
             "scripts/registered_pool_ordinary_runtime.py",
             # The ordinary callback capability verifies the original shared ledger.
             "scripts/registered_pool_qualification_capability.py",
-            # The registered reply registry preserves the first fault when adding a note.
-            "scripts/registered_server_requests.py",
         ])
         self.assertEqual(self.importers_of("local_invocation"), [
             "scripts/local_http_admission.py", "scripts/qualified_review_dispatch.py",

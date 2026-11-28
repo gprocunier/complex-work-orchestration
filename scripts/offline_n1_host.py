@@ -19,13 +19,18 @@ from cwo_core.native_control import (
     validate_control_turn_contract,
     validate_control_turn_receipt,
 )
+from cwo_core.offline_validation_snapshot import HOST_FALSE_FIELDS as _FLAGS_FALSE, MAX_RECORD_BYTES
+from cwo_core.supervision import offline_profile_adapter as _profile
 from cwo_core.supervision.live_thread import LiveThreadAdapter
+from cwo_core.supervision.registered_host_roots import (
+    canonical_host_path as _path,
+    host_path_within as _within,
+)
 from cwo_core.supervision.transport.errors import OfflineHostError
 
 MAX_TASK_BYTES = 64 * 1024
 MAX_FILE_BYTES = 1024 * 1024
 MAX_ARTIFACT_BYTES = 4 * 1024 * 1024
-MAX_RECORD_BYTES = 4 * 1024 * 1024
 MAX_OUTPUTS = 16
 MAX_STEPS = 256
 # Bound the whole worktree independently from any single file read into memory.
@@ -43,12 +48,7 @@ _CAPTURE_ERROR_KINDS = frozenset({
 })
 _FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _CALLBACK_FACTORY = LiveThreadAdapter.callbacks
-_METHODS = {
-    name: (getattr(LiveThreadAdapter, name), isinstance(descriptor, staticmethod))
-    for name, descriptor in vars(LiveThreadAdapter).items()
-    if callable(getattr(LiveThreadAdapter, name))
-}
-_FLAGS_FALSE = {"effect_authority": False, "production_ready": False, "accepted_for_use": False}
+_METHODS = _profile._METHODS
 _STATE_FIELDS = {
     "version", "binding", "binding_sha256", "status", "receipt", "summary",
     "artifact", "result_sha256", "error", "record_sha256", *_FLAGS_FALSE,
@@ -70,15 +70,6 @@ def _freeze(value):
     return json.loads(payload)
 
 
-def _path(value):
-    raw = os.fspath(value)
-    if not isinstance(raw, str) or not raw or len(raw) > 4096 or "\0" in raw:
-        raise OfflineHostError("A bounded directory path is required.")
-    if not os.path.isabs(raw) or os.path.normpath(raw) != raw or os.path.realpath(raw) != raw:
-        raise OfflineHostError("Directory paths must be absolute and canonical without symlinks.")
-    return Path(raw)
-
-
 @contextmanager
 def _directory(value):
     path = _path(value)
@@ -97,10 +88,6 @@ def _identity(path):
     with _directory(path) as descriptor:
         info = os.fstat(descriptor)
         return [info.st_dev, info.st_ino, info.st_mode]
-
-
-def _within(path, root):
-    return path == root or root in path.parents
 
 
 def _scratch_parent(candidate, repositories):
@@ -275,10 +262,9 @@ def _methods(adapter):
         if registered.is_registered_adapter(adapter):
             registered.require_adapter(adapter)
             return
-        profile = importlib.import_module("offline_profile_input")
         try:
-            profile.require_original_adapter(adapter)
-        except profile.InputError as exc:
+            _profile.require_original_adapter(adapter)
+        except _profile.InputError as exc:
             raise OfflineHostError(str(exc)) from exc
         return
     for name, (original, static) in _METHODS.items():

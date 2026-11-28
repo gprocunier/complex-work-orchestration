@@ -5,12 +5,12 @@ from __future__ import annotations
 import os
 import stat
 import threading
-from dataclasses import fields
 from pathlib import Path
 
 import offline_n1_host as native
 import prepare_local_admission as admission_api
 from cwo_core.invocation_ledger import EffectResult, InvocationLedger
+from cwo_core.offline_admission_receipt import admission_snapshot as _admission_snapshot
 
 reconciliation = admission_api.reconciliation
 FALSE_FIELDS = (
@@ -123,26 +123,6 @@ def _original_methods(value, cls, methods):
         observed = bound if static else getattr(bound, "__func__", None)
         _require(observed is original and (static or getattr(bound, "__self__", None) is value),
                  "Original bound library methods are required.")
-
-
-def _admission_snapshot(value):
-    if type(value) is not admission_api.PreparedAdmission:
-        raise admission_api.AdmissionError("A complete immutable offline admission is required.")
-    values = {}
-    for item in fields(admission_api.PreparedAdmission):
-        admission_api._require(hasattr(value, item.name), "Offline admission record is incomplete.")
-        current = getattr(value, item.name)
-        if not item.init:
-            admission_api._require(current is False, "Offline admission cannot carry authority.")
-        elif item.name in ("issued_at", "expires_at"):
-            values[item.name] = current
-        else:
-            expected = bytes if item.name.endswith("_bytes") else str
-            admission_api._require(type(current) is expected and len(current) <= reconciliation.MAX_BYTES,
-                                   "Offline admission fields require bounded exact immutable types.")
-            values[item.name] = current
-    admission_api._times(values["issued_at"], values["expires_at"])
-    return admission_api.PreparedAdmission(**values)
 
 
 def _require_primary(admission):

@@ -704,7 +704,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
                 ordinary.children = {child["child_id"]: SimpleNamespace(worktree=fixture / task["worker_slot"])
                                      for child, task in zip(plan["children"], tasks)}
                 fixture_admission = SimpleNamespace(receipt={})
-                with patch("registered_pool_ordinary_runtime.ordinary_pool_tasks", return_value={
+                with patch("cwo_core.native_pool_qualification_tasks.ordinary_pool_tasks", return_value={
                     child["child_id"]: task for child, task in zip(plan["children"], tasks)
                 }):
                     self._assert_ordinary_runtime_bindings(plan, authority, values, fixture_admission, ordinary, spawn)

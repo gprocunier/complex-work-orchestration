@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
 import re
 import stat
@@ -14,15 +13,18 @@ from contextlib import contextmanager
 from types import FunctionType
 
 import offline_n1_host as HOST
+from cwo_core import offline_validation_snapshot as _values
 
 MAX_POLICY_BYTES = 64 * 1024
 MAX_TEXT_BYTES = 4096
 MAX_DEPTH = 16
-MAX_INPUT_DEPTH = 64
-MAX_NODES = 100_000
-MAX_ERROR_CHARACTERS = 1024
+MAX_INPUT_DEPTH, MAX_NODES = _values.MAX_INPUT_DEPTH, _values.MAX_NODES
+MAX_ERROR_CHARACTERS = _values.MAX_ERROR_CHARACTERS
 MAX_STAGE_ENTRIES = HOST.MAX_OUTPUTS * (MAX_DEPTH + 1)
-_FALSE = {**HOST._FLAGS_FALSE, "operative": False}
+_FALSE, ValidationError = _values._FALSE, _values.ValidationError
+_encode, _bounded_text, _plain_record = _values._encode, _values._bounded_text, _values._plain_record
+_children, _utf8, _text_size = _values._children, _values._utf8, _values._text_size
+_scalar_size, _snapshot = _values._scalar_size, _values._snapshot
 _HOST_TYPE = HOST.OfflineN1Host
 _VERIFY = _HOST_TYPE.verify_artifact
 _CAPTURE = HOST._capture
@@ -36,31 +38,6 @@ _HOST_METHODS = {
 }
 _POLICIES = weakref.WeakKeyDictionary()
 _TOKENS = weakref.WeakKeyDictionary()
-
-
-class ValidationError(ValueError):
-    """A bounded validation refusal with a copied diagnostic report."""
-
-    def __init__(self, message, report=None):
-        message = _bounded_text(message)
-        super().__init__(message)
-        self._report = _encode(report or {"offline_validation_complete": False,
-                                         "errors": [message], **_FALSE})
-
-    @property
-    def report(self):
-        return json.loads(self._report)
-
-
-def _encode(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=True, allow_nan=False).encode("ascii")
-
-
-def _bounded_text(value):
-    if type(value) is not str:
-        return "The diagnostic is not plain text."
-    return value[:MAX_ERROR_CHARACTERS]
 
 
 def _exception_text(exc):
@@ -80,76 +57,6 @@ def _diagnostics(messages):
         parts.append(part)
         remaining -= len(part) + 2
     return "; ".join(parts)
-
-
-def _plain_record(value, maximum):
-    if type(value) is not dict or len(value) > maximum:
-        raise ValidationError("An input record has an unsupported type or field count.")
-    if any(type(key) is not str for key in value):
-        raise ValidationError("Input field names must be plain text.")
-
-
-def _children(item, remaining):
-    record = type(item) is dict
-    if len(item) * (2 if record else 1) > remaining:
-        raise ValidationError("The input exceeds the pending inspection bound.")
-    if record:
-        _plain_record(item, MAX_NODES)
-        for key, value in item.items():
-            yield key
-            yield value
-    else:
-        yield from item
-
-
-def _utf8(text):
-    return text.encode("utf-8", errors="strict")
-
-
-def _text_size(text, remaining):
-    bound = min(remaining, HOST.MAX_RECORD_BYTES)
-    if len(text) > bound:
-        raise ValidationError("The input text exceeds the byte bound.")
-    size = len(_utf8(text))
-    if size > bound:
-        raise ValidationError("The input text exceeds the byte bound.")
-    return size
-
-
-def _scalar_size(item, remaining=HOST.MAX_RECORD_BYTES):
-    kind = type(item)
-    if kind is str:
-        return _text_size(item, remaining)
-    if kind is int:
-        if item.bit_length() > 64:
-            raise ValidationError("An input integer exceeds the inspection bound.")
-        return 0
-    if kind is float:
-        if not math.isfinite(item):
-            raise ValidationError("Input numbers must be finite.")
-        return 0
-    if item is not None and kind is not bool:
-        raise ValidationError("The input has an unsupported value type.")
-    return 0
-
-
-def _snapshot(value, limit=HOST.MAX_RECORD_BYTES):
-    pending, nodes, size = [(value, 0)], 0, 0
-    while pending:
-        item, depth = pending.pop()
-        nodes += 1
-        if nodes > MAX_NODES or depth > MAX_INPUT_DEPTH:
-            raise ValidationError("The input exceeds the inspection bound.")
-        kind = type(item)
-        if kind is dict or kind is list:
-            remaining = MAX_NODES - nodes - len(pending)
-            pending.extend((child, depth + 1) for child in _children(item, remaining))
-        else:
-            size += _scalar_size(item, limit - size)
-    data = _encode(value)
-    if len(data) > limit:
-        raise ValidationError("The input exceeds the serialized byte bound.")
-    return data
 
 
 def _relative(value):
