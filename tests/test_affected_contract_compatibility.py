@@ -183,7 +183,8 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
         self.assertIn(planner, manifest["local_import_edges"]["scripts/prepare_route_feasibility.py"])
         self.assertEqual(
             set(manifest["local_import_edges"]["tests/test_local_admission_preparation.py"]),
-            {"scripts/prepare_local_admission.py", "scripts/prepare_route_feasibility.py",
+            {"scripts/cwo_core/__init__.py", planner,
+             "scripts/prepare_local_admission.py", "scripts/prepare_route_feasibility.py",
              "scripts/prepare_route_ledger_reconciliation.py", "tests/test_invocation_ledger.py",
              "tests/test_route_feasibility_preparation.py"})
         before, after = list(checkpoint.HISTORY)[1:3]
