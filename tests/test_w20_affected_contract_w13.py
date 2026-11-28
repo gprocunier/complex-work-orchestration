@@ -67,6 +67,7 @@ def tearDownModule() -> None:
 LEGACY_TRANSPORT_SOURCE = ROOT / "tests/fixtures/affected_contract_compatibility/legacy-transport-before-bounds.txt"
 LEGACY_TRANSPORT_MODULE_SHA256 = "264522cef555c0682227edf927ec1ab57dbee8776d8e360722c3d2e8fd874566"
 LEGACY_TRANSPORT_CLASS_SHA256 = "543715d9bee197b8674ea832c9f2b38bd74b19a6b07b7eafdaa453bf195f1591"
+CURRENT_RELOCATION_BINDINGS = CONTRACT_GOLDEN.with_name("s144-current-source-bindings.json")
 MODEL = "gpt-5.3-codex-spark"
 HISTORICAL_MODEL = "gpt-5.2-codex"
 OPERATIVE_TOOLS = sorted(SURFACE.EXACT_OPERATIVE_TOOLS)
@@ -742,6 +743,10 @@ def _current_transport_source(manifest):
     return source
 
 
+def _current_relocation_bindings() -> dict:
+    return json.loads(CURRENT_RELOCATION_BINDINGS.read_bytes())
+
+
 def load_golden() -> dict:
     """Bind public fixture digests, retained semantic outcomes and current sources."""
     document, pins = pinned_contract_golden()
@@ -752,6 +757,9 @@ def load_golden() -> dict:
         if document["sections"][section]["validator_source_sha256"] != pin["fixture"]:
             raise AssertionError("public-fixture-source-pin-mismatch")
         document["sections"][section]["validator_source_sha256"] = pin["current"]
+    document["sections"]["capability_receipts"]["validator_source_sha256"] = (
+        _current_relocation_bindings()["capability_receipt_validator_sha256"]
+    )
     # Current module/class bindings cover the repaired transport. Historical
     # lineage is independently reconstructed only from the pinned pre-repair
     # fixture. No stripping of current limits or historical semantic claim.
@@ -1069,7 +1077,11 @@ class ConsumerCompatibilityTests(unittest.TestCase):
         historical = load_golden()["sections"]["lazy_imports"]
         retired = "cwo_core.maintenance_qualification:observe_qualification:"
         retained = [binding for binding in historical["bindings"] if not binding.startswith(retired)]
-        self.assertEqual(observed, {"consumers": historical["consumers"], "bindings": retained})
+        additions = _current_relocation_bindings()["lazy_import_additions"]
+        self.assertEqual(observed, {
+            "consumers": sorted(historical["consumers"] + additions["consumers"]),
+            "bindings": sorted(retained + additions["bindings"]),
+        })
         self.assertIn("cwo_core.maintenance_qualification", observed["consumers"])
 
     def test_retired_observer_refuses_non_capability_before_effects(self) -> None:
