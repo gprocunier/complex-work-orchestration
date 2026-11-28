@@ -51,6 +51,8 @@ _SOURCE_PATHS = (
     "registered_n1_qualification.py",
     "registered_worker_login_config.py",
     "registered_app_server_transport.py",
+    "cwo_core/supervision/transport/registered.py",
+    "cwo_core/protocol_frames.py",
     "registered_finite_tool_calls.py",
     "registered_server_requests.py",
     "cwo_core/native_pool.py",

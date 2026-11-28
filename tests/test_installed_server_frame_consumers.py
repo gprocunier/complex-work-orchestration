@@ -27,6 +27,9 @@ RECORD = ".cwo-install-manifest.json"
 SCHEMA = "cwo-installed-server-frame-consumer-evidence-v1"
 PREFIX = "CWO_INSTALLED_SERVER_FRAME_EVIDENCE "
 INPUT_IDENTITY = ("b5bb9b2763590e9cb3275513d536c9103b3ba259", "addafeaa98d5b581f08c2f385fc93605f781ca13")
+FRAME_SOURCE = "scripts/prepare_server_request_frames.py"
+PREPARATION_SOURCE = "scripts/cwo_core/server_request_preparation.py"
+DECODER_SOURCE = "scripts/cwo_core/protocol_frames.py"
 EPOCH = source_fixture.EPOCH
 COMMAND = source_fixture.prep.COMMAND
 FILE = source_fixture.prep.FILE
@@ -650,6 +653,7 @@ with patch("os.open", open_path):
         beads = importlib.import_module("cwo_core.beads")
         dispatch = importlib.import_module("cwo_core.native_turn_dispatch")
         model = importlib.import_module("cwo_core.supervision.transport.app_server")
+        assert "cwo_core.server_request_preparation" not in sys.modules
         checker = importlib.import_module("check_installed_skill")
         phase = "manifest"
         manifest = checker.build_manifest(root)
@@ -663,6 +667,12 @@ with patch("os.open", open_path):
         phase = "imports"
         frames = importlib.import_module("prepare_server_request_frames")
         prep = importlib.import_module("cwo_core.server_request_preparation")
+        decoder = importlib.import_module("cwo_core.protocol_frames")
+        assert frames.decode_protocol_frame is decoder.decode_protocol_frame
+        for name in ("PreparationError", "Response", "Notification", "ServerRequest", "Correlation", "classify_message",
+                     "COMMAND", "FILE", "PERMISSIONS"):
+            assert getattr(prep, name) is getattr(decoder, name)
+        assert frames.FramePreparationError.__base__ is decoder.PreparationError
         phase = "correspondence"
         if manifest != packet["expected"]:
             raise CorrespondenceRefused("EXAMPLE reliability manifest differs")
@@ -745,21 +755,34 @@ class InstalledServerFrameConsumerTests(unittest.TestCase):
             self.env.pop(key, None)
         self.expected = fixture.checker.build_manifest(self.source)
         self.source_bindings = self.bind_source()
-        # Preserve the accepted source lineage. The installed manifest checks the current bytes separately.
-        historical = (ROOT / "scripts/prepare_server_request_frames.py").read_bytes()
-        for current, original in ((b"def decode_protocol_frame(", b"def _decode("),
-                                  (b"value = decode_protocol_frame(raw)", b"value = _decode(raw)"),
-                                  (b', "decode_protocol_frame",\n', b',\n')):
-            self.assertEqual(historical.count(current), 1)
-            historical = historical.replace(current, original)
-        self.assertEqual(hashlib.sha256(historical).hexdigest(),
-                         "b2a31e4d03b9c838299c790c86e6c070972b52ee7b82c98f33ed822ef53f5c40")
+        self.assert_historical_reader_source()
         self.dispatch_names = {node.name for node in ast.parse(
             (ROOT / "scripts/cwo_core/native_turn_dispatch.py").read_text(encoding="utf-8")).body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
         self.install_events = []
         self.install_image()
         prepare_replacement(self)
+
+    def assert_historical_reader_source(self):
+        # Reverse the decoder move and original rename to recover the pinned reader input.
+        decoder = (ROOT / DECODER_SOURCE).read_bytes()
+        first_helper = b"def _unique_object("
+        self.assertEqual(decoder.count(first_helper), 1)
+        definitions = first_helper + decoder.split(first_helper, 1)[1]
+        definitions = definitions.replace(b"PreparationError", b"prep.PreparationError")
+        historical = (ROOT / FRAME_SOURCE).read_bytes()
+        for current, original in (
+            (b"from dataclasses import dataclass, field\n", b"from dataclasses import dataclass, field\nimport json\n"),
+            (b"from cwo_core.protocol_frames import decode_protocol_frame\n", b""),
+            (b"class FakeFrameReader:", definitions + b"\n\nclass FakeFrameReader:"),
+            (b"def decode_protocol_frame(", b"def _decode("),
+            (b"value = decode_protocol_frame(raw)", b"value = _decode(raw)"),
+            (b', "decode_protocol_frame",\n', b',\n'),
+        ):
+            self.assertEqual(historical.count(current), 1)
+            historical = historical.replace(current, original)
+        self.assertEqual(hashlib.sha256(historical).hexdigest(),
+                         "b2a31e4d03b9c838299c790c86e6c070972b52ee7b82c98f33ed822ef53f5c40")
 
     def cleanup_install(self):
         temporary = getattr(self.install, "_tmp", None)
@@ -770,7 +793,8 @@ class InstalledServerFrameConsumerTests(unittest.TestCase):
                 temporary.cleanup()
 
     def bind_source(self):
-        paths = {ROOT / "scripts/install.sh", ROOT / "policy/install-projection.yaml", ROOT / "SECURITY.md"}
+        paths = {ROOT / relative for relative in ("scripts/install.sh", "policy/install-projection.yaml", "SECURITY.md",
+                                                   FRAME_SOURCE, PREPARATION_SOURCE, DECODER_SOURCE)}
         for module in list(sys.modules.values()):
             filename = getattr(module, "__file__", None)
             if filename and Path(filename).resolve().is_relative_to(ROOT):
@@ -880,7 +904,7 @@ class InstalledServerFrameConsumerTests(unittest.TestCase):
         required = {"check_installed_skill", "cwo_core", "cwo_core.beads", "cwo_core.native_turn_dispatch",
                     "cwo_core.supervision.transport.app_server"}
         if failure is None or failure["phase"] == "correspondence":
-            required |= {"prepare_server_request_frames", "cwo_core.server_request_preparation"}
+            required |= {"prepare_server_request_frames", "cwo_core.server_request_preparation", "cwo_core.protocol_frames"}
         self.assertTrue(required <= names, "EXAMPLE installed reliability dependency origins are missing")
         self.assertTrue(report["installed_reads"], "EXAMPLE installed reliability reads were not observed")
 
@@ -915,11 +939,13 @@ class InstalledServerFrameConsumerTests(unittest.TestCase):
         reports = [self.probe("reader-main", packet_path, packet, wanted)]
         dependencies = []
         for label, relative, modified, failure in (
-            ("missing-frame", "scripts/prepare_server_request_frames.py", False,
+            ("missing-frame", FRAME_SOURCE, False,
              {"phase": "imports", "type": "ModuleNotFoundError", "name": "prepare_server_request_frames"}),
-            ("missing-consumer", "scripts/cwo_core/server_request_preparation.py", False,
+            ("missing-consumer", PREPARATION_SOURCE, False,
              {"phase": "imports", "type": "ImportError", "name": "cwo_core"}),
-            ("modified-frame", "scripts/prepare_server_request_frames.py", True,
+            ("missing-decoder", DECODER_SOURCE, False,
+             {"phase": "imports", "type": "ModuleNotFoundError", "name": "cwo_core.protocol_frames"}),
+            ("modified-frame", FRAME_SOURCE, True,
              {"phase": "correspondence", "type": "CorrespondenceRefused", "name": None}),
         ):
             path = self.install.target / relative

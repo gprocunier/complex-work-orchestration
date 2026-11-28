@@ -20,6 +20,7 @@ from cwo_core.native_control import (
     validate_control_turn_receipt,
 )
 from cwo_core.supervision.live_thread import LiveThreadAdapter
+from cwo_core.supervision.transport.errors import OfflineHostError
 
 MAX_TASK_BYTES = 64 * 1024
 MAX_FILE_BYTES = 1024 * 1024
@@ -52,10 +53,6 @@ _STATE_FIELDS = {
     "version", "binding", "binding_sha256", "status", "receipt", "summary",
     "artifact", "result_sha256", "error", "record_sha256", *_FLAGS_FALSE,
 }
-
-
-class OfflineHostError(ValueError):
-    """An input or stored observation failed an integrity check."""
 
 
 def _json_bytes(value):

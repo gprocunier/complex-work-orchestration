@@ -13,7 +13,7 @@ import os
 import threading
 import time
 
-from cwo_core import server_request_preparation as protocol
+from cwo_core import protocol_frames as protocol
 
 # Captured command/file item terminal states; projections grant no context.
 _ITEM_TERMINAL = frozenset({'completed', 'failed', 'declined'})
@@ -93,7 +93,7 @@ class RegisteredServerRequests:
         pass
 
     def _register(self, request):
-        key = protocol._id_key(request.request_id)
+        key = protocol.request_id_key(request.request_id)
         if key in self.entries or len(self.entries) >= 64:
             raise protocol.PreparationError('registered-request-reused-or-bound')
         if sum(e.state != 'sent' for e in self.entries.values()) >= 16:
@@ -209,7 +209,7 @@ class RegisteredServerRequests:
     def _item(self, params):
         item = params.get('item', {})
         key = params.get('threadId'), params.get('turnId'), item.get('id')
-        if any(not protocol._text(v) for v in key):
+        if any(not protocol.is_protocol_text(v) for v in key):
             raise protocol.PreparationError('registered-item-correlation')
         if key in self.server._items or len(self.server._items) >= 128:
             raise protocol.PreparationError('registered-item-reused-or-bound')

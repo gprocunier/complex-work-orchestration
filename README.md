@@ -121,6 +121,7 @@ code-health check prevents maintainability regressions and records reductions
 in unused names, private imports and validator complexity.
 The maintenance runtime and native worker CLI share packet validation in the
 core package.
+The registered transport and strict frame decoder also have core owners.
 See [CI validation](references/ci-validation.md) for the check scope and local commands.
 
 ## Example: one project across two fresh sessions

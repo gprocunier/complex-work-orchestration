@@ -175,6 +175,7 @@
     "scripts/cwo_core/private_artifact.py": 420,
     "scripts/cwo_core/private_authority_input.py": 420,
     "scripts/cwo_core/process_identity.py": 420,
+    "scripts/cwo_core/protocol_frames.py": 420,
     "scripts/cwo_core/qualification_target.py": 420,
     "scripts/cwo_core/reasoning_effort.py": 420,
     "scripts/cwo_core/requirement_baseline.py": 420,
@@ -203,6 +204,7 @@
     "scripts/cwo_core/supervision/transport/app_server.py": 420,
     "scripts/cwo_core/supervision/transport/errors.py": 420,
     "scripts/cwo_core/supervision/transport/private_io.py": 420,
+    "scripts/cwo_core/supervision/transport/registered.py": 420,
     "scripts/cwo_core/supervision/turn_observations.py": 420,
     "scripts/cwo_core/synthesis.py": 420,
     "scripts/cwo_core/synthesis_inputs.py": 420,
@@ -363,7 +365,7 @@
     "policy/synthesis-policy.yaml": "655bda872d459679c7c662b324d1ce689dd40193e124f235094121a20371eb7d",
     "policy/workspace-host-state.json": "ad57cd6ca174763f472ac1147dbdfe25b6fd051fc1eab96af220c77f2896f72c",
     "policy/zero-trust-consensus-policy.yaml": "4eba29e36f3a7f66a18352f5661ad0afef1f9e057a0259773045ef9c167bddd5",
-    "references/registered-effect-contract.md": "637dcd98dae0ddeedbd96fb5197cf16a6da4513d080e33f4a947b4b5d31a3715",
+    "references/registered-effect-contract.md": "7d969accd4c35f57e06a16e1d4aeace2e1c5fda78b3b90c849bf4fe54456f371",
     "schemas/acceptance-policy.schema.json": "64ac135b13921e248321940906616b37ee47f442959ed48ba8f584a979d07430",
     "schemas/access-profiles.schema.json": "ea0c9059787a8b4c6eb06749043cc77ee8e1dd5d64b0bc354747e6fb5bd0e7ac",
     "schemas/audit-event.schema.json": "ecc2267a45d7440dae06efc234b7aeaf768de8b4639461ba2d931dbce9aff76c",
@@ -396,7 +398,7 @@
     "scripts/check_installed_skill.py": "a9e54dc32768a304dc41e9d0e2c3b5079e63a5114ac5ceef0ff3a5cab02db13e",
     "scripts/cleanup_stale_agents.py": "66526f7e977c9d080d08fea9e4f97063b4f7d1a431f95d46174ac67c91a62ab3",
     "scripts/codex_tool_surface.py": "36ed2a9791cea119ec16dd022e1053f209605cea2068ae04cf1bdc10619fdf45",
-    "scripts/cwo_core/__init__.py": "0f572fd09af28aa604b0f2b80cf0f6ddf642f8d0b6f49ac1fd4e356c438af6ab",
+    "scripts/cwo_core/__init__.py": "69e83627f851b4910d2ff5599cc654923a1ad24f1d4f27a0dd77ef53f6a7871b",
     "scripts/cwo_core/access_profiles.py": "1fe3112b5c638b651ea1230dd1999f40878718ff0c48281586d7ec9728150fd5",
     "scripts/cwo_core/adjudication.py": "fa1661792c179819faf2a03382836326f04af919f8f95ebff6b9c70b2a18100d",
     "scripts/cwo_core/adjudication_binding.py": "d6bdb6b5e3afe0ef861e8538c8eb7e6af901f7934dde3f29950a2f06a2409af8",
@@ -497,6 +499,7 @@
     "scripts/cwo_core/private_artifact.py": "4d8aa4bcf831d1b9690527e920e6327ea2286fc7216375e74df49e2ee438d0a5",
     "scripts/cwo_core/private_authority_input.py": "051411acadfbbaafbc3aa96bc8c87701b69c5c49f87f3c58a6ef641f718c89e8",
     "scripts/cwo_core/process_identity.py": "d98a08cc72b97cb012c31a7d8dee3a9be245c41280e62f4f709c8ef3c1686589",
+    "scripts/cwo_core/protocol_frames.py": "1ae944ba146cf7ef9e5f9d463106ec0820e519a736ac72808bedd0b9a46a057a",
     "scripts/cwo_core/qualification_target.py": "75f7c8cb444f1d5ac1f6ac415ead7cd9f74064da37e9550a7bd45d4de69ecd55",
     "scripts/cwo_core/reasoning_effort.py": "3b22c3000d400617ec08a998484638988659c078fdeff1850c18a4bae9a3ad8e",
     "scripts/cwo_core/requirement_baseline.py": "135681130a0046db14dc84fcd7c73a8f61fd1c8001b7cc467828565fca693420",
@@ -515,7 +518,7 @@
     "scripts/cwo_core/route_feasibility.py": "ff5828255425a7fbb2189aae3b98f3ef305197cb5761121db2245bab0319b91f",
     "scripts/cwo_core/routing.py": "87cfc46536475a92fddf52b266dc5c1fcb7702c2325bb0f055d14c1f6c8b7d5a",
     "scripts/cwo_core/routing_signals.py": "c96bbabca3678b393434f4e30f35e7f571e911750f9d332613019c94e35e42a8",
-    "scripts/cwo_core/server_request_preparation.py": "c78ce4d85b553a81e58b5c222127fb0e29add4342270b341af855d34ddc8bae7",
+    "scripts/cwo_core/server_request_preparation.py": "88bc3177d835795fdb13426824b133dec5cb2da72cdc0d0cbc72fec0e3cbcf95",
     "scripts/cwo_core/supervision/__init__.py": "363ea10aa7f27d5994295188e935330accfa55adb84f6a480f25a4ec6c2d6ee0",
     "scripts/cwo_core/supervision/callback_timing.py": "7806ab67ca823e344c2405fbf6acfd6de3b3d7b08fe2f465e2a91543fc6b52a7",
     "scripts/cwo_core/supervision/containment.py": "c1ae8a2d4b282e5d7ee2e38245ac2393ca37000d5dbe971261180f35085d9815",
@@ -523,8 +526,9 @@
     "scripts/cwo_core/supervision/session_evidence.py": "3137627b53054f9a8fcc4706541346006a76654137d05d701ff8ab60d16431dd",
     "scripts/cwo_core/supervision/transport/__init__.py": "a65e521ee9e997c481559de0e91962f8a0c19d6ba434c8525b3ee8ee8a97190d",
     "scripts/cwo_core/supervision/transport/app_server.py": "d5745d1959ddfb35a10730980dec840ab26f077cf3c4469245a91f6051bc3550",
-    "scripts/cwo_core/supervision/transport/errors.py": "724d37e51cd03dd73954ee7ee71a22fd2ea4e9275ec3b9bf23451a1201951180",
+    "scripts/cwo_core/supervision/transport/errors.py": "c9f369f618ad326ea3f15f7981ddc9a8a3423ce6552fe02953928a4b02908cdb",
     "scripts/cwo_core/supervision/transport/private_io.py": "deb1dcf609d17149a8a16c910d57ce68ca095ccc1f6f4c493b8ecdcafabcf2e9",
+    "scripts/cwo_core/supervision/transport/registered.py": "c069d5e08bf4a70a89f9c6bc1b2c281d7963b27619618598664071595f048227",
     "scripts/cwo_core/supervision/turn_observations.py": "1e28ced04c8a439287179e18a683e4be076d22ec23ed6ca5bbd09bcbc5c206f2",
     "scripts/cwo_core/synthesis.py": "85fdbfb92e42884cbce19846a60d85a6990244b4a4482568479810fe198f6d2f",
     "scripts/cwo_core/synthesis_inputs.py": "1ab5c6c75540c0d022df3151750d7fad8b4d523d0fa8ca1776f1f587679ebaeb",
@@ -552,7 +556,7 @@
     "scripts/model_catalog_startup.py": "ca86340346abea3e40e4d77be2733055ae46bb53f7fcad2ae2e0de05fd044c34",
     "scripts/offline_admitted_n1.py": "c2a509afff234db565f35225c36bc5eea9a9e9fef52fe562f9040e07946b9236",
     "scripts/offline_artifact_validation.py": "23cbd030299f9f6b95f6d8f723cd886f24e1fc3aec0bccab8fcf5c1339b31a19",
-    "scripts/offline_n1_host.py": "5e02f9d65198ba90bb34e60febf0d744bb05396a272ca6df6deaa4dacc5e24f6",
+    "scripts/offline_n1_host.py": "141a3d745dc630591da1c9ac19267819d9006afb76ffe0209433e1ca5f7d70b8",
     "scripts/offline_profile_input.py": "c29602c4c742c199ced3821c602958b776087b42e4a30385c40349fe7dbbbf3f",
     "scripts/prepare_artifact_acceptance.py": "16548aae670b44a48c1db930ae6b03694d1f8de918aacb6846cc711e619f1ba3",
     "scripts/prepare_combined_review_binding.py": "16c1fd2b3f41d568c0ee067b5f08aaa01005d55951e4e56245b971c938308c65",
@@ -564,7 +568,7 @@
     "scripts/prepare_risk_narrowing.py": "2d0812f234c53844327573de9d789448302d942f9df8e8024a1ba59a40008a4f",
     "scripts/prepare_route_feasibility.py": "a5198ab0ca7bd49b436bfc751a95e3c6883dabe2d95404f41d7c5c07ed824d90",
     "scripts/prepare_route_ledger_reconciliation.py": "1364831313473c68972a4f6a750e9e3ac88c919cad6540e45d9a977de690b127",
-    "scripts/prepare_server_request_frames.py": "3e04544f0c935219c327b9f5f174332de7029adc2e52c7f753e032ac042bea4f",
+    "scripts/prepare_server_request_frames.py": "40de1e9b41d8b176582a4d78ef3d34cd514f8a2d47917bf0611a101112fd5e3d",
     "scripts/prepare_validator_receipts.py": "b62f09f7d8590cc6077ac48dcc1b98f668d6e7647aab540f013c440d7d11cd48",
     "scripts/produce_validator_evidence.py": "881737aa3d4671000d03e50c8333f2811cc2bc64dd30883187c12853521567de",
     "scripts/production_closure_authority.py": "b34c6c8be4d1ffca9332864930429c5153ee98ed5212dd85480101a1d8ed265a",
@@ -573,18 +577,18 @@
     "scripts/qualified_review_dispatch.py": "c843f1b7eaf7f391c9fab475bb87de0e5050f15a6871c9056cbb61ba922f36c8",
     "scripts/qualified_risk_use.py": "f89225010b9e0b35842c3cb21e6d5ec17f0a6c0055adbaf80751e6af0839dd54",
     "scripts/qualified_workflow_adjudication.py": "caa8e81acffd83f43242ec50e63d6f4c9ec490491091e71db51d98c10f6c93e1",
-    "scripts/registered_app_server_transport.py": "668eab57031a5cdd47b3164a7d0837a0213ae7aa9923fdca67bc828733c567f3",
-    "scripts/registered_finite_input.py": "fc91cad44ce60b5633a399ee9b610689690154a15ba41cc0a5a95ba0e95db9cd",
-    "scripts/registered_finite_tool_calls.py": "84016491358c7ddb589fec0a07016b99768a7dbec58becba35d75705a945afc5",
+    "scripts/registered_app_server_transport.py": "8bc349d71f5943dfe38d1915cea0357fed954c0b07b67ca4032d324c89089c57",
+    "scripts/registered_finite_input.py": "3aac7d45842d2934ef1afcdce4b946ad29f35874d410283c7d4548915c76e866",
+    "scripts/registered_finite_tool_calls.py": "31ce41da6480fde95b709357d94ce103d34f7e3fcdeac7e262703c1da07465b2",
     "scripts/registered_host_root_boundary.py": "615109024a5dfab0625a412b1db0df85e56d1bf6e6f8ad9c7cecdcaf7452e836",
-    "scripts/registered_n1_factory.py": "614167cb6b7a7070644c628684b00f1d83c33af568914d3ca5fdb1949a340f5d",
+    "scripts/registered_n1_factory.py": "ecbc7b806773541ab9e8ebae6dd7ae623e18b956e7e26607f81d4793bf69b91d",
     "scripts/registered_n1_qualification.py": "ecee72873f623da6213354c4ec31f2a7d160018bf19b077c54b6bd4c52393be3",
     "scripts/registered_n1_workflow.py": "a1dafd2caf1d5fcd2006e98f2ba4420b11656e33c992ecaf953f1f34191485fa",
     "scripts/registered_native_pool_client.py": "ea40866a13c1b0492d9ec095804220f024e43cb9a4f9b711f548e1b2fc2c9b9d",
     "scripts/registered_native_pool_host.py": "db826eb549edf019c503b96334a60ed06148c34a852d8f4c9900a9c54bf84e26",
     "scripts/registered_native_pool_retry.py": "8c4cd9be6f9224384ec9fe15a7c6bde701ffe92bf4c9e600c7adca694de2a48e",
     "scripts/registered_provider_network.py": "01769c5e05bc26def2f6a03ebecbcb6eb2e60292824316155f3798e71f20fa79",
-    "scripts/registered_server_requests.py": "2b4e596c0d914c51f22386ea5eb23c4b2019a45aaaff114e524b0bc877dcb3bd",
+    "scripts/registered_server_requests.py": "c26b49c93623ca603a6e0e8ccf61492684558fe389b65f5ef253c18966f32d3a",
     "scripts/registered_worker_login_config.py": "dcf89ebfd323b689639f6ec16747f574f2b464660e9ebf4b2340277031d26810",
     "scripts/render_execution_status_report.py": "e46dbf44101e51a17d127eebaeddbe7e3c6f3b7290e09e8aac899975d16cd615",
     "scripts/route_work.py": "da58a7ec4f9b5a6d8ae47de8b0c97467b6b4b6005e10b46ef6ad4b5705e1bdba",
@@ -1419,6 +1423,7 @@
       "scripts/cwo_core/operative_routing.py"
     ],
     "scripts/cwo_core/process_identity.py": [],
+    "scripts/cwo_core/protocol_frames.py": [],
     "scripts/cwo_core/qualification_target.py": [
       "scripts/cwo_core/__init__.py",
       "scripts/cwo_core/policy.py",
@@ -1537,7 +1542,10 @@
       "scripts/cwo_core/__init__.py",
       "scripts/cwo_core/util.py"
     ],
-    "scripts/cwo_core/server_request_preparation.py": [],
+    "scripts/cwo_core/server_request_preparation.py": [
+      "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/protocol_frames.py"
+    ],
     "scripts/cwo_core/supervision/__init__.py": [],
     "scripts/cwo_core/supervision/callback_timing.py": [
       "scripts/cwo_core/__init__.py",
@@ -1613,6 +1621,14 @@
       "scripts/cwo_core/native_live_campaign_contracts.py",
       "scripts/cwo_core/supervision/__init__.py",
       "scripts/cwo_core/supervision/transport/__init__.py",
+      "scripts/cwo_core/supervision/transport/errors.py"
+    ],
+    "scripts/cwo_core/supervision/transport/registered.py": [
+      "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/ownership_producer.py",
+      "scripts/cwo_core/supervision/__init__.py",
+      "scripts/cwo_core/supervision/transport/__init__.py",
+      "scripts/cwo_core/supervision/transport/app_server.py",
       "scripts/cwo_core/supervision/transport/errors.py"
     ],
     "scripts/cwo_core/supervision/turn_observations.py": [],
@@ -1798,6 +1814,8 @@
       "scripts/cwo_core/native_control.py",
       "scripts/cwo_core/supervision/__init__.py",
       "scripts/cwo_core/supervision/live_thread.py",
+      "scripts/cwo_core/supervision/transport/__init__.py",
+      "scripts/cwo_core/supervision/transport/errors.py",
       "scripts/cwo_core/workspace_capture.py",
       "scripts/offline_profile_input.py",
       "scripts/registered_n1_factory.py"
@@ -1894,6 +1912,7 @@
     ],
     "scripts/prepare_server_request_frames.py": [
       "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/protocol_frames.py",
       "scripts/cwo_core/server_request_preparation.py"
     ],
     "scripts/prepare_validator_receipts.py": [
@@ -1968,19 +1987,17 @@
       "scripts/cwo_core/__init__.py",
       "scripts/cwo_core/supervision/__init__.py",
       "scripts/cwo_core/supervision/transport/__init__.py",
-      "scripts/cwo_core/supervision/transport/app_server.py",
-      "scripts/linux_owned_children.py",
-      "scripts/offline_n1_host.py"
+      "scripts/cwo_core/supervision/transport/registered.py"
     ],
     "scripts/registered_finite_input.py": [
       "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/server_request_preparation.py",
+      "scripts/cwo_core/protocol_frames.py",
       "scripts/linux_owned_children.py",
       "scripts/registered_n1_factory.py"
     ],
     "scripts/registered_finite_tool_calls.py": [
       "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/server_request_preparation.py",
+      "scripts/cwo_core/protocol_frames.py",
       "scripts/registered_n1_factory.py",
       "scripts/registered_n1_qualification.py"
     ],
@@ -1996,14 +2013,13 @@
       "scripts/cwo_core/native_live_availability.py",
       "scripts/cwo_core/native_pool_contracts.py",
       "scripts/cwo_core/peer_review_identity.py",
-      "scripts/cwo_core/server_request_preparation.py",
+      "scripts/cwo_core/protocol_frames.py",
       "scripts/cwo_core/supervision/__init__.py",
       "scripts/cwo_core/supervision/transport/__init__.py",
       "scripts/cwo_core/supervision/transport/app_server.py",
       "scripts/linux_owned_children.py",
       "scripts/offline_admitted_n1.py",
       "scripts/offline_artifact_validation.py",
-      "scripts/prepare_server_request_frames.py",
       "scripts/registered_app_server_transport.py",
       "scripts/registered_finite_input.py",
       "scripts/registered_finite_tool_calls.py",
@@ -2048,7 +2064,7 @@
     "scripts/registered_provider_network.py": [],
     "scripts/registered_server_requests.py": [
       "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/server_request_preparation.py"
+      "scripts/cwo_core/protocol_frames.py"
     ],
     "scripts/registered_worker_login_config.py": [
       "scripts/cwo_core/__init__.py",
@@ -2700,7 +2716,7 @@
   ],
   "registered_current_scope": "Current imports, source bytes/modes and neutral offline compatibility inputs are independently bound. verify_fixture_checkpoint is explicitly fixture-only: archived IDs are non-reverified metadata, historical_artifacts_verified=false and all effect/current/semantic authority is false. verify_checkpoint and the process entry remain strict original Git verification without fixture fallback. Signed qualification permit and provider relay dependencies and their offline witnesses are separately bound current source; fixture mode confers no qualification or live effect authority.",
   "registered_source_callers": {
-    "references/registered-effect-contract.md": "637dcd98dae0ddeedbd96fb5197cf16a6da4513d080e33f4a947b4b5d31a3715",
+    "references/registered-effect-contract.md": "7d969accd4c35f57e06a16e1d4aeace2e1c5fda78b3b90c849bf4fe54456f371",
     "tests/test_registered_n1_factory.py": "c0a45a279acbb038ae249328df7dd776be97913c74005148035e206095140ab2",
     "tests/test_registered_n1_qualification.py": "67d0be4b236ce65aac06f95e62ec464ed11bbc8fe6164005cf024b2b1fa51d92",
     "tests/test_registered_provider_network.py": "dcad39f3aa3e9c8aeccc6ab5f800ff2cc322baa8b8cc9dc4e388d7c965fc9c78",

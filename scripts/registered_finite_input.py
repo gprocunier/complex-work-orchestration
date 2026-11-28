@@ -20,7 +20,7 @@ import weakref
 
 import linux_owned_children as owned
 from cwo_core import prepared_outbound
-from cwo_core import server_request_preparation as protocol
+from cwo_core import protocol_frames as protocol
 
 
 class FiniteInputError(ValueError):
@@ -872,7 +872,7 @@ class RegisteredFiniteInput:
         producer = self.server.finite_tools
         thread, turn, call = params['threadId'], params['turnId'], params['callId']
         command = params['arguments']['commandCallId']
-        key = protocol._id_key(request.request_id)
+        key = protocol.request_id_key(request.request_id)
         with producer.lock, self.lock, self.server.requests.lock, self.lifecycle.condition:
             self.lifecycle.require_request(key, call)
             if (producer.inflight != call or not producer._current(params)
@@ -1472,7 +1472,7 @@ class RegisteredFiniteInput:
         with producer.lock, self.lock, self.server.requests.lock, self.lifecycle.condition:
             if success:
                 self.lifecycle.require_success_reply(
-                    protocol._id_key(message['id']), params.get('callId'))
+                    protocol.request_id_key(message['id']), params.get('callId'))
                 # The request registry may have committed a terminal or item projection while
                 # reducer publication was pending. Never issue a success ticket
                 # on the reducer phase alone.
@@ -1542,7 +1542,7 @@ class RegisteredFiniteInput:
             success = response.get('result', {}).get('success') is True
             if success:
                 call = message['params'].get('callId')
-                self.lifecycle.require_success_reply(protocol._id_key(message['id']), call)
+                self.lifecycle.require_success_reply(protocol.request_id_key(message['id']), call)
                 if not self.lifecycle.call_live(call,
                         {'command-effect'} if message['params'].get('tool') == 'finite_command'
                         else {'poll-observing'}):

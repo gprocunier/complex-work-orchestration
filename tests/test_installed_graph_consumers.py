@@ -266,8 +266,10 @@ def exercise(graph):
 
 def bindings():
     found = 0
-    entrypoints = {"scaffold_workgraph", "check_installed_skill", "model_catalog_startup",
-                   "registered_app_server_transport"}
+    legacy = "registered_app_server_transport"
+    assert sys.modules[legacy] is sys.modules["cwo_core.supervision.transport.registered"]
+    assert str(scripts / f"{legacy}.py") in reads["installed"]
+    entrypoints = {"scaffold_workgraph", "check_installed_skill", "model_catalog_startup"}
     for name, module in list(sys.modules.items()):
         if not (name == "cwo_core" or name.startswith("cwo_core.") or name in entrypoints):
             continue

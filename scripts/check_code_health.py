@@ -34,7 +34,8 @@ CORE = Path("scripts/cwo_core")
 RUFF_RULES = "F,E9"
 ANNOTATION_RULES = "ANN001,ANN201,ANN202"
 ANNOTATION_PREFIXES = {"scripts": ("registered_", "offline_"),
-                       "scripts/cwo_core": ("native_pool_qualification",)}
+                       "scripts/cwo_core": ("native_pool_qualification",),
+                       "scripts/cwo_core/supervision/transport": ("registered.py",)}
 SIZE_LIMITS = {"definition_length": 100, "suite_nesting": 5}
 COUNT_LABELS = {"f_e9": "F/E9 diagnostic", "annotations": "annotation diagnostic",
                 "broad_catches": "broad catch", "private_imports": "private import"}

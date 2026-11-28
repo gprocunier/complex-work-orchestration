@@ -14,7 +14,8 @@ ALLOWED_IMPORTS = {
     "release_effect_routes": set(),
     "atomic_spawn": set(),
     "ownership_producer": {"atomic_spawn", "process_identity"},
-    "server_request_preparation": set(),
+    "server_request_preparation": {"protocol_frames"},
+    "protocol_frames": set(),
     "access_profiles": {"codex_hook_enforcement", "errors", "policy"},
     "checked_command": {"path_contract"},
     "checked_command_sequence": {"checked_command"},
@@ -64,6 +65,9 @@ ALLOWED_IMPORTS = {
     "supervision.turn_observations": set(),
     "supervision.transport": set(),
     "supervision.transport.errors": {"native_turn_dispatch"},
+    "supervision.transport.registered": {
+        "ownership_producer", "supervision.transport.app_server", "supervision.transport.errors",
+    },
     "supervision.transport.private_io": {"native_live_campaign_contracts", "supervision.transport.errors"},
     "supervision.transport.app_server": {
         "native_live_availability",
@@ -478,7 +482,7 @@ class CwoCoreImportContractTests(unittest.TestCase):
 
     def test_preparation_has_exact_isolated_module_contract(self) -> None:
         module_name = "server_request_preparation"
-        self.assertEqual(ALLOWED_IMPORTS[module_name], set())
+        self.assertEqual(ALLOWED_IMPORTS[module_name], {"protocol_frames"})
         self.assertFalse(any(module_name in targets for targets in ALLOWED_IMPORTS.values()))
         module = importlib.import_module(f"cwo_core.{module_name}")
         self.assertEqual(set(module.__all__), {
@@ -509,7 +513,7 @@ class CwoCoreImportContractTests(unittest.TestCase):
                     node, name or "__init__", is_package and bool(name),
                 ))
         reachable: set[str] = set()
-        pending = ["supervision.transport.app_server"]
+        pending = ["supervision.transport.app_server", "supervision.transport.registered"]
         while pending:
             name = pending.pop()
             if name in reachable:

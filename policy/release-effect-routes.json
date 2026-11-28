@@ -62,7 +62,7 @@
 
 "N12":{"admission":{"$":4},"authority":"Explicit operator execution of cwo-codex, directly from the skill or from its installed wrapper. The operator selects PATH, cwd, HOME/CODEX_HOME, environment and forwarded arguments.","earlier_effects":"Read the selected skill role policy. An unpinned latest-in-family selection can start the bounded catalog child for handshake and model/list; explicit or pinned Sol selection skips the catalog probe. Prepare one project-bound offer with private worker and target checkouts via local-only Git.","effect":"Operator Codex launcher","effect_points":["c6","zF","g"],"limits":"The selected Python and Codex executables resolve through PATH. The role adds model, effort and tier overrides before all forwarded arguments. No intrinsic timeout, output or cost bound covers the interactive command. Downstream option precedence remains outside this check. Each private clone has a 60-second bound. Unretained offers leave private custody. Standing authority comes from the foreground decision.","manual_decisions":["i"],"ordering":"The installed wrapper selects the skill shell entrypoint. That entrypoint runs the adjacent Python helper, which checks launch settings and resolves Sol policy before replacing itself with Codex using execvp. For a local terminal session it starts Codex with the embedded app server and configures its foreground approval child.","trace_files":["scripts/cwo-codex",{"$":354},{"$":275},{"$":372},{"$":370},"scripts/cwo_core/model_identities.py",{"$":402},{"$":388}],"witnesses":["bW","v","N"]},
 
-"N13":{"admission":{"$":4},"authority":"Explicit operator fixed offline diagnostics only; no native factory, maintenance, model-turn or accepted-artifact authority.","effect":"Disposable repository/listener setup, fixed command/config RPCs, trusted bootstrap/watchdog execution and retained-handle cleanup","manual_decisions":["E","w"],"ordering":"Verify the selected executable capabilities in a confined schema process and bind its observed identity. Apply the fixed runtime and configuration, retain the original owner and verified namespace handle, check mounts, then release the bootstrap gate. Bound the fixed RPC and empty-poll observations and clean up independently.","trace_files":[{"$":74},{"$":16},{"$":17},{"$":10},{"$":342}],"witnesses":["aC","br","bt","pC"]},
+"N13":{"admission":{"$":4},"authority":"Explicit operator fixed offline diagnostics only; no native factory, maintenance, model-turn or accepted-artifact authority.","effect":"Disposable repository/listener setup, fixed command/config RPCs, trusted bootstrap/watchdog execution and retained-handle cleanup","manual_decisions":["E","w"],"ordering":"Verify the selected executable capabilities in a confined schema process and bind its observed identity. Apply the fixed runtime and configuration, retain the original owner and verified namespace handle, check mounts, then release the bootstrap gate. Bound the fixed RPC and empty-poll observations and clean up independently.","trace_files":[{"$":74},{"$":16},{"$":17},{"$":10},{"$":342},{"$":23}],"witnesses":["aC","br","bt","pC"]},
 
 "N2":{"admission":{"$":2},"authority":"Trusted embedding supplies an opaque operation, original context and current qualification.","effect":"Installed maintenance runtime preparation and native launch","gates":["vT"],"limits":"Default N1 blocks preparation. The matched fake control reaches its guard. The original constructor requires current operation, context and qualification. N10.9 and N10.8 cover final model-context and reply screening.","manual_decisions":["z","o","t","d","p"],"ordering":"Check N1 before prepare. Revalidate operation, task, workspace, config, session ledger and qualification before AppServer.","trace_files":[{"$":65},{"$":66},{"$":326},{"$":28}],"witnesses":["cu"]},
 
@@ -698,7 +698,11 @@
 
 {"$":131},
 
-"tests/test_beads_project_binding.py"
+"tests/test_beads_project_binding.py",
+
+{"$":470},
+
+{"$":471}
 ],
 
 "points":{
@@ -778,9 +782,9 @@
 
 "4":[197,825,{"$":43}],
 
-"5":[61,242,"self._launch_registered_transport(home, binding, startup_config)",12,242,76],
+"5":[224,242,"self._launch_registered_transport(home, binding, startup_config)",12,242,76],
 
-"7":[61,245,"self._initialize_protocol(home, binding)",12,245,52],
+"7":[224,245,"self._initialize_protocol(home, binding)",12,245,52],
 
 "8":[52,96,"path.unlink()"],
 
@@ -844,7 +848,7 @@
 
 "a7":[44,705,"if not literal_host and hostname not in {\"localhost\"} and not allow_private_dns:"],
 
-"a8":[61,"RegisteredAppServer.__init__",219,"rGiH87iAFq2yfURe1aaqvuZrtGNshHWTL_zYidSoLro"],
+"a8":[224,"RegisteredAppServer.__init__",219,"rGiH87iAFq2yfURe1aaqvuZrtGNshHWTL_zYidSoLro"],
 
 "a9":[2,34,"if args.expires_after_bead.strip() != args.bead.strip():"],
 
@@ -892,7 +896,7 @@
 
 "aZ":[33,"observe_qualification",507,"eQDwK3UlEcqNihUDETQzEbaKGyehWoTFb5oziSVVHDQ"],
 
-"aa":[61,"RegisteredAppServer._initialize_protocol",352,"qZz-kQat6ltm1IrKQHz2MNqpA32OTKDxIfir6uKQK3w"],
+"aa":[224,"RegisteredAppServer._initialize_protocol",352,"qZz-kQat6ltm1IrKQHz2MNqpA32OTKDxIfir6uKQK3w"],
 
 "ab":[130,"ReleaseEffectRoutesTests._expert_pair",1425,"KAUFe54GYlnZ4hdQg7qz0fW-f9ke4a3BNPq5p15q7Z0"],
 
@@ -984,7 +988,7 @@
 
 "bc":[44,"PinnedHTTPSConnection.connect",313,"sANJ1yTf1_NDMA_YNWdHrlzXEkhvC17mwTU9Hn0XIxE"],
 
-"bd":[53,"OfflineN1Host.run_registered",601,"S7yT5VAHfRV0VrO1U-4jOrIUv8Oqg3j2VoWjS84db2w"],
+"bd":[53,"OfflineN1Host.run_registered",598,"S7yT5VAHfRV0VrO1U-4jOrIUv8Oqg3j2VoWjS84db2w"],
 
 "bf":[37,427,"if pre_hash != expected_pre_show_sha256:"],
 
@@ -1028,7 +1032,7 @@
 
 "bw":[197,"LiveThreadAdapter.send_input",725,"Zim8lRQzcZUhQM1czqdswn60NQV-YzVlIK6FaJRDqOM"],
 
-"bx":[61,"RegisteredAppServer._launch_registered_transport",301,"22C0p9dhupfAzNFFzrAJ3NK_YXraeDm-QfTRBSFa4e0"],
+"bx":[224,"RegisteredAppServer._launch_registered_transport",301,"22C0p9dhupfAzNFFzrAJ3NK_YXraeDm-QfTRBSFa4e0"],
 
 "by":[34,"_bd",307,"KFETYMWutiy7oKdtIJlQ737RvnwT7ECcasLo1V831NY"],
 
@@ -1072,7 +1076,7 @@
 
 "cN":[136,"example_plan",43,"ibaGSIpq5tH57uhJEMizDUPdIwZQ3xgBxViEc7zkX3I"],
 
-"cO":[9,"main",1028,"cy-QfmQ9fxyd-FqivXSD_Z8lIIc6FdZ8xJTJ9sPbVto"],
+"cO":[9,"main",1029,"cy-QfmQ9fxyd-FqivXSD_Z8lIIc6FdZ8xJTJ9sPbVto"],
 
 "cP":[60,"_ReviewScope.enter",399,"CGo-gOUMPbBGDaUgpWGetZu60g9cXrI8r3FdVxn-VOQ"],
 
@@ -1136,7 +1140,7 @@
 
 "d":[183,"discard_unretained",161,"s48CqNaPM7bL11Fejt4EjltOLGaz_uRge6t2-A_kmIg"],
 
-"d0":[61,"RegisteredAppServer._launch_process",400,"WEnRp1_NHV3Ble8SOPu_3EnfXTr60JH4yEsVv1NSrko"],
+"d0":[224,"RegisteredAppServer._launch_process",400,"WEnRp1_NHV3Ble8SOPu_3EnfXTr60JH4yEsVv1NSrko"],
 
 "d1":[107,"RealOwnedChildTests.test_cleanup_consumes_atomic_owned_child_for_term_and_explicit_kill",1215,"zvOOEq_sT20nU0AyvU0Etzx7K4d9oxK1iXOBAmDwufc"],
 
@@ -1434,7 +1438,7 @@
 
 "fi":[75,408,{"$":256}],
 
-"fj":[9,196,{"$":98}],
+"fj":[9,197,{"$":98}],
 
 "fk":[98,"F1ProductionClosureGuardTests.test_r4_C01_F1_default_gate_refuses_before_setup_and_reads_with_patched_positive_control",23,"qWTl8E_LwD-6wYK-B7MuVG44SnLRtwHC9JImBWISLuo"],
 
@@ -1462,7 +1466,7 @@
 
 "fw":[103,"InstallerProjectionTests.test_missing_required_entry_refuses_install_and_dry_run_without_change",607,"IgYG_0EaCFhEydPeKMkBMAua7ymNBWWP167FMqMm5SM"],
 
-"fx":[9,214,"result = subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)"],
+"fx":[9,215,"result = subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)"],
 
 "fy":[73,"_start_activation_server",95,"5zkEWP1yaB82gP48WkvhOExRL3q37xVSFiN-6tgnjuc"],
 
@@ -1812,7 +1816,7 @@
 
 "ip":[101,"GuardedArtifactTargetTests.test_late_dirty_manifest_drift_preserves_concurrent_target_bytes",185,"pwqbfXmVtCvjQChCCRHcfE7jwyspFm7bR2I--ZwXEC4"],
 
-"iq":[61,374,{"$":310},8,374,38],
+"iq":[224,374,{"$":310},8,374,38],
 
 "ir":[101,"GuardedArtifactTargetTests.test_original_bytes_publish_to_real_target_and_identical_replay",112,"ybAqK4KGPliyt78Y39DLtrciAS6RKqi8GxGtElPrO2A"],
 
@@ -2034,7 +2038,7 @@
 
 "kl":[23,335,"run_bd(args)",17,335,29],
 
-"km":[9,214,"subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)",13,214,95],
+"km":[9,215,"subprocess.run([\"ruff\", \"--version\"], capture_output=True, text=True, check=False)",13,215,95],
 
 "kn":[76,1378,"create_bead(\n                item[\"title\"],\n                binding=binding,\n                issue_type=\"epic\" if epic else \"task\",\n                parent=created.get(\"epic\"),\n                # One priority rule for direct creation and the Beads graph plan.\n                priority=1 if epic else item_priority(item, index),\n                labels=item[\"labels\"],\n                skills=item[\"skills\"],\n                description=(description or \"Policy-routed complex work epic.\") if epic else planned_description(item, key),\n                acceptance=str(item[\"acceptance\"]),\n                design=str(item[\"design\"]),\n                notes=str(item[\"notes\"]),\n                metadata=item.get(\"metadata\"),\n            )",19,1392,13],
 
@@ -2084,7 +2088,7 @@
 
 "lA":[43,463,"subprocess.Popen(\n        [git.path, \"-C\", str(root), *INERT_GIT_CONFIG, *args],\n        env=environment,\n        stdin=subprocess.DEVNULL,\n        stdout=subprocess.PIPE,\n        stderr=subprocess.PIPE,\n    )",14,469,5],
 
-"lB":[194,"callback_implementation_sha256",97,"-uksq4TQCrzfjDIkO9WvxWu4rSbXRRqwyj3F7TFVzyY"],
+"lB":[194,"callback_implementation_sha256",99,"-uksq4TQCrzfjDIkO9WvxWu4rSbXRRqwyj3F7TFVzyY"],
 
 "lC":[204,"require_ordinary_custody",100,"24bDAfvc_1SMjVLKUQ-7bMr6D5CQurQSagq7C2JjPM8"],
 
@@ -2096,7 +2100,7 @@
 
 "lG":[19,17,{"$":313},4,17,95],
 
-"lH":[9,196,"subprocess.run(\n        [*RUFF_COMMAND, \"--no-respect-gitignore\", *inventory],\n        cwd=root, capture_output=True, text=True, check=False, env=env,\n    )",13,199,5],
+"lH":[9,197,"subprocess.run(\n        [*RUFF_COMMAND, \"--no-respect-gitignore\", *inventory],\n        cwd=root, capture_output=True, text=True, check=False, env=env,\n    )",13,200,5],
 
 "lJ":[54,246,"subprocess.Popen([sys.executable, \"-I\", \"-S\", \"-c\", _CHILD], cwd=worker,\n            env={}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)",16,247,90],
 
@@ -2280,7 +2284,7 @@
 
 "mn":[77,506,"socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)",15,506,64],
 
-"mo":[53,"OfflineN1Host._save",566,"bnIW4oJlACPUu0tPexaUiCnuonxO_vAdTnpPyRVOa4g"],
+"mo":[53,"OfflineN1Host._save",563,"bnIW4oJlACPUu0tPexaUiCnuonxO_vAdTnpPyRVOa4g"],
 
 "mp":[37,513,"if (\n            pre_hash != expected_pre_show_sha256\n            or pre.get(\"status\") != \"in_progress\"\n            or pre.get(\"assignee\") != self.actor\n        ):"],
 
@@ -2306,7 +2310,7 @@
 
 "n0":[133,"LauncherAuthorityTests.test_pool_request_missing_protection_refuses_before_open",104,"K-Q_pkk-bX_GAzMTxxzACVb8qTeAfkKtwGRsKEmc8Fo"],
 
-"n1":[61,403,"\"registered-app-server-launcher-required: \""],
+"n1":[224,403,"\"registered-app-server-launcher-required: \""],
 
 "n2":[39,1380,"def spawn_owned(self, session_id: str, argv: list[str] | tuple[str, ...], workspace: str) -> dict[str, Any]:"],
 
@@ -2628,7 +2632,7 @@
 
 "pZ":[42,"_checked_native_frame",120,"bqTSgkZAib0lfSzy1UFqDc5oeKLgNTaYgVzk6rGGyek"],
 
-"pa":[61,353,"self.request(\n            \"initialize\",\n            {\n                \"clientInfo\": {\n                    \"name\": \"cwo-supervisor-concurrency-canary\",\n                    \"title\": \"CWO supervisor concurrency canary\",\n                    \"version\": \"1.0.0\",\n                },\n                \"capabilities\": {\"experimentalApi\": True},\n            },\n            timeout=10,\n        )",20,364,9],
+"pa":[224,353,"self.request(\n            \"initialize\",\n            {\n                \"clientInfo\": {\n                    \"name\": \"cwo-supervisor-concurrency-canary\",\n                    \"title\": \"CWO supervisor concurrency canary\",\n                    \"version\": \"1.0.0\",\n                },\n                \"capabilities\": {\"experimentalApi\": True},\n            },\n            timeout=10,\n        )",20,364,9],
 
 "pb":[78,207,"create_bead(\n            review[\"title\"],\n            binding=binding,\n            parent=args.parent,\n            priority=1,\n            labels=review[\"labels\"],\n            skills=review[\"skills\"],\n            description=review[\"description\"],\n            acceptance=str(review[\"acceptance\"]),\n            design=str(review[\"design\"]),\n            notes=str(review[\"notes\"]),\n            metadata=review[\"metadata\"],\n        )",15,219,9],
 
@@ -2692,7 +2696,7 @@
 
 "q5":[44,"PinnedHTTPConnection.connect",295,"QxK2SZVVirqj_LdcJNp5XezgvrWGnGJvDVU8MYIVAqs"],
 
-"q6":[61,402,"raise AppServerError("],
+"q6":[224,402,"raise AppServerError("],
 
 "q7":[73,"ActivationLedgerTransport.start_turn",75,"01R8tj4JepYmwUaB01aV8gWZEDZYPvOwHsUHkR6Q0xQ"],
 
@@ -2716,13 +2720,13 @@
 
 "qH":[125,"FiniteInputTests.test_two_finite_tool_closers_observe_one_inflight_owner",1315,"aRrIVaBcM1QkVVRSTP_16TSB0x3UaYuoo14evccFyxY"],
 
-"qI":[53,577,"os.replace(self.state / \"operation.next\", self.state / \"operation.json\")",8,577,80],
+"qI":[53,574,"os.replace(self.state / \"operation.next\", self.state / \"operation.json\")",8,574,80],
 
-"qJ":[53,"OfflineN1Host._require_lock",545,"d7Zdkb_GstqR3GcJwm61rDDWEpzpzq_0qS9mZxxdsO4"],
+"qJ":[53,"OfflineN1Host._require_lock",542,"d7Zdkb_GstqR3GcJwm61rDDWEpzpzq_0qS9mZxxdsO4"],
 
-"qK":[53,550,"_identity(self.state) != self._state_identity\n                or not stat.S_ISREG(current.st_mode) or current.st_nlink != 1\n                or (held.st_dev, held.st_ino) != (current.st_dev, current.st_ino)",12,552,81],
+"qK":[53,547,"_identity(self.state) != self._state_identity\n                or not stat.S_ISREG(current.st_mode) or current.st_nlink != 1\n                or (held.st_dev, held.st_ino) != (current.st_dev, current.st_ino)",12,549,81],
 
-"qL":[53,546,"self._lock_descriptor is None",11,546,40],
+"qL":[53,543,"self._lock_descriptor is None",11,543,40],
 
 "qM":[114,"OfflineN1HostTests.test_replaced_claim_lock_cannot_capture_or_overwrite_retained_intent",470,"yF0n3FcnJip8CVEmnrFs1oL_0Du8sxpqrMl488I4ve4"],
 
@@ -2834,9 +2838,9 @@
 
 "rJ":[77,"SelectedNativeProbe._spawn",481,"FezZG1Z_3AFLNXbL9ba9AredNWVHMMyCr-yVpSwMa4M"],
 
-"rK":[53,576,"self._require_lock()",8,576,28],
+"rK":[53,573,"self._require_lock()",8,573,28],
 
-"rL":[53,567,"self._require_lock()",8,567,28],
+"rL":[53,564,"self._require_lock()",8,564,28],
 
 "rM":[42,2557,"self.request(\n            \"thread/delete\",\n            {\"threadId\": thread_id},\n            timeout=15,\n        )",26,2561,9],
 
@@ -3086,7 +3090,7 @@
 
 "vi":[42,1049,{"$":333}],
 
-"vj":[61,315,"self.process = self._launch_process(command, environment)"],
+"vj":[224,315,"self.process = self._launch_process(command, environment)"],
 
 "vl":[49,2,"set -euo pipefail"],
 
@@ -3274,11 +3278,11 @@
 
 "yM":[148,"CampaignTests.test_one_budget_preserves_version_one_history_and_refuses_start_twenty_one",56,"aJ9DMCdL0sM48ps9xvg2DwmFy6f8kFE6xhPi75qm6SQ"],
 
-"yO":[53,"_drive",361,"cHHa_ILz8iRj0Hdmoa-jhlKLDN_aZ-TZLQAOXpDUcyQ"],
+"yO":[53,"_drive",358,"cHHa_ILz8iRj0Hdmoa-jhlKLDN_aZ-TZLQAOXpDUcyQ"],
 
 "yP":[34,788,{"$":209},4,796,5],
 
-"yQ":[61,235,"if type(self) is RegisteredAppServer:"],
+"yQ":[224,235,"if type(self) is RegisteredAppServer:"],
 
 "yR":[74,"build_pool_inputs",249,"h-Wk__hsQYMpYevpIT-63ptLFCsEEOiHuY3_2IVb3Vw"],
 
@@ -3300,9 +3304,9 @@
 
 "yf":[146,427,"if os.fork() != 0:"],
 
-"yg":[62,"RegisteredFiniteInput.capture_poll_input",870,"dB0O5toH4yL8eC5n_OG1lK9czD_WSOYDogsdkDg1TWc"],
+"yg":[62,"RegisteredFiniteInput.capture_poll_input",870,"rsgFfWHH9c285l5aV0H56dS0fXTnZArOn5bYmmzsUAM"],
 
-"yi":[150,"classify_message",209,"C8S8ElNk7T0W5ThqsPUcoS_eV3a8c6rEHRPKCxmdESo"],
+"yi":[225,"classify_message",207,"a9ECL_B7COXcBZklG38sbWBrYpJudlw7BopUAwu2doU"],
 
 "yj":[147,"ProviderNetworkTests.test_managed_login_keeps_the_fixed_https_allowlist",112,"y8_I-ZiERsBCrFxT5YaRZ4bs1nLYPp6lQLnorH6HNtI"],
 
@@ -3314,7 +3318,7 @@
 
 "yr":[170,302,"_append(store, state, lock, event_type=ACCEPTED, **source,\n                           manual_reviewer=reviewer, manual_review_session=ancestry[0], manual_review_note=note)",19,303,112],
 
-"ys":[53,"_advance",350,"Vhlxs4eEXH2tXwSnbmlQT8ZvU4Vr2wjaX_f-Q8xnP5Q"],
+"ys":[53,"_advance",347,"Vhlxs4eEXH2tXwSnbmlQT8ZvU4Vr2wjaX_f-Q8xnP5Q"],
 
 "yt":[149,"ManagedLoginMount.confirm_archived",256,"tS6O4v3tlzQ3mR-9fOT0ekD8tp7WK9ny93RwwaPuozg"],
 
@@ -3338,7 +3342,7 @@
 
 "z6":[152,"RegisteredRequestsTests.test_original_control_interrupt_waits_for_the_staged_archive",1403,"oJI0tM2ygXBHCkoYrxkZkaIG-rTlLffdcjcf44IEDVk"],
 
-"z7":[150,"_check_method_envelope",199,"hu6yJz90FBnQf8ynDVYTZoKrixNvW355dFVb14Gn6aw"],
+"z7":[225,"_check_method_envelope",197,"hu6yJz90FBnQf8ynDVYTZoKrixNvW355dFVb14Gn6aw"],
 
 "z8":[64,"RegisteredN1Factory._select_managed_login",1982,"ZPw9bCnf6BPcUN6hutMrHwdVv9qjgga6RFl19IMM_2U"],
 
@@ -3358,7 +3362,7 @@
 
 "zH":[126,"RegisteredFiniteToolWiringTests._refuse_qualification_poll_completed_after_terminal",2003,"-XAUo1lxI_8f_4U93Q607tIeRZkZWPEp8ryuhTOSiWU"],
 
-"zI":[63,"RegisteredFiniteToolCalls.receive",824,"S8NrUJjPTRy_QJr62rBPRZbUU4kGrV_x17eowfPfOrs"],
+"zI":[63,"RegisteredFiniteToolCalls.receive",824,"sJsZGgnt6qD8dy6WMf69OtPha4SB_ccB-W01z_CX9uM"],
 
 "zJ":[64,"_Containment._stage_access_token",474,"rDaCofmDIb2SFdjONqE1Y400wLDYIAJq55BLQ5Y6UHI"],
 
@@ -4545,9 +4549,9 @@
 
 [1,216,11,216,56,{"$":59},"p32Wcw9IcsCBNcqZ8kEpQK1m2ScIIaoaCGNaIzGkXE0",[{"$":9},"aw"]],
 
-[2,196,13,199,5,{"$":60},"Vqqyc6cslSRuy_gBcQ2meCuywNgY_WoJRVBpviXLFxo",["route","X6.1","lH"]],
+[2,197,13,200,5,{"$":60},"Vqqyc6cslSRuy_gBcQ2meCuywNgY_WoJRVBpviXLFxo",["route","X6.1","lH"]],
 
-[2,214,13,214,95,{"$":60},"De-OB8tdNxgWygd728zcDVX79HXNPKA1XYcHJMFIv28",["route","X6.1","km"]],
+[2,215,13,215,95,{"$":60},"De-OB8tdNxgWygd728zcDVX79HXNPKA1XYcHJMFIv28",["route","X6.1","km"]],
 
 [4,55,15,55,76,{"$":60},"fa-2EYh9SNhlVa6OzE5EGlBw-HbIc1ul95v7O1_1Wt0",["route","X8.1","p1"]],
 
@@ -4663,9 +4667,9 @@
 
 [14,334,24,334,180,{"$":60},"AxjNxKZ0BQcEICM_lngzuSWTuXSvWcylXmQDFGlWig4",["route","X1.2","kZ"]],
 
-[83,28,22,29,71,"beads","dfa8woc87f2--WwiI78sUJEAL4DozTEfOJm5eki5lDY",["route","B10.6","vp"]],
+[82,28,22,29,71,"beads","dfa8woc87f2--WwiI78sUJEAL4DozTEfOJm5eki5lDY",["route","B10.6","vp"]],
 
-[76,466,8,468,35,{"$":60},"GOvj8d97jCQW4Xz-9C_63dTnnM3UekeO6N-pN_OgJ0Q",["route","N11.4","zk"]],
+[75,466,8,468,35,{"$":60},"GOvj8d97jCQW4Xz-9C_63dTnnM3UekeO6N-pN_OgJ0Q",["route","N11.4","zk"]],
 
 [15,153,16,161,5,{"$":60},"LfJliv8KhLVY82J9zB6qhUa7VqUZ_oevIC7Ci7jeGa8",["route","N11.2","kP"]],
 
@@ -4697,13 +4701,13 @@
 
 [17,1305,17,1305,75,{"$":59},{"$":84},[{"$":9},"bo"]],
 
-[67,243,19,243,68,"network",{"$":448},[{"$":9},"authority-unix-listener"]],
+[66,243,19,243,68,"network",{"$":448},[{"$":9},"authority-unix-listener"]],
 
-[67,309,12,309,41,"browser","z2eNb7QrInpxR_Bm6Z31FI42g79CAksGbVmQIgACyGs",[{"$":9},"authority-unix-connect"]],
+[66,309,12,309,41,"browser","z2eNb7QrInpxR_Bm6Z31FI42g79CAksGbVmQIgACyGs",[{"$":9},"authority-unix-connect"]],
 
-[67,320,17,320,66,"network",{"$":448},[{"$":9},"authority-unix-client"]],
+[66,320,17,320,66,"network",{"$":448},[{"$":9},"authority-unix-client"]],
 
-[67,379,11,379,93,{"$":3},"fm024s_oA_m-Mnna8zLQidQp6THqBZer1hHmUL2y3bE",[{"$":9},"authority-approved-reference-client"]],
+[66,379,11,379,93,{"$":3},"fm024s_oA_m-Mnna8zLQidQp6THqBZer1hHmUL2y3bE",[{"$":9},"authority-approved-reference-client"]],
 
 [18,190,31,190,59,{"$":59},"nTh-3r6FHnZZOnfvekU16y57zeLHSvvOoQGvMw7Um5A",[{"$":9},"bp"]],
 
@@ -4735,13 +4739,13 @@
 
 [21,122,27,122,48,{"$":59},{"$":185},[{"$":9},"bB"]],
 
-[84,120,14,120,79,"beads","2OBxTe8L3BXE9ddGMvpYxZ2vHepuWd2JMVvaxCgjlnc",["route","B10.7","un"]],
+[83,120,14,120,79,"beads","2OBxTe8L3BXE9ddGMvpYxZ2vHepuWd2JMVvaxCgjlnc",["route","B10.7","un"]],
 
-[84,203,8,203,60,"beads","Eb-Z9URdnSojmjLoPFOyrEEd8YH8JSwmJETdWy7jAsA",["route","B11.1","vs"]],
+[83,203,8,203,60,"beads","Eb-Z9URdnSojmjLoPFOyrEEd8YH8JSwmJETdWy7jAsA",["route","B11.1","vs"]],
 
-[84,320,8,320,60,"beads","j28taxQfpxIbHKU3eKiT1fWRfFhkfGNIfpLoxH0JwLQ",["route","B12.1","y4"]],
+[83,320,8,320,60,"beads","j28taxQfpxIbHKU3eKiT1fWRfFhkfGNIfpLoxH0JwLQ",["route","B12.1","y4"]],
 
-[77,43,25,43,54,{"$":3},"fQvySbHpikXPijGUlV9zZV4u-U3hiJBeMIPywFQa0RE",[{"$":9},"q"]],
+[76,43,25,43,54,{"$":3},"fQvySbHpikXPijGUlV9zZV4u-U3hiJBeMIPywFQa0RE",[{"$":9},"q"]],
 
 [22,158,14,158,43,{"$":59},{"$":33},[{"$":9},"XR419"]],
 
@@ -4877,29 +4881,29 @@
 
 [36,229,48,229,88,{"$":59},"WABWXI1ugaJ1ip82WkIZpxY8n1VtfDKP-dAoeUGYiWc",[{"$":9},"co"]],
 
-[89,61,27,61,81,{"$":59},"blXLfMgcHuRF0h2Gz5mJKvmD75G97wl-0Yu0stmPwCc",[{"$":9},"XR385"]],
+[88,61,27,61,81,{"$":59},"blXLfMgcHuRF0h2Gz5mJKvmD75G97wl-0Yu0stmPwCc",[{"$":9},"XR385"]],
 
-[89,76,23,76,76,{"$":59},"wM7l60D0h_Ab8K4L_AvmL79_6j1jKEmIb5DHFqCCQGY",[{"$":9},"XR386"]],
+[88,76,23,76,76,{"$":59},"wM7l60D0h_Ab8K4L_AvmL79_6j1jKEmIb5DHFqCCQGY",[{"$":9},"XR386"]],
 
-[89,143,13,143,55,{"$":59},"Ybynqw2sUHocnFN458gQd057Vs7vTqKveSoinfmGNnM",[{"$":9},"XR399"]],
+[88,143,13,143,55,{"$":59},"Ybynqw2sUHocnFN458gQd057Vs7vTqKveSoinfmGNnM",[{"$":9},"XR399"]],
 
-[89,176,8,176,53,{"$":59},"Gau4K7gkps26vbMtHH-_YhaRQbP-pQ42x1BZobXeR1U",[{"$":9},"XR400"]],
+[88,176,8,176,53,{"$":59},"Gau4K7gkps26vbMtHH-_YhaRQbP-pQ42x1BZobXeR1U",[{"$":9},"XR400"]],
 
-[90,144,27,144,76,{"$":59},{"$":165},[{"$":9},"XR387"]],
+[89,144,27,144,76,{"$":59},{"$":165},[{"$":9},"XR387"]],
 
-[90,292,29,294,9,{"$":59},"G68AY2_rubqUk-8uN4q3LJLl2GaBdldUlbIU3oItbpA",[{"$":9},"XR388"]],
+[89,292,29,294,9,{"$":59},"G68AY2_rubqUk-8uN4q3LJLl2GaBdldUlbIU3oItbpA",[{"$":9},"XR388"]],
 
-[90,312,35,314,17,{"$":59},"ZPn1OQsKgAbOiLyiWZlsIRIzjNGk9EMprT1gt9VF1Vw",[{"$":9},"XR389"]],
+[89,312,35,314,17,{"$":59},"ZPn1OQsKgAbOiLyiWZlsIRIzjNGk9EMprT1gt9VF1Vw",[{"$":9},"XR389"]],
 
-[90,390,26,390,78,{"$":59},{"$":153},[{"$":9},"XR390"]],
+[89,390,26,390,78,{"$":59},{"$":153},[{"$":9},"XR390"]],
 
-[90,707,60,709,21,{"$":59},"dNsuhucs7uHeAvWJtlV0397o9LUMH23ZdgHJQYiPvE0",[{"$":9},"XR391"]],
+[89,707,60,709,21,{"$":59},"dNsuhucs7uHeAvWJtlV0397o9LUMH23ZdgHJQYiPvE0",[{"$":9},"XR391"]],
 
-[90,1390,19,1394,9,{"$":59},"ZDVPXYO4m4mtDySlZM6V3Ud8dk2YY_v_hZbJNxicCak",[{"$":9},"XR392"]],
+[89,1390,19,1394,9,{"$":59},"ZDVPXYO4m4mtDySlZM6V3Ud8dk2YY_v_hZbJNxicCak",[{"$":9},"XR392"]],
 
-[90,1741,26,1741,78,{"$":59},{"$":153},[{"$":9},"XR393"]],
+[89,1741,26,1741,78,{"$":59},{"$":153},[{"$":9},"XR393"]],
 
-[90,1742,27,1742,74,{"$":59},"NNNiwmdaq9MHSIy69kfSofp5jGCKtMxods9F32uNs9M",[{"$":9},"XR394"]],
+[89,1742,27,1742,74,{"$":59},"NNNiwmdaq9MHSIy69kfSofp5jGCKtMxods9F32uNs9M",[{"$":9},"XR394"]],
 
 [3,384,30,384,57,{"$":59},"prnKiUwHNekJM1zNC31vdO3F5jFteDJWVFQcqCnqso8",[{"$":9},"XR382"]],
 
@@ -5087,6 +5091,24 @@
 
 [38,230,14,230,42,{"$":59},{"$":5},[{"$":9},"XR434"]],
 
+[90,38,13,38,51,{"$":59},"Y0-hKMAtnJzL6feSucDOxSfFVMO2T48_chjzK0vFmF8",[{"$":9},"XR357"]],
+
+[90,353,20,364,9,{"$":3},"yxaczEcfdA08IK3HSwF5w3BCGEVryInDI4HhA0R84Tw",["route","N4.2","pa"]],
+
+[90,374,8,374,38,{"$":3},{"$":156},["route","N4.2","iq"]],
+
+[90,381,22,381,70,{"$":59},{"$":190},[{"$":9},"eT"]],
+
+[90,445,26,447,17,{"$":59},"1BNxluFWBKuW5nqCVxKo7-jxT0OjAGyazEs5quREylI",[{"$":9},"eU"]],
+
+[90,557,23,557,82,{"$":59},"n-DkCFEZJ2U7zrYrI3v5UvAtfSFaFuQIZgSQVtFnCcY",[{"$":9},"eV"]],
+
+[90,561,21,563,9,{"$":59},"T1efWKQYgp0Jnv2utMPHylUKdq22vkbYVJIwmExEPbs",[{"$":9},"eW"]],
+
+[90,577,8,577,65,{"$":59},{"$":90},[{"$":9},"eX"]],
+
+[90,580,8,580,85,{"$":59},"6lJSrnnucgIJlyjJAK6o8PVZmrZGKNZWSXwDHz5xWug",[{"$":9},"eY"]],
+
 [39,26,16,26,35,{"$":59},"0Qr0vNfLdP1qJGCfRhHQux8pBaLXp2rQs21hfSle--s",[{"$":9},"dt"]],
 
 [39,35,25,35,59,{"$":59},{"$":238},[{"$":9},"du"]],
@@ -5145,9 +5167,9 @@
 
 [42,693,19,693,44,{"$":59},{"$":192},[{"$":9},"dS"]],
 
-[88,330,11,330,84,{"$":3},"BxQXymhrN4ga9Ofy-LQe2k22wNBOFhfkBKy2nxFw14g",[{"$":9},"authority-protected-synthesis-client"]],
+[87,330,11,330,84,{"$":3},"BxQXymhrN4ga9Ofy-LQe2k22wNBOFhfkBKy2nxFw14g",[{"$":9},"authority-protected-synthesis-client"]],
 
-[86,70,4,70,53,"beads","tL-5k4gLzdn43GnJyjbm47nstYqCfzOB5L9s-GCvqN0",["route","B11.2","mz"]],
+[85,70,4,70,53,"beads","tL-5k4gLzdn43GnJyjbm47nstYqCfzOB5L9s-GCvqN0",["route","B11.2","mz"]],
 
 [43,304,13,304,48,{"$":59},"BuoasWQgomyybRk1afw6yeHP5JOrzf4v737SZJwqgv8",[{"$":9},"dT"]],
 
@@ -5193,11 +5215,11 @@
 
 [46,498,0,498,22,"beads",{"$":219},[{"$":9},"i"]],
 
-[79,83,8,83,47,{"$":60},"NdppeZRW5Cvb36OQbx6XPY4DDdDEcPdaSDo6VVrpQs4",["route","N12.1","zF"]],
+[78,83,8,83,47,{"$":60},"NdppeZRW5Cvb36OQbx6XPY4DDdDEcPdaSDo6VVrpQs4",["route","N12.1","zF"]],
 
-[78,31,15,34,9,{"$":60},"SCqN6AotE05jjJ-40GKeBx1vobWLcKZ3GtfzDxt7DJ0",[{"$":9},"r"]],
+[77,31,15,34,9,{"$":60},"SCqN6AotE05jjJ-40GKeBx1vobWLcKZ3GtfzDxt7DJ0",[{"$":9},"r"]],
 
-[78,56,66,56,107,{"$":3},"xVe-Gmf78RDDbGoAKRlBMIC6mbsku-QrTMBIbe_Kf5s",[{"$":9},"z"]],
+[77,56,66,56,107,{"$":3},"xVe-Gmf78RDDbGoAKRlBMIC6mbsku-QrTMBIbe_Kf5s",[{"$":9},"z"]],
 
 [47,44,15,44,33,{"$":59},{"$":191},[{"$":9},"d9"]],
 
@@ -5227,25 +5249,25 @@
 
 [49,64,11,64,42,{"$":59},"fFoT_np-y_afQsegnvASJ8AcC9fnHWrYAGjd5zVf1JI",[{"$":9},"em"]],
 
-[50,46,11,46,43,{"$":59},{"$":220},[{"$":9},"en"]],
+[50,47,11,47,43,{"$":59},{"$":220},[{"$":9},"en"]],
 
-[50,48,16,48,48,{"$":59},{"$":220},[{"$":9},"eo"]],
+[50,49,16,49,48,{"$":59},{"$":220},[{"$":9},"eo"]],
 
-[50,277,21,277,69,{"$":59},{"$":54},[{"$":9},"XR436"]],
+[50,274,21,274,69,{"$":59},{"$":54},[{"$":9},"XR436"]],
 
-[50,281,18,281,66,{"$":59},"1MPUw3PvmwIKkiLLenP6lBMlKtcX_MNjIdUXFtblwHk",[{"$":9},"XR437"]],
+[50,278,18,278,66,{"$":59},"1MPUw3PvmwIKkiLLenP6lBMlKtcX_MNjIdUXFtblwHk",[{"$":9},"XR437"]],
 
-[50,288,16,288,38,{"$":59},{"$":52},[{"$":9},"ep"]],
+[50,285,16,285,38,{"$":59},{"$":52},[{"$":9},"ep"]],
 
-[50,289,40,289,72,{"$":59},{"$":88},[{"$":9},"eq"]],
+[50,286,40,286,72,{"$":59},{"$":88},[{"$":9},"eq"]],
 
-[50,290,55,290,87,{"$":59},{"$":83},[{"$":9},"er"]],
+[50,287,55,287,87,{"$":59},{"$":83},[{"$":9},"er"]],
 
-[50,296,17,296,65,{"$":59},{"$":54},[{"$":9},"XR438"]],
+[50,293,17,293,65,{"$":59},{"$":54},[{"$":9},"XR438"]],
 
-[50,603,21,603,69,{"$":59},{"$":54},[{"$":9},"XR439"]],
+[50,600,21,600,69,{"$":59},{"$":54},[{"$":9},"XR439"]],
 
-[50,670,12,670,60,{"$":59},{"$":54},[{"$":9},"XR440"]],
+[50,667,12,667,60,{"$":59},{"$":54},[{"$":9},"XR440"]],
 
 [51,36,32,36,53,{"$":59},"6E-K2Ua2NMEerr4BB96gG0mrZ8sVxcc3EEVDBtv8YLQ",[{"$":9},"es"]],
 
@@ -5309,183 +5331,165 @@
 
 [58,757,8,757,67,"beads","_RmvYbYAHPPzKcnDM1cMTJzcQY_ofsIjY1k7dlP1f1c",["route","B4.3","lW"]],
 
-[60,38,13,38,51,{"$":59},"Y0-hKMAtnJzL6feSucDOxSfFVMO2T48_chjzK0vFmF8",[{"$":9},"XR357"]],
+[63,171,14,171,108,{"$":60},"hJmlINBB3jI2ihcAeX-6TuxmARXYQzh6QJoa9GVpjd0",["route","N12.3","lV"]],
 
-[60,353,20,364,9,{"$":3},"yxaczEcfdA08IK3HSwF5w3BCGEVryInDI4HhA0R84Tw",["route","N4.2","pa"]],
+[86,99,17,100,110,{"$":60},"CZ5Xiphf3Nnx8t5YKZkz0Rp7x2rrphScK0CSMHjyCIE",["route","N12.1","g"]],
 
-[60,374,8,374,38,{"$":3},{"$":156},["route","N4.2","iq"]],
+[60,752,23,752,65,{"$":59},{"$":151},[{"$":9},"eZ"]],
 
-[60,381,22,381,70,{"$":59},{"$":190},[{"$":9},"eT"]],
+[60,1040,19,1040,61,{"$":59},{"$":151},[{"$":9},"e0"]],
 
-[60,445,26,447,17,{"$":59},"1BNxluFWBKuW5nqCVxKo7-jxT0OjAGyazEs5quREylI",[{"$":9},"eU"]],
+[60,1784,23,1784,75,{"$":59},"L54MLy5xKdWODUBafewJUmPCFK7p08DqPcyjOBSqok8",[{"$":9},"XR355"]],
 
-[60,557,23,557,82,{"$":59},"n-DkCFEZJ2U7zrYrI3v5UvAtfSFaFuQIZgSQVtFnCcY",[{"$":9},"eV"]],
+[61,981,22,983,61,"browser","05yiNWvXwO4L_yP-Joj7WAI1RcgkLgyaPseRVmrT9bc",["route","N9.1","kD"]],
 
-[60,561,21,563,9,{"$":59},"T1efWKQYgp0Jnv2utMPHylUKdq22vkbYVJIwmExEPbs",[{"$":9},"eW"]],
+[62,140,14,140,61,{"$":59},{"$":241},[{"$":9},"as"]],
 
-[60,577,8,577,65,{"$":59},{"$":90},[{"$":9},"eX"]],
+[62,152,14,152,61,{"$":59},{"$":241},[{"$":9},"au"]],
 
-[60,580,8,580,85,{"$":59},"6lJSrnnucgIJlyjJAK6o8PVZmrZGKNZWSXwDHz5xWug",[{"$":9},"eY"]],
+[62,617,25,617,67,{"$":59},{"$":79},[{"$":9},"XR358"]],
 
-[64,171,14,171,108,{"$":60},"hJmlINBB3jI2ihcAeX-6TuxmARXYQzh6QJoa9GVpjd0",["route","N12.3","lV"]],
+[62,782,31,782,73,{"$":59},{"$":79},[{"$":9},"XR359"]],
 
-[87,99,17,100,110,{"$":60},"CZ5Xiphf3Nnx8t5YKZkz0Rp7x2rrphScK0CSMHjyCIE",["route","N12.1","g"]],
+[62,899,12,899,61,{"$":59},"qwMdh8ufnJRohL2vIwwbuoDBEmlwVZUGMmbQefyU9F4",[{"$":9},"XR360"]],
 
-[61,752,23,752,65,{"$":59},{"$":151},[{"$":9},"eZ"]],
+[62,957,15,957,57,{"$":59},"YiyIzxAv_U_JDC7uT3WU7te8Ihk8_JkWz1uYxNxzHh4",[{"$":9},"XR361"]],
 
-[61,1040,19,1040,61,{"$":59},{"$":151},[{"$":9},"e0"]],
+[62,1354,20,1354,53,{"$":59},"DTGKO9_mjpzQwNF3MtKFrv5wqbwe8zs_NOZd4JaNlzU",[{"$":9},"XR362"]],
 
-[61,1784,23,1784,75,{"$":59},"L54MLy5xKdWODUBafewJUmPCFK7p08DqPcyjOBSqok8",[{"$":9},"XR355"]],
+[62,1411,17,1411,49,{"$":3},"0z7F7yRuDVVTIPn6WdMC0qlZxPtep2P9mcX96KpCUP0",["route","N10.6","lN"]],
 
-[62,981,22,983,61,"browser","05yiNWvXwO4L_yP-Joj7WAI1RcgkLgyaPseRVmrT9bc",["route","N9.1","kD"]],
+[62,1421,49,1421,81,{"$":59},"RnNOsygFkRuDL81h2NxB4bwNG5t3uOVsAoVPQIJKl3U",[{"$":9},"XR363"]],
 
-[63,140,14,140,61,{"$":59},{"$":241},[{"$":9},"as"]],
+[62,1441,18,1441,66,"browser","zmCcyt2dke5OTN1AiQPN3my8VkfbMLM9aZSqqyk3tVI",[{"$":9},"B"]],
 
-[63,152,14,152,61,{"$":59},{"$":241},[{"$":9},"au"]],
+[62,1512,29,1512,77,{"$":3},"udmEtbj5U_8PXIx6UP2PgYO43SxyOTOdpLvnebVnh3k",["route","N10.6","kQ"]],
 
-[63,617,25,617,67,{"$":59},{"$":79},[{"$":9},"XR358"]],
+[62,1682,16,1682,43,{"$":59},"qbWE7DrZwLSJ2mFbRJZ53dvBb-coSe2MijoLYRYMzJY",[{"$":9},"XR366"]],
 
-[63,782,31,782,73,{"$":59},{"$":79},[{"$":9},"XR359"]],
+[62,1840,17,1840,39,{"$":59},{"$":52},[{"$":9},"XR367"]],
 
-[63,899,12,899,61,{"$":59},"qwMdh8ufnJRohL2vIwwbuoDBEmlwVZUGMmbQefyU9F4",[{"$":9},"XR360"]],
+[62,1841,39,1841,72,{"$":59},"l4PA6AzmpUtJI4ZCJAHVgJPNq3_fLh0eif_cKBLK57k",[{"$":9},"XR368"]],
 
-[63,957,15,957,57,{"$":59},"YiyIzxAv_U_JDC7uT3WU7te8Ihk8_JkWz1uYxNxzHh4",[{"$":9},"XR361"]],
+[62,1860,15,1860,76,{"$":59},"6KgYHWpYCqDYhILhgFNtUbvDYEbs_pUxz8L17SroC4s",[{"$":9},"XR446"]],
 
-[63,1354,20,1354,53,{"$":59},"DTGKO9_mjpzQwNF3MtKFrv5wqbwe8zs_NOZd4JaNlzU",[{"$":9},"XR362"]],
+[62,1891,16,1891,65,{"$":59},"taWAQjeqYUJYPS-7kvGZlgqbBCpfhMYv4SsyVEVl_FY",[{"$":9},"XR369"]],
 
-[63,1411,17,1411,49,{"$":3},"0z7F7yRuDVVTIPn6WdMC0qlZxPtep2P9mcX96KpCUP0",["route","N10.6","lN"]],
+[62,1893,18,1893,60,{"$":59},"Rl9WAtFVKrEOBeiivDt7rwNfsjO75kPMLcbsqS0arcU",[{"$":9},"XR370"]],
 
-[63,1421,49,1421,81,{"$":59},"RnNOsygFkRuDL81h2NxB4bwNG5t3uOVsAoVPQIJKl3U",[{"$":9},"XR363"]],
+[62,2336,29,2336,68,{"$":59},"fhfug4pVqP_zZDhZxqqr-fclFY1wLUlr2DRLJ2-EYGU",[{"$":9},"XR371"]],
 
-[63,1441,18,1441,66,"browser","zmCcyt2dke5OTN1AiQPN3my8VkfbMLM9aZSqqyk3tVI",[{"$":9},"B"]],
+[62,2447,22,2447,99,"browser","KoHYQ-S_GWNvLSOJmeTLuFRk4W-tsneY42M9zv9Iijk",[{"$":9},"G"]],
 
-[63,1512,29,1512,77,{"$":3},"udmEtbj5U_8PXIx6UP2PgYO43SxyOTOdpLvnebVnh3k",["route","N10.6","kQ"]],
+[64,112,27,112,56,{"$":3},"Bf5YRTux5v119JuBFIN1QHLGBWmcxE2yTWvRoc2dFE8",[{"$":9},"XR374"]],
 
-[63,1682,16,1682,43,{"$":59},"qbWE7DrZwLSJ2mFbRJZ53dvBb-coSe2MijoLYRYMzJY",[{"$":9},"XR366"]],
+[64,188,25,188,61,{"$":3},"SCvoraezWaK2GCaXGRRrGjG5yPJglr1Qc-K-fsZnoTI",[{"$":9},"XR375"]],
 
-[63,1840,17,1840,39,{"$":59},{"$":52},[{"$":9},"XR367"]],
+[80,228,17,228,36,{"$":59},"9nRHWlymJ4_VgW06VaPnBFWX1xKHFhDbRgH6twO876M",[{"$":9},"p118-stat"]],
 
-[63,1841,39,1841,72,{"$":59},"l4PA6AzmpUtJI4ZCJAHVgJPNq3_fLh0eif_cKBLK57k",[{"$":9},"XR368"]],
+[80,773,23,773,65,"browser","nEhNbuH-IlrkTRYfsQkZIFHIFQe3lQ_IEOWI5zgkzE0",["route","N3.15","zE"]],
 
-[63,1860,15,1860,76,{"$":59},"6KgYHWpYCqDYhILhgFNtUbvDYEbs_pUxz8L17SroC4s",[{"$":9},"XR446"]],
-
-[63,1891,16,1891,65,{"$":59},"taWAQjeqYUJYPS-7kvGZlgqbBCpfhMYv4SsyVEVl_FY",[{"$":9},"XR369"]],
-
-[63,1893,18,1893,60,{"$":59},"Rl9WAtFVKrEOBeiivDt7rwNfsjO75kPMLcbsqS0arcU",[{"$":9},"XR370"]],
-
-[63,2336,29,2336,68,{"$":59},"fhfug4pVqP_zZDhZxqqr-fclFY1wLUlr2DRLJ2-EYGU",[{"$":9},"XR371"]],
-
-[63,2447,22,2447,99,"browser","KoHYQ-S_GWNvLSOJmeTLuFRk4W-tsneY42M9zv9Iijk",[{"$":9},"G"]],
-
-[65,112,27,112,56,{"$":3},"Bf5YRTux5v119JuBFIN1QHLGBWmcxE2yTWvRoc2dFE8",[{"$":9},"XR374"]],
-
-[65,188,25,188,61,{"$":3},"SCvoraezWaK2GCaXGRRrGjG5yPJglr1Qc-K-fsZnoTI",[{"$":9},"XR375"]],
-
-[81,228,17,228,36,{"$":59},"9nRHWlymJ4_VgW06VaPnBFWX1xKHFhDbRgH6twO876M",[{"$":9},"p118-stat"]],
-
-[81,773,23,773,65,"browser","nEhNbuH-IlrkTRYfsQkZIFHIFQe3lQ_IEOWI5zgkzE0",["route","N3.15","zE"]],
-
-[81,876,18,876,98,"browser","2cvH9yz-DIVXIYifvbnRjMWlsMR44wV2FbZyNvUSPlc",["route","N3.16","zm"]],
+[80,876,18,876,98,"browser","2cvH9yz-DIVXIYifvbnRjMWlsMR44wV2FbZyNvUSPlc",["route","N3.16","zm"]],
 
 [59,177,26,177,47,{"$":59},"6Udd_Lk_-YdcDSCjV4DMrOOutvv2IFVEU4jXcLiIlf8",[{"$":9},"XPool101-2"]],
 
-[82,259,15,259,94,{"$":3},"k9v9TIBzAvfsm4g-p0xcA49hWoxqg8jO4SXZwJ4H1SU",["route","N4.3","zp"]],
+[81,259,15,259,94,{"$":3},"k9v9TIBzAvfsm4g-p0xcA49hWoxqg8jO4SXZwJ4H1SU",["route","N4.3","zp"]],
 
-[82,267,15,267,45,{"$":3},"zn2F8ic2CBXkGOU3-IAm68NPKRDdOD8VOJnhLuG1IWI",["route","N4.3","zz"]],
+[81,267,15,267,45,{"$":3},"zn2F8ic2CBXkGOU3-IAm68NPKRDdOD8VOJnhLuG1IWI",["route","N4.3","zz"]],
 
-[82,481,23,481,60,{"$":59},{"$":193},[{"$":9},"al"]],
+[81,481,23,481,60,{"$":59},{"$":193},[{"$":9},"al"]],
 
-[82,662,22,662,66,{"$":3},"ASrHBvTxXjo6EcL91WNjSV7qP4Up9zNEQrOXC0jRWNU",["route","N4.3","zy"]],
+[81,662,22,662,66,{"$":3},"ASrHBvTxXjo6EcL91WNjSV7qP4Up9zNEQrOXC0jRWNU",["route","N4.3","zy"]],
 
-[82,722,20,722,75,{"$":3},"oetzLYzEwzVftN11UnRUwmTpaRYOodkzp6eSS6H-Pa4",["route","N4.3","zU"]],
+[81,722,20,722,75,{"$":3},"oetzLYzEwzVftN11UnRUwmTpaRYOodkzp6eSS6H-Pa4",["route","N4.3","zU"]],
 
-[82,1013,21,1013,39,{"$":59},"8o02ko4n5rjbbbar2vBXE5907m-ZY1h6PBShG6fxckw",[{"$":9},"aa"]],
+[81,1013,21,1013,39,{"$":59},"8o02ko4n5rjbbbar2vBXE5907m-ZY1h6PBShG6fxckw",[{"$":9},"aa"]],
 
-[82,1232,20,1232,65,{"$":59},"1KWjjW17Ho5bDkj2f1AY46yUzmc10y10wPQA17HL0oc",[{"$":9},"xQadm"]],
+[81,1232,20,1232,65,{"$":59},"1KWjjW17Ho5bDkj2f1AY46yUzmc10y10wPQA17HL0oc",[{"$":9},"xQadm"]],
 
-[82,1240,43,1240,85,{"$":59},"W5j9tGSFmOfGu9eKI1J-FHxIyLLjlAmT-U1WGQ5gLck",[{"$":9},"7"]],
+[81,1240,43,1240,85,{"$":59},"W5j9tGSFmOfGu9eKI1J-FHxIyLLjlAmT-U1WGQ5gLck",[{"$":9},"7"]],
 
-[80,193,19,193,60,"network",{"$":348},["route","N3.7","zn"]],
+[79,193,19,193,60,"network",{"$":348},["route","N3.7","zn"]],
 
-[80,196,12,196,37,"browser","OVe9HaWWZRAAWZ005CYdByPXOiXRPmDIAgE2yA02jXQ",["route","N3.7","zl"]],
+[79,196,12,196,37,"browser","OVe9HaWWZRAAWZ005CYdByPXOiXRPmDIAgE2yA02jXQ",["route","N3.7","zl"]],
 
-[80,301,21,301,40,"network",{"$":349},["route","N3.9","zV"]],
+[79,301,21,301,40,"network",{"$":349},["route","N3.9","zV"]],
 
-[80,315,15,315,51,"network","FRdBeHjHY5xm4pG_BnHN_w4ffyQ0OIVislgM0UJYO8s",["route","N3.10","zL"]],
+[79,315,15,315,51,"network","FRdBeHjHY5xm4pG_BnHN_w4ffyQ0OIVislgM0UJYO8s",["route","N3.10","zL"]],
 
-[80,330,47,330,88,"network","NV6Rxwyd_CqYq5QCndMwVYN5EmKAbenxqc8O669GI-c",["route","N3.8","zW"]],
+[79,330,47,330,88,"network","NV6Rxwyd_CqYq5QCndMwVYN5EmKAbenxqc8O669GI-c",["route","N3.8","zW"]],
 
-[80,333,42,333,61,"network",{"$":349},["route","N3.8","N"]],
+[79,333,42,333,61,"network",{"$":349},["route","N3.8","N"]],
 
-[80,439,9,439,41,"network","ojnD4EFUsM2Q8DB-IPJ0zeBnfS5s6WWeYNqgyItZnuQ",["route","N3.11","zB"]],
+[79,439,9,439,41,"network","ojnD4EFUsM2Q8DB-IPJ0zeBnfS5s6WWeYNqgyItZnuQ",["route","N3.11","zB"]],
 
-[80,439,54,439,69,"network",{"$":350},["route","N3.11","zo"]],
+[79,439,54,439,69,"network",{"$":350},["route","N3.11","zo"]],
 
-[80,467,4,467,33,{"$":60},"urG3eb4FvTvwnR485n2DygqGJ1XCLQSgHMskCyVXyaY",["route","N3.11","zA"]],
+[79,467,4,467,33,{"$":60},"urG3eb4FvTvwnR485n2DygqGJ1XCLQSgHMskCyVXyaY",["route","N3.11","zA"]],
 
-[66,27,17,27,37,{"$":59},"FBNhrvoqqfiTr-afVB5iBZJxBwExa0vWEsiWY5AYFxw",[{"$":9},"ao"]],
+[65,27,17,27,37,{"$":59},"FBNhrvoqqfiTr-afVB5iBZJxBwExa0vWEsiWY5AYFxw",[{"$":9},"ao"]],
 
-[66,35,58,35,85,{"$":59},"NCljNqd4FXbDRaJ6Y96Zakdlt0hyBexKk0h_qMF130U",[{"$":9},"aq"]],
+[65,35,58,35,85,{"$":59},"NCljNqd4FXbDRaJ6Y96Zakdlt0hyBexKk0h_qMF130U",[{"$":9},"aq"]],
 
-[66,109,14,109,64,{"$":59},"uChNLo9cE6hsjA62cH8d176a5T51PcDGq3c09xwBiYU",[{"$":9},"XR377"]],
+[65,109,14,109,64,{"$":59},"uChNLo9cE6hsjA62cH8d176a5T51PcDGq3c09xwBiYU",[{"$":9},"XR377"]],
 
-[66,113,17,113,68,{"$":59},"KmP64YCVuQM5XEzlr0TtM2GbHxfPUACTXDC2-Q5REVw",[{"$":9},"XR378"]],
+[65,113,17,113,68,{"$":59},"KmP64YCVuQM5XEzlr0TtM2GbHxfPUACTXDC2-Q5REVw",[{"$":9},"XR378"]],
 
-[68,383,41,383,84,{"$":59},{"$":218},[{"$":9},"XR403"]],
+[67,383,41,383,84,{"$":59},{"$":218},[{"$":9},"XR403"]],
 
-[69,270,17,275,9,{"$":60},"lAX-zUK4AIVcn4IZaYm5ZV1TlDefknrp6hLUmaf_vGc",["route","X6.4","lQ"]],
+[68,270,17,275,9,{"$":60},"lAX-zUK4AIVcn4IZaYm5ZV1TlDefknrp6hLUmaf_vGc",["route","X6.4","lQ"]],
 
-[69,408,18,412,9,{"$":60},"oXS_ERA9oU90iYO6ZIAy5BxbDI_UKRezBbSFPe169mo",["route","X6.4","ld"]],
+[68,408,18,412,9,{"$":60},"oXS_ERA9oU90iYO6ZIAy5BxbDI_UKRezBbSFPe169mo",["route","X6.4","ld"]],
 
-[70,1219,8,1224,9,"beads","gHiy_0sMxVV-9ffUP4d_RO3MNIqKTdhT6Z5FJr3xrTM",["route","B1.1","x"]],
+[69,1219,8,1224,9,"beads","gHiy_0sMxVV-9ffUP4d_RO3MNIqKTdhT6Z5FJr3xrTM",["route","B1.1","x"]],
 
-[70,1378,19,1392,13,"beads","mVxDqdgrbZ1ycxZTmMiGmz3D3INjzAeusyUffhB2jIA",["route","B1.1","kn"]],
+[69,1378,19,1392,13,"beads","mVxDqdgrbZ1ycxZTmMiGmz3D3INjzAeusyUffhB2jIA",["route","B1.1","kn"]],
 
-[71,152,16,152,37,{"$":59},"wi8-DVGrCSCQT8sAVS6rRHwg1dOpCGp2Z87neYRrNsc",[{"$":9},"j"]],
+[70,152,16,152,37,{"$":59},"wi8-DVGrCSCQT8sAVS6rRHwg1dOpCGp2Z87neYRrNsc",[{"$":9},"j"]],
 
-[71,153,23,153,43,{"$":59},"u-tV6Gb9i4Me6_gkP_qEKevXbgbJ82rpKaFr7dG100c",[{"$":9},"k"]],
+[70,153,23,153,43,{"$":59},"u-tV6Gb9i4Me6_gkP_qEKevXbgbJ82rpKaFr7dG100c",[{"$":9},"k"]],
 
-[71,279,8,280,109,{"$":60},"dthM8MsnkdQUjIjT8XNLAeOF7xlVKBDdtHsSnPfqFQs",["route","N13.1","mg"]],
+[70,279,8,280,109,{"$":60},"dthM8MsnkdQUjIjT8XNLAeOF7xlVKBDdtHsSnPfqFQs",["route","N13.1","mg"]],
 
-[71,503,19,503,34,"network",{"$":350},["route","N13.2","mm"]],
+[70,503,19,503,34,"network",{"$":350},["route","N13.2","mm"]],
 
-[71,506,15,506,64,"network",{"$":448},["route","N13.2","mn"]],
+[70,506,15,506,64,"network",{"$":448},["route","N13.2","mn"]],
 
-[71,517,17,517,58,"network",{"$":348},["route","N13.2","mi"]],
+[70,517,17,517,58,"network",{"$":348},["route","N13.2","mi"]],
 
-[71,519,16,519,41,"browser","EHVNBo8uJpP-q9a_hDhUqYjxq2C03ZdzakY0B4EacSE",["route","N13.2","mf"]],
+[70,519,16,519,41,"browser","EHVNBo8uJpP-q9a_hDhUqYjxq2C03ZdzakY0B4EacSE",["route","N13.2","mf"]],
 
-[71,688,32,688,93,{"$":3},"fh9Ig80DXYdJ3147ReY2yXoKfii6HzLsqOsc0G5CbWE",["route","N13.3","me"]],
+[70,688,32,688,93,{"$":3},"fh9Ig80DXYdJ3147ReY2yXoKfii6HzLsqOsc0G5CbWE",["route","N13.3","me"]],
 
-[71,711,20,711,84,{"$":3},"QrkRWiJTaocH3Vy89mOCcnuCMpjkBVFe6WEWc9u6BmE",["route","N13.3","md"]],
+[70,711,20,711,84,{"$":3},"QrkRWiJTaocH3Vy89mOCcnuCMpjkBVFe6WEWc9u6BmE",["route","N13.3","md"]],
 
-[71,758,23,758,65,{"$":59},{"$":79},[{"$":9},"c"]],
+[70,758,23,758,65,{"$":59},{"$":79},[{"$":9},"c"]],
 
-[71,806,25,806,44,{"$":59},{"$":180},[{"$":9},"a"]],
+[70,806,25,806,44,{"$":59},{"$":180},[{"$":9},"a"]],
 
-[71,1183,9,1183,46,"network","bGprDYvzgQ8pU74JEhso-jD8fRqesOT-OrhUisD5pBk",["route","N13.6","ln"]],
+[70,1183,9,1183,46,"network","bGprDYvzgQ8pU74JEhso-jD8fRqesOT-OrhUisD5pBk",["route","N13.6","ln"]],
 
-[71,1356,24,1356,43,"network",{"$":349},["route","N13.6","lo"]],
+[70,1356,24,1356,43,"network",{"$":349},["route","N13.6","lo"]],
 
-[85,69,8,70,43,{"$":60},"wGo2gIIIP2SP3Oj3O1FrefhAjPxIQrW2WDKgEYX1GEY",["route","I5.1","p"]],
+[84,69,8,70,43,{"$":60},"wGo2gIIIP2SP3Oj3O1FrefhAjPxIQrW2WDKgEYX1GEY",["route","I5.1","p"]],
 
-[72,207,15,219,9,"beads","-ftN-_vq8xZgZJHXEKdCcbPHvz7n2QC7kc6E7qZ86GQ",["route","B2.1","pb"]],
+[71,207,15,219,9,"beads","-ftN-_vq8xZgZJHXEKdCcbPHvz7n2QC7kc6E7qZ86GQ",["route","B2.1","pb"]],
 
-[73,30,22,30,51,"beads",{"$":81},["route","B10.5","k1"]],
+[72,30,22,30,51,"beads",{"$":81},["route","B10.5","k1"]],
 
-[73,173,42,173,75,"beads","5VmP8GYixPLEEoNfVrIrztvXOATZX7cMMJ8SXzReLz4",["route","B10.5","bQ"]],
+[72,173,42,173,75,"beads","5VmP8GYixPLEEoNfVrIrztvXOATZX7cMMJ8SXzReLz4",["route","B10.5","bQ"]],
 
-[74,120,12,120,55,{"$":59},"SQ1kf4uCvSASUr59mlP1AjvzUQ3CI0A3QLTtwPHv9jg",[{"$":9},"XR411"]],
+[73,120,12,120,55,{"$":59},"SQ1kf4uCvSASUr59mlP1AjvzUQ3CI0A3QLTtwPHv9jg",[{"$":9},"XR411"]],
 
-[74,120,56,120,101,{"$":59},"GrBtZQvgQ9kxkJlQCgdpx8tRWgMuPiG9rAuzottXxK0",[{"$":9},"XR412"]],
+[73,120,56,120,101,{"$":59},"GrBtZQvgQ9kxkJlQCgdpx8tRWgMuPiG9rAuzottXxK0",[{"$":9},"XR412"]],
 
-[74,122,15,122,53,{"$":59},"KFjLLqqPffYlHnIwlmwRaziGeb_FosXMtwWKo9uhDa8",[{"$":9},"XR413"]],
+[73,122,15,122,53,{"$":59},"KFjLLqqPffYlHnIwlmwRaziGeb_FosXMtwWKo9uhDa8",[{"$":9},"XR413"]],
 
-[75,1732,31,1732,73,{"$":59},"uziOx2l9K76R4LrDCTezaPqXlCkqLS5ozepXKgkB_U8",[{"$":9},"XR414"]],
+[74,1732,31,1732,73,{"$":59},"uziOx2l9K76R4LrDCTezaPqXlCkqLS5ozepXKgkB_U8",[{"$":9},"XR414"]],
 
-[75,1957,17,1957,56,{"$":59},"bzEu7sw7ojRhMoC2noU4I78azlvbLobWdUTZ5SIWEfM",[{"$":9},"XR415"]],
+[74,1957,17,1957,56,{"$":59},"bzEu7sw7ojRhMoC2noU4I78azlvbLobWdUTZ5SIWEfM",[{"$":9},"XR415"]],
 
-[75,2574,7,2574,35,{"$":59},"ZqM55jIrdP6oEzt1vtV5EwWp002RB0IRK6c5CjHFxPc",[{"$":9},"XR416"]]
+[74,2574,7,2574,35,{"$":59},"ZqM55jIrdP6oEzt1vtV5EwWp002RB0IRK6c5CjHFxPc",[{"$":9},"XR416"]]
 ],
 
 "paths":[
@@ -5609,8 +5613,6 @@
 
 {"$":412},
 
-{"$":115},
-
 {"$":24},
 
 {"$":71},
@@ -5669,7 +5671,9 @@
 
 {"$":425},
 
-{"$":424}
+{"$":424},
+
+{"$":470}
 ],
 
 "schema":"bounded-primitives-v2"
@@ -5742,11 +5746,11 @@
 
 {"admission":{"$":2},"contract":"N3","entrypoint":"fu","gate_limits":"The local require_effect check controls spawn. Original adoption and its source switch select production. Ordinary and qualification retain their own checks. Earlier workflow, login and factory selection, receiver/lifecycle identity, size and model are manual context.","gates":["s"],"id":"N3.3","manual_decisions":["d","f","k","j","l","g","n","m"],"review_gates":["v0","vH","lw","ly","lp","lx","lz","lv"],"trace_files":[{"$":16},{"$":23},{"$":17},{"$":10},{"$":36},{"$":15},{"$":353},{"$":329},{"$":328},{"$":29}],"witnesses":["6","bD","wZ","wg","wi","wh","O","I","l","e","k","s","n","o","p","j","z","c","d","0","S"]},
 
-{"admission":{"$":2},"contract":"N3","entrypoint":"W","gates":["s"],"id":"N3.4","limits":"Ordinary hold refuses startup. Before owned launch, production rechecks adoption and leased worker login. Qualification checks v2 permit and remaining starts under the 20-start cap. Constructed lifetime.launch precedes internal checks. Local require_effect precedes spawn. Receiver, permit and lifetime identity require manual review. Contained birth can precede refusal. Signed app-server checks exact contained schema before birth or charge and confirms file mounts before release.","manual_decisions":["d","f","k","j","g","n","s","w","H","m"],"trace_files":[{"$":16},{"$":23},{"$":17},{"$":10},{"$":36},{"$":329},{"$":328},{"$":29},{"$":347}],"witnesses":["6","l","e","k","s","a","t","w","n","o","p","j","z","f","h","c","d","0","S","ab"]},
+{"admission":{"$":2},"contract":"N3","entrypoint":"W","gates":["s"],"id":"N3.4","limits":"Ordinary hold refuses startup. Before owned launch, production rechecks adoption and leased worker login. Qualification checks v2 permit and remaining starts under the 20-start cap. Constructed lifetime.launch precedes internal checks. Local require_effect precedes spawn. Receiver, permit and lifetime identity require manual review. Contained birth can precede refusal. Signed app-server checks exact contained schema before birth or charge and confirms file mounts before release.","manual_decisions":["d","f","k","j","g","n","s","w","H","m"],"trace_files":[{"$":16},{"$":23},{"$":17},{"$":10},{"$":36},{"$":329},{"$":328},{"$":29},{"$":347},{"$":471}],"witnesses":["6","l","e","k","s","a","t","w","n","o","p","j","z","f","h","c","d","0","S","ab"]},
 
-{"contract":"N4","entrypoint":"a8","gate_chains":[{"calls":[{"call":"5","direction":"into","target":"bx"}],"effect":"vj","gate":"yQ"}],"id":"N4.1"},
+{"contract":"N4","entrypoint":"a8","gate_chains":[{"calls":[{"call":"5","direction":"into","target":"bx"}],"effect":"vj","gate":"yQ"}],"id":"N4.1","trace_files":[{"$":115},{"$":470}]},
 
-{"contract":"N4","effect_points":["vj","pa","iq"],"entrypoint":"d0","gate_chains":[{"calls":[{"call":"5","direction":"into","target":"bx"}],"effect":"vj","gate":"yQ"},{"calls":[{"call":"7","direction":"into","target":"aa"}],"effect":"pa","gate":"yQ"},{"calls":[{"call":"7","direction":"into","target":"aa"}],"effect":"iq","gate":"yQ"}],"id":"N4.2"},
+{"contract":"N4","effect_points":["vj","pa","iq"],"entrypoint":"d0","gate_chains":[{"calls":[{"call":"5","direction":"into","target":"bx"}],"effect":"vj","gate":"yQ"},{"calls":[{"call":"7","direction":"into","target":"aa"}],"effect":"pa","gate":"yQ"},{"calls":[{"call":"7","direction":"into","target":"aa"}],"effect":"iq","gate":"yQ"}],"id":"N4.2","trace_files":[{"$":115},{"$":470}]},
 
 {"admission":{"$":4},"authority":{"$":410},"contract":"N4","earlier_effects":"Protected host has validated the selected authority and claimed the exact roster. Verify the original runtime and reserve the selected phase.","effect":"Stock thread start/control over owned stdio","effect_points":["zp","zz","zy","zU"],"entrypoint":"xk","gate_limits":"Review original runtime, writer mode, current item and exact callback frame digest.","gates":[],"id":"N4.3","limits":"Retain partial receipts. Owned connection guards model/profile/input. Pin default in config/start/readback/turn with fast_mode unset. Only original authorization releases writer. Owned empty rollout or absent context waits to signed deadline. Conflicts/terminal refuse.","manual_decisions":["j","a","pool101"],"ordering":"Check selected source, current authority and exact process/pipe ownership. The writer-held calibration records original callbacks and durable contexts before interrupt and archive. Productive control uses the original same-selection capability, startup, turn and callback bindings.","review_gates":[],"trace_files":[{"$":374},{"$":373},{"$":371},"scripts/cwo_core/native_pool_deferred_attestation.py",{"$":429},{"$":386},{"$":45},{"$":385},{"$":411},{"$":412}],"witnesses":["D","J","sr","iv","iM","sl","rh"]},
 
@@ -5798,7 +5802,7 @@
 
 {"contract":"N10","effect_points":["gw"],"entrypoint":"rq","gate_limits":{"$":41},"gates":["yT"],"id":"N10.5","manual_decisions":["d","f","h","p","l","g"],"review_gates":["yU","vc","vi"],"trace_files":[{"$":29},{"$":24},{"$":38},{"$":326},{"$":28},{"$":10},{"$":15},{"$":328}]},
 
-{"admission":{"$":4},"contract":"N10","effect_points":["bL","kQ","lN"],"entrypoint":"ar","id":"N10.6","manual_decisions":["d","f","h","p","l","g","H","m"],"proof_applicability":{"$":8},"selector":{"$":206},"trace_files":[{"$":29},{"$":24},{"$":10},{"$":38},{"$":15},{"$":328},{"$":347}],"witnesses":["4","b","f","h","Z"]},
+{"admission":{"$":4},"contract":"N10","effect_points":["bL","kQ","lN"],"entrypoint":"ar","id":"N10.6","manual_decisions":["d","f","h","p","l","g","H","m"],"proof_applicability":{"$":8},"selector":{"$":206},"trace_files":[{"$":29},{"$":24},{"$":10},{"$":38},{"$":15},{"$":328},{"$":347},{"$":471}],"witnesses":["4","b","f","h","Z"]},
 
 {"admission":{"$":4},"contract":"N10","effect_points":["hO"],"entrypoint":"hq","id":"N10.7","proof_applicability":{"$":8},"selector":{"$":206},"witnesses":["4","b"]},
 
@@ -5870,7 +5874,7 @@
 
 {"contract":"X2","effect_points":["hv","lJ"],"entrypoint":"cL","gate_limits":"Generic controller capability validation reaches a caller-selected adapter through sealed ownership/lifetime callbacks. This is a manual adapter contract, not a source-order proof for the native atomic helper. Offline exchange has its own direct runner/one-shot checks.","gates":["bl","mv"],"id":"X2.2","review_gates":["vM"],"witnesses":["cc","bT"]},
 
-{"contract":"X3","effect_points":["f4","kM"],"entrypoint":"a6","id":"X3.1","trace_files":[{"$":65},"scripts/cwo_core/native_worker_packet.py"]},
+{"contract":"X3","effect_points":["f4","kM"],"entrypoint":"a6","id":"X3.1","trace_files":[{"$":65},{"$":472}]},
 
 {"contract":"X4","entrypoint":"hp","gate_limits":{"$":40},"id":"X4.1"},
 
@@ -5898,7 +5902,7 @@
 
 {"admission":{"$":2},"contract":"X7","effect_points":["au","lG"],"entrypoint":"S","gates":["fS"],"id":"X7.2","witnesses":["cv","bR"]},
 
-{"contract":"X7","entrypoint":"aJ","id":"X7.3","proof_applicability":{"$":8},"trace_files":[{"$":37},{"$":113},"scripts/cwo_core/native_worker_packet.py"]},
+{"contract":"X7","entrypoint":"aJ","id":"X7.3","proof_applicability":{"$":8},"trace_files":[{"$":37},{"$":113},{"$":472}]},
 
 {"contract":"X7","entrypoint":"aT","id":"X7.4","proof_applicability":{"$":8},"trace_files":[{"$":37},{"$":274}]},
 
@@ -5920,15 +5924,15 @@
 
 {"admission":{"$":4},"contract":"N10","effect_points":["i4"],"entrypoint":"i5","id":"N10.10","limits":"Trusted internal caller prerequisite: the sole raw stdout parser owns the same connection condition and parsed request. Known command/file requests receive decline; permission requests receive empty permissions; unsupported requests receive -32601 and malformed envelopes receive -32600. Replies preserve the integer/string ID when valid, grant no permissions and immediately fault/terminate the connection. The helper performs at most one atomic nonblocking write within PIPE_BUF and 4096 bytes. Full pipe, oversized reply or an incomplete outbound frame refuses without interleaving or waiting. It never activates approval execution, changes the never policy, reconnects, or authorizes an arbitrary caller/descriptor.","proof_applicability":"Manual refusal-only wire review, not native admission or selected-binary callback qualification. Calling this private helper independently does not confer authority.","witnesses":["4"]},
 
-{"contract":"N13","effect_points":["mg","qd"],"entrypoint":"o8","id":"N13.1","limits":"Only fixed disposable git init and original retained bwrap birth. Native diagnostic and outer-control identities remain separate; underlying exact argv/runtime is reviewed, not inferred from the constructor.","trace_files":[{"$":74},{"$":16},{"$":17},{"$":10},{"$":342},{"$":23}]},
+{"contract":"N13","effect_points":["mg","qd"],"entrypoint":"o8","id":"N13.1","limits":"Only fixed disposable git init and original retained bwrap birth. Native diagnostic and outer-control identities remain separate; underlying exact argv/runtime is reviewed, not inferred from the constructor."},
 
-{"contract":"N13","effect_points":["mm","mn","mi","mf"],"entrypoint":"qa","id":"N13.2","limits":"Loopback TCP/Unix listeners and successful parent connections are synthetic positive controls. Embedded denial programme socket/process/file probes are source-bound fixed effects in the disposable namespace; no external endpoint or secret is supplied.","trace_files":[{"$":74},{"$":16},{"$":17},{"$":10},{"$":342},{"$":23}]},
+{"contract":"N13","effect_points":["mm","mn","mi","mf"],"entrypoint":"qa","id":"N13.2","limits":"Loopback TCP/Unix listeners and successful parent connections are synthetic positive controls. Embedded denial programme socket/process/file probes are source-bound fixed effects in the disposable namespace; no external endpoint or secret is supplied."},
 
-{"contract":"N13","effect_points":["me","md","qv"],"entrypoint":"ml","id":"N13.3","limits":"Same epoch and issued fixed programmes; method/field/cwd/timeout/output/stdin checks before bounded nonblocking write. Full pipe closes without replay. Fixed config reads and command/exec are not model-tool qualification.","trace_files":[{"$":74},{"$":16},{"$":17},{"$":10},{"$":342},{"$":23}]},
+{"contract":"N13","effect_points":["me","md","qv"],"entrypoint":"ml","id":"N13.3","limits":"Same epoch and issued fixed programmes; method/field/cwd/timeout/output/stdin checks before bounded nonblocking write. Full pipe closes without replay. Fixed config reads and command/exec are not model-tool qualification."},
 
-{"contract":"N13","effect_points":["mb","qq","o4"],"entrypoint":"mh","id":"N13.4","limits":"Setup gate releases only fixed trusted Python bootstrap below fixed8s timeout; post-setup custody/birth/watchdog inspection precedes final byte and exact selected app-server/sandbox exec. Private direct code/argv callers are trusted, not independently admitted.","trace_files":[{"$":74},{"$":16},{"$":17},{"$":10},{"$":342},{"$":23}]},
+{"contract":"N13","effect_points":["mb","qq","o4"],"entrypoint":"mh","id":"N13.4","limits":"Setup gate releases only fixed trusted Python bootstrap below fixed8s timeout; post-setup custody/birth/watchdog inspection precedes final byte and exact selected app-server/sandbox exec. Private direct code/argv callers are trusted, not independently admitted."},
 
-{"contract":"N13","effect_points":["qo"],"entrypoint":"mc","id":"N13.5","limits":"Original monitor termination and independently retained namespace/watchdog attempts all run despite failures. Exact-handle exit confirmation follows ESRCH; unresolved owner remains unresolved. Release all resources and preserve primary/secondary diagnostics; no raw PID lookup, accepted output or recovery authority. Readiness before controller kill shares one total eight-second spawn/handoff/live-heartbeat budget; original five-second death and stable-heartbeat checks remain. Mock ordering controls grant no OS credit; actual outer/native callers remain distinct and add no qualification.","trace_files":[{"$":74},{"$":16},{"$":17},{"$":10},{"$":342},{"$":23}],"witnesses":["aC","bs","bu"]},
+{"contract":"N13","effect_points":["qo"],"entrypoint":"mc","id":"N13.5","limits":"Original monitor termination and independently retained namespace/watchdog attempts all run despite failures. Exact-handle exit confirmation follows ESRCH; unresolved owner remains unresolved. Release all resources and preserve primary/secondary diagnostics; no raw PID lookup, accepted output or recovery authority. Readiness before controller kill shares one total eight-second spawn/handoff/live-heartbeat budget; original five-second death and stable-heartbeat checks remain. Mock ordering controls grant no OS credit; actual outer/native callers remain distinct and add no qualification.","witnesses":["aC","bs","bu"]},
 
 {"contract":"N3","effect_points":["iI","iu","bN"],"entrypoint":"bO","gate_chains":[],"gate_limits":"Current factory checks are contextual original-caller prerequisites; direct private helper calls gain no native admission. Tool final release is governed by its existing finite-input fence, not this contextual point.","id":"N3.5","limits":"Exact role command was checked before owned birth. Options-only sealed FD and pinned validator bootstrap precede post-setup protected-root/birth checks; current factory admission before and after custody record precedes final stdin byte. Namespace setup may occur before later refusal; command stays gated. Qualification fsyncs the one-use start charge after the final checks and before the app-server stdin gate.","manual_decisions":["j","g","n"],"review_gates":["iw"],"trace_files":[{"$":16},{"$":23},{"$":17},{"$":10},{"$":36},{"$":329},{"$":328},{"$":29}],"witnesses":["bB","bC","e","a"]},
 
@@ -6682,6 +6686,12 @@
 
 "47":"self.assertEqual(address, (\"127.0.0.1\", port))",
 
+"470":"scripts/cwo_core/supervision/transport/registered.py",
+
+"471":"scripts/cwo_core/protocol_frames.py",
+
+"472":"scripts/cwo_core/native_worker_packet.py",
+
 "48":"self.assertFalse(marker.exists(), f\"{kind} must not run\")",
 
 "49":"1e03de0bd7cb9434fb052702cf484418d7e320359f937e039fa51fef40d38817",
@@ -6882,7 +6892,7 @@
 
 "@13":["UHOXjc03Ho_CKy-t43lH-IsxCCeEHfZXU_4ag3xZNXQ",493,1275],
 
-"@130":["NkQpApLXVmWHLrfKpHuxeqSYgb_b1Nr-OwpHVGKhJ2c",420,107598],
+"@130":["bB1R1HKlALf3R4vriSHmlA9wAzl-PnUNllbmyNuYVAk",420,107608],
 
 "@131":["X8t6M_ka0o8QQcFJimHUfyKmfUtVAn94a1wd9kWE4hI",420,16860],
 
@@ -6926,7 +6936,7 @@
 
 "@15":["ZlJvfpd8nQgNCP6p5PlwY7T30aQx-V1GF0rGfJGmKrM",493,25657],
 
-"@150":["x4zk2FtVOoHli1wiISf7Dimt1DQicLNBr4VdNN3Iuuc",420,24327],
+"@150":["iLwxd9g1eV_bE0JoJLEz3sXLLacs3A0MvHL-wOPLz5U",420,16223],
 
 "@151":["wiORGQLdKDfRj5VzoSnBhwaTRaWlq-IvPMJuJCBecMc",420,31557],
 
@@ -6940,7 +6950,7 @@
 
 "@156":["QHJnorUcmMGL99E5z5drYUBHQWQokv-tLE8-Cv-dB8I",420,45012],
 
-"@157":["JVXArOXxirItXxb4eKn7jD6UTtsZWcStr3XiTcWzeUI",420,80612],
+"@157":["8JaQdJ24tDxmeiMDWejcIwK3ZNAlc9WjTLAvvYIXyyQ",420,80621],
 
 "@158":["17X480x3QdgXKVj1vwdDxrjw8u9WhaQpYCr7rPNpCnQ",420,50034],
 
@@ -7016,7 +7026,7 @@
 
 "@193":["WXbbB17EFTnhP840btPyepjpIHMsCm1th8Vkq0k6BLk",420,2259],
 
-"@194":["cDyWWuBjyFYzgL_KvwJUk2IQYCqIjQdBW93Rn1OwCEE",420,24136],
+"@194":["j7QLAfMsBuGAtk5YP5gPPlNovmHVPs_dxuSCG6_2tuE",420,24223],
 
 "@195":["eAarZ8qCPjRMJAX79qz9beOz17CP4vRl4qkVQ_xrUqc",420,6034],
 
@@ -7084,6 +7094,10 @@
 
 "@223":["JzpufLRmCElTcqYWMrS76Tgeb0_ffYWhaEwzcMsQ5g0",420,10084],
 
+"@224":["wGnV4Iv0pwqJ-ca8GywoHXljsnYZYYWYZkBxWV8Egic",420,26483],
+
+"@225":["GulEuhRs9--eX51GMQbsCCDlGac2rHKAi-3QuaRqBXo",420,10448],
+
 "@23":["67Z8EZPVV5tFJT9KP4Euzy_cbZXXe9g2QcXQEXUHhaY",420,14695],
 
 "@24":["pKGj8uJjdUNB6GQ8BgA-82KfToyth-kox9dkS5kjxAU",420,17058],
@@ -7144,7 +7158,7 @@
 
 "@52":["1uh0-l6PLDHaXd57Eh7czCO47uN7msvwp5Pad9S53w0",420,5927],
 
-"@53":["XgL51lGYupC7NOYP6_DXRLsFOWonLKbfbeqk2sxeJPY",420,35854],
+"@53":["FBo9dF3GMFkdocmsGSZ4GdkAavt2_-AglDPhyl99cLg",420,35815],
 
 "@54":["wpYCxMdCwZnO04IcYClYt3YIe0LkowOFxANJ_n27vz8",420,26845],
 
@@ -7162,13 +7176,13 @@
 
 "@60":["yEPxt-r385HJ-rR1u4feDlBQ8VpocckFbLthupIvNsg",420,23536],
 
-"@61":["Zo6rVwMaXN1HsxZKfQg3oCE656qZI_3KZ7yChzPFZ_M",420,26514],
+"@61":["i8NJ1x9ZQ9_jjRkVzqA1f-2VTAsHtnykAy0yTIkInFc",420,193],
 
-"@62":["_JHK1EzmC1Yzo5num2EGiWkBVKFbpBzApalboOlduc0",420,91134],
+"@62":["Oqx9RYQtKTTvGvzc5LlGrSnzWHTUECg8fUVIkVx26GY",420,91144],
 
-"@63":["hAFkkTWMfdtYn-wKBwFrmXaKfb7Fi-y6NddXBalFr8U",420,53602],
+"@63":["Mc5B2mSA_elbcJNX2UzhA9NPfj_N6sfiYnA8HaB0ZbI",420,53619],
 
-"@64":["YUFny2t6cHBkTGKGhLAPHYPDOvVokU08pf2xlJo0D10",420,134169],
+"@64":["7Lx7gGdzVBq56OuubdeuYj4YuVbn4mYH-B1Hk79puR0",420,134167],
 
 "@65":["odr9LK8dX80gBumPK6RCCxFlbjPJkuyvlT8fNBkUhfo",420,48616],
 
@@ -7178,7 +7192,7 @@
 
 "@68":["jEzZvm-SJDhOyf4Vp8a95wH_6Sv0yeYAx63KaU3ipI4",420,2448],
 
-"@69":["K05ZbA2RTFHyI4bqXrI8SyAZpFqq_xFOUksLyHfcs70",420,24889],
+"@69":["wmtJyTYjymA6bg6Mz2FJJoRVj-OJtl9e8lPBiWbzLTo",420,24896],
 
 "@7":["ly4ad5EcFBrHw4IjFrEdtFUPGtrJHn_7ck9GEB4XV8s",420,8003],
 
@@ -7216,7 +7230,7 @@
 
 "@87":["vIsueexTEHusnpeWlui4l6CQ0EmLMO7qtQ2AIDezfd8",420,23606],
 
-"@9":["FovpzR01PnBp19zCNVTHk1xHLJwWUlOzJFIaMigSMYg",420,51361],
+"@9":["I8sxZaEh5O1uqhaPcWrIxfH7ug4QXbpvyji9CB3eZTM",420,51446],
 
 "@90":["TLtb5QBhYPmCavz4VT8oulEGQVO8fIpx9kbYVboK62w",420,19192],
 
@@ -7262,7 +7276,7 @@
 
 "scripts/comparative_evaluation.py":["BvLNyTirvieN46vVUMLLTZHoEvtyjqkxifJytJnUdKU",420,3825],
 
-"scripts/cwo_core/__init__.py":["D1cv0JryiqYEsPK4DPD23fZC-NC29JrB_U41bEOK9qs",420,3983],
+"scripts/cwo_core/__init__.py":["aeg2J_hRtJENL_VZnMZUkjoa0k8dTyeg3XfvU_anhxs",420,4006],
 
 "scripts/cwo_core/access_profiles.py":["H-MRK1xji2UeoSMN0ZmfQIeHGP8MSCgVhtfslygVD9U",420,12167],
 
@@ -7474,7 +7488,7 @@
 
 "scripts/cwo_core/supervision/transport/__init__.py":["pl5SHunpl8SBVZ3g6Rli-KDBnWukNMhSWz7o7oqXGQ0",420,445],
 
-"scripts/cwo_core/supervision/transport/errors.py":["ck035RzQPdc5VO5-5xoi_S6k6Sdew7m_I0UaEgGVEYA",420,2248],
+"scripts/cwo_core/supervision/transport/errors.py":["yfNp9hitMm6j8V95gd3JqKNCPOZVL-ApU5KKSwKQjNs",420,2380],
 
 "scripts/cwo_core/supervision/transport/private_io.py":["3rHc9gnRcUmooWyRDVfOaMoJXMwfb0xJO47Nyvq88uk",420,8262],
 
@@ -7554,7 +7568,7 @@
 
 "scripts/prepare_route_ledger_reconciliation.py":["E2SDExNHPGiXKk9qdQ6eOsiMkZytZUDkXZqXfeaQsSc",420,15327],
 
-"scripts/prepare_server_request_frames.py":["PgRUTwyTUhnDJ7n18XQzLecCmtwuUsf3U-AyrAQr6k8",420,9496],
+"scripts/prepare_server_request_frames.py":["QN4em0HYsXZYKk147z00zVFPii1HkXvwYRoQERL9Xj0",420,8090],
 
 "scripts/prepare_validator_receipts.py":["ti8J99hZDMYHesSNzBuY9mjW52R6q1QPATxEDX0RzUg",420,22570],
 
@@ -7612,7 +7626,7 @@
 
 "scripts/validate_public_copy.py":["Nh2VF3xdNxmpccEZqUMcJTUD9LW-oEhvzOCJKawL4hc",420,62905],
 
-"scripts/validate_repository.py":["L0r0RQhPiZAGk9ymEBdF9Ah4KMBGC7lChNrgcyl1Yuo",420,87121],
+"scripts/validate_repository.py":["0_dVtXw2jFJifOFD6LIQY2LuFQz2FiJ5Z52NbjXU-g0",420,87312],
 
 "scripts/validate_run_readiness_plan.py":["eOh8Jx0MhjjmZlqhcUFpe5E6tYTyKsSuz8Cm0vg8nq8",493,19544],
 
@@ -7624,7 +7638,7 @@
 
 "scripts/workspace_mutation_guard.py":["JP4HVc4FaiQ01dyvaCPPpK59WqIH6CL1BkibvKcnT8Q",493,3115],
 
-"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["Xlu1u2PthHQtbOfMOa0ZabMgI5myVx8AzdBuAUmubRo",420,146156],
+"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["MauYrTNv7QyIQdmmLHWodOVbH8hoXJvx7NdmLs5KJE8",420,147018],
 
 "tests/fixtures/browser-capture-v5/host/audit.jsonl":["_gqR3Q40vhVYoV4og0-Nm0Rm7UQ1kOBh4fuT3wia1CU",420,3656],
 
@@ -7652,7 +7666,7 @@
 
 "tests/test_core_resource_tool_profiles.py":["BLcVQF-zTyYeX3fskFBF-ZnSo4wB5Y5p-rLf7G11O9M",420,16187],
 
-"tests/test_cwo_core_import_contract.py":["gaWlgtE8ajkxPRb7dOi2RVmmkKkYKu306rMm_sJguAo",420,26110],
+"tests/test_cwo_core_import_contract.py":["Rx_jOeBr2wGS6FmSmNDa-0ZXXaj7_ci1dGhut-JGw2Q",420,26351],
 
 "tests/test_registered_startup_publication.py":["ehNz28XVNrM_cMOYcmEZcTZ1r7ioUbzdArV00sy3Zuc",420,13496],
 

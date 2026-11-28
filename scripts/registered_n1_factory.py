@@ -34,11 +34,11 @@ import registered_provider_network as provider_network
 from registered_server_requests import RegisteredServerRequests
 from registered_finite_input import RegisteredFiniteInput
 import registered_finite_tool_calls as finite_calls
-from prepare_server_request_frames import decode_protocol_frame
+from cwo_core.protocol_frames import decode_protocol_frame
 from cwo_core.maintenance_authority import require_maintenance_operation, MaintenanceStateStore
 from cwo_core.native_control import build_control_turn_contract
 from cwo_core.native_pool_contracts import canonical_sha256
-from cwo_core import server_request_preparation as protocol
+from cwo_core import protocol_frames as protocol
 from cwo_core import native_live_availability as live_availability
 from cwo_core.host_records import configured_store
 from cwo_core.host_return_intake import record_received_return
@@ -1457,7 +1457,7 @@ class _RegisteredServer(RegisteredAppServer):
         super()._receive_method(message)
 
     def _reply(self, message):
-        key = protocol._id_key(message['id'])
+        key = protocol.request_id_key(message['id'])
         _need(key not in self._request_ids and len(self._request_ids) < 64,
               "A repeated or unbounded inbound server request ID is refused across methods.")
         self._request_ids.add(key)
@@ -1554,7 +1554,7 @@ class _RegisteredServer(RegisteredAppServer):
         if success and tool == 'finite_command':
             self._command_reply_committed = item
         return self.finite_input.lifecycle.reply(
-            protocol._id_key(message['id']), tool,
+            protocol.request_id_key(message['id']), tool,
             message.get('params', {}).get('callId'), success)
 
     def _tool_reply_frame(self, message, response, deadline):

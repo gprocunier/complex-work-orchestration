@@ -17,7 +17,7 @@ from time import monotonic, monotonic_ns, sleep
 from types import MethodType
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from cwo_core import native_live_availability, server_request_preparation as protocol
+from cwo_core import native_live_availability, protocol_frames as protocol
 from cwo_core.beads import run_bd_structured
 from cwo_core.native_control import build_control_turn_contract
 from cwo_core.native_pool_admission import (
@@ -67,7 +67,7 @@ from cwo_core.supervision.transport.app_server import (
 )
 from cwo_core.supervision.transport.private_io import load_private_bytes
 from cwo_core.policy_schema import strict_json_loads
-from prepare_server_request_frames import decode_protocol_frame
+from cwo_core.protocol_frames import decode_protocol_frame
 from registered_app_server_transport import DeadlineProtocolInput, RegisteredAppServer
 from registered_finite_tool_calls import FiniteToolError, QualifiedToolEvidence, RegisteredFiniteToolCalls
 from registered_n1_qualification import EFFORT, FINITE_TOOL_NAMESPACE, LOGIN_MOUNT, MODEL, TIER
@@ -338,7 +338,7 @@ class _WorkerWire(RegisteredAppServer):
             self._replies[request_id] = deepcopy(result), digest
         if request_id == self._sent.get("turn/start", (None,))[0] and "error" not in message:
             turn = result.get("turn") if type(result) is dict else None
-            _require(type(turn) is dict and protocol._text(turn.get("id")) and turn.get("status") == "inProgress"
+            _require(type(turn) is dict and protocol.is_protocol_text(turn.get("id")) and turn.get("status") == "inProgress"
                      and turn.get("items") == [] and self._wire_turn is None, "turn-acknowledgement")
             self._wire_turn = self.thread_id, turn["id"], request_id
 
@@ -352,7 +352,7 @@ class _WorkerWire(RegisteredAppServer):
             self._fail_transport(failure, source="request-ingress")
 
     def _receive_request(self, message):
-        key = protocol._id_key(message["id"])
+        key = protocol.request_id_key(message["id"])
         _require(key not in self._request_ids and len(self._request_ids) < 64, "server-request-replay")
         self._request_ids.add(key)
         if message["method"] != "item/tool/call":
@@ -401,7 +401,7 @@ class _WorkerWire(RegisteredAppServer):
         return (self.factory.parent.calibration_only and self._pending is pending
                 and wire is not None and wire[:2] == identity[:2] == self.requests.cancelled_turn
                 and call is not None and call.epoch == self.connection_epoch_sha256
-                and call.request_key == protocol._id_key(pending.request_id)
+                and call.request_key == protocol.request_id_key(pending.request_id)
                 and not self.requests.closed and not self.requests.refusal_only and not self._retiring.is_set()
                 and self.transport_failure is None and self.process.poll() is None)
 

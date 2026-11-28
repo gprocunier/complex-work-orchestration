@@ -25,6 +25,7 @@ __all__ = [
     "stage_evidence",
     "supervision",
     "server_request_preparation",
+    "protocol_frames",
     "maintenance_authority",
     "access_profiles",
     "adjudication",

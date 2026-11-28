@@ -6,6 +6,12 @@ ordinary errors and denied effects. Offline tests exercise the direct
 `OfflineN1Host.run_registered`, `RegisteredServerRequests`, and the registered
 transport adapters. They use a fake RPC child and real consumer code.
 
+The registered transport lives in `cwo_core.supervision.transport.registered`.
+The previous `registered_app_server_transport` import resolves to the same
+module. Strict frame decoding and deterministic message classification live
+in `cwo_core.protocol_frames`. The installed fake request reader and
+decision preparer still expose their existing APIs.
+
 The transport exposes `seal_same_process_proof` and
 `validated_same_process_proof` for proof shape and digest checks. Authority
 comes from the original transport's custody checks.
