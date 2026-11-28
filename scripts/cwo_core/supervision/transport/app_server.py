@@ -53,7 +53,6 @@ from cwo_core.native_live_allocation_ledger import (
     TurnNegativeResponseObserverBinding as _TurnNegativeResponseObserverBinding,
 )
 from cwo_core.native_pool_contracts import write_private_artifact
-import cwo_core.protocol_frames as protocol
 from cwo_core.native_pool_deferred_attestation import writer_arguments_match
 from cwo_core.native_pool_deferred_context import DeferredAttestationError
 from cwo_core.native_pool_qualification_errors import (
@@ -62,14 +61,8 @@ from cwo_core.native_pool_qualification_errors import (
 from cwo_core.native_pool_qualification_patch import require_patch_preimage
 from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.native_session_boundary import NativeSessionBoundaryError, NativeSessionPartialRecordError
-from cwo_core.protocol_frames import decode_protocol_frame
-from cwo_core.supervision import registered_n1_qualification as _pool_selection
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_TOOL
 from .protocol_pipes import DeadlineProtocolInput
-from .registered_requests import RegisteredServerRequests
-from .registered_tool_observations import (
-    FINITE_TOOL_NAMESPACE, FiniteToolError, QualifiedToolEvidence, parse_finite_tool_request,
-)
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.prepared_outbound import PreparedSource, prepare_json_frame
 from cwo_core.native_turn_dispatch import (
@@ -3322,9 +3315,8 @@ _POOL_CONTROL_RPCS = frozenset({"turn/interrupt", "thread/archive"})
 _CALLBACK_REPLY_BYTES = 4096
 POOL_CALIBRATION_REFUSAL = b"The registered writer is closed during callback calibration."
 _TRANSPORT_FAILURE_TYPES = {kind: kind.__name__ for kind in (
-    AppServerError, DeferredAttestationError, FiniteToolError, NativePoolTransactionError,
-    NativeSessionBoundaryError, PoolContainmentError, PoolQualificationAdapterError,
-    TimeoutError, protocol.PreparationError,
+    AppServerError, DeferredAttestationError, NativePoolTransactionError,
+    NativeSessionBoundaryError, PoolContainmentError, PoolQualificationAdapterError, TimeoutError,
 )} | {NativeSessionPartialRecordError: NativeSessionBoundaryError.__name__}
 _TRANSPORT_FAILURE_SOURCES = frozenset({
     "effect-write", "protocol-read", "registered-reply", "request-ingress", "writer-callback",
@@ -3378,15 +3370,16 @@ class _WorkerWire(RegisteredAppServer):
         self.marker = self.terminal = None
         self._callback_thread = None
         self._retiring = threading.Event()
-        self.requests = RegisteredServerRequests(self)
-        self.qualified_tool_evidence = QualifiedToolEvidence(self)
-        super().__init__(requested_model=_pool_selection.MODEL, reasoning_effort=_pool_selection.EFFORT)
+        self.requests = registered_pool.RegisteredServerRequests(self)
+        self.qualified_tool_evidence = registered_pool.QualifiedToolEvidence(self)
+        super().__init__(requested_model=registered_pool.MODEL, reasoning_effort=registered_pool.EFFORT)
 
     def _default_executable(self):
         return self.factory.containment.spec["executable"]
 
     def _requested_home(self):
-        return _pool_selection.LOGIN_MOUNT
+        from ..registered_n1_qualification import LOGIN_MOUNT
+        return LOGIN_MOUNT
 
     def _launch_process(self, command, environment):
         _require_pool_qualification(command == [self._default_executable(), "app-server", "--stdio"], "launch-command")
@@ -3399,8 +3392,9 @@ class _WorkerWire(RegisteredAppServer):
         return process
 
     def _prepare_rpc_state(self):
+        from ..registered_n1_qualification import TIER
         super()._prepare_rpc_state()
-        _QUALIFICATION_RPC.register(self, (self.factory.require_effect, self._check_effect_rpc, _pool_selection.TIER))
+        _QUALIFICATION_RPC.register(self, (self.factory.require_effect, self._check_effect_rpc, TIER))
 
     def _check_effect_rpc(self, method, frame):
         self.factory.require_effect()
@@ -3445,6 +3439,7 @@ class _WorkerWire(RegisteredAppServer):
         return super().notify(method, params)
 
     def _write_wire_bytes(self, fd, frame, deadline, method, binding):
+        from cwo_core.protocol_frames import decode_protocol_frame
         writer = self.process.stdin
         while not writer._lock.acquire(blocking=False):
             remaining = deadline - time.monotonic()
@@ -3483,13 +3478,14 @@ class _WorkerWire(RegisteredAppServer):
                                       "response_sha256": response_digest}
 
     def _protocol_lines(self):
+        import cwo_core.protocol_frames as protocol
         total = 0
         try:
             for line in self._bounded_protocol_lines():
                 raw = line.encode("utf-8")
                 total += len(raw)
                 _require_pool_qualification(total <= 8_388_608, "protocol-byte-limit")
-                message = decode_protocol_frame(raw)
+                message = protocol.decode_protocol_frame(raw)
                 self._ingress = protocol.classify_message(message), sha256_bytes(raw)
                 if type(self._ingress[0]) is protocol.Response:
                     with self._condition:
@@ -3502,6 +3498,7 @@ class _WorkerWire(RegisteredAppServer):
             self._fail_transport(failure, source="protocol-read")
 
     def _observe_response(self, message, digest):
+        from cwo_core.protocol_frames import is_protocol_text
         request_id = message["id"]
         _require_pool_qualification(type(request_id) is int and 0 < request_id <= self._request_id
                  and request_id not in self._response_ids, "response-binding")
@@ -3514,7 +3511,7 @@ class _WorkerWire(RegisteredAppServer):
             self._replies[request_id] = copy.deepcopy(result), digest
         if request_id == self._sent.get("turn/start", (None,))[0] and "error" not in message:
             turn = result.get("turn") if type(result) is dict else None
-            _require_pool_qualification(type(turn) is dict and protocol.is_protocol_text(turn.get("id")) and turn.get("status") == "inProgress"
+            _require_pool_qualification(type(turn) is dict and is_protocol_text(turn.get("id")) and turn.get("status") == "inProgress"
                      and turn.get("items") == [] and self._wire_turn is None, "turn-acknowledgement")
             self._wire_turn = self.thread_id, turn["id"], request_id
 
@@ -3528,7 +3525,8 @@ class _WorkerWire(RegisteredAppServer):
             self._fail_transport(failure, source="request-ingress")
 
     def _receive_request(self, message):
-        key = protocol.request_id_key(message["id"])
+        from cwo_core.protocol_frames import request_id_key
+        key = request_id_key(message["id"])
         _require_pool_qualification(key not in self._request_ids and len(self._request_ids) < 64, "server-request-replay")
         self._request_ids.add(key)
         if message["method"] != "item/tool/call":
@@ -3540,6 +3538,7 @@ class _WorkerWire(RegisteredAppServer):
         self._callback_thread = thread
 
     def _take_writer(self, message):
+        from .registered_tool_observations import FINITE_TOOL_NAMESPACE, parse_finite_tool_request
         request, params = parse_finite_tool_request(
             message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,))
         _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode), "writer-policy")
@@ -3571,13 +3570,14 @@ class _WorkerWire(RegisteredAppServer):
                  "callback-no-longer-pending")
 
     def _calibration_reply_revoked(self, pending):
+        from cwo_core.protocol_frames import request_id_key
         identity = self._identity(pending.params)
         wire = self._wire_turn
         call = self.qualified_tool_evidence.calls.get(identity)
         return (self.factory.parent.calibration_only and self._pending is pending
                 and wire is not None and wire[:2] == identity[:2] == self.requests.cancelled_turn
                 and call is not None and call.epoch == self.connection_epoch_sha256
-                and call.request_key == protocol.request_id_key(pending.request_id)
+                and call.request_key == request_id_key(pending.request_id)
                 and not self.requests.closed and not self.requests.refusal_only and not self._retiring.is_set()
                 and self.transport_failure is None and self.process.poll() is None)
 
@@ -3699,14 +3699,18 @@ class _WorkerWire(RegisteredAppServer):
 
     def take_transport_failure_observation(self):
         """Consume the diagnostic once, after the original containment attempted close."""
+        from cwo_core.protocol_frames import PreparationError
+        from .registered_tool_observations import FiniteToolError
+
         with self._transport_failure_lock:
             observation = self._transport_failure_observation
             self._transport_failure_observation = None
         if observation is None:
             return None
         source, kind, observed_at = observation
+        protocol_errors = {FiniteToolError: FiniteToolError.__name__, PreparationError: PreparationError.__name__}
         return {"source": source if source in _TRANSPORT_FAILURE_SOURCES else "unknown",
-                "error_type": _TRANSPORT_FAILURE_TYPES.get(kind, "unknown"),
+                "error_type": (_TRANSPORT_FAILURE_TYPES | protocol_errors).get(kind, "unknown"),
                 "observed_at": observed_at.isoformat(timespec="milliseconds")}
 
     def close(self, cutoff=None):

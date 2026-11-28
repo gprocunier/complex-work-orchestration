@@ -18,7 +18,7 @@ __all__ = [
     'process_identity',
     'invocation_ledger',
     'local_invocation',
-
+    "offline_admission_receipt", "offline_validation_snapshot", "standing_delegation",
     "maintenance_runtime_support",
     "maintenance_native_runtime",
     "stage_completion",
@@ -78,6 +78,8 @@ __all__ = [
     "native_pool_schedulability",
     "native_pool_deferred_attestation",
     "native_pool_deferred_context",
+    "native_pool_qualification_errors", "native_pool_qualification_patch",
+    "native_pool_qualification_tasks",
     "native_pool_qualification_evidence",
     "native_pool_qualification_stage",
     "native_pool_transaction",

@@ -25,6 +25,7 @@ from registered_native_pool_client import CONTAINED_EXECUTION_ROUTE, validate_st
 
 
 REQUEST_FILE = "request.json"
+actor = approval.project_controller_actor
 _ISSUER, _SCOPE_FIELDS = approval._ISSUER, approval._SCOPE_FIELDS
 _verify, _worktree_identity = approval._verify, approval._worktree_identity
 def project_root(path):

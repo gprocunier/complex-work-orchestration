@@ -33,6 +33,7 @@ from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core import native_live_availability as availability
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.private_artifact import PrivateDirectory
+from cwo_core.supervision import registered_pool_approval
 from cwo_core.supervision.transport.app_server import _prepare_native_frame
 from tests import test_ordinary_pool_hosted_e2e as hosted
 
@@ -193,7 +194,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
                   patch.object(contained, "database_coordinates", return_value=database),
                   patch.object(contained, "_protected_store", return_value=store),
                   patch("registered_delegation_entry._read_key", return_value=key),
-                  patch.object(contained, "InvocationLedger", ledger)):
+                  patch.object(registered_pool_approval, "InvocationLedger", ledger)):
                 with self.assertRaisesRegex(ValueError, "operator-directive-action-mismatch"):
                     contained.open_approved_pool(project, root.name)
             ledger.assert_not_called()

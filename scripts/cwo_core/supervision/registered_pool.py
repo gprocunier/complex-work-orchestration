@@ -60,6 +60,8 @@ from cwo_core.supervision.registered_host_roots import require_private_roots
 from cwo_core.supervision.transport import app_server as _transport
 from cwo_core.native_pool_qualification_errors import PoolQualificationAdapterError, require_pool_qualification as _require
 from cwo_core.supervision.transport.private_io import load_private_bytes
+from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests as RegisteredServerRequests
+from cwo_core.supervision.transport.registered_tool_observations import QualifiedToolEvidence as QualifiedToolEvidence
 from cwo_core.policy_schema import strict_json_loads
 from .registered_n1_qualification import EFFORT, MODEL, TIER
 
@@ -67,8 +69,7 @@ if TYPE_CHECKING:
     from .registered_pool_containment import PoolWorkerContainment
 
 _WorkerWire, _CALIBRATION_REFUSAL = _transport._WorkerWire, _transport.POOL_CALIBRATION_REFUSAL
-AppServerError, QualifiedToolEvidence = _transport.AppServerError, _transport.QualifiedToolEvidence
-RegisteredServerRequests = _transport.RegisteredServerRequests
+AppServerError = _transport.AppServerError
 _ROLLOUT_BYTES = 8_388_608
 _ROLLOUT_RECHECK_SECONDS = .01
 _ORDINARY_SCOPE = "stock-codex-registered-contained-pool"

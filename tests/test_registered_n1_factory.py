@@ -838,7 +838,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
                     descriptors.append(arguments)
                     os.write(arguments, b'\0'.join(part.encode() for part in options[1:]) + b'\0')
                     os.lseek(arguments, 0, os.SEEK_SET)
-                    runtime.fcntl.fcntl(arguments, 1033, 15)
+                    runtime.containment.fcntl.fcntl(arguments, 1033, 15)
                     argv = runtime._launcher_argv(options[0], arguments, command)
                 else:
                     # Isolate mount order from the old command-in-options bug.
@@ -882,7 +882,7 @@ class RealLauncherArgumentsTests(unittest.TestCase):
                 stack.callback(os.close, arguments)
                 os.write(arguments, b'\0'.join(part.encode() for part in options[1:]) + b'\0')
                 os.lseek(arguments, 0, os.SEEK_SET)
-                runtime.fcntl.fcntl(arguments, 1033, 15)
+                runtime.containment.fcntl.fcntl(arguments, 1033, 15)
                 argv = runtime._launcher_argv(options[0], arguments, lifetime._bootstrap_command(command))
                 process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, pass_fds=(read_gate, write_info, arguments))

@@ -49,6 +49,7 @@ ALLOWED_IMPORTS = {
         "supervision.registered_host_roots", "supervision.registered_n1_qualification",
         "supervision.registered_pool_containment", "supervision.registered_pool_qualification_capability",
         "supervision.transport", "supervision.transport.app_server", "supervision.transport.private_io",
+        "supervision.transport.registered_requests", "supervision.transport.registered_tool_observations",
     },
     "supervision.registered_n1_qualification": {
         "codex_protocol_capabilities", "host_records", "maintenance_authority", "model_identities",

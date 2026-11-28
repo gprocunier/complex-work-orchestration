@@ -13,12 +13,7 @@ def __getattr__(name: str) -> object:
 
 
 def build_pool_qualification_runtime(plan, *, authority_path, admission, capability=None, ordinary=None):
-    """Assemble the original runtime and stage hooks from approved input data only.
-
-    The admission capability and connected callback receipt already exist when
-    selected. This factory verifies their original bindings without issuing or
-    consuming them, launching a process or changing any filesystem state.
-    """
+    """Verify the original approval and assemble the pool without side effects."""
     _require(not validate_transaction_plan(plan) and plan["version"] == PLAN_VERSION and plan["selected_model"] == MODEL
              and plan["prelude_session_count"] == 0 and len(plan["children"]) in (2, 3)
              and plan["budget"]["cumulative_before"] == 0, "contained-disposable-plan-required")
