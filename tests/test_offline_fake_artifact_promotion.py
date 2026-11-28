@@ -1240,10 +1240,13 @@ class OfflineFakeArtifactPromotionTests(unittest.TestCase):
                    "_utf8", "_text_size", "_scalar_size", "_snapshot")
         for module in (VALIDATION, SNAPSHOT):
             for name in helpers:
-                with self.subTest(module=module.__name__, name=name), patch.object(module, name) as replacement:
-                    refusal = self.refuse(target)
-                    self.assertIn("The original offline validator functions changed.", refusal["errors"][0])
-                    replacement.assert_not_called()
+                with self.subTest(module=module.__name__, name=name):
+                    with patch.object(module, name, wraps=getattr(module, name)) as replacement:
+                        with self.assertRaisesRegex(ValueError, "The original offline validator functions changed."):
+                            PROMOTION._sources()
+                        replacement.assert_not_called()
+                        refusal = self.refuse(target)
+                        self.assertIn("The original offline validator functions changed.", refusal["errors"][0])
 
     @read_only_host
     def test_reconstruction_with_changed_initial_projection_or_limits_refuses(self):
