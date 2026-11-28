@@ -149,7 +149,7 @@ three units or six reads warn; four or eleven require replanning.
 
 ## Reference Map
 
-- [Guide](README.md), [CI baseline](references/ci-validation.md), [handoff comparison](references/evaluation-evidence.md#interrupted-print-preview-comparison)
+- [Guide](README.md), [Capabilities](https://gprocunier.github.io/complex-work-orchestration/#capabilities), [CI baseline](references/ci-validation.md), [handoff comparison](references/evaluation-evidence.md#interrupted-print-preview-comparison)
 - Prompt coach: `references/prompt-coach.md`
 - External contracting and trust boundary: `references/external-contracting.md`
 - Contractor briefing: `references/contractor-brief.md`
