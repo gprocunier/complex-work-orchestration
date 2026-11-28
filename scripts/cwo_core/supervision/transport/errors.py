@@ -1,7 +1,7 @@
-"""Errors raised by the Codex app-server transport.
+"""Errors used by the Codex app-server transport and offline host.
 
-Moved unchanged from ``scripts/run_native_pool_live_canaries.py``, which still
-re-exports these names.
+App-server errors moved unchanged from ``scripts/run_native_pool_live_canaries.py``,
+which still re-exports them.
 """
 
 from __future__ import annotations
@@ -60,3 +60,7 @@ class AmbiguousTurnStartError(AppServerError):
             raise ValueError("ambiguous-turn-start-record-invalid:" + ";".join(errors))
         self.record = dict(record)
         super().__init__(f"turn-start-{record['status']}:{record['ambiguity_reason']}")
+
+
+class OfflineHostError(ValueError):
+    """An input or stored observation failed an integrity check."""

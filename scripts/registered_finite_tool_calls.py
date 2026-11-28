@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import time
 from pathlib import Path
 
-from cwo_core import server_request_preparation as protocol
+from cwo_core import protocol_frames as protocol
 from registered_finite_input import FiniteCommandExitUnobserved
 from registered_n1_qualification import FINITE_TOOL_NAMESPACE
 
@@ -156,7 +156,7 @@ class QualifiedToolEvidence:
 
     def admit(self, request, params):
         identity = self._identity(params)
-        self.calls[identity] = _QualifiedCall(protocol._id_key(request.request_id),
+        self.calls[identity] = _QualifiedCall(protocol.request_id_key(request.request_id),
             self.server.connection_epoch_sha256, params['tool'], _canonical(params['arguments']))
         self.settlement.notify_all()
 
@@ -165,7 +165,7 @@ class QualifiedToolEvidence:
         with self.server.requests.lock:
             call = self.calls.get(identity)
             if (call is None or call.tool != _POLL or call.epoch != observed['epoch']
-                    or call.request_key != protocol._id_key(observed['request_id'])
+                    or call.request_key != protocol.request_id_key(observed['request_id'])
                     or call.poll_input is not None or delivered != b''
                     or outcome not in {'empty-poll', 'refused-nonempty'}):
                 raise FiniteToolError('Qualification poll input observation differs from the original call.')
@@ -179,7 +179,7 @@ class QualifiedToolEvidence:
         call = self.calls.get(self._identity(params))
         reply = _typed_reply(result.get('contentItems'), result.get('success'))
         if (call is None or call.epoch != self.server.connection_epoch_sha256
-                or call.request_key != protocol._id_key(message['id']) or call.tool != params['tool']
+                or call.request_key != protocol.request_id_key(message['id']) or call.tool != params['tool']
                 or call.arguments != _canonical(params['arguments']) or call.reply is not None):
             raise FiniteToolError('Qualification reply differs from the original finite call.')
         if call.tool == _POLL and call.poll_input != ('empty-poll' if reply[0] else 'refused-nonempty'):
@@ -833,7 +833,7 @@ class RegisteredFiniteToolCalls:
         self._require_capture_current()
         with self.lock, self.server.requests.lock:
             call = params['callId']
-            key = protocol._id_key(request.request_id)
+            key = protocol.request_id_key(request.request_id)
             if (self.inflight is not None or call in self.calls or key in self.calls
                     or not self._current(params)):
                 raise FiniteToolError('Stale, repeated or mismatched tool call.')

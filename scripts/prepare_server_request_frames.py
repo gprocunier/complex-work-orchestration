@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import json
 from typing import Any
 
 from cwo_core import server_request_preparation as prep
+from cwo_core.protocol_frames import decode_protocol_frame
 
 
 @dataclass(frozen=True)
@@ -69,54 +69,6 @@ def _bound(value: Any, maximum: int) -> int:
     if type(value) is not int or not 1 <= value <= maximum:
         raise FramePreparationError("invalid-reader-bound", None, fatal=False)
     return value
-
-
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict:
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise prep.PreparationError("duplicate-textual-key")
-        result[key] = value
-    return result
-
-
-def _nonfinite(_value: str) -> None:
-    raise prep.PreparationError("nonfinite-number")
-
-
-def _check_depth(text: str) -> None:
-    depth = 0
-    in_string = False
-    escaped = False
-    for character in text:
-        if in_string:
-            if escaped:
-                escaped = False
-            elif character == "\\":
-                escaped = True
-            elif character == '"':
-                in_string = False
-        elif character == '"':
-            in_string = True
-        elif character in "[{":
-            depth += 1
-            if depth > 17:
-                raise prep.PreparationError("message-size-or-depth")
-        elif character in "]}":
-            depth -= 1
-
-
-def decode_protocol_frame(raw: bytes) -> Any:
-    try:
-        text = raw.decode("utf-8", errors="strict")
-        _check_depth(text)
-        return json.loads(text, object_pairs_hook=_unique_object, parse_constant=_nonfinite)
-    except prep.PreparationError:
-        raise
-    except UnicodeError as error:
-        raise prep.PreparationError("invalid-utf8") from error
-    except (ValueError, OverflowError, RecursionError) as error:
-        raise prep.PreparationError("invalid-json-or-native-limit") from error
 
 
 class FakeFrameReader:

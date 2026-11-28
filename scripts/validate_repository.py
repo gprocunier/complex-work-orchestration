@@ -93,7 +93,8 @@ CWO_CORE_ALLOWED_IMPORTS = {
     "release_effect_routes": set(),
     "atomic_spawn": set(),
     "ownership_producer": {"atomic_spawn", "process_identity"},
-    "server_request_preparation": set(),
+    "server_request_preparation": {"protocol_frames"},
+    "protocol_frames": set(),
     "access_profiles": {"codex_hook_enforcement", "errors", "policy"},
     "codex_hook_enforcement": {"errors"},
     "paths": set(),
@@ -403,6 +404,9 @@ CWO_CORE_ALLOWED_IMPORTS = {
     "supervision.turn_observations": set(),
     "supervision.transport": set(),
     "supervision.transport.errors": {"native_turn_dispatch"},
+    "supervision.transport.registered": {
+        "ownership_producer", "supervision.transport.app_server", "supervision.transport.errors",
+    },
     "supervision.transport.private_io": {"native_live_campaign_contracts", "supervision.transport.errors"},
     "supervision.transport.app_server": {
         "native_live_availability",

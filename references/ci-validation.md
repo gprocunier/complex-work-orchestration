@@ -33,7 +33,8 @@ Run `python scripts/check_code_health.py` to compare the checkout with
 core-to-CLI imports. For code under `scripts/`, it also checks broad exception
 handlers, cross-module imports of private names, function complexity, function
 length and control nesting. It checks missing parameter and return annotations
-in registered and offline scripts and their pool qualification helpers.
+in registered and offline scripts, their pool qualification helpers, and the
+registered transport module.
 
 The maintenance runtime and `prepare_native_worker.py` use
 `cwo_core.native_worker_packet` for packet validation. The package import

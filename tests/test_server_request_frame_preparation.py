@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import prepare_server_request_frames as frames
+from cwo_core import protocol_frames
 from cwo_core import server_request_preparation as prep
 
 EPOCH = "EXAMPLE-epoch"
@@ -223,7 +224,7 @@ class ServerRequestFramePreparationTests(unittest.TestCase):
             self.failure(consumer, reader, raw)
         for error in (ValueError, OverflowError, RecursionError):
             consumer, reader = harness()
-            with patch.object(frames.json, "loads", side_effect=error("EXAMPLE native limit")):
+            with patch.object(protocol_frames.json, "loads", side_effect=error("EXAMPLE native limit")):
                 self.failure(consumer, reader, line({"id": 1, "result": {}}),
                              code="invalid-json-or-native-limit")
 
@@ -263,7 +264,7 @@ class ServerRequestFramePreparationTests(unittest.TestCase):
         consumer, reader = harness()
         self.failure(consumer, reader, line({"id": 1, "result": ["EXAMPLE " + "é" * 8184] * 2}), code="message-bytes")
         consumer, reader = harness()
-        with patch.object(frames.json, "loads") as parser:
+        with patch.object(protocol_frames.json, "loads") as parser:
             self.failure(consumer, reader, b"[" * 2000 + b"]" * 2000 + b"\n", code="message-size-or-depth")
         parser.assert_not_called()
 
@@ -281,7 +282,7 @@ class ServerRequestFramePreparationTests(unittest.TestCase):
         self.assertEqual(len(reader.feed(b"\n", epoch=EPOCH, now=0).delivered), 1)
         consumer, reader = harness(reader_limits={"max_frame_bytes": 8})
         reader.feed(b" " * 8, epoch=EPOCH, now=0)
-        with patch.object(frames.json, "loads") as parser:
+        with patch.object(protocol_frames.json, "loads") as parser:
             self.failure(consumer, reader, b"E", code="frame-byte-bound")
         parser.assert_not_called()
         self.assertEqual(reader.snapshot().received_bytes, 8)
@@ -543,7 +544,7 @@ class ServerRequestFramePreparationTests(unittest.TestCase):
                     visits[0] += 1
                     yield character
         text = CountedText('{"id":1,"result":"EXAMPLE ' + '\\"' * 128)
-        frames._check_depth(text)
+        protocol_frames._check_depth(text)
         self.assertEqual(visits[0], len(text))
 
     def test_escaped_quotes_and_escape_parity_keep_json_diagnostics(self):
@@ -559,7 +560,7 @@ class ServerRequestFramePreparationTests(unittest.TestCase):
                        + b"\\" * count + b'"}\n')
                 consumer, reader = harness()
                 if count % 2:
-                    with patch.object(frames.json, "loads", wraps=json.loads) as parser:
+                    with patch.object(protocol_frames.json, "loads", wraps=json.loads) as parser:
                         self.failure(consumer, reader, raw, code="invalid-json-or-native-limit")
                     parser.assert_called_once()
                 else:
@@ -575,7 +576,7 @@ class ServerRequestFramePreparationTests(unittest.TestCase):
         self.assertEqual(batch.status.delivered_frames, 1)
         consumer, reader = harness()
         raw = b'{"id":1,"result":' + b"[" * 17 + b"]" * 17 + b"}\n"
-        with patch.object(frames.json, "loads") as parser:
+        with patch.object(protocol_frames.json, "loads") as parser:
             self.failure(consumer, reader, raw, code="message-size-or-depth")
         parser.assert_not_called()
 
