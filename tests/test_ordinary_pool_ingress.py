@@ -192,7 +192,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
                   patch.object(contained, "project_root", return_value=project),
                   patch.object(contained, "database_coordinates", return_value=database),
                   patch.object(contained, "_protected_store", return_value=store),
-                  patch.object(contained, "_read_key", return_value=key),
+                  patch("registered_delegation_entry._read_key", return_value=key),
                   patch.object(contained, "InvocationLedger", ledger)):
                 with self.assertRaisesRegex(ValueError, "operator-directive-action-mismatch"):
                     contained.open_approved_pool(project, root.name)

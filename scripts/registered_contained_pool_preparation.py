@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 import os
@@ -18,7 +17,6 @@ import registered_contained_pool_host as pool
 from cwo_core import manual_delivery, native_live_availability, outbound_screen
 from cwo_core.beads_ready_set import read_ready_set_admission_metadata as _admission_metadata
 from cwo_core.invocation_ledger import MAX_UNITS
-from cwo_core.maintenance_authority import sign_controller_directive
 from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
@@ -26,8 +24,9 @@ from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER
 from cwo_core.private_artifact import PrivateDirectory
 from registered_delegation_preparation import (
-    _project_key, clone_worker_checkout as _clone, new_custody_ticket as _custody_ticket,
-    encode_delegation_text as _text, require_clean_delegation_text as _screen, validate_delegation_output as _known_output_data,
+    PendingOrdinaryPool, clone_worker_checkout as _clone, new_custody_ticket as _custody_ticket,
+    encode_delegation_text as _text, require_clean_delegation_text as _screen, retain_approved_pool as retain_approved_pool,
+    validate_delegation_output as _known_output_data,
 )
 from registered_n1_factory import snapshot_registered_executable as _file
 from registered_n1_qualification import login_paths_overlap as _login_overlap, pool_worker_login_mount, worker_login_state
@@ -71,12 +70,6 @@ TOOL = {
         "additionalProperties": False,
     },
 }
-
-
-@dataclass(frozen=True, slots=True)
-class PendingOrdinaryPool:
-    root: Path
-    manifest: bytes
 
 
 def _proposal(args):
@@ -268,25 +261,3 @@ def prepare_pool(project, args):
             if unused and pool.directory_identity(root) == identity:
                 shutil.rmtree(root.name, dir_fd=parent.descriptor)
                 os.fsync(parent.descriptor)
-
-
-def retain_approved_pool(pending, request_id):
-    """Store one signed cohort after the existing local foreground adopted it."""
-    pool.require(type(pending) is PendingOrdinaryPool, "The original pool preparation is required.")
-    manifest = manual_delivery.projection(pending.manifest.decode(), "prepared pool")
-    project = Path(manifest["project"])
-    database = pool.database_coordinates(project)
-    pool.require(database == manifest["database"], "The project Beads database changed during approval.")
-    store = pool._protected_store(project)
-    key = _project_key(store, project, database["sha256"])
-    directive = sign_controller_directive(verification_key=key, actor_id=pool.actor(),
-        identity_source=pool.IDENTITY_SOURCE, action_sha256=canonical_authority_sha256(manifest), directive_id=request_id)
-    pool._verify(manifest, directive, key, datetime.now(timezone.utc).timestamp())
-    raw = pool.encode({"manifest": manifest, "directive": directive})
-    pool.require(len(raw) <= pool.APPROVAL_MAX_BYTES, "The approved pool exceeds its private storage bound.")
-    request = {"version": 1, "mode": "execute", "pool_id": manifest["pool_id"],
-               "workers": [row["worker_id"] for row in manifest["children"]]}
-    with PrivateDirectory.open(pending.root) as directory:
-        path = directory.write(pool.REQUEST_FILE, pool.encode(request))
-        directory.write(pool.APPROVAL_FILE, raw)
-        return path

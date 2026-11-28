@@ -7,11 +7,13 @@ import json
 import os
 from pathlib import Path
 import stat
+from typing import Callable
 
 import delegate_internal_work as delegation
 import prepare_local_admission as admission
 import registered_n1_workflow as native
 from cwo_core import host_records, manual_delivery, workspace_capture
+from delegate_internal_work import PROJECT_CONTROLLER_IDENTITY as IDENTITY_SOURCE
 
 
 _RECONCILIATION = admission.reconciliation
@@ -23,6 +25,7 @@ _KEY_DIRECTORY = 'standing-delegation-authority'
 _RETIRED = 'retired-delegation'
 _MAX_KEY_BYTES = 4096
 _VERSION = 1
+PoolSignatureCheck = Callable[[], str]
 
 
 class StandingApprovalMissing(ValueError):
@@ -39,7 +42,7 @@ def _key_name(project, database):
     return delegation.digest({'project': str(project), 'database_sha256': database}) + '.key'
 
 
-def _protected_store(*roots: str | os.PathLike[str]) -> host_records.HostRecordStore:
+def protected_controller_store(*roots: str | os.PathLike[str]) -> host_records.HostRecordStore:
     store = host_records.configured_store()
     store.require_outside_worker_roots(roots)
     scripts = Path(__file__).resolve().parent
@@ -48,7 +51,8 @@ def _protected_store(*roots: str | os.PathLike[str]) -> host_records.HostRecordS
     return store
 
 
-protected_controller_store = _protected_store
+def project_controller_actor() -> str:
+    return f"uid:{os.getuid()}"
 
 
 @contextmanager
@@ -142,7 +146,7 @@ def retain_approved_assignment(workflow, *, replaces=None):
     node = json.loads(config.receipt.selected_node_bytes)
     delegation.original_assignment(workflow, node['prompt'], database)
     name = _name(project, database, scope['bead_id'], node['prompt'], scope['baseline_sha256'])
-    store = _protected_store(project, config.host.target, config.host.worker,
+    store = protected_controller_store(project, config.host.target, config.host.worker,
                              config.host.state / 'fake-server' / 'codex-home')
     _write_approval(store, project, database, name, _sealed_approval(config), workflow.verifier._key, replaces=replaces)
 
@@ -164,6 +168,16 @@ def _read_key(store, project, database):
             return host_records._read_at(directory, _key_name(project, database), _MAX_KEY_BYTES)
     except host_records.HostRecordError as exc:
         raise ValueError('The original protected project controller key is unavailable.') from exc
+
+
+def bind_pool_signature(store: host_records.HostRecordStore, project: Path, database: str,
+                        scope: dict, directive: dict) -> PoolSignatureCheck:
+    key = _read_key(store, project, database)
+    def verify() -> str:
+        return native.A.verify_operator_directive(directive, verification_key=key, expected_actor_id=project_controller_actor(),
+            expected_identity_source=IDENTITY_SOURCE,
+            expected_action_sha256=delegation.digest(scope)).authorized_scope
+    return verify
 
 
 def _receipt(data):
@@ -202,7 +216,7 @@ def _configuration(record, project, key):
     target = native.H._path(custody['target'])
     delegation._need((standing.project or str(target)) == str(project),
                      'Original approval belongs to another project checkout.')
-    _protected_store(project, target, custody['worker'], Path(custody['state']) / 'fake-server' / 'codex-home')
+    protected_controller_store(project, target, custody['worker'], Path(custody['state']) / 'fake-server' / 'codex-home')
     mission = record['mission']
     state_store = native.A.MaintenanceStateStore(_original_path(record['authority_state']),
         mission_id=mission['mission_id'], mission_sha256=native.A.mission_sha256(mission))
@@ -272,7 +286,7 @@ def _replace_approval(store, project, name, raw, key, replaces):
 
 
 def _project_assignment(project, database, task, chain):
-    store = _protected_store(project)
+    store = protected_controller_store(project)
     name = _name(project, database, chain['bead_id'], task, chain['digest'])
     envelope = _read_approval(store, name)
     workflow = _original_workflow(envelope, project, _read_key(store, project, database))

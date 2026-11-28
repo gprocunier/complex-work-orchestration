@@ -365,6 +365,8 @@ are instructions. The lead session uses the host's tool permissions and sandbox.
   lack that checkpoint. A same-account writer can erase the state or rewrite
   and rehash the chain and checkpoint; neither path authenticates the operator
   or has an external anchor.
+  Ordinary audit writes and explicit quarantine use the same host writer.
+  See [host record quarantine](references/host-record-quarantine.md).
 - **More models do not mean better answers.** Different models may contribute
   useful findings, but agreement is not validation, and a local reviewer does
   not make a cloud session offline. Structured cross-return comparison runs

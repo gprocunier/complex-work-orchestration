@@ -17,7 +17,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from cwo_core import audit, audit_segments as segments, host_record_quarantine as quarantine, host_records as records  # noqa: E402
+from cwo_core import audit_segments as segments, host_record_quarantine as quarantine, host_records as records  # noqa: E402
 from tests import test_host_record_quarantine as quarantine_fixtures  # noqa: E402
 
 
@@ -278,7 +278,7 @@ class HostRecordRecoveryFollowupTests(unittest.TestCase):
             try:
                 # Explicit private recovery-input seam; public writers remain
                 # gated. This does not claim an unrelated public transaction ran.
-                audit._append_private_audit(event, state, store.limits)
+                quarantine._append_private_audit(event, state, store.limits)
                 observed = records._audit_snapshot(state, store.limits)
                 self.assertNotEqual(segments.read_head(state), quarantine._old_head(manifest))
                 self.assertEqual(observed[-1]['event_type'], planned['event_type'])

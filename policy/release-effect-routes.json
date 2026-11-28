@@ -928,7 +928,7 @@
 
 "az":[130,"ReleaseEffectRoutesTests._driver_pair",1378,"8MDTosm5v8OUH1E4Q5P1CvyUguYRCliG5WmN-MFu20c"],
 
-"b":[183,177,"shutil.rmtree(root.name, dir_fd=parent)"],
+"b":[183,178,"shutil.rmtree(root.name, dir_fd=parent)"],
 
 "b0":[73,"run_live_activation",110,"Utd0RtSIXqv9Tykny7ch_wy7vd811XPSmqTZFMG8avE"],
 
@@ -1064,7 +1064,7 @@
 
 "cG":[42,979,"self._write_payload(payload, method=method, timeout=1)",12,979,66],
 
-"cJ":[74,"validate_and_acquire_global_campaign_claim",313,"d_ahEIC997foEyS0SS0MmWax2sZY9IcaHL9YHsnJkXw"],
+"cJ":[74,"validate_and_acquire_global_campaign_claim",312,"d_ahEIC997foEyS0SS0MmWax2sZY9IcaHL9YHsnJkXw"],
 
 "cL":[54,"ExampleInputProcess._exchange",240,"v2uGaeJTzHlvA3TNLhz0RaSSSDxxuui_RJ2Jdg4a86k"],
 
@@ -1134,7 +1134,7 @@
 
 "cz":[43,"WorktreeCapture.run",2568,"47UBzNt637IUtvxWCpJR7so77qZ0gacMK2dlQQGNpuk"],
 
-"d":[183,"discard_unretained",160,"yDt5r_eaFJ_-uCwv5NFm8Se2wCv7KITdXOJz_XxMzto"],
+"d":[183,"discard_unretained",161,"s48CqNaPM7bL11Fejt4EjltOLGaz_uRge6t2-A_kmIg"],
 
 "d0":[61,"RegisteredAppServer._launch_process",400,"WEnRp1_NHV3Ble8SOPu_3EnfXTr60JH4yEsVv1NSrko"],
 
@@ -1298,7 +1298,7 @@
 
 "eS":[87,"BrowserProvenanceTests.setUp",41,"VwEKCbRC1fuYGto15Kr6N3S5j8uTCMxxPfGC82ZybRg"],
 
-"eT":[74,244,{"$":43}],
+"eT":[74,243,{"$":43}],
 
 "eV":[87,"BrowserProvenanceTests.test_real_preparation_and_persisted_sanitizer_positive",77,"9sPMvHT7yn95MYjBeOHeituB83ewKE0SD7D2mhIQhIQ"],
 
@@ -1426,7 +1426,7 @@
 
 "fe":[6,663,"record_audit_event("],
 
-"ff":[74,"run_pool_canary",274,"tfrc4DMNT7mClqghXct4-PzXt4ELSuOrWBu6pFJNS-k"],
+"ff":[74,"run_pool_canary",273,"tfrc4DMNT7mClqghXct4-PzXt4ELSuOrWBu6pFJNS-k"],
 
 "fg":[197,727,{"$":284}],
 
@@ -1452,7 +1452,7 @@
 
 "fr":[6,725,"print(rendered)"],
 
-"fs":[74,"acquire_global_campaign_claim",298,"JaOg7azq9mITtz75iVaFcNnwGmFqGXD91zFRo9fUdsI"],
+"fs":[74,"acquire_global_campaign_claim",297,"JaOg7azq9mITtz75iVaFcNnwGmFqGXD91zFRo9fUdsI"],
 
 "ft":[197,795,{"$":284}],
 
@@ -1468,7 +1468,7 @@
 
 "fz":[32,"OperationalThreadAdapter",117,"uDzB9HveL2T_aE42NZadmEjY910sdokFOs6p5YsNzwE"],
 
-"g":[183,98,"subprocess.run(command, env=environment, stdin=subprocess.DEVNULL,\n                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False)",17,99,110],
+"g":[183,99,"subprocess.run(command, env=environment, stdin=subprocess.DEVNULL,\n                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, check=False)",17,100,110],
 
 "g0":[217,247,"listener.bind(str(path))"],
 
@@ -1488,7 +1488,7 @@
 
 "g9":[44,"main",2525,"DDno88EJ3SbFD9rM6p4ANBcx518pQSACgJqIVUwDyO4"],
 
-"gA":[74,247,"raise LegacyNativePoolExecutionRetired()"],
+"gA":[74,246,"raise LegacyNativePoolExecutionRetired()"],
 
 "gB":[44,2751,"write_export(screened_output, prepared=prepared, source=source)"],
 
@@ -1532,7 +1532,7 @@
 
 "gV":[68,59,"R.live_availability.require_pool_live()",8,59,47],
 
-"gW":[74,245,{"$":35}],
+"gW":[74,244,{"$":35}],
 
 "gX":[112,"NativePoolAdmissionTests.test_concurrent_duplicate_consume_has_one_winner",664,"yBRnVNUrBFrD290sbSgGtDmKyTQjaKoWviznotjPy8Q"],
 
@@ -1546,7 +1546,7 @@
 
 "gc":[64,"_CoherentServerRequests",923,"WHQAqI5qLWkUlS6RhWFnt6_gTxVwDFwr_zUN_V1DKW0"],
 
-"gd":[74,"main",337,"z9vXY2UFchMer9IP0rQXWAsX_F8-925aOEj5SQV24no"],
+"gd":[74,"main",336,"z9vXY2UFchMer9IP0rQXWAsX_F8-925aOEj5SQV24no"],
 
 "ge":[108,"RouteAccountingTests.test_one_dispatch_sends_exactly_the_reserved_request_once_after_durable_intent",511,"3Rjzq8CLOPcRTQ-cOZ_5vHHWg9MmjHGKD2webEzXUDc"],
 
@@ -1588,9 +1588,9 @@
 
 "gx":[137,"PrivatePidReuseOSControlTests.test_actual_private_pid_reuse_preserves_the_fresh_lifetime",648,"-goal10mUoDCYddv_SMpfwgeMlmy32FFTCBMKb6xqQE"],
 
-"gy":[74,"_refuse_retired_campaign",243,"y43wurimfMfZ00fuTb3d_zgB4nK0qBmm1j7eUDVPHTU"],
+"gy":[74,"_refuse_retired_campaign",242,"y43wurimfMfZ00fuTb3d_zgB4nK0qBmm1j7eUDVPHTU"],
 
-"gz":[74,246,{"$":13}],
+"gz":[74,245,{"$":13}],
 
 "h":[185,"RegisteredLeadProjectTests.test_project_database_changes_do_not_drift_registered_target_or_retry",33,"VEN-CyQcFdT_LUlahTIfNrzf8Lk63OzfG3aerIE-9-U"],
 
@@ -2090,7 +2090,7 @@
 
 "lD":[23,162,"subprocess.run(command, check=False, cwd=directory, text=True,\n                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=seconds, **env_option)",11,163,104],
 
-"lE":[202,239,"\"callback_implementation_sha256\": callback_implementation_sha256(), \"host_inputs\": host}"],
+"lE":[202,232,"\"callback_implementation_sha256\": callback_implementation_sha256(), \"host_inputs\": host}"],
 
 "lF":[42,419,{"$":310},12,419,42],
 
@@ -2108,9 +2108,9 @@
 
 "lN":[64,1411,"super().request(*args, **kwargs)",17,1411,49],
 
-"lO":[203,"ApprovedOrdinaryPool.require_current",169,"txGK9r2-1Cfpm_1VDG2BS05pd7ST-V4J-kBwl_IkdTM"],
+"lO":[203,"ApprovedOrdinaryPool.require_current",165,"cPepXN_Wf1FU2gtAiOeK4eRju5PS80SR99mC1_CZoFc"],
 
-"lP":[202,291,"directory.write(pool.APPROVAL_FILE, raw)",8,291,48],
+"lP":[183,225,"directory.write(pool.APPROVAL_FILE, raw)",8,225,48],
 
 "lQ":[75,270,"subprocess.run(\n            [sys.executable, str(Path(__file__).resolve()), \"--list-test-methods\",\n             *map(str, paths), \"--discovery-output\", str(output)],\n            cwd=working_directory, env=_worker_environment(start_directory, Path(temporary)),\n            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,\n        )",17,275,9],
 
@@ -2122,7 +2122,7 @@
 
 "lU":[204,524,"_calibrate(approved, calibration_run, allowance, baseline)",43,524,101],
 
-"lV":[202,178,"subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30)",14,178,108],
+"lV":[202,171,"subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30)",14,171,108],
 
 "lW":[59,757,"_bd(state, [\"close\", \"--reason\", reason, \"--\", bead[\"id\"]])",8,757,67],
 
@@ -2160,7 +2160,7 @@
 
 "lp":[64,2075,"_need(type(self._model_task) is bytes\n              and self._model_task == _model_task(self.receipt, self.spec, self.policy.report),\n              'The model task changed from its original admitted inputs.')",8,2077,74],
 
-"lq":[203,{"$":133},186,"YA-QlhyAXfhNHmqckuT_pa8T8WWQ36Jbl036xF7g27A"],
+"lq":[203,{"$":133},182,"YA-QlhyAXfhNHmqckuT_pa8T8WWQ36Jbl036xF7g27A"],
 
 "ls":[2,65,"run_bd([\"update\", \"--add-label\", \"sol-breakfix-approved\", \"--append-notes\", note, \"--\", args.bead])",8,65,107],
 
@@ -2218,13 +2218,13 @@
 
 "mJ":[59,508,"bridge([\"--db\", str(state.custody / \"EXAMPLE.db\"),\n                   \"--actor\", \"EXAMPLE-qualified-closure\", *args])",11,509,66],
 
-"mK":[203,{"$":133},186,"YA-QlhyAXfhNHmqckuT_pa8T8WWQ36Jbl036xF7g27A"],
+"mK":[203,{"$":133},182,"YA-QlhyAXfhNHmqckuT_pa8T8WWQ36Jbl036xF7g27A"],
 
 "mL":[75,552,"if args.workers < 1:"],
 
 "mM":[78,197,"if unmet:"],
 
-"mN":[203,195,"directory.write(f\"claim-{bead_id}.json\", encode({\"actor\": _attempt_actor, \"bead_id\": bead_id}))",12,195,107],
+"mN":[203,191,"directory.write(f\"claim-{bead_id}.json\", encode({\"actor\": _attempt_actor, \"bead_id\": bead_id}))",12,191,107],
 
 "mO":[42,915,"self.request(\"mcpServerStatus/list\", params, timeout=15)",33,915,89],
 
@@ -2316,7 +2316,7 @@
 
 "n5":[187,"_authorize_pool",232,"ayEahGPJWqEnfgNTQsPqB4_JSc57bgfN4hgFl8jPgW4"],
 
-"n6":[203,"RegisteredContainedPoolHost.run",319,"O7x7A2IqguQfPwH9IhKAXBbhs4R9whyTgRBvSUiIBQY"],
+"n6":[203,"RegisteredContainedPoolHost.run",314,"O7x7A2IqguQfPwH9IhKAXBbhs4R9whyTgRBvSUiIBQY"],
 
 "n7":[66,44,"if type(run) is not MethodType or run.__self__ is not host or run.__func__ is not type(host).run:",4,44,101],
 
@@ -2360,15 +2360,15 @@
 
 "nR":[133,"LauncherAuthorityTests.test_pool_request_byte_limit_has_a_matched_nonspending_boundary",48,"qPbmEimu-I5gM3TIaEJKE-BBYF6ZxwPo_r6qbgi0PT0"],
 
-"nS":[203,297,"directory.write(\"admission.json\", encode(admitted.receipt))",4,297,63],
+"nS":[203,292,"directory.write(\"admission.json\", encode(admitted.receipt))",4,292,63],
 
-"nT":[203,295,"reserve_pool_cohort(AdmissionCandidate(evidence, estimates, assessment, bindings),\n        claim_adapter=approved.claim_adapter, admission_nonce=approved.binding_sha256, live_revalidate=revalidate)",15,296,114],
+"nT":[203,290,"reserve_pool_cohort(AdmissionCandidate(evidence, estimates, assessment, bindings),\n        claim_adapter=approved.claim_adapter, admission_nonce=approved.binding_sha256, live_revalidate=revalidate)",15,291,114],
 
 "nU":[176,"setup_pool_delegation",111,"Qr-1i9Me3H7mXe1_bKfZiQLohyHLtlRipCc8iXec9eA"],
 
 "nV":[187,234,"if not elicitation or project is None:",8,234,46],
 
-"nW":[203,293,"directory.write(\"execution-intent.json\", encode({\"approval_sha256\": approved.binding_sha256,\n                                                    \"beads\": sorted(bindings)}))",4,294,80],
+"nW":[203,288,"directory.write(\"execution-intent.json\", encode({\"approval_sha256\": approved.binding_sha256,\n                                                    \"beads\": sorted(bindings)}))",4,289,80],
 
 "nX":[133,"LauncherAuthorityTests.test_pool_request_fifo_refuses_without_waiting_for_a_writer",119,"rUhzofby4-L6P-QVwVF4mbAVGr9xLLgbjEpvdqfV_SQ"],
 
@@ -2428,7 +2428,7 @@
 
 "nz":[77,"_reuse_case",1078,"ydXkuF6_L8Rn4zlUxGvqKGZowrpKUjQKibuhBf0G0J0"],
 
-"o":[186,"_configuration",198,"TZwIUzTHEY-CHqG54vFpc_pt5FhzE7FK6m-Ak4inZ4Y"],
+"o":[186,"_configuration",212,"xH_MVN_XCASVyWYdTFSFMMY7pgKtz7WkvHv8hCqSR3Q"],
 
 "o0":[118,"ProductionClosureTests.test_host_record_store_cannot_overlap_database_storage",605,"x7sE_TWaqaYg4tZnuQ2Smi0_ftqrpYshkVA4pjPIRYs"],
 
@@ -2466,7 +2466,7 @@
 
 "oH":[24,"capture_audit_fields",191,"S0k6OjusneyVlH9t8yr2cIv21j74TpW_-r4ABENgRKI"],
 
-"oI":[202,269,"shutil.rmtree(root.name, dir_fd=parent.descriptor)",16,269,66],
+"oI":[202,262,"shutil.rmtree(root.name, dir_fd=parent.descriptor)",16,262,66],
 
 "oJ":[24,"validate_private_capture",289,"wb9eW69tRCkkhouZa6jCWR9MkugrX3KLG37kU19cDA0"],
 
@@ -2474,7 +2474,7 @@
 
 "oL":[24,"packet_subject",86,"YKsBMNcFKB4ji0G2TqcBcFUdj_jrAc9xdjsgaC9A0XA"],
 
-"oM":[202,"prepare_pool",242,"gVZT8jnRll_E72UPKz51zx_QoKiTQJpaTvwJ-532ryQ"],
+"oM":[202,"prepare_pool",235,"gVZT8jnRll_E72UPKz51zx_QoKiTQJpaTvwJ-532ryQ"],
 
 "oN":[204,527,"_run_phase(productive, runtime, allowance, limits)",13,527,63],
 
@@ -2504,9 +2504,9 @@
 
 "oa":[67,"RegisteredNativePoolHost._require_directory",236,"4G6QZ71lya9EHgDfEitBkUoHArePl81fNdzX2gsc-fo"],
 
-"ob":[203,323,"if request[\"mode\"] == \"validate-only\":",8,323,46],
+"ob":[203,318,"if request[\"mode\"] == \"validate-only\":",8,318,46],
 
-"oc":[202,259,"os.mkdir(root.name, 0o700, dir_fd=parent.descriptor)",8,259,60],
+"oc":[202,252,"os.mkdir(root.name, 0o700, dir_fd=parent.descriptor)",8,252,60],
 
 "od":[117,"PrivatePidCIApplicabilityTests.test_original_watchdog_exit_reap_and_error_free_close_reports_are_required",489,"1lpv_KmvdH27h5SAJqZOuTgvdvBSjDktRxnBYJX8ZyE"],
 
@@ -2684,7 +2684,7 @@
 
 "q1":[204,"require_ordinary_runtime_source",112,"grBWZ_dnkTd4OLTooobiLZt5bsoPOAlGjEJH8dh4jtE"],
 
-"q2":[202,188,"digest = outbound_screen.require_clean(before, surface=\"registered pool patch source\").sha256"],
+"q2":[202,181,"digest = outbound_screen.require_clean(before, surface=\"registered pool patch source\").sha256"],
 
 "q3":[49,369,"copy_projection \"$INSTALL_STAGE_DIR\" \"$directories\" \"$files\""],
 
@@ -2850,7 +2850,7 @@
 
 "rR":[25,265,"\"preflight_status\": \"failed\", \"linter\": \"spec-validator\", \"execution_status\": \"not-started\", \"exit_code\": None,"],
 
-"rS":[203,237,"require(digest == child.patch_preimage_sha256, \"The signed worker patch preimage changed.\")"],
+"rS":[203,232,"require(digest == child.patch_preimage_sha256, \"The signed worker patch preimage changed.\")"],
 
 "rU":[200,"HostedOrdinaryPoolTests.test_signed_patch_preimage_drift_refuses_before_admission",389,"KTgCEPoQxwLpGrXahl4fqVGP0O8O3vbEi3CipZWqk_w"],
 
@@ -2884,7 +2884,7 @@
 
 "rl":[158,"PatchCallbackTests.test_patch_callback_freezes_utf8_limited_diff_and_original_frame_hash",819,"00H96pemb7VlWyCvdQeZ-FjlrAopka32p5R1oRGC46M"],
 
-"rm":[74,"_start_campaign_server",332,"r124E4ATSD5rYFLVkDSoxosq7WwnTnv6MN64lJYInOk"],
+"rm":[74,"_start_campaign_server",331,"r124E4ATSD5rYFLVkDSoxosq7WwnTnv6MN64lJYInOk"],
 
 "rn":[38,1943,"if final_horizon_errors:"],
 
@@ -3280,7 +3280,7 @@
 
 "yQ":[61,235,"if type(self) is RegisteredAppServer:"],
 
-"yR":[74,"build_pool_inputs",250,"h-Wk__hsQYMpYevpIT-63ptLFCsEEOiHuY3_2IVb3Vw"],
+"yR":[74,"build_pool_inputs",249,"h-Wk__hsQYMpYevpIT-63ptLFCsEEOiHuY3_2IVb3Vw"],
 
 "yT":[42,2249,"_require_native_rpc(\"turn/start\", self)"],
 
@@ -5327,9 +5327,9 @@
 
 [61,580,8,580,85,{"$":59},"6lJSrnnucgIJlyjJAK6o8PVZmrZGKNZWSXwDHz5xWug",[{"$":9},"eY"]],
 
-[65,178,14,178,108,{"$":60},"hJmlINBB3jI2ihcAeX-6TuxmARXYQzh6QJoa9GVpjd0",["route","N12.3","lV"]],
+[65,171,14,171,108,{"$":60},"hJmlINBB3jI2ihcAeX-6TuxmARXYQzh6QJoa9GVpjd0",["route","N12.3","lV"]],
 
-[88,98,17,99,110,{"$":60},"CZ5Xiphf3Nnx8t5YKZkz0Rp7x2rrphScK0CSMHjyCIE",["route","N12.1","g"]],
+[88,99,17,100,110,{"$":60},"CZ5Xiphf3Nnx8t5YKZkz0Rp7x2rrphScK0CSMHjyCIE",["route","N12.1","g"]],
 
 [62,752,23,752,65,{"$":59},{"$":151},[{"$":9},"eZ"]],
 
@@ -5431,7 +5431,7 @@
 
 [67,113,17,113,68,{"$":59},"KmP64YCVuQM5XEzlr0TtM2GbHxfPUACTXDC2-Q5REVw",[{"$":9},"XR378"]],
 
-[69,384,41,384,84,{"$":59},{"$":218},[{"$":9},"XR403"]],
+[69,383,41,383,84,{"$":59},{"$":218},[{"$":9},"XR403"]],
 
 [70,270,17,275,9,{"$":60},"lAX-zUK4AIVcn4IZaYm5ZV1TlDefknrp6hLUmaf_vGc",["route","X6.4","lQ"]],
 
@@ -6856,7 +6856,7 @@
 
 "@117":["dvHPAdWRTGZ6tD7POFzN4NBb9Udown7ZRyaqp-jViGA",420,45694],
 
-"@118":["g1TM5bbgaVYDhKpqYH6Ipwpunq7Gtc1mQEFisjip-HY",420,62992],
+"@118":["zdvkXip2CaaMY_wzP-0VLhCaT4fdg_b2SiH96zE6ynQ",420,63026],
 
 "@119":["9cvMLlfUjrrcp5kacxPoMrniyDb8g3zJpc80cO_-_Ms",420,14313],
 
@@ -6994,13 +6994,13 @@
 
 "@182":["jqOLXHY61GJlpzpSHksvEoTW3OyXC3W4vkYA6u1V160",420,49777],
 
-"@183":["NKNU11QP_47OH-3RKFsKPL1Y1KEOoNHIJuPF9zLORWo",420,21451],
+"@183":["76THKLsh2tyqa5Uq98O7DcBDsF2NwAphVruOMXbDsdo",420,23405],
 
 "@184":["iOy1r4Ft8fgQZ5MdJefpd6ttkgge0HnRMvMDP0q5yBg",420,38865],
 
 "@185":["eqDtyBZIB-px7tRa9ln2n_tpTN1X-Tu_0ZVEbQQ-hCc",420,4641],
 
-"@186":["vyErkkZ5iap3gVDLDaOnrwrSa4WGAFVduK74yUf0XpA",420,14639],
+"@186":["wMb0Gl9_Cz8dlPuERkljbqW2wFkxQoZraersgXM5rtY",420,15373],
 
 "@187":["T3MczgUHU__71KzbB0wm78c7oggVzARobkGy9TZaF5M",420,15092],
 
@@ -7028,7 +7028,7 @@
 
 "@198":["MTdie1MFT5qPzEcGVBNGAGp2ZUE30F1wH_irYNFkMd0",420,85627],
 
-"@199":["V-Ha8bDNq-kiGj2svJ31o-d5pz08C-q-MYuQVoLwtX4",420,22315],
+"@199":["aUZEkxlav0yaydcP_82zu-yYF4gi6wACM6f9HW12AlI",420,22325],
 
 "@2":["JCG_tnJufo0RCon7ByiABXc9Q2vZsb8evT-wfqkLvFM",420,3120],
 
@@ -7038,9 +7038,9 @@
 
 "@201":["fs6ytMfA2LCdzQR0FCNPgPAtKLhrfn85U4B3MunEb9g",420,1239],
 
-"@202":["lrgdMaC3oi7qUf_YErNvQLa_h1oVZomqxWW1TWG4I8s",420,16464],
+"@202":["DsSbbWrAHlDGttn1MsGG9PsAFHW2SE6h9oCO2t7rXdg",420,14871],
 
-"@203":["Ho28MmeTIL37A4NUJjKZzG-lhu0MhTNM57aYrjsx7QE",420,19366],
+"@203":["7h4PPNlHjUHK5eD9EmtL9i3QJNeFFkZYOeY34LIEsnI",420,19250],
 
 "@204":["FHKS264JU5iK2M0adC1t8uuwIv6i3Swhz047usQnvVE",420,28837],
 
@@ -7124,7 +7124,7 @@
 
 "@41":["g4vPQlfz6vdINHSYQH9D-QzbXvBz41z20lFXfEb7X14",420,76206],
 
-"@42":["BC0SLCiYawDxfgmfaRyE30F2fsG1SOPasHjS9MKBP18",420,139778],
+"@42":["1XRdGVnd-zWhBzCYDeyECrJvB3zzxEaSRakfYFG8NVA",420,139888],
 
 "@43":["vIJi5sHxEnj5Czo3vBTS27PYDEVXr4DfqrJxEKumbGo",420,137572],
 
@@ -7192,7 +7192,7 @@
 
 "@73":["M9bfvzW6d_ov4gXnA2H-lJvhuNXPf3sTLhU5gG6u8Z4",420,8032],
 
-"@74":["OUDrkfhSqkN6hDYvohc6zBJYdCSgL9EpHXiJitvYeTQ",420,19523],
+"@74":["MAdKn8hWtgwNyobyvEkkFBcGE53f6xKXvbMlpBbq6j8",420,19571],
 
 "@75":["-NEAsrJPwNpnutlc0PYoa-V5UsidJnEFkny33KsgXmE",493,27087],
 
@@ -7274,7 +7274,7 @@
 
 "scripts/cwo_core/adjudication_source.py":["xCJWtl9ZxyT-TK3t-_935R1XSxo4R_km21BmwJW-TTY",420,17075],
 
-"scripts/cwo_core/audit.py":["UoMbsVDVVJxMbsIsU92zYDeOKH5WwtaCu0yLWorRosM",420,19748],
+"scripts/cwo_core/audit.py":["hw1rGjQfsRFBnhN0X83XcrjwCPL4OWwHVjLrUnMjAl8",420,14900],
 
 "scripts/cwo_core/audit_segments.py":["cAPzZ62KTscQwsqP4no98lzliSzhcVPwUn1Q0tO6VNI",420,12802],
 
@@ -7308,7 +7308,7 @@
 
 "scripts/cwo_core/host_record_inventory.py":["8njAtQwtkx8zeHaa85j9_C-pMEC0rzJa7xNiDCtBXxw",420,1659],
 
-"scripts/cwo_core/host_record_quarantine.py":["ee4sgTtIDK3j8I_Vy4_Ro-bfc7fA4Z3PvudS2e_7jlM",420,24518],
+"scripts/cwo_core/host_record_quarantine.py":["skJFUQBXFlVBkX_cv5P0gn5e744CWUmuY1e3bs9x1yo",420,29279],
 
 "scripts/cwo_core/host_return_intake.py":["_3nWhlwTcuGLTA1UxjokYKE2JIRMT4I1QyhQrDkIjvY",420,3693],
 
@@ -7626,7 +7626,7 @@
 
 "scripts/workspace_mutation_guard.py":["JP4HVc4FaiQ01dyvaCPPpK59WqIH6CL1BkibvKcnT8Q",493,3115],
 
-"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["A324HG3K5AgcH0MAEv05kAtPlRnoSR5i6zX31HoB4xg",420,145539],
+"tests/fixtures/affected_contract_compatibility/EXAMPLE-manifest.json":["fHBGsasdK2uvcaN5cJEKAUnVx2rKirKTASsjSGdyTNE",420,145539],
 
 "tests/fixtures/browser-capture-v5/host/audit.jsonl":["_gqR3Q40vhVYoV4og0-Nm0Rm7UQ1kOBh4fuT3wia1CU",420,3656],
 
@@ -7662,7 +7662,7 @@
 
 "tests/test_validate_repository.py":["9lZQCi7YnMLnR94OMIjEVTFOMP5xKz6tuQYET_zXLTM",420,50669],
 
-"tests/test_w20_affected_contract_w13.py":["S7jdDJpdkOB6sE3CLqbgnRnzD6QWVyX6SxWpeqjwThk",420,68078]
+"tests/test_w20_affected_contract_w13.py":["fJBeaQFAUzKnohrL5j1sH5o8a3319nTMEHYdSFflmHc",420,68423]
 },
 
 "witness_columns":[

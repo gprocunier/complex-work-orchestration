@@ -205,8 +205,8 @@ from cwo_core.supervision.transport.app_server import (  # noqa: E402
     THREAD_READ_TIMEOUT_SECONDS as THREAD_READ_TIMEOUT_SECONDS,
     THREAD_START_PHASES as THREAD_START_PHASES,
     canonical_controller_workdir,
-    _seal_same_process_proof as _seal_same_process_proof,
-    _validated_same_process_proof as _validated_same_process_proof,
+    seal_same_process_proof,
+    validated_same_process_proof,
     sha256_bytes as sha256_bytes,
     sha256_text as sha256_text,
 )
@@ -237,7 +237,6 @@ from cwo_core.workspace import (  # noqa: E402
 
 
 CONFIG_TOOL_ALLOWLIST_PARAMETER = _CONFIG_TOOL_ALLOWLIST_PARAMETER
-
 
 
 def _refuse_retired_campaign() -> NoReturn:
@@ -436,6 +435,7 @@ _fsync_private_control_directory = fsync_private_control_directory
 _load_owned_regular_bytes = load_owned_regular_bytes
 _open_private_control_lock = open_private_control_lock
 _private_control_directory = ensure_private_control_directory
+_seal_same_process_proof, _validated_same_process_proof = seal_same_process_proof, validated_same_process_proof
 
 
 if __name__ == "__main__":
