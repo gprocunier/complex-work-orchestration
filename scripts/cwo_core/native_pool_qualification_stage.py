@@ -1,10 +1,12 @@
-"""Account for both phases of an original contained pool run."""
+"""Own runtime selection, scoped admission and accounting for contained pools."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import InitVar, dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -12,13 +14,14 @@ import os
 from pathlib import Path
 import stat
 import sys
-from threading import Condition, get_ident
+from threading import Condition, Lock, get_ident
 from time import monotonic
-from types import FunctionType
-from typing import Any
+from types import FunctionType, MappingProxyType
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from .invocation_ledger import LEDGER_FILE, MAX_UNITS, InvocationLedger, add_failure_note, request_sha256
 from .native_live_availability import require_registered_contained_pool_live
+from .native_pool_admission import NativePoolAdmissionError
 from .native_pool_contracts import (
     canonical_sha256,
     pool_capacity_limits,
@@ -27,30 +30,18 @@ from .native_pool_contracts import (
     validate_pool_state,
 )
 from .native_pool_leases import PoolLeaseRegistry, decode_lease_registry
-from .native_pool_deferred_context import (
-    ContainedPoolAdmission,
-    ContainedPoolSelection,
-    DeferredAttestationError,
-    DeferredWorkerTurnEvidence,
-    ProvisionalWorkerStartup,
-    QUALIFICATION_MODEL,
-    QualificationCalibration,
-    _ADMISSION_TOKEN,
-    _RUNTIME_TOKEN,
-    contained_selection_binding,
+from .native_pool_deferred_attestation import (
+    DeferredAttestationError, DeferredWorkerTurnEvidence, ProvisionalWorkerStartup,
+    require_deferred_attestation as _require_attestation, require_deferred_deadline as _require_deadline,
 )
-from .native_pool_transaction import (
-    AdmittedPoolLaunch,
-    NativePoolTransactionError,
-    PLAN_VERSION,
-    TransactionJournal,
-    TransactionRuntime,
-    execute_native_pool_transaction,
-    validate_transaction_plan,
+from .native_tool_isolation import (
+    ContainedPoolChildBinding, NativeToolIsolationError, contained_pool_tool_surface, is_contained_pool_tool_policy,
 )
-from .native_tool_isolation import ContainedPoolChildBinding
 from .policy_schema import strict_json_loads
 from .workspace_capture import Budget, BudgetExhausted, pin_private_directory, read_at
+
+if TYPE_CHECKING:
+    from .native_pool_transaction import AdmittedPoolLaunch, NativePoolTransactionError, TransactionJournal, TransactionRuntime
 
 _POOL_LIMITS = ("tool_calls", "runtime_seconds")
 _LIMITS = ("sessions", *_POOL_LIMITS)
@@ -59,6 +50,292 @@ _CLEANUP_SECONDS = 1.0
 _FACTORY_MODULE = "registered_pool_qualification"
 _FACTORY_ENTRY = "build_pool_qualification_runtime"
 _FACTORY_BYTES = 256_000
+_CONTAINED_POOL_TOKEN = object()
+_RUNTIME_TOKEN = object()
+_ADMISSION_TOKEN = object()
+
+
+@dataclass(frozen=True, slots=True)
+class _ContainedPoolToolScope:
+    children: Mapping[str, ContainedPoolChildBinding]
+    model: str
+    check_active: Callable[[], None]
+    issuer: InitVar[object]
+
+    def __post_init__(self, issuer: object) -> None:
+        if issuer is not _CONTAINED_POOL_TOKEN:
+            raise NativeToolIsolationError("contained-pool-tool-scope-untrusted")
+        object.__setattr__(self, "children", MappingProxyType(dict(self.children)))
+
+
+_CONTAINED_POOL_SCOPE: ContextVar[_ContainedPoolToolScope | None] = ContextVar("contained_pool_tool_scope", default=None)
+
+
+@contextmanager
+def _contained_pool_tool_validation(scope: _ContainedPoolToolScope) -> Iterator[None]:
+    """Keep protected validation within the original synchronous transaction."""
+    if type(scope) is not _ContainedPoolToolScope or _CONTAINED_POOL_SCOPE.get() is not None:
+        raise NativeToolIsolationError("contained-pool-tool-scope-untrusted")
+    token = _CONTAINED_POOL_SCOPE.set(scope)
+    try:
+        yield
+    finally:
+        _CONTAINED_POOL_SCOPE.reset(token)
+
+
+def _active_contained_tool_scope() -> _ContainedPoolToolScope | None:
+    scope = _CONTAINED_POOL_SCOPE.get()
+    if scope is not None:
+        scope.check_active()
+    return scope
+
+
+def contained_pool_tool_validation_active() -> bool:
+    return _active_contained_tool_scope() is not None
+
+
+def contained_pool_child_binding_errors(child: Mapping[str, Any], phase: str, prefix: str) -> list[str]:
+    scope = _active_contained_tool_scope()
+    if scope is None:
+        return []
+    child_id = child.get("child_id")
+    expected = scope.children.get(child_id) if type(child_id) is str else None
+    if expected is None or not _contained_pool_child_binding_matches(child, expected):
+        return [f"{prefix}-contained-child-binding-mismatch"]
+    if not _contained_pool_phase_matches(child, expected, scope.model, phase):
+        return [f"{prefix}-contained-{phase}-binding-mismatch"]
+    return []
+
+
+def _contained_pool_child_binding_matches(child: Mapping[str, Any], expected: ContainedPoolChildBinding) -> bool:
+    policy = child.get("tool_policy")
+    return (child.get("isolation_class") == "mutable-isolated"
+            and child.get("declared_write_paths") == child.get("integration_target_paths") == [expected.write_path]
+            and isinstance(policy, Mapping) and is_contained_pool_tool_policy(policy))
+
+
+def _contained_pool_phase_matches(child: Mapping[str, Any], expected: ContainedPoolChildBinding, model: str, phase: str) -> bool:
+    if child.get("requested_model") != model:
+        return False
+    if phase == "contract":
+        return (isinstance(child.get("worktree_identity"), Mapping)
+                and canonical_sha256(child["worktree_identity"]) == expected.worktree_identity_sha256)
+    if (child.get("worktree") != expected.worktree
+            or child.get("worktree_identity_sha256") != expected.worktree_identity_sha256):
+        return False
+    if phase == "preflight":
+        return (child.get("prompt") == expected.prompt
+                and child.get("tool_surface") == contained_pool_tool_surface())
+    return phase == "render"
+
+
+@dataclass(frozen=True, slots=True)
+class ContainedPoolSelection:
+    """Exact runtime returned by the registered contained qualification factory."""
+
+    plan_sha256: str
+    factory_path: str
+    factory_sha256: str
+    runtime: object
+    bind_limits: Callable[..., None]
+    cleanup: Callable[[float], bool]
+    issuer: InitVar[object]
+    ordinary: object | None = None
+
+    def __post_init__(self, issuer: object) -> None:
+        _require_attestation(issuer is _RUNTIME_TOKEN, "contained-runtime-construction-refused")
+
+
+@dataclass(slots=True)
+class QualificationCalibration:
+    """Describe the operation used by the original calibration transaction."""
+    operation_sha256: str
+    drive: Callable[..., object]
+    verify_fixture: Callable[[], None]
+    result: object | None = None
+
+
+def contained_selection_binding(
+    selection: ContainedPoolSelection, plan: Mapping[str, Any], runtime: object,
+) -> str:
+    _require_attestation(type(selection) is ContainedPoolSelection and selection.runtime is runtime,
+                         "contained-factory-runtime-mismatch")
+    expected = (plan["plan_sha256"], plan["runtime_adapter_path"], plan["runtime_adapter_sha256"])
+    _require_attestation((selection.plan_sha256, selection.factory_path, selection.factory_sha256) == expected,
+                         "contained-factory-plan-mismatch")
+    from .native_pool_deferred_context import contained_plan_binding
+    return contained_plan_binding(plan)
+
+
+class ContainedPoolAdmission:
+    """Stage-minted custody for one runtime, transaction and cohort."""
+
+    def __init__(
+        self, issuer: object, *, selection: ContainedPoolSelection, plan: Mapping[str, Any],
+        journal_path: Path, check_custody: Callable[[], None], check_source: Callable[[], None],
+        check_availability: Callable[[], None],
+        policy_children: Mapping[str, ContainedPoolChildBinding], deadline: float,
+        calibration: QualificationCalibration | None = None,
+    ) -> None:
+        _require_attestation(issuer is _ADMISSION_TOKEN, "contained-admission-construction-refused")
+        from .native_pool_deferred_context import QUALIFICATION_MODEL
+        self._selection = selection
+        self._plan = plan
+        self._journal_path = journal_path
+        self._check_custody = check_custody
+        self._check_source = check_source
+        self._check_availability = check_availability
+        self._cutoff = deadline
+        self._children = frozenset(row["child_id"] for row in plan["children"])
+        self._claim_lock = Lock()
+        self._claimed = False
+        self._runtime: object | None = None
+        self._startups: dict[str, ProvisionalWorkerStartup] = {}
+        self._proofs: dict[str, tuple[DeferredWorkerTurnEvidence, int]] = {}
+        self._tool_scope = _ContainedPoolToolScope(policy_children, QUALIFICATION_MODEL, self._check_tool_scope,
+                                                    _CONTAINED_POOL_TOKEN)
+        self._launch_inputs: tuple[object, ...] | None = None
+        self._launch_artifacts_sha256: str | None = None
+        self._dispatch_consumed = False
+        self._calibration = calibration
+
+    def _guard(self) -> None:
+        _require_deadline(self._cutoff, now=monotonic())
+        self._check_custody()
+
+    def _check_tool_scope(self) -> None:
+        _require_attestation(self._claimed, "contained-tool-validation-without-transaction")
+        _require_deadline(self._cutoff, now=monotonic())
+
+    def _tool_validation(self) -> AbstractContextManager[None]:
+        self._guard()
+        self._check_availability()
+        return _contained_pool_tool_validation(self._tool_scope)
+
+    def bind_runtime(self, runtime: object) -> None:
+        _require_attestation(self._runtime is None, "contained-runtime-already-bound")
+        self._runtime = runtime
+
+    def require_transaction(self, plan: Mapping[str, Any], journal_path: str | Path, runtime: object) -> None:
+        self._check_availability()
+        self._guard()
+        _require_attestation(plan == self._plan and Path(journal_path) == self._journal_path and runtime is self._runtime,
+                 "contained-transaction-binding-mismatch")
+        self._check_source()
+        with self._claim_lock:
+            _require_attestation(not self._claimed, "contained-transaction-already-claimed")
+            self._claimed = True
+
+    def retain(
+        self, startup: object, child: Mapping[str, Any], allocation_id: str, intent_sha256: str,
+    ) -> dict[str, Any]:
+        self._guard()
+        _require_attestation(self._claimed and type(startup) is ProvisionalWorkerStartup, "contained-provisional-worker-required")
+        from .native_pool_deferred_context import QUALIFICATION_EFFORT, QUALIFICATION_MODEL
+        child_id = child["child_id"]
+        expected = (self._selection.plan_sha256, allocation_id, intent_sha256, child_id,
+                    child["worktree_identity_sha256"], QUALIFICATION_MODEL, QUALIFICATION_EFFORT, self._cutoff)
+        actual = (startup.plan_sha256, startup.allocation_id, startup.allocation_intent_event_sha256,
+                  startup.child_id, startup.worktree_identity_sha256, startup.model, startup.effort, startup.deadline)
+        _require_attestation(actual == expected and child_id not in self._startups, "contained-provisional-startup-mismatch")
+        existing = self._startups.values()
+        _require_attestation(all((startup.session_id != item.session_id and startup.session_path != item.session_path
+                      and startup.owner_identity_sha256 != item.owner_identity_sha256
+                      and startup.connection_epoch_sha256 != item.connection_epoch_sha256) for item in existing),
+                 "contained-startup-owner-reused")
+        self._startups[child_id] = startup
+        return {"allocation_id": allocation_id, "allocation_class": "worker", "child_id": child_id,
+                "session_id": startup.session_id, "requested_model": startup.model, "actual_model": startup.model,
+                "workspace_identity_sha256": startup.worktree_identity_sha256, "outcome": "provisional"}
+
+    def require_launch(self, receipt: object, inputs: tuple[object, ...]) -> None:
+        self._guard()
+        _require_attestation(self._calibration is None, "calibration-productive-launch-refused")
+        from .native_pool_deferred_context import QUALIFICATION_ADAPTER_VERSION, QUALIFICATION_SURFACE
+        _require_attestation(self._startups.keys() == self._children and isinstance(receipt, Mapping)
+                 and receipt.get("execution_surface") == QUALIFICATION_SURFACE
+                 and receipt.get("adapter_version") == QUALIFICATION_ADAPTER_VERSION, "contained-cohort-required")
+        _require_attestation(self._launch_inputs is None, "contained-cohort-already-bound")
+        self._launch_inputs = inputs
+        self._launch_artifacts_sha256 = _dispatch_artifact_hash(inputs)
+
+    def require_dispatch(self, scope: _ContainedPoolToolScope, inputs: tuple[object, ...], *, consume: bool) -> None:
+        self._check_availability()
+        self._guard()
+        _require_attestation(self._calibration is None, "calibration-productive-dispatch-refused")
+        _require_attestation(scope is self._tool_scope and self._launch_inputs is not None
+                 and len(inputs) == len(self._launch_inputs)
+                 and all(actual is expected for actual, expected in zip(inputs, self._launch_inputs))
+                 and self._launch_artifacts_sha256 == _dispatch_artifact_hash(inputs),
+                 "contained-dispatch-original-inputs-required")
+        if consume:
+            self._check_source()
+            _require_attestation(not self._dispatch_consumed, "contained-dispatch-already-consumed")
+            self._dispatch_consumed = True
+
+    def run_calibration(self, plan: Mapping[str, Any], allocations: Sequence[Mapping[str, Any]],
+                        context: Mapping[str, Any], require_release_horizon: Callable[[], None]) -> str:
+        self._check_availability()
+        self._guard()
+        self._check_source()
+        calibration = self._calibration
+        _require_attestation(calibration is not None and self._claimed and not self._dispatch_consumed
+                 and self._startups.keys() == self._children and plan == self._plan, "calibration-original-cohort-required")
+        self._dispatch_consumed = True
+        calibration.result = calibration.drive(plan, allocations, context, require_release_horizon)
+        self._guard()
+        _require_attestation(calibration.result is not None, "calibration-original-observation-required")
+        return calibration.operation_sha256
+
+    def record_proof(
+        self, proof: DeferredWorkerTurnEvidence, *, thread_id: str | None, turn_id: str | None,
+    ) -> None:
+        self._guard()
+        child_id = proof.startup.child_id
+        _require_attestation(self._startups.get(child_id) is proof.startup and child_id not in self._proofs
+                 and thread_id == proof.startup.session_id and turn_id == proof.turn_id,
+                 "contained-turn-proof-binding-mismatch")
+        self._proofs[child_id] = proof, get_ident()
+
+    def require_proved_request(self, child_id: str, thread_id: str, turn_id: str,
+                               request_id: int | str) -> DeferredWorkerTurnEvidence:
+        self._guard()
+        entry = self._proofs.get(child_id)
+        _require_attestation(entry is not None, "contained-turn-proof-before-debit-required")
+        proof, receiver = entry
+        _require_attestation((proof.startup.session_id, proof.turn_id, type(proof.request_id), proof.request_id, receiver)
+                 == (thread_id, turn_id, type(request_id), request_id, get_ident()),
+                 "contained-turn-proof-before-debit-required")
+        return proof
+
+    def require_resolved(self) -> None:
+        self._guard()
+        _require_attestation(self._startups.keys() == self._children == self._proofs.keys(),
+                 "contained-provisional-workers-unresolved")
+
+
+def is_claimed_contained_pool_admission(value: object) -> TypeGuard[ContainedPoolAdmission]:
+    return type(value) is ContainedPoolAdmission and value._claimed
+
+
+def require_contained_pool_dispatch(admission: object, activation: object, inputs: tuple[object, ...], *,
+                                    consume: bool = False) -> None:
+    scope = _active_contained_tool_scope()
+    if scope is None and admission is None:
+        return
+    if scope is None or type(admission) is not ContainedPoolAdmission or activation is not None:
+        raise NativePoolAdmissionError("contained-pool-dispatch-authority-required")
+    try:
+        admission.require_dispatch(scope, inputs, consume=consume)
+    except DeferredAttestationError as failure:
+        raise NativePoolAdmissionError(str(failure)) from failure
+
+
+def _dispatch_artifact_hash(inputs: tuple[object, ...]) -> str:
+    reservation, _, contract, request, result, controls, prompts, _, capability, _, _ = inputs
+    return canonical_sha256({"reservation": reservation, "contract": contract, "preflight_request": request,
+                             "preflight_result": result, "child_contracts": controls, "task_inputs": prompts,
+                             "capability_receipt": capability})
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,9 +368,14 @@ def _ledger_root(accounting: PoolQualificationAccounting) -> Path:
     return root
 
 
+def _qualification_error(reason: str) -> NativePoolTransactionError:
+    from .native_pool_transaction import NativePoolTransactionError
+    return NativePoolTransactionError("pool-qualification-" + reason)
+
+
 def _require(condition: bool, reason: str) -> None:
     if not condition:
-        raise NativePoolTransactionError("pool-qualification-" + reason)
+        raise _qualification_error(reason)
 
 
 def _positive(value: object) -> bool:
@@ -135,6 +417,8 @@ def select_contained_pool_runtime(plan: Mapping[str, Any], create_runtime: Calla
     _require(module is not None and type(create_runtime) is FunctionType
              and vars(module).get(_FACTORY_ENTRY) is create_runtime,
              "registered-factory-required")
+    from .native_pool_deferred_context import QUALIFICATION_MODEL
+    from .native_pool_transaction import PLAN_VERSION, TransactionRuntime, validate_transaction_plan
     selected = deepcopy(dict(plan))
     _require(not validate_transaction_plan(selected) and selected["version"] == PLAN_VERSION
              and selected["prelude_session_count"] == 0 and selected["selected_model"] == QUALIFICATION_MODEL,
@@ -219,8 +503,9 @@ def _new_effect_journal(path: Path, transaction_id: str) -> TransactionJournal:
     try:
         path.lstat()
     except FileNotFoundError:
+        from .native_pool_transaction import TransactionJournal
         return TransactionJournal(path, transaction_id)
-    raise NativePoolTransactionError("pool-qualification-active-effect-journal-not-fresh")
+    raise _qualification_error("active-effect-journal-not-fresh")
 
 
 def _bind_settlement(launch: AdmittedPoolLaunch, roots: frozenset[Path], journal_path: Path) -> _RunSettlement:
@@ -263,7 +548,7 @@ def _read_settlement_artifact(path: Path, expected_ancestry: list[tuple[int, int
         _require(type(value) is dict, reason)
         return value
     except (OSError, BudgetExhausted, ValueError, RecursionError) as exc:
-        raise NativePoolTransactionError("pool-qualification-" + reason) from exc
+        raise _qualification_error(reason) from exc
     finally:
         os.close(directory)
 
@@ -277,7 +562,7 @@ def _read_settled_leases(source: _RunSettlement) -> list[dict[str, Any]]:
     try:
         return decode_lease_registry(value)
     except (ValueError, RecursionError) as exc:
-        raise NativePoolTransactionError("pool-qualification-" + reason) from exc
+        raise _qualification_error(reason) from exc
 
 
 def _verify_settlement(source: _RunSettlement, launched: Mapping[str, Any]) -> dict[str, Any]:
@@ -949,6 +1234,7 @@ def _check_active_source(selection: ContainedPoolSelection, limits: PoolQualific
 
 def _accounted_active_run(run: PoolQualificationRun, runtime: TransactionRuntime, allowance: _StageAllowance,
                           reservation: Mapping[str, Any], request_bytes: bytes) -> dict[str, Any]:
+    from .native_pool_transaction import TransactionJournal, execute_native_pool_transaction
     reservation_id = reservation["reservation_id"]
     journal = TransactionJournal(run.journal_path, run.plan["transaction_id"])
     active = _open_active_run(run, allowance, reservation, request_bytes)

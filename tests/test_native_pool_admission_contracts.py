@@ -903,7 +903,7 @@ class NativePoolAdmissionContractTests(unittest.TestCase):
                 raise NativePoolError("fixed-construction-failure")
 
             with mock.patch(
-                "cwo_core.native_pool_admitted._build_admitted_pool_coordinator",
+                "cwo_core.native_pool._build_admitted_pool_coordinator",
                 side_effect=fail_construction,
             ):
                 with self.assertRaisesRegex(

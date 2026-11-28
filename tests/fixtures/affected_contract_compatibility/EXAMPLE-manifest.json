@@ -140,6 +140,7 @@
     "scripts/cwo_core/native_pool_leases.py": 420,
     "scripts/cwo_core/native_pool_preflight.py": 420,
     "scripts/cwo_core/native_pool_proportionality.py": 420,
+    "scripts/cwo_core/native_pool_qualification_stage.py": 420,
     "scripts/cwo_core/native_pool_schedulability.py": 420,
     "scripts/cwo_core/native_pool_scheduler.py": 420,
     "scripts/cwo_core/native_pool_transaction.py": 420,
@@ -449,18 +450,19 @@
     "scripts/cwo_core/native_live_allocation_ledger.py": "8ad040c5b9445b0207ecc14582bcec5d05a930c6ef049e7273f9e3a1ac2ef2a2",
     "scripts/cwo_core/native_live_availability.py": "5cead6dd99427dbff89bf253795cc6a5264920f86d9b9843556ad2e9cd7df17a",
     "scripts/cwo_core/native_live_campaign_contracts.py": "ac1c54cfa34bb31f4ff5c8ad1f658d9fa0fd7cef889d2132650c5da83b405cd8",
-    "scripts/cwo_core/native_pool.py": "85f96d2be8cc31f1b48be905a97f02333832949fac63cdc9ef1ea63a3afbceea",
+    "scripts/cwo_core/native_pool.py": "54dba1f00cf1b2ea3d0896cc24687886b9f3402c3fbc59340a18aa7ef7093efb",
     "scripts/cwo_core/native_pool_admission.py": "f4f29487bcd26ecda0cf4cd361db5d3b78ad72880b003b5b19b9e1386d189cce",
-    "scripts/cwo_core/native_pool_admitted.py": "e53533023a7f424340673db7e85b0f379ae1ce2832a4684d518da94cf54466ef",
+    "scripts/cwo_core/native_pool_admitted.py": "350ce258ccfcc5bcf88cc75268871c328a143140938e74d5001ca02885f2bbd7",
     "scripts/cwo_core/native_pool_capacity.py": "5432a8eb843e34396ecbc612581d5e525c481e2744f267e631f7fb66e91b2eb7",
     "scripts/cwo_core/native_pool_capacity_compat.py": "7a2a7287deede1fc035f47ce6d863d90f392bb167962a1da2960cc48d48fa5be",
     "scripts/cwo_core/native_pool_config.py": "4017b0757606e959aaaf0458b88e32aef93d40f36a558ad2e055cfe15cfaf056",
     "scripts/cwo_core/native_pool_contracts.py": "b686fac321ec61aa3ca2d8e3d78fffdb3c710daf47a8717b0f6447bd8d97b149",
     "scripts/cwo_core/native_pool_deferred_attestation.py": "a7a265580239a2df0f8042de7aeb40700d4e8283fed80b6c1c1241acca7d59cb",
-    "scripts/cwo_core/native_pool_deferred_context.py": "0f6f294a16f9b88e4fb15e465d4f85c6861107af33368909ce1700fefa71d595",
+    "scripts/cwo_core/native_pool_deferred_context.py": "a91541c4d0b194c63921be4921f311228cdbe8012b306a134203e9675b4b7a0e",
     "scripts/cwo_core/native_pool_leases.py": "050699e622afe1ab4280038d2d1633ef9d15afcf3d3eb5dcc7e2528c8d71e6e8",
     "scripts/cwo_core/native_pool_preflight.py": "d1c2f86349d95f4ee756828eff0377f9eb5131bc01664b4bfb054078e4f70da1",
     "scripts/cwo_core/native_pool_proportionality.py": "47ac670622d2dc75ef1c66dd4cb33e042b27a196a35cfe6687d12cf245d1b9a9",
+    "scripts/cwo_core/native_pool_qualification_stage.py": "95cc1b5eec7a4c38216caef1538a483247829fe1003411b2879b345e34f7decf",
     "scripts/cwo_core/native_pool_schedulability.py": "fe801c2e7351a1b8812eb500064b4ed9b2650efaa974450662b66f7183f82894",
     "scripts/cwo_core/native_pool_scheduler.py": "41f049d4bbe22d497f18123ee51dc096fbe5be1a4c0f6ce24f8d1ecb90786a1b",
     "scripts/cwo_core/native_pool_transaction.py": "595eee2eacef62a0ba72286964d98fa03aac9f08744c185c560e749351ecfc75",
@@ -482,7 +484,7 @@
     "scripts/cwo_core/operative_routing.py": "77fbc521e76340b24ae2fefcae8081d5e67e9ec532ea14b8716171ddafc20fd4",
     "scripts/cwo_core/outbound_approval.py": "caec4acc9ce8b28a8c58c0d00d47ba4f383504fd522753dacfacaaeee1040b8c",
     "scripts/cwo_core/outbound_screen.py": "5ba8a92ccfbf5640dd90c457491dd4b55649021bacd998176c7daa24ede2adb9",
-    "scripts/cwo_core/ownership_producer.py": "0a32fc474f6bcafe0f1648a3ac7ca9164647854a96b3e51f97ae8793d7987cc7",
+    "scripts/cwo_core/ownership_producer.py": "724cff8b0787a48dbf57571b7a5140fd998bd8fcd7731fe202f79530f2bde64f",
     "scripts/cwo_core/packet_provenance.py": "655f9bf8eccc098d289a9a9030c729bf890c1c88e49ad97228cabea3c34c730f",
     "scripts/cwo_core/packets.py": "441809c6b698b66e0fb881d8b57f22a0f7022aa337a296af32661db656f7e673",
     "scripts/cwo_core/path_contract.py": "77c8bf04fd11076263cf34ee08278865fe277cf42459ad790bfb8c5ce7557245",
@@ -545,7 +547,7 @@
     "scripts/guarded_artifact_target.py": "7780fc04a6eae8ffc437681ed1de877491ec901d2500b94df0c92a3725699e1d",
     "scripts/import_execution_telemetry.py": "bc5531f6014a7afde377b71f752dc668657561ba6c59a2c9ed2d3dc7bf663f75",
     "scripts/install.sh": "0befb7520d9bc0efd7e5d0fad963501b6dbd3049d75dead9481ea68ccc5d874b",
-    "scripts/linux_owned_children.py": "8103ed4fa6a5387e520d81fde2e5293d0c3abaa94301c768323200052b5a4e53",
+    "scripts/linux_owned_children.py": "18e814e50c09df120afd7e490240e8cfc8a296b397ff7ee5d7b879676be5b693",
     "scripts/local_http_admission.py": "c8038299b04564cdb4dcb89a98d2adb5fae135fa967c41dd23d4876559be21e9",
     "scripts/model_catalog_startup.py": "ca86340346abea3e40e4d77be2733055ae46bb53f7fcad2ae2e0de05fd044c34",
     "scripts/offline_admitted_n1.py": "c2a509afff234db565f35225c36bc5eea9a9e9fef52fe562f9040e07946b9236",
@@ -606,7 +608,7 @@
     "tests/historical_policy_fixtures.py": "8419f9bb4bbca4f030630eaee21d6f40e5605bf014de2e8f63ab9653e6005040",
     "tests/native_precommit_fixtures.py": "28221028c68294b88337fe9d16173a85468e82575098dc6afe5e298e174403dd",
     "tests/real_beads_fixture.py": "621010bda8a7af24cde1b453ceb4f549e874396b4b59c15c87bf8ab163282857",
-    "tests/test_affected_contract_compatibility.py": "0730e62a1daadf150c9ce8f3506857ce0a4f8c4a568a3328d2013962d7f33ff3",
+    "tests/test_affected_contract_compatibility.py": "949ff19fbb239638ac4c2794f91269c24a4a86b1e386afeeac637465a889de41",
     "tests/test_beads_ready_set.py": "f0d40bac7c5596fbef8e9d2739b0823eb3df1abd1b10fe8a5bca183d2983a8cc",
     "tests/test_codex_tool_surface.py": "5527d43f3b5658669a99ee02e6403b0ed57f1cc6f8491f6a3f373eb5bfd1d9b8",
     "tests/test_finite_fixture_progress_acknowledgment.py": "966f50fde466583060fcb0dce898c6bd7e479efba639f551bcc2e2f3444637d2",
@@ -620,7 +622,7 @@
     "tests/test_native_outbound_screen.py": "9705196b620941fd8f33979cff4020c6d00d4a723fc012a125dc3ce60233596f",
     "tests/test_native_pool.py": "c2817206e2867ffa80b7a7dd6f36d9ba0811a3e72507022fdd4be6f0c401cccf",
     "tests/test_native_pool_admission.py": "ff2f3205ad88d81bf9003c8209cb6da2d71b59b0ed77399426159bbeb9226701",
-    "tests/test_native_pool_admission_contracts.py": "8ea38b5c763ad46265a73a521e4b2f1284d6dcec970b75b8be4600eaed55d7ad",
+    "tests/test_native_pool_admission_contracts.py": "9aa94d3bc01ce75bd97380e2653f5c8f90d29f3239d5254fa3b8777de79dfbf3",
     "tests/test_native_pool_config.py": "0c2bb801e6da8f6e3e23be1bfd0dcf1a7bfecc36d5df5412e4542f7af434d3a4",
     "tests/test_native_pool_contracts.py": "3439cbaedbf891e5b1baf903f721d28633bd7ea1c85386becbf7e9c6c8c5ca75",
     "tests/test_native_pool_preflight.py": "9652cc113f052b4a76812400aeb7a19deb478f4711075844313e69ccf5da47c0",
@@ -1143,11 +1145,15 @@
       "scripts/cwo_core/native_pool_admission.py",
       "scripts/cwo_core/native_pool_capacity.py",
       "scripts/cwo_core/native_pool_contracts.py",
+      "scripts/cwo_core/native_pool_deferred_context.py",
       "scripts/cwo_core/native_pool_leases.py",
+      "scripts/cwo_core/native_pool_preflight.py",
       "scripts/cwo_core/native_pool_schedulability.py",
       "scripts/cwo_core/native_pool_scheduler.py",
       "scripts/cwo_core/native_recovery_authority.py",
-      "scripts/cwo_core/native_stop_scope.py"
+      "scripts/cwo_core/native_stop_scope.py",
+      "scripts/cwo_core/native_tool_activation.py",
+      "scripts/cwo_core/policy_schema.py"
     ],
     "scripts/cwo_core/native_pool_admission.py": [
       "scripts/cwo_core/__init__.py",
@@ -1161,14 +1167,7 @@
     ],
     "scripts/cwo_core/native_pool_admitted.py": [
       "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/native_pool.py",
-      "scripts/cwo_core/native_pool_admission.py",
-      "scripts/cwo_core/native_pool_capacity.py",
-      "scripts/cwo_core/native_pool_contracts.py",
-      "scripts/cwo_core/native_pool_deferred_context.py",
-      "scripts/cwo_core/native_pool_leases.py",
-      "scripts/cwo_core/native_pool_preflight.py",
-      "scripts/cwo_core/native_tool_activation.py"
+      "scripts/cwo_core/native_pool.py"
     ],
     "scripts/cwo_core/native_pool_capacity.py": [
       "scripts/cwo_core/__init__.py",
@@ -1209,10 +1208,9 @@
     ],
     "scripts/cwo_core/native_pool_deferred_context.py": [
       "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/native_pool_admission.py",
       "scripts/cwo_core/native_pool_contracts.py",
       "scripts/cwo_core/native_pool_deferred_attestation.py",
-      "scripts/cwo_core/native_tool_isolation.py"
+      "scripts/cwo_core/native_pool_qualification_stage.py"
     ],
     "scripts/cwo_core/native_pool_leases.py": [
       "scripts/cwo_core/__init__.py",
@@ -1235,6 +1233,20 @@
       "scripts/cwo_core/native_pool_schedulability.py",
       "scripts/cwo_core/policy.py",
       "scripts/cwo_core/work_sizing.py"
+    ],
+    "scripts/cwo_core/native_pool_qualification_stage.py": [
+      "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/invocation_ledger.py",
+      "scripts/cwo_core/native_live_availability.py",
+      "scripts/cwo_core/native_pool_admission.py",
+      "scripts/cwo_core/native_pool_contracts.py",
+      "scripts/cwo_core/native_pool_deferred_attestation.py",
+      "scripts/cwo_core/native_pool_deferred_context.py",
+      "scripts/cwo_core/native_pool_leases.py",
+      "scripts/cwo_core/native_pool_transaction.py",
+      "scripts/cwo_core/native_tool_isolation.py",
+      "scripts/cwo_core/policy_schema.py",
+      "scripts/cwo_core/workspace_capture.py"
     ],
     "scripts/cwo_core/native_pool_schedulability.py": [],
     "scripts/cwo_core/native_pool_scheduler.py": [
@@ -1355,6 +1367,7 @@
     ],
     "scripts/cwo_core/ownership_producer.py": [
       "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/atomic_spawn.py",
       "scripts/cwo_core/process_identity.py"
     ],
     "scripts/cwo_core/packet_provenance.py": [
@@ -1751,9 +1764,7 @@
     ],
     "scripts/linux_owned_children.py": [
       "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/atomic_spawn.py",
-      "scripts/cwo_core/ownership_producer.py",
-      "scripts/cwo_core/process_identity.py"
+      "scripts/cwo_core/ownership_producer.py"
     ],
     "scripts/local_http_admission.py": [
       "scripts/cwo_core/__init__.py",

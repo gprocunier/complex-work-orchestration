@@ -155,7 +155,9 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
         self.assertEqual(manifest["files"][atomic], checkpoint.digest((ROOT / atomic).read_bytes()))
         self.assertEqual(manifest["current_file_modes"][atomic], 0o644)
         self.assertEqual(manifest["local_import_edges"][atomic], ["scripts/cwo_core/__init__.py"])
-        self.assertIn(atomic, manifest["local_import_edges"]["scripts/linux_owned_children.py"])
+        owner = "scripts/cwo_core/ownership_producer.py"
+        self.assertIn(atomic, manifest["local_import_edges"][owner])
+        self.assertIn(owner, manifest["local_import_edges"]["scripts/linux_owned_children.py"])
         self.assertIn("scripts/linux_owned_children.py",
                       manifest["local_import_edges"]["scripts/registered_n1_factory.py"])
         self.assertIn("scripts/cwo_core/ownership_producer.py",

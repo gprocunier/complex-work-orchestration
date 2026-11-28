@@ -29,6 +29,9 @@ inspect existing v1 artifacts. A trusted host dispatches an admitted v2 pool
 through `run_admitted_native_pool` with the original reservation and one-use
 capability. The launcher replays preflight and commits a dispatch receipt
 before the coordinator invokes worker callbacks.
+The launcher and coordinator live in `cwo_core.native_pool`. The existing
+`cwo_core.native_pool_admitted` import still resolves to the same launcher.
+The qualification stage owns issuance of its runtime selection and admission.
 
 The retired serial host and retry executor are archived in
 [v1.46.0](https://github.com/gprocunier/complex-work-orchestration/tree/v1.46.0).

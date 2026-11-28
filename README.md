@@ -352,7 +352,8 @@ are instructions. The lead session uses the host's tool permissions and sandbox.
   capability for owned termination. A retained pidfd identifies one process
   lifetime; the controller capability supplies authority to use it. Registry
   records, argv matches and copied or serialized receipt fields grant no
-  signalling authority. Writable records provide no hostile-writer protection,
+  signalling authority. Retained process checks and Linux cleanup issuance
+  share one owner. Writable records provide no hostile-writer protection,
   and one pidfd does not contain descendants. Experimental atomic child
   creation is qualified on Linux x86-64 with glibc 2.40+ and required kernel
   support. Unsupported interfaces or lifecycle profiles refuse without a
