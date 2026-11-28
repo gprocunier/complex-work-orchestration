@@ -507,11 +507,11 @@ class ProductionClosureTests(unittest.TestCase):
                     self.assertEqual(process.effects, before_effects)
 
     def test_failed_consumption_audit_refuses_before_any_beads_write(self):
-        from cwo_core import audit
+        from cwo_core import host_record_quarantine
         case = self.builders.compact()
         with self.registered(case) as (host, process, custody):
             self.reviewed(case, host, custody)
-            with patch.object(audit, "_append_private_audit", side_effect=OSError("EXAMPLE audit failure")):
+            with patch.object(host_record_quarantine, "_append_private_audit", side_effect=OSError("EXAMPLE audit failure")):
                 with self.assertRaises(original.ClosureError):
                     closure.execute_qualified_completed(host)
             self.assertEqual(process.effects, [])

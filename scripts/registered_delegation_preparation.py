@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -20,6 +20,7 @@ import registered_delegation_entry as entry
 from cwo_core import host_records, manual_delivery, outbound_screen, requirement_baseline, workspace_capture
 from cwo_core.model_identities import resolve_model
 from cwo_core.paths import BLOCKED_OUTPUT_PATH_PARTS, reject_secret_like_output_path
+from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.routing import classify_work
 
 workflow, runtime, authority = approval.workflow, approval.runtime, approval.authority
@@ -33,18 +34,18 @@ MAX_TEXT_BYTES = 2048
 _DURATION_SECONDS = 600
 
 
-def _known_output_data(path: str, text: str) -> tuple[str, bytes]:
+def validate_delegation_output(path: str, text: str) -> tuple[str, bytes]:
     path = runtime.native._relative(path)
     _need(not (set(path.lower().split('/')) & BLOCKED_OUTPUT_PATH_PARTS), 'Protected project paths cannot be delegation outputs.')
     try:
         reject_secret_like_output_path(Path(path))
     except SystemExit as exc:
         raise ValueError(str(exc)) from exc
-    return path, _text(text)
+    return path, encode_delegation_text(text)
 
 
 def _known_output(path, text):
-    path, data = _known_output_data(path, text)
+    path, data = validate_delegation_output(path, text)
     command = f'/usr/bin/printf %s {shlex.quote(text)} > {shlex.quote(path)}'
     _need(len(command) <= 4096, 'The proposed output does not fit the finite command bound.')
     policy = {'version': 1, 'outputs': [{'path': path, 'validator': 'bytes', 'size': len(data),
@@ -52,14 +53,14 @@ def _known_output(path, text):
     return command, policy, data
 
 
-def _text(value: str) -> bytes:
+def encode_delegation_text(value: str) -> bytes:
     _need(type(value) is str and '\x00' not in value, 'A bounded UTF-8 text value is required.')
     data = value.encode('utf-8')
     _need(0 < len(data) <= MAX_TEXT_BYTES, 'Delegation text must have 1 to 2,048 UTF-8 bytes.')
     return data
 
 
-def _screen(task: str | bytes, text: str | bytes) -> None:
+def require_clean_delegation_text(task: str | bytes, text: str | bytes) -> None:
     try:
         for value in (task, text):
             outbound_screen.require_clean(value, surface='registered delegation')
@@ -122,7 +123,7 @@ def _custody(store, protected_login, project, stack):
     scripts = Path(runtime.__file__).resolve().parent
     runtime.require_private_roots((sibling, *protected_login), visible_paths=(scripts, scripts.parent / 'policy', scripts.parent / 'schemas'))
     os.close(host_records._directory(sibling, create=True, private=True))
-    runtime_root = sibling / f'offer-{_custody_ticket()}'
+    runtime_root = sibling / f'offer-{new_custody_ticket()}'
     runtime_root.mkdir(mode=0o700)
     stack.callback(shutil.rmtree, runtime_root, ignore_errors=True)
     target, worker = runtime_root / 'target', runtime_root / 'worker'
@@ -135,7 +136,7 @@ def _custody(store, protected_login, project, stack):
     return runtime.native.OfflineN1Host(host, target, worker), control
 
 
-def _custody_ticket() -> str:
+def new_custody_ticket() -> str:
     return '-'.join(f'{secrets.randbelow(10**12):012d}' for _ in range(2))
 
 
@@ -162,7 +163,7 @@ def discard_unretained(pending):
     if type(pending) is not approval.PendingDelegationApproval or pending._preparation_root is None:
         return
     root, original, project = pending._preparation_root
-    store = entry._protected_store(project)
+    store = entry.protected_controller_store(project)
     _need(root.parent == _offer_parent(store) and root.name.startswith('offer-')
           and pending._host.state == root / 'host', 'Refusing disposal outside original delegation custody.')
     with runtime.native._directory(root.parent) as parent:
@@ -190,6 +191,39 @@ def _project_key(store, project, database):
         except FileExistsError:
             return host_records._read_at(directory, name, entry._MAX_KEY_BYTES)
     return key
+
+
+@dataclass(frozen=True, slots=True)
+class PendingOrdinaryPool:
+    root: Path
+    manifest: bytes
+
+
+def retain_approved_pool(pending: PendingOrdinaryPool, request_id: str) -> Path:
+    """Store one signed cohort after the existing local foreground adopted it."""
+    import registered_contained_pool_host as pool
+
+    pool.require(type(pending) is PendingOrdinaryPool, "The original pool preparation is required.")
+    manifest = manual_delivery.projection(pending.manifest.decode(), "prepared pool")
+    project = Path(manifest["project"])
+    database = pool.database_coordinates(project)
+    pool.require(database == manifest["database"], "The project Beads database changed during approval.")
+    store = pool._protected_store(project)
+    key = _project_key(store, project, database["sha256"])
+    directive = authority.sign_controller_directive(verification_key=key, actor_id=pool.actor(),
+        identity_source=pool.IDENTITY_SOURCE, action_sha256=workflow.digest(manifest), directive_id=request_id)
+    def signature() -> str:
+        return authority.verify_operator_directive(directive, verification_key=key, expected_actor_id=pool.actor(),
+            expected_identity_source=pool.IDENTITY_SOURCE, expected_action_sha256=workflow.digest(manifest)).authorized_scope
+    pool._verify(manifest, directive, signature, datetime.now(timezone.utc).timestamp())
+    raw = pool.encode({"manifest": manifest, "directive": directive})
+    pool.require(len(raw) <= pool.APPROVAL_MAX_BYTES, "The approved pool exceeds its private storage bound.")
+    request = {"version": 1, "mode": "execute", "pool_id": manifest["pool_id"],
+               "workers": [row["worker_id"] for row in manifest["children"]]}
+    with PrivateDirectory.open(pending.root) as directory:
+        path = directory.write(pool.REQUEST_FILE, pool.encode(request))
+        directory.write(pool.APPROVAL_FILE, raw)
+        return path
 
 
 def _configuration(worker, model, effort):
@@ -324,13 +358,13 @@ def _mission(host, directory, identity, route, chain, model, key):
 
 def prepare(*, project, database, task, chain, output_path, output_text) -> approval.PendingDelegationApproval:
     """Offer one literal replacement. A verified foreground decision redeems it separately."""
-    _text(task)
+    encode_delegation_text(task)
     _need(bool(task.strip()), 'The original lead task is required.')
     command, validation, data = _known_output(output_path, output_text)
-    _screen(task, output_text)
+    require_clean_delegation_text(task, output_text)
     protected_login = _worker_home()
     project = _project(project, database, chain)
-    store = entry._protected_store(project, *protected_login)
+    store = entry.protected_controller_store(project, *protected_login)
     with ExitStack() as stack:
         host, control = _custody(store, protected_login, project, stack)
         original = _existing_output(host.worker, output_path)
@@ -358,7 +392,3 @@ def prepare(*, project, database, task, chain, output_path, output_text) -> appr
 
 
 clone_worker_checkout = _clone
-encode_delegation_text = _text
-new_custody_ticket = _custody_ticket
-require_clean_delegation_text = _screen
-validate_delegation_output = _known_output_data

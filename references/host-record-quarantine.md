@@ -47,9 +47,10 @@ Later updates replace only the transaction's already-verified journal.
 An unreferenced temporary file retains its bytes for
 inspection and does not become a record or a recovery instruction.
 
-All orphans leave `records` before the original audit append/rotation machinery
-records `host_records_quarantined`. Its retained transaction ID, manifest digest
-and count are audit facts only. They are neither host-record anchors nor
+The quarantine module owns the host audit append and rollback operations used
+by ordinary writes and quarantine. All orphans leave `records` before the
+shared audit writer records `host_records_quarantined`. Its retained
+transaction ID, manifest digest and count are audit facts only. They are neither host-record anchors nor
 acceptance, clearance, database-selection or closure receipts. Quarantined bytes
 cannot be loaded as host records merely by possessing their digest.
 

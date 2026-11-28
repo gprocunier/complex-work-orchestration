@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import re
 from types import MappingProxyType
@@ -13,15 +12,15 @@ from types import MappingProxyType
 from cwo_core import beads, manual_delivery, native_live_availability, workspace_capture
 from cwo_core.beads_ready_set import build_ready_set_evidence, read_ready_set_admission_metadata as _admission_metadata
 from cwo_core.invocation_ledger import InvocationLedger
-from cwo_core.native_authority import canonical_authority_sha256, verify_operator_directive
+from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import AdmissionCandidate, BeadsClaimAdapter, build_admission_child_binding, reserve_pool_cohort
 from cwo_core.native_pool_preflight import effective_child_packet_sha256
 from cwo_core.native_pool_proportionality import pool_proportionality_check
 from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.private_artifact import PrivateDirectory
-from delegate_internal_work import PROJECT_CONTROLLER_IDENTITY
-from registered_delegation_entry import _read_key, protected_controller_store as _protected_store
+from registered_delegation_entry import IDENTITY_SOURCE as IDENTITY_SOURCE, protected_controller_store as _protected_store
+from registered_delegation_entry import PoolSignatureCheck, bind_pool_signature, project_controller_actor as actor
 from registered_n1_qualification import EFFORT, MODEL, TIER, pool_worker_login_mount, worker_login_state
 from registered_native_pool_client import CONTAINED_EXECUTION_ROUTE, validate_structure
 from registered_worker_login_config import read_pool_worker_login_homes
@@ -32,7 +31,6 @@ APPROVAL_FILE = "approval.json"
 REQUEST_FILE = "request.json"
 APPROVAL_MAX_BYTES = 65_536
 PATCH_OUTPUT_MODE = "unified-diff"
-IDENTITY_SOURCE = PROJECT_CONTROLLER_IDENTITY
 SUPPORTED_SELECTION = (MODEL, EFFORT, TIER)
 _ISSUER = object()
 _SCOPE_FIELDS = {
@@ -74,10 +72,6 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
-def actor():
-    return f"uid:{os.getuid()}"
-
-
 @dataclass(frozen=True, slots=True)
 class OrdinaryPoolChild:
     worker_id: str
@@ -116,19 +110,17 @@ class ApprovedOrdinaryPool:
     """Locally verified signed scope and current host custody, retained in this process."""
 
     __slots__ = (
-        "root", "_raw", "_key", "_scope", "_directive", "pool_id", "binding_sha256", "project", "integration_root",
+        "root", "_raw", "_approval", "pool_id", "binding_sha256", "project", "integration_root",
         "claim_adapter", "control_turn_id", "issued_at", "expires_at", "calibration_seconds", "limits", "model",
         "effort", "service_tier", "ledger", "lease_registry_path", "runtime_adapter_sha256",
         "callback_implementation_sha256", "host_inputs", "children",
         "readiness_evidence", "work_estimates",
     )
 
-    def __init__(self, issuer, root, store, envelope, raw, key):
+    def __init__(self, issuer, root, store, envelope, raw, signature: PoolSignatureCheck):
         require(issuer is _ISSUER, "Original ordinary pool approval required.")
-        self.root, self._raw, self._key = root, raw, key
-        self._scope = envelope["manifest"]
-        self._directive = envelope["directive"]
-        scope = self._scope
+        scope, directive = envelope["manifest"], envelope["directive"]
+        self.root, self._raw, self._approval = root, raw, (scope, directive, signature)
         self.pool_id = scope["pool_id"]
         self.binding_sha256 = canonical_authority_sha256(scope)
         self.project = Path(scope["project"])
@@ -136,7 +128,7 @@ class ApprovedOrdinaryPool:
         self.claim_adapter = BeadsClaimAdapter(directory=self.project, database=scope["database"]["selector"],
                                                actor=actor(), before_claim=self._before_claim)
         self.control_turn_id = scope["control_turn_id"]
-        self.issued_at, self.expires_at = self._directive["issued_at"], scope["expires_at"]
+        self.issued_at, self.expires_at = directive["issued_at"], scope["expires_at"]
         self.calibration_seconds = scope["calibration_seconds"]
         self.limits = MappingProxyType(scope["limits"])
         self.model, self.effort, self.service_tier = scope["selection"]
@@ -163,6 +155,10 @@ class ApprovedOrdinaryPool:
         object.__setattr__(self, "work_estimates", estimates)
 
     @property
+    def _scope(self) -> dict:
+        return self._approval[0]
+
+    @property
     def login_homes(self) -> tuple[Path, ...]:
         return tuple(child.login_home for child in self.children.values())
 
@@ -181,7 +177,7 @@ class ApprovedOrdinaryPool:
         homes = read_pool_worker_login_homes()
         selected = self.login_homes
         require(homes[:len(selected)] == selected, "The configured pool worker logins changed.")
-        _verify(self._scope, self._directive, self._key, self.ledger.current_time())
+        _verify(*self._approval, self.ledger.current_time())
 
     def _before_claim(self, _attempt_actor, bead_id):
         from registered_pool_ordinary_runtime import require_ordinary_runtime_source
@@ -209,13 +205,12 @@ class ApprovedOrdinaryPool:
             require(_worktree_identity(child) == child.worktree_identity_sha256, "An approved worker worktree changed.")
 
 
-def _verify(scope, directive, key, now):
+def _verify(scope, directive, signature: PoolSignatureCheck, now):
     require(type(scope) is dict and set(scope) in (_SCOPE_FIELDS, _SCOPE_FIELDS | {"callback_implementation_sha256"}),
             "The original signed ordinary pool manifest is required.")
-    authority = verify_operator_directive(directive, verification_key=key, expected_actor_id=actor(),
-        expected_identity_source=IDENTITY_SOURCE, expected_action_sha256=canonical_authority_sha256(scope))
+    authorized_scope = signature()
     issued_at = datetime.fromisoformat(directive["issued_at"])
-    require(authority.authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
+    require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
             and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
             "The ordinary pool approval expired or does not authorize this cohort.")
     require(scope["scope"] == APPROVAL_SCOPE and tuple(scope["selection"]) == SUPPORTED_SELECTION
@@ -353,6 +348,6 @@ def open_approved_pool(project, pool_id):
     require(type(scope) is dict and scope.get("pool_id") == pool_id and scope.get("project") == str(project)
             and scope.get("database") == database,
             "The signed pool belongs to another project or Beads database.")
-    key = _read_key(store, project, database["sha256"])
-    _verify(scope, envelope["directive"], key, datetime.now().timestamp())
-    return RegisteredContainedPoolHost(ApprovedOrdinaryPool(_ISSUER, root, store, envelope, raw, key))
+    signature = bind_pool_signature(store, project, database["sha256"], scope, envelope["directive"])
+    _verify(scope, envelope["directive"], signature, datetime.now().timestamp())
+    return RegisteredContainedPoolHost(ApprovedOrdinaryPool(_ISSUER, root, store, envelope, raw, signature))

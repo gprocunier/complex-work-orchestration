@@ -111,7 +111,7 @@ class HostRecordQuarantineTests(unittest.TestCase):
                 if committed:
                     # Explicit private input seam, not a cooperating public
                     # writer passing the pending gate.
-                    actual = audit._append_private_audit(event, state, store.limits)
+                    actual = q._append_private_audit(event, state, store.limits)
                     self.assertEqual(actual, event)
                     self.assertNotEqual(segments.read_head(state), q._old_head(manifest))
             finally:
@@ -580,7 +580,7 @@ class HostRecordQuarantineTests(unittest.TestCase):
                 os.close(fd)
             expected.append(self.image())
             raise OSError('EXAMPLE foreign suffix')
-        with patch.object(audit, '_append_private_audit', side_effect=foreign):
+        with patch.object(q, '_append_private_audit', side_effect=foreign):
             with self.assertRaisesRegex(h.HostRecordError, 'uncertain'):
                 self.store.quarantine_unreferenced()
         self.assertEqual(self.image(), expected[0])
@@ -712,7 +712,7 @@ class HostRecordQuarantineTests(unittest.TestCase):
         child = os.fork()
         if child == 0:
             original_write, original_journal = h._write_at, q._write_journal
-            original_move, original_append = q._move, audit._append_private_audit
+            original_move, original_append = q._move, q._append_private_audit
             original_rotation = segments._write_at
             def journal(state, value, limits, **kwargs):
                 result = original_journal(state, value, limits, **kwargs)
@@ -748,10 +748,10 @@ class HostRecordQuarantineTests(unittest.TestCase):
                 return result
             with patch.object(q, '_write_journal', side_effect=journal), \
                  patch.object(h, '_write_at', side_effect=write), patch.object(q, '_move', side_effect=move), \
-                 patch.object(audit, '_append_private_audit', side_effect=append), \
+                 patch.object(q, '_append_private_audit', side_effect=append), \
                  patch.object(segments, '_write_at', side_effect=rotation):
                 if stage == 'partial-audit':
-                    with patch.object(audit, '_commit_private_append', side_effect=partial):
+                    with patch.object(q, '_commit_private_append', side_effect=partial):
                         store.quarantine_unreferenced()
                 else:
                     store.quarantine_unreferenced()
@@ -897,11 +897,11 @@ class HostRecordQuarantineTests(unittest.TestCase):
 
     def test_committed_confirmation_error_retains_original_fact_without_duplicate_completion(self):
         self.stray()
-        original = audit._append_private_audit
+        original = q._append_private_audit
         def interrupted(*args):
             original(*args)
             raise KeyboardInterrupt('EXAMPLE confirmation interrupted')
-        with patch.object(audit, '_append_private_audit', side_effect=interrupted):
+        with patch.object(q, '_append_private_audit', side_effect=interrupted):
             with self.assertRaisesRegex(h.HostRecordError, 'committed') as failure:
                 self.store.quarantine_unreferenced()
         self.assertIsInstance(failure.exception.__cause__, KeyboardInterrupt)
@@ -917,7 +917,7 @@ class HostRecordQuarantineTests(unittest.TestCase):
                 try:
                     # A private recovery-input seam: cooperating public writers
                     # are gated while pending; no such producer origin is claimed.
-                    audit._append_private_audit({'event_type': 'EXAMPLE-valid-foreign-head'}, state, store.limits)
+                    q._append_private_audit({'event_type': 'EXAMPLE-valid-foreign-head'}, state, store.limits)
                     events = h._audit_snapshot(state, store.limits)
                     self.assertNotEqual(segments.read_head(state), q._old_head(manifest))
                     self.assertNotEqual(events[-1], planned)
@@ -1190,7 +1190,7 @@ class HostRecordQuarantineTests(unittest.TestCase):
             with store._state() as state:
                 lock = h._audit_lock(state, create=False, exclusive=True)
                 try:
-                    committed = audit._append_private_audit(journal['event'], state, store.limits)
+                    committed = q._append_private_audit(journal['event'], state, store.limits)
                 finally:
                     os.close(lock)
             self.assertEqual(committed, journal['event'])

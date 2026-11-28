@@ -6,6 +6,14 @@ ordinary errors and denied effects. Offline tests exercise the direct
 `OfflineN1Host.run_registered`, `RegisteredServerRequests`, and the registered
 transport adapters. They use a fake RPC child and real consumer code.
 
+The transport exposes `seal_same_process_proof` and
+`validated_same_process_proof` for proof shape and digest checks. Authority
+comes from the original transport's custody checks.
+
+The protected project controller retains the signing key. The pool host
+rechecks the signature through the verifier bound to the original approval and
+checks the approval's expiry and selected cohort before use.
+
 The registered factory derives an immutable model task from the original admitted
 prompt, wrappers, attachments and sources, with the complete declared output and
 acceptance requirements. Execution policy remains in the protected original

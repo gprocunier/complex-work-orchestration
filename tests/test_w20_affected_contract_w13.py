@@ -640,6 +640,11 @@ def lazy_import_section() -> dict:
 
 def identity_section() -> dict:
     signature = inspect.signature(LIVE.AppServer.__init__)
+    sources = {name: inspect.getsource(getattr(LIVE, name)) for name in MOVED_DEFINITIONS}
+    for name in ("_seal_same_process_proof", "_validated_same_process_proof"):
+        header = f"def {name[1:]}("
+        assert sources[name].startswith(header), "same-process-proof-lineage-drift"
+        sources[name] = f"def {name}(" + sources[name][len(header):]
     return {
         "model_identities": {
             "EXACT_MODEL": LIVE.EXACT_MODEL,
@@ -654,7 +659,7 @@ def identity_section() -> dict:
             "TOOL_PROFILES": {",".join(key): value for key, value in sorted(SURFACE.TOOL_PROFILES.items())},
         },
         "source_sha256": {
-            **{name: _source_sha256(getattr(LIVE, name)) for name in MOVED_DEFINITIONS},
+            **{name: _sha256(source) for name, source in sources.items()},
             "codex_tool_surface-module": _source_sha256(SURFACE),
         },
     }

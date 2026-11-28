@@ -169,7 +169,7 @@ def sha256_text(value: str) -> str:
     return sha256_bytes(value.encode("utf-8"))
 
 
-def _seal_same_process_proof(
+def seal_same_process_proof(
     payload: Mapping[str, Any],
     *,
     domain: str,
@@ -179,7 +179,7 @@ def _seal_same_process_proof(
     return proof
 
 
-def _validated_same_process_proof(
+def validated_same_process_proof(
     value: Any,
     *,
     domain: str,
@@ -3111,3 +3111,4 @@ TurnNegativeResponseObserverBinding = _TurnNegativeResponseObserverBinding
 prepare_native_request_frame = _prepare_native_frame
 check_native_request_frame = _checked_native_frame
 canonical_controller_workdir = _canonical_controller_workdir
+_seal_same_process_proof, _validated_same_process_proof = seal_same_process_proof, validated_same_process_proof

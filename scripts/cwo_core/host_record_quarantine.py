@@ -1,4 +1,4 @@
-"""Explicit bounded orphan maintenance; stored bytes never acquire authority.
+"""Host audit writes and bounded orphan maintenance. Stored bytes grant no authority.
 
 The existing audit lock serializes cooperating host writers. This is integrity
 protection, not authentication against a same-user process rewriting the store.
@@ -12,6 +12,7 @@ import json
 import os
 import re
 import stat
+from typing import Any
 import uuid
 
 from . import host_records as h
@@ -34,6 +35,103 @@ def require_no_pending(state):
     except FileNotFoundError:
         return
     raise h.HostRecordError('host record quarantine is pending; explicit maintenance recovery is required')
+
+
+def _restore_private_audit(directory: int, fd: int, before: bytes | None,
+                           head: bytes | None, limits: Any) -> None:
+    os.ftruncate(fd, len(before or b''))
+    os.fsync(fd)
+    if head is None:
+        for name in ('audit.jsonl.head.json', 'audit.jsonl'):
+            try:
+                os.unlink(name, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+    else:
+        h.replace_host_audit_checkpoint(directory, head)
+    os.fsync(directory)
+    h.read_verified_host_audit(directory, limits)
+
+
+def record_host_audit_event(event: dict[str, Any], directory: int, limits: Any, *,
+                            _lock_fd: int | None = None) -> dict[str, Any]:
+    """Append through the shared writer; restore an uncommitted partial append.
+
+    Once the matching event and head verify, retain that committed evidence even
+    when confirmation raises. Recovery that cannot be verified reports uncertainty
+    and leaves verification closed; it never claims the operation did not occur.
+    """
+    from .audit_segments import recover_rotation
+    lock = _lock_fd if _lock_fd is not None else h.acquire_host_audit_lock(directory, create=True, exclusive=True)
+    try:
+        require_no_pending(directory)
+        recover_rotation(directory, limits)
+        return _append_private_audit(event, directory, limits)
+    finally:
+        if _lock_fd is None:
+            os.close(lock)
+
+
+def _append_private_audit(event: dict[str, Any], directory: int, limits: Any) -> dict[str, Any]:
+    from .audit import prepare_host_audit_event
+    from .host_records import read_verified_host_audit, require_host_record
+    prior = read_verified_host_audit(directory, limits)
+    enriched, raw = prepare_host_audit_event(event, directory, limits, prior)
+    from .audit_segments import append_plan, commit_rotation, segment_name
+    rotate, head, index, _, before = append_plan(directory, limits, raw, prior)
+    if rotate:
+        return commit_rotation(directory, limits, enriched, raw, prior)
+    before = before if head is not None else None
+    fd = os.open(segment_name(index), os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+                 | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=directory)
+    try:
+        info = os.fstat(fd)
+        require_host_record(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+              and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1,
+              'host audit must be private and regular')
+        return _commit_private_append(directory, fd, enriched, raw, before, head, prior, limits)
+    finally:
+        os.close(fd)
+
+
+def _commit_private_append(directory: int, fd: int, enriched: dict[str, Any], raw: bytes,
+                            before: bytes | None, head: bytes | None,
+                            prior: list[dict[str, Any]], limits: Any) -> dict[str, Any]:
+    from .audit import require_uncommitted_audit_append
+    from .host_records import (
+        HostRecordError, encode_host_record_json, read_verified_host_audit,
+        replace_host_audit_checkpoint, require_host_record,
+    )
+    try:
+        view = memoryview(raw)
+        while view:
+            count = os.write(fd, view)
+            require_host_record(count > 0, 'host audit write did not progress')
+            view = view[count:]
+        os.fsync(fd)
+        from .audit_segments import append_head
+        checkpoint = append_head(head, event_count=len(prior) + 1, event_hash=enriched['event_hash'],
+                                 byte_count=len(before or b'') + len(raw))
+        replace_host_audit_checkpoint(directory, encode_host_record_json(checkpoint))
+    except BaseException as exc:
+        try:
+            current = read_verified_host_audit(directory, limits)
+        except (FileNotFoundError, ValueError):
+            current = []
+        except OSError as verification:
+            raise HostRecordError('host audit append outcome uncertain; verification unavailable, evidence preserved') from verification
+        if current and current[-1].get('event_hash') == enriched['event_hash']:
+            raise HostRecordError('host audit event committed; confirmation interrupted, verify before retry') from exc
+        try:
+            require_uncommitted_audit_append(directory, before, head, raw, limits)
+        except (OSError, ValueError) as verification:
+            raise HostRecordError('host audit append outcome uncertain; noncommit could not be verified, evidence preserved') from verification
+        try:
+            _restore_private_audit(directory, fd, before, head, limits)
+        except BaseException as recovery:
+            raise HostRecordError('host audit append outcome uncertain; recovery could not be verified') from recovery
+        raise
+    return enriched
 
 
 @contextmanager
@@ -340,7 +438,7 @@ def _recover_rotation(state, directory, manifest, journal, limits, moved):
 
 
 def _restore_tail(state, head, before, current, journal, limits):
-    from .audit import _restore_private_audit, require_uncommitted_audit_append
+    from .audit import require_uncommitted_audit_append
     from .audit_segments import layout, read_head, segment_name
     if journal['phase'] != 'appending':
         h._need(current == before, 'quarantine has an unexplained audit suffix')
@@ -455,7 +553,6 @@ def _recover(state, directory, limits, fallback=None):
 
 
 def _begin_open(state, directory, transaction, manifest, raw, event, limits):
-    from .audit import _append_private_audit
     h._write_at(transaction, 'manifest.json', raw)
     journal = _journal(manifest, raw, event)
     # The empty destination directory is durable before the pending marker.
