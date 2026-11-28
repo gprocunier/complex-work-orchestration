@@ -13,7 +13,6 @@ import subprocess
 import threading
 import time
 from typing import Any, Mapping
-import uuid
 
 from ... import ownership_producer as owned
 from .app_server import (
@@ -22,12 +21,10 @@ from .app_server import (
     CodexToolSurfaceError,
     EXACT_MODEL,
     IdentityCapabilityRegistry as _IdentityCapabilityRegistry,
-    NativeLiveAllocationLedgerStore,
     TurnNegativeResponseObserverBinding as _TurnNegativeResponseObserverBinding,
     domain_sha256,
     prepare_capture_binding,
     require_capture_binding,
-    require_surface_proof,
 )
 from .errors import OfflineHostError
 
@@ -226,11 +223,7 @@ class RegisteredAppServer(RecordedAppServer):
         tool_surface_probe_binding: Mapping[str, Any] | None = None,
         operation_metadata: Mapping[str, str] | None = None,
     ) -> None:
-        self.process = None
-        self._reader_threads: list[threading.Thread] = []
-        self._close_lock = threading.RLock()
-        self._closing = False
-        self._cleanup_result: dict[str, Any] | None = None
+        RecordedAppServer._init_construction_state(self)
         try:
             if type(self) is RegisteredAppServer:
                 raise AppServerError("registered-app-server-launcher-required")
@@ -251,46 +244,13 @@ class RegisteredAppServer(RecordedAppServer):
                 raise wrapped from exc
             raise
 
-    def _validate_settings(self, requested_model, reasoning_effort,
-                           operation_metadata, tool_surface_proof):
-        if not isinstance(requested_model, str) or not requested_model.strip():
-            raise AppServerError("app-server-requested-model-invalid")
-        if not isinstance(reasoning_effort, str) or reasoning_effort not in {"low", "medium", "high", "xhigh", "max", "ultra"}:
-            raise AppServerError("app-server-reasoning-effort-invalid")
-        if operation_metadata is not None and (
-            type(operation_metadata) is not dict or
-            set(operation_metadata) != {"cwo_bead", "cwo_control_turn", "cwo_mission"} or
-            any(type(v) is not str or not v.strip() for v in operation_metadata.values())
-        ):
-            raise AppServerError("app-server-operation-metadata-invalid")
-        self.operation_metadata = dict(operation_metadata) if operation_metadata is not None else None
-        self.requested_model = requested_model.strip()
-        self.reasoning_effort = reasoning_effort
-        self._tool_surface_proof = (
-            dict(tool_surface_proof)
-            if isinstance(tool_surface_proof, Mapping)
-            else None
-        )
-
     def _prepare_tool_binding(self, tool_surface_proof, tool_surface_probe_catalog,
                               tool_surface_probe_binding):
         home = self._requested_home()
-        binding = None
         startup_config: dict[str, Any] = {}
-        if tool_surface_proof is not None:
-            if tool_surface_probe_catalog is not None or tool_surface_probe_binding is not None:
-                raise AppServerError("tool-proof-and-probe-catalog-conflict")
-            verified = require_surface_proof(tool_surface_proof,
-                requested_model=self.requested_model,
-                permitted_tools=tool_surface_proof.get("requested_tools") if isinstance(tool_surface_proof, Mapping) else None)
-            binding = require_capture_binding(verified["capture_binding"])
-        elif tool_surface_probe_binding is not None:
-            binding = require_capture_binding(tool_surface_probe_binding)
-            if (binding["requested_model"] != self.requested_model
-                    or (tool_surface_probe_catalog is not None and
-                        binding["startup_config"].get("model_catalog_json") != str(tool_surface_probe_catalog.absolute()))):
-                raise AppServerError("tool-probe-binding-mismatch")
-        elif tool_surface_probe_catalog is not None:
+        binding = RecordedAppServer._verify_tool_binding(
+            self, tool_surface_proof, tool_surface_probe_catalog, tool_surface_probe_binding)
+        if tool_surface_proof is None and tool_surface_probe_binding is None and tool_surface_probe_catalog is not None:
             binding = prepare_capture_binding(home, requested_model=self.requested_model,
                 permitted_tools=["exec_command", "write_stdin"], catalog_projection=tool_surface_probe_catalog)
         if binding is not None:
@@ -299,55 +259,14 @@ class RegisteredAppServer(RecordedAppServer):
         return home, binding, startup_config
 
     def _launch_registered_transport(self, home, binding, startup_config):
-        # Register invalidation state BEFORE stdout readers and thread/start.
-        self._mcp_guard_required = binding is not None and "effect_policy" in binding
-        self._mcp_endpoint_fault = None
-        self._mcp_notification_generation = 0
-        self._zero_mcp_observations = {}
-        self._mcp_finalized_threads = set()
+        RecordedAppServer._initialize_mcp_state(self, binding)
         self.launched_executable = binding["codex_binary"] if binding else self._default_executable()
-        command = [self.launched_executable]
-        for key, value in sorted(startup_config.items()):
-            command.extend(["-c", key + "=" + json.dumps(value)])
-        command.extend(["app-server", "--stdio"])
+        command = RecordedAppServer._startup_command(self, startup_config)
         # The requested home is process-local, never a global config mutation.
         environment = dict(os.environ, CODEX_HOME=str(home))
         self.process = self._launch_process(command, environment)
         if self.process.stdin is None or self.process.stdout is None or self.process.stderr is None:
             raise AppServerError("app-server-pipes-unavailable")
-
-    def _prepare_rpc_state(self):
-        self._condition = threading.Condition()
-        self._responses: dict[int, dict[str, Any]] = {}
-        self._notifications: list[tuple[int, dict[str, Any]]] = []
-        self._request_id = 0
-        self._reader_error: str | None = None
-        self._stderr_line_count = 0
-        self.connection_epoch_sha256 = domain_sha256(
-            {"epoch": str(uuid.uuid4())}, domain="app-server-stdio-connection-epoch"
-        )
-        self.rpc_latencies: dict[str, list[float]] = {}
-        self.started_threads: dict[str, str | None] = {}
-        self._known_thread_turn_ids: dict[str, set[str]] = {}
-        self._turn_dispatch_records: dict[str, dict[str, Any]] = {}
-        self._fresh_never_turned_thread_proofs: dict[str, dict[str, Any]] = {}
-        self._archive_acceptance_proofs: dict[str, dict[str, Any]] = {}
-        self._staged_archives: dict[str, Any] = {}
-        self._delete_acceptance_proofs: dict[str, dict[str, Any]] = {}
-        self._same_process_containment_proofs: dict[str, dict[str, Any]] = {}
-        self._pending_turn_start_response_observers: dict[int, dict[str, Any]] = {}
-        self._observed_negative_turn_response_capabilities_by_request: dict[
-            int, object
-        ] = {}
-        self._negative_turn_response_capabilities = _IdentityCapabilityRegistry()
-        self.allocation_ledger: NativeLiveAllocationLedgerStore | None = None
-
-    def _start_readers(self):
-        for target in (self._read_stdout, self._drain_stderr):
-            reader = threading.Thread(target=target, daemon=True)
-            self._reader_threads.append(reader)
-            reader.start()
-            self._ensure_startup_open()
 
     def _initialize_protocol(self, home, binding):
         result, _ = self.request(
@@ -373,22 +292,6 @@ class RegisteredAppServer(RecordedAppServer):
             require_capture_binding(binding)
         self.notify("initialized", {})
         self._ensure_startup_open()
-
-    def _construction_cleanup(self, exc):
-        try:
-            cleanup = self.close()
-        except BaseException as cleanup_exc:
-            cleanup = getattr(cleanup_exc, "app_server_cleanup", None) or {
-                "all_contained": False, "resources_closed": False,
-                "errors": [f"{type(cleanup_exc).__name__}:{cleanup_exc}"],
-            }
-        if type(cleanup) is not dict:
-            cleanup = {"all_contained": False, "resources_closed": False,
-                       "errors": ["cleanup-result-invalid"]}
-        exc.app_server_cleanup = cleanup
-        if cleanup.get("errors") or cleanup.get("all_contained") is not True:
-            exc.add_note("app-server construction cleanup: " + json.dumps(cleanup, sort_keys=True, default=str))
-        return cleanup
 
     def _default_executable(self) -> str:
         """A PATH executable is not an admitted registered launcher."""
@@ -501,17 +404,9 @@ class RegisteredAppServer(RecordedAppServer):
                 self._receive_method(message)
             self._condition.notify_all()
 
-    def _pending_negative_matches(self, pending, response_id, exact_negative):
-        return bool(
-            exact_negative
-            and pending.get("capability") is not None
-            and isinstance(pending.get("thread_id"), str)
-            and isinstance(pending.get("turn_intent_id"), str)
-            and pending.get("request_id") == response_id
-            and pending.get("connection_epoch_sha256") == self.connection_epoch_sha256
-            and isinstance(pending.get("wire_request_sha256"), str)
-            and isinstance(pending.get("dispatch_record_sha256"), str)
-        )
+    def _pending_negative_matches(self, pending: Mapping[str, Any], response_id: int, exact_negative: bool) -> bool:
+        return bool(exact_negative and pending.get("capability") is not None
+                    and RecordedAppServer._pending_response_binding_matches(self, pending, response_id))
 
     def _register_ledger_negative(self, pending, pending_capability, response_id,
                                   observed_candidate, witness):
@@ -542,16 +437,6 @@ class RegisteredAppServer(RecordedAppServer):
                 ),
             )
             return True
-
-    def _ledger_binding_matches(self, binding, pending, response_id):
-        return (
-            binding.thread_id == pending.get("thread_id")
-            and binding.turn_intent_id == pending.get("turn_intent_id")
-            and binding.request_id == response_id
-            and binding.connection_epoch_sha256 == pending.get("connection_epoch_sha256")
-            and binding.wire_request_sha256 == pending.get("wire_request_sha256")
-            and binding.dispatch_record_sha256 == pending.get("dispatch_record_sha256")
-        )
 
     def _register_local_negative(self, observed_candidate, witness, response_id):
         capabilities = getattr(self, "_negative_turn_response_capabilities", None)

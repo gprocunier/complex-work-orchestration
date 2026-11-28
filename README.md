@@ -122,6 +122,7 @@ in unused names, private imports and validator complexity.
 The maintenance runtime and native worker CLI share packet validation in the
 core package.
 The registered transport and strict frame decoder also have core owners.
+Both app-server transports use the same startup preparation and response binding checks.
 See [CI validation](references/ci-validation.md) for the check scope and local commands.
 
 ## Example: one project across two fresh sessions
