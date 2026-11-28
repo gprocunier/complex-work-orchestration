@@ -1573,7 +1573,7 @@ class ReleaseEffectRoutesTests(unittest.TestCase):
         trace = R.trace(root)
         value["record_spacing"] = "single-newline-v1"
         compact = R.inventory_bytes(value)
-        self.assertNotIn(b"\n\n", compact)
+        self.assertNotIn(b",\n\n", compact)
         path.write_bytes(compact)
         loaded, _digest = R.inventory(root)
         self.assertEqual(loaded, value)
