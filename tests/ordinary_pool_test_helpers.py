@@ -5,8 +5,8 @@ from tempfile import TemporaryDirectory
 
 def _pool_test_directory():
     # The actual thread/start frame includes the worktree path twice.
-    # Use a short parent and separate the random name from the fixture path.
-    return TemporaryDirectory(dir="/tmp", prefix="cwo.pool.", suffix=".test")
+    # Start the random name after a letter so it cannot start a credential-like path segment.
+    return TemporaryDirectory(dir="/tmp", prefix="cwo.pool.case", suffix=".test")
 
 
 _PEER = r"""
