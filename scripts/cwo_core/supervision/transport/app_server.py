@@ -3547,7 +3547,7 @@ class _WorkerWire(RegisteredAppServer):
     def _take_writer(self, message):
         from .registered_tool_observations import FINITE_TOOL_NAMESPACE, parse_finite_tool_request
         request, params = parse_finite_tool_request(
-            self._classify_ingress(message), namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,))
+            message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,), classify=self._classify_ingress)
         _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode,
                                                            whole_file=self.factory.whole_file), "writer-policy")
         classified, digest = self._ingress

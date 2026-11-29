@@ -70,12 +70,13 @@ test -d .beads && bd ready --json || true
 bd dolt remote list
 ```
 
-If Beads is unavailable, use a temporary Markdown plan and say durability is
-reduced. Do not claim local Beads state is synced without a Dolt remote.
+If Beads is unavailable, use a temporary Markdown plan and report reduced
+durability. Claim Beads sync only with a Dolt remote.
 
 ## Scaffold Choices
 
-Use one manual Bead for narrow work. A tight chain keeps architecture, implementation, docs, validation and wrap-up.
+Use one manual Bead for narrow work because no smaller scaffold tier exists.
+A tight chain keeps architecture, implementation, docs, validation and wrap-up.
 
 ```bash
 python3 scripts/scaffold_workgraph.py \
@@ -90,8 +91,8 @@ Use the full graph for broad, risky, multi-lane, reviewed, synthesized, or relea
 python3 scripts/scaffold_workgraph.py --title "<goal>" --description "<scope>"
 ```
 
-`--dry-run --format beads-graph` renders a graph accepted by
-`bd create --graph`; normal execution creates Beads directly.
+`--dry-run --format beads-graph` renders input for `bd create --graph`.
+Normal execution creates Beads.
 
 ## Proportional Fast Path
 
