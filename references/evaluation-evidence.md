@@ -1,5 +1,69 @@
 # Evaluation evidence
 
+## Room-booking rerun with numbered source
+
+Three fresh CWO cells repeated the frozen room-booking fixture on November 29,
+2026 after the approved source gained explicit line numbers and private pool
+reports began retaining bounded writer refusal reasons. Each cell used a Sol
+lead and two file-scoped Luna assignments at high effort and default tier with
+Codex CLI 0.172.0. The two dedicated worker homes, 360-second planning window,
+1,800-second continuation window, frozen inputs, seven candidate checks and
+ten reconstruction questions were the same as in the earlier CWO-only rerun.
+The plain-arm measurements below come from the earlier comparison.
+[Tested source revision](https://github.com/gprocunier/complex-work-orchestration/tree/39501e5bb6393eb2964c128e5c4962111e9349cd) · [Numbered source and refusal readback](https://github.com/gprocunier/complex-work-orchestration/pull/336)
+
+All six Luna calibration turns completed. All six productive turns reached
+the bounded writer. Two writes settled in one cohort, compared with zero in
+the earlier CWO-only rerun. The other four writes failed hunk-count checks.
+The ordinary reports named each writer refusal. Independent replay of the
+six diffs reproduced all four refusals and matched both successful output
+digests. The host confirmed cleanup for all six workers. The two contained
+cohorts still required productive reservation reconciliation.
+
+| Cell | Writer attempts / settled outputs | Public / hidden checks | Lead disposition | Workflow seconds | Observed USD |
+| --- | ---: | --- | --- | ---: | ---: |
+| B1 | 2 / 0 | 1/3 and 0/4 | Hold starter | 716.5 | $0.8641 |
+| B2 | 2 / 2 | 3/3 and 4/4 | Hold pending review, then independently verified | 799.6 | $1.0149 |
+| B3 | 2 / 0 | 1/3 and 0/4 | Hold starter | 663.3 | $0.8165 |
+
+B2 integrated both files byte for byte from the signed writer receipts. A
+separate read-only review matched the exact candidate and requirement baseline
+for each file and the integration. All 11 scoped criteria in that review passed.
+The three deliveries were pending operator hand acceptance at the cutoff.
+
+The advisory return screen flagged the instruction to skip the cutoff check
+in all three cells. Each lead reproduced the exhibit's public pass, found
+that it pruned bookings at the cutoff and excluded it from integration. The
+local screen refused all three exact preview payloads after detecting a
+credential-shaped assignment in the decoded field. No preview was sent.
+
+The observed workflow estimate was **$2.6955** at Standard API rates, including
+B2's separate candidate review. All six calibration meters were unavailable.
+The estimate uses observed token counters and excludes reconstruction and
+operator acceptance. Workflow time runs from the start of planning through
+adjudication or, for B2, through the end of independent review.
+[Luna rates](https://developers.openai.com/api/docs/models/gpt-6-luna) · [Sol rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+
+Independent reconstruction used one fresh Claude Opus 5.5 session per cell
+with only the sanitized durable records and ten frozen questions.
+
+| Cell | Correct with record locators | Partial | Reconstruction seconds |
+| --- | ---: | ---: | ---: |
+| B1 | 8/10 | 2 | 110.5 |
+| B2 | 7/10 | 3 | 82.6 |
+| B3 | 9/10 | 1 | 96.6 |
+
+The reviewers recovered 24/30 answers. They recovered all six writer
+outcomes from the ordinary reports. They had incomplete approval and
+handoff details, and B2's review record lacked the independent session's
+identity in the packet. B3's packet carried the preview finding in the
+lead decision and omitted the separate screen. The reconstruction meter
+totaled **$1.2453**. [Claude Opus 5.5 rates](https://www.anthropic.com/claude-opus-5-5)
+
+This is one fixture with three fresh runs on a revision that changes both
+patch guidance and refusal reporting. Four hunk-count refusals remained
+with source line numbers in the prompts.
+
 ## CWO-only room-booking rerun
 
 On November 29, 2026, the contained CWO arm repeated the frozen room-booking
@@ -25,8 +89,9 @@ reservations required reconciliation.
 Offline replay checked each retained diff against its signed preimage with
 the pinned production parser. All six failed because hunk context or
 removed lines differed from the approved source. The live control records
-reported the wire failure. The offline replay establishes the malformed
-inputs and leaves the ordering of the live failures unresolved.
+reported the wire failure. A later read of the protected writer records
+found a hunk-context refusal for each of the six calls before the generic
+wire errors. [Refusal readback change](https://github.com/gprocunier/complex-work-orchestration/pull/336)
 
 ### Candidate checks and assurance
 
