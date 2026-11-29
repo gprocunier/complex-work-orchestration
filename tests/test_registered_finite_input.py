@@ -1987,7 +1987,7 @@ class FiniteInputTests(unittest.TestCase):
 
 
     def test_selected_original_output_rejection_is_failed_and_fully_charged(self):
-        case = self.fixture.case(archive_schedule='settled', bad_output=True)
+        case = self.fixture.case(archive_schedule='settled', settle_reply=True, bad_output=True)
         factory = self.fixture.factory(case)
         factory.select_controlled_failure()
         with self.assertRaises(family.runtime.validation.ValidationError) as caught:
