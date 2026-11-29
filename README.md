@@ -241,6 +241,10 @@ isolated plain fanout. The registered pool started six workers across three
 cohorts and retained no settled writer outputs. All three CWO leads held
 acceptance. [Contained room-booking pool follow-up](references/evaluation-evidence.md#contained-room-booking-pool-follow-up)
 
+The later CWO-only room-booking rerun recorded six bounded writer attempts and
+zero settled receipts after the patch guidance update. All six retained diffs
+failed offline replay against the approved source. [CWO-only rerun](references/evaluation-evidence.md#cwo-only-room-booking-rerun)
+
 Two earlier comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long
