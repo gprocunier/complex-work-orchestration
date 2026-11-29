@@ -132,9 +132,8 @@ three units or six reads warn; four or eleven require replanning.
   realignment remains nonaccepted. Containment precedes owned-state restoration.
 - For one known text output, use `cwo-delegation` in local `cwo-codex` to get the operator's standing approval, then run `cwo delegate` with the same task and baseline.
   Lead-run supervision checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
-- Direct v2 pool launch requires trusted factory authority, including
-  `--validate-only`. Patch turns carry screened source. Renew stale approvals
-  after upgrades. [Contained pool admission](references/native-supervision-pools.md#start-an-approved-cohort).
+- For independent one-file edits, use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) in interactive `cwo-codex`. Run the returned command in the project.
+- Direct v2 pool launch, including `--validate-only`, requires trusted factory authority. Patch turns carry screened source. Renew stale approvals after upgrades.
 - Maintenance transactions use the explicit version-8 plan and opaque owner
   capabilities. Missing authority rejects before runtime adapter execution,
   including validate-only. The trusted parent selects/pins the installed factory.
@@ -209,7 +208,8 @@ python3 scripts/render_run_projection.py <plan.json> --projection run-sheet
 python3 scripts/render_execution_status_report.py <inputs>
 ```
 
-Before closing meaningful Beads, add a compact closure-memory comment. Record delivered work as `pending-acceptance`. A configured registered host posts the exact delivery and leaves the Bead open for a separate reviewer. [Independent hand acceptance](references/run-readiness.md#accepting-a-delivery-by-hand).
+Add closure memory before closing meaningful Beads. Mark deliveries `pending-acceptance`.
+For pools, integrate output and post [exact candidates](references/native-supervision-pools.md#review-and-accept-the-deliveries). Single-worker hosts post deliveries. [Independent hand acceptance](references/run-readiness.md#accepting-a-delivery-by-hand).
 Verified completion through `qualified_closure.py` requires single-use host acceptance bound to the original dispatch, exact requirement baseline and candidate, exact original observations seen by the accepted final review, current policy and setup database identity, an adjudicator distinct from the executor, every required clearance and no open blockers or children. It records consumption intent in the host audit before the first Beads write. Failure or reopening never permits reuse. Evidence disposition and delivery readiness are separate. [Closure requirements](references/run-readiness.md#verified-closure-library).
 
 ```bash

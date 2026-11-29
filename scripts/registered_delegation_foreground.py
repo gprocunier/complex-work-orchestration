@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import os
@@ -38,10 +39,11 @@ _TOOL = {
 _MAX_MESSAGE = 1_048_576
 _VERSION = '2025-11-25'
 _VERSIONS = {'2025-03-26', '2025-06-18', _VERSION}
+_FOREGROUND_GUIDE = 'Run cwo-codex from the project in a local terminal to approve delegation.'
 _RETAINED = ('Standing approval is retained. Run cwo delegate with the same task and requirement baseline. '
              'Dispatch still requires current routing and admission.')
 _QUESTION = {'type': 'object', 'properties': {
-    'approve': {'type': 'boolean', 'title': 'Authorize this assignment', 'default': False}},
+    'approve': {'type': 'boolean', 'title': 'Approve this delegation', 'default': False}},
     'required': ['approve']}
 
 
@@ -160,10 +162,6 @@ def _cancelled(params, tool_call):
     return type(params) is dict and params.get('requestId') == tool_call
 
 
-def _ask(source, sink, pending, proposal, tool_call):
-    return _ask_decision(source, sink, _prompt(pending, proposal), tool_call)
-
-
 def _ask_decision(source, sink, message, tool_call):
     request_id = 'cwo-standing-' + uuid4().hex
     params = {'message': message, 'requestedSchema': _QUESTION,
@@ -204,7 +202,7 @@ def _authorize(source, sink, project, message, elicitation):
             if type(pending) is not approval.PendingDelegationApproval:
                 raise ValueError('The original protected preparation is required.')
             try:
-                _retain(pending, _ask(source, sink, pending, proposal, message['id']))
+                _retain(pending, _ask_decision(source, sink, _prompt(pending, proposal), message['id']))
             finally:
                 if pending._preparation_root is not None:
                     from registered_delegation_preparation import discard_unretained
@@ -218,14 +216,15 @@ def _pool_prompt(pending):
     scope = json.loads(pending.manifest)
     limits = scope["productive_limits"]
     model, effort, tier = scope["selection"]
+    expiry = datetime.fromtimestamp(scope["expires_at"], timezone.utc)
     rows = [
         f"Approve this contained pool of {len(scope['children'])} registered Codex workers?",
-        f"Project {json.dumps(scope['project'])}",
-        f"Model {model}, effort {effort}, tier {tier}. Provider-only access to OpenAI.",
+        f"Project {json.dumps(scope['project'])}\nEpic {json.dumps(scope['epic_id'])}",
+        f"Model {model}, effort {effort}, tier {tier}. Disclosure is provider-only to OpenAI.",
         f"Worker run budget {limits['tool_calls']} tool calls and {limits['runtime_seconds']} seconds.",
         f"Shared maximum for calibration and execution is {scope['limits']['sessions']} sessions, "
         f"{scope['limits']['tool_calls']} tool calls and {scope['limits']['runtime_seconds']} seconds.",
-        f"Writer-held callback calibration reserves up to {scope['calibration_seconds']} seconds.",
+        f"Callback calibration reserves up to {scope['calibration_seconds']} seconds. Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.",
     ]
     for child in scope["children"]:
         rows.extend((f"Bead {json.dumps(child['bead_id'])}", f"Task {json.dumps(child['task'])}"))
@@ -235,20 +234,21 @@ def _pool_prompt(pending):
         else:
             rows.extend((f"Fresh file {json.dumps(child['write_path'])}",
                          f"Exact contents {json.dumps(child['expected_utf8'])}"))
-    rows.append("Review each output before integrating it.")
-    return "\n".join(rows)
+    return "\n".join((*rows, "Check each output before integration. Independent review is required before acceptance."))
 
 
 def _authorize_pool(source, sink, project, message, elicitation):
     try:
         if not elicitation or project is None:
-            raise ValueError("Open the original project in the local cwo-codex foreground to approve the pool.")
+            raise ValueError(_FOREGROUND_GUIDE)
         from registered_contained_pool_preparation import prepare_pool, retain_approved_pool
 
         with prepare_pool(project, message["params"].get("arguments")) as pending:
             request_id = _ask_decision(source, sink, _pool_prompt(pending), message["id"])
             path = retain_approved_pool(pending, request_id)
-        return _text(f"Pool approval retained. Run cwo delegate-pool --pool-request {shlex.quote(str(path))} from this project.")
+        command = shlex.join((sys.executable, str(Path(__file__).resolve().with_name("cwo.py")),
+                              "delegate-pool", "--pool-request", str(path)))
+        return _text(f"Pool approval retained. Run this command from the original project.\n{command}")
     except (OSError, RuntimeError, ValueError, SystemExit) as failure:
         return _text(str(failure), error=True)
 
@@ -331,7 +331,7 @@ def _foreground_parent(argv):
 
 def main():
     if not _foreground_parent(sys.argv):
-        raise SystemExit('Open the delegation approval from the local cwo-codex foreground.')
+        raise SystemExit(_FOREGROUND_GUIDE)
     try:
         checkout = workspace_capture.worktree_top_level(Path.cwd())
     except workspace_capture.WorkspaceDiscoveryError:

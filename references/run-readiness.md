@@ -447,8 +447,12 @@ checkout from another directory. They use that checkout's Beads database or
 the one selected by `BEADS_DIR`. A prior narrative summary can be left in place
 and the lead can post a bound delivery for review.
 
-For a registered assignment, the host posts the delivery and retains the
-original dispatch and return receipts. Use the `repo` and `project` paths
+For a contained pool, use this hand-posted delivery flow in the original
+project checkout after integrating the scoped worker output. Record and
+review a candidate for each Bead. [Pool delivery procedure](native-supervision-pools.md#review-and-accept-the-deliveries)
+
+For a registered single-worker assignment, the host posts the delivery and
+retains the original dispatch and return receipts. Use the `repo` and `project` paths
 returned by `cwo delegate`. `--repo` names the original worker checkout with
 the candidate. `--project` names the original lead checkout for the Beads
 database. Pass both paths even when `BEADS_DIR` selects the original database.

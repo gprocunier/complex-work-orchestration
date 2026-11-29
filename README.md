@@ -63,10 +63,11 @@ The [Limits](#limits) section lists what CWO does not do.
 | **Plain Codex with the CWO skill** | Make a quick, hands-on repair in one sitting. The [practice walkthrough](#example-one-project-across-two-fresh-sessions) uses plain sessions for in-thread edits. |
 
 The [installer](docs/install.html#install) can set up and check the dedicated
-worker login. Actual delegation uses the protected, signed single-worker
-workflow. For an eligible assignment with one known text output, the local
-architect session can ask for standing approval. `cwo delegate` uses the
-retained approval to dispatch the worker.
+worker login. For two or three independent edits to existing files, try the
+[guided pool walkthrough](#delegate-your-first-file-edits). For an eligible
+assignment with one known text output, the local architect session can ask
+for standing approval. `cwo delegate` uses it to dispatch one registered
+worker.
 
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
@@ -133,6 +134,42 @@ The app-server transport owns the original single-worker and pool receivers and
 their RPC registry. The signed factories and artifact publisher keep their flat
 approval paths. Renew approvals bound to earlier installed source digests.
 See [CI validation](references/ci-validation.md) for the check scope and local commands.
+
+## Delegate your first file edits
+
+Start with a committed Git project with Beads initialized and two independent
+changes to existing text files. Configure one dedicated worker login
+per assignment. [Pool setup](references/native-supervision-pools.md#start-an-approved-cohort)
+
+From the project root in a local interactive terminal, start the installed launcher.
+
+```bash
+cwo-codex -C "$PWD"
+```
+
+In the session, give the architect the change and acceptance checks for each
+file. For example, ask it to update an existing hostname parser to normalize
+ASCII DNS names and distinguish empty labels from labels over 63 characters.
+In a separate existing port parser, ask it to support inclusive port ranges
+while keeping decimal strings and rejecting reversed or out-of-range values.
+Ask it to record the checks and work plans in separate Beads under one epic
+and prepare a Luna pool with one unified diff per file. The architect uses
+`cwo-delegation.authorize_pool` to open the approval form.
+
+Check the tasks, file scope, provider disclosure and shared allowance in the
+form. If you approve it, run the command the tool returns from the same
+project root. The command uses the installed skill and the private request
+path. Here, `CWO` is the installed skill directory and `pool_request` is
+the returned path.
+
+```bash
+python3 "$CWO/scripts/cwo.py" delegate-pool --pool-request "$pool_request"
+```
+
+Have the lead check the worker outputs, integrate the scoped changes and record
+each candidate as `pending-acceptance`. From a separate foreground terminal,
+review the exact candidate and its acceptance checks before closing the Bead.
+[Delivery and independent acceptance](references/native-supervision-pools.md#review-and-accept-the-deliveries)
 
 ## Example: one project across two fresh sessions
 
