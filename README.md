@@ -63,7 +63,9 @@ The [Limits](#limits) section lists what CWO does not do.
 | **Plain Codex with the CWO skill** | Make a quick, hands-on repair in one sitting. The [practice walkthrough](#example-one-project-across-two-fresh-sessions) uses plain sessions for in-thread edits. |
 
 The [installer](docs/install.html#install) can set up and check the dedicated
-worker login. For two or three independent edits to existing files, try the
+worker login. Device sign-in creates private authentication locks. See the
+[worker login requirements](references/native-live-route-holds.md#registered-single-worker-production).
+For two or three independent edits to existing files, try the
 [guided pool walkthrough](#delegate-your-first-file-edits). For an eligible
 assignment with one known text output, the local architect session can ask
 for standing approval. `cwo delegate` uses it to dispatch one registered

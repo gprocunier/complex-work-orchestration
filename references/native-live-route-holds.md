@@ -141,10 +141,12 @@ Setup uses the account's `.cwo-worker-codex` directory by default. Use
 `--worker-home` to choose another dedicated directory and `--codex-home` to
 identify a custom main Codex home to keep separate. Setup observes app-server
 startup and cleanup in an isolated scratch home before using Codex device
-sign-in with the file credential store. For this check put the standalone Codex
-release's `bin` directory first on `PATH`. The isolated process mounts the
-selected executable and system runtime. A package launcher that needs sibling
-files can fail in that environment. The check sends no model task.
+sign-in with the file credential store and a `077` umask. For the startup check,
+put the standalone Codex release's `bin` directory first on `PATH`. The isolated
+process mounts the selected executable and system runtime. A package launcher
+that needs sibling files can fail in that environment. The selected executable
+must be a regular file with one hard link. A hard-link refusal reports the
+filename and observed link count. The check sends no model task.
 
 Setup checks the worker login permissions and lease, then saves the path as `worker_login_home` in
 `../.cwo-host-state/<package>/worker-login.json`, relative to the skill root.
@@ -162,9 +164,11 @@ controller = ControllerConfiguration(
 The dedicated home keeps worker credential refreshes separate from interactive
 Codex sessions and qualification campaigns. The controller refuses the default
 primary home, its active `CODEX_HOME` if set, and all qualification login homes.
-The worker home must be canonical, with mode `0700` and a mode `0600` `auth.json`
-owned by the controller account. Keep this home dedicated to sign-in so the
-operation's signed configuration and rollout paths can be mounted there.
+The worker home must be canonical and have mode `0700`. The controller account
+must own `auth.json` and any `auth.lock` or `auth.json.lock`. Each must be a
+regular file with mode `0600` and one hard link. Lock refusals report the filename
+and observed mode. Keep this home dedicated to sign-in so the operation's signed
+configuration and rollout paths can be mounted there.
 
 The signed worker `config.toml` must set `cli_auth_credentials_store = "file"`
 and include `"/cwo/managed-login" = "deny"` in its filesystem permissions table.

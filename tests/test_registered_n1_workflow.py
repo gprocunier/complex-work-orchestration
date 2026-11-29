@@ -502,10 +502,11 @@ class WorkflowTests(unittest.TestCase):
         replacement = home.with_name('EXAMPLE-reconfigured-login')
         replacement.mkdir(mode=0o700)
 
-        def fake_login(command, *, env, check):
+        def fake_login(command, *, env, check, umask):
             self.assertEqual(command[-2:], ['login', '--device-auth'])
             self.assertEqual(env['CODEX_HOME'], str(home))
             self.assertTrue(check)
+            self.assertEqual(umask, 0o077)
             self.write_example_login(home)
 
         with host_records.using_test_store(store):

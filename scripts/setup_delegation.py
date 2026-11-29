@@ -67,7 +67,7 @@ def _sign_in(binary: Path, home: Path) -> None:
     print("Sign in to the separate Codex worker home using the device instructions below.", flush=True)
     try:
         subprocess.run([str(binary), "-c", 'cli_auth_credentials_store="file"', "login", "--device-auth"],
-                       env=env, check=True)
+                       env=env, check=True, umask=0o077)
     except subprocess.CalledProcessError as exc:
         raise ValueError("The dedicated worker sign-in did not complete.") from exc
 
