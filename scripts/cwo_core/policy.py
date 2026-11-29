@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .errors import UnknownExecutorError
+from .errors import CWOPolicyError, UnknownExecutorError
 from .model_identities import resolve_model
 from .paths import POLICY_DIR
 from .policy_schema import canonical_policy_filename, strict_json_loads, validate_policy_document
@@ -202,6 +202,34 @@ def configured_gemini_critic() -> dict[str, Any]:
     return load_policy("executor-registry")["executors"][GEMINI_CRITIC_EXECUTOR]["transport"]
 
 
+def gemini_critic_efforts(*, historical: bool = False) -> dict[str, str]:
+    transport = configured_gemini_critic()
+    profiles = [transport, *transport.get("gemini_critic_variants", {}).values()]
+    efforts = {profile["model"]: profile["effort"] for profile in profiles}
+    if historical and (previous := transport.get("previous")):
+        efforts.setdefault(previous, previous.rpartition("-")[2])
+    return efforts
+
+
+def gemini_critic_dispatch_selection(dispatch: dict[str, Any]) -> tuple[str, str]:
+    """Resolve the exact model and effort from the host-verified dispatch and sizing."""
+    workload = dispatch["evaluation_metadata"].get("dispatch_workload")
+    if workload is None and dispatch.get("stage") == "observed":
+        model, effort = dispatch.get("model_id"), dispatch.get("reasoning_effort")
+    else:
+        execution = workload.get("execution") if isinstance(workload, dict) else None
+        if not isinstance(execution, dict) or (
+            workload.get("request_sha256"), execution.get("executor"), execution.get("provider")
+        ) != (dispatch["request_sha256"], dispatch["executor"], dispatch["provider_key"]):
+            raise CWOPolicyError("Gemini dispatch requires an exact workload execution binding")
+        model, effort = execution.get("model"), execution.get("effort")
+    if not isinstance(model, str) or not isinstance(effort, str) or (
+        gemini_critic_efforts(historical=True).get(model) != effort or not model.endswith("-" + effort)
+    ):
+        raise CWOPolicyError("Gemini dispatch has no registered critic model and effort binding")
+    return model, effort
+
+
 def _claude_critic_options(transport: dict[str, Any]) -> list[str]:
     return ["--model", transport["model"], "--effort", transport["effort"], "-p"]
 
@@ -243,8 +271,12 @@ def claude_critic_argv(*, run_as: dict[str, Any] | None = None) -> list[str]:
     return [*prefix, *_claude_critic_options(transport)]
 
 
-def project_executor_model(executor_key: str, executor: dict[str, Any]) -> dict[str, Any]:
+def project_executor_model(
+    executor_key: str, executor: dict[str, Any], *, gemini_critic_variant: str | None = None
+) -> dict[str, Any]:
     """Project configured model metadata for current executor consumers."""
+    if gemini_critic_variant is not None and executor_key != GEMINI_CRITIC_EXECUTOR:
+        raise SystemExit("--gemini-critic-variant requires the Gemini architecture critic executor")
     value = dict(executor)
     binding = _EXECUTOR_CODEX_MODELS.get(executor_key)
     if binding is not None and value.get("provider_key") == "internal_codex":
@@ -257,7 +289,13 @@ def project_executor_model(executor_key: str, executor: dict[str, Any]) -> dict[
         transport["default_command"] = shlex.join(["claude", *_claude_critic_options(transport)])
         value["transport"] = transport
     elif executor_key == GEMINI_CRITIC_EXECUTOR:
-        transport = value["transport"]
+        transport = dict(value["transport"])
+        variant = transport.pop("gemini_critic_variants", {}).get(gemini_critic_variant, {})
+        if gemini_critic_variant is not None and not variant:
+            raise SystemExit("unknown configured Gemini critic variant")
+        transport.update(variant)
+        if not transport["model"].endswith("-" + transport["effort"]):
+            raise SystemExit("configured Gemini critic model suffix must match its effort")
         command = shlex.join(["agy", "--model", transport["model"], "--mode", "plan", "-p"])
         value.update(model_label=transport["model"], transport={**transport, "default_command": command})
     return value

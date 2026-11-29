@@ -95,7 +95,9 @@ input allowance.
 An embedding host uses
 `record_codex_critic_completion` or `record_gemini_critic_completion` with
 `configured_store()` to verify the process it launched, record the observed
-dispatch, and bind the exact reply to its receipt. Use `evaluate_return.py`
+dispatch, and bind the exact reply to its receipt. For Gemini, use the
+[exact screened request from the JSON export](external-contracting.md#capture-an-original-gemini-critic-return)
+as the Antigravity input. Use `evaluate_return.py`
 under the same host account for a captured contractor packet return. For an
 internal Codex critique, the embedding host evaluates the captured final bytes
 with the original dispatch metadata and calls `record_received_evaluation`.

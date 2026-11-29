@@ -185,11 +185,26 @@ class DispatchTests(unittest.TestCase):
         self.assertIn("Review surface", packet["required_return_sections"])
 
     def test_gemini_agy_architecture_critic_packet_is_provider_bound(self) -> None:
-        self._assert_gemini_critic_command("gemini-4-hydrogen-high", "high", "antigravity")
+        self._assert_gemini_critic_command("gemini-4-neon-high", "high", "antigravity")
         self.assertEqual(
             registered_review_model("google", "gemini-3.1-pro-preview", historical=True),
             {"model_family": "gemini", "stronger_than": []},
         )
+
+    def test_gemini_rollback_preserves_the_old_and_new_observed_identities(self) -> None:
+        original = policy.configured_gemini_critic()
+
+        def swap_critic_models(registry):
+            transport = registry["executors"]["gemini_architecture_critic"]["transport"]
+            transport["model"], transport["previous"] = transport["previous"], transport["model"]
+
+        with malformed_policy("executor-registry", swap_critic_models):
+            self.assertEqual(executor_config("gemini_architecture_critic")["transport"]["model"], original["previous"])
+            for model in (original["model"], original["previous"]):
+                with self.subTest(model=model):
+                    observed = dict(stage="observed", evaluation_metadata={}, model_id=model, reasoning_effort="high")
+                    self.assertEqual(policy.gemini_critic_dispatch_selection(observed), (model, "high"))
+                    self.assertEqual(registered_review_model("google", model)["model_family"], "gemini")
 
     def test_gemini_architecture_critic_reads_model_effort_and_working_directory_from_policy(self) -> None:
         def set_critic_transport(policy):

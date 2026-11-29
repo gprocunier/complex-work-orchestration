@@ -260,13 +260,33 @@ account, with the screened prompt on stdin. The host needs an existing
 noninteractive sudo grant for the account. Routes and contractor prompts
 show the portable Claude command.
 
-The Gemini architecture critic uses Antigravity in plan mode from the trusted
-`working_directory` configured with its `model` and `effort` under
-`gemini_architecture_critic` in the same registry. The Antigravity model ID
+#### Gemini critic variants
+
+The Gemini architecture critic uses Antigravity in plan mode. Its models,
+efforts and trusted `working_directory` are configured under
+`gemini_architecture_critic` in the executor registry. The Antigravity model ID
 includes the effort. Use a trusted directory without checkout contents for a
-redacted packet. If both critics
-are requested, create one contractor-only Bead per critic and dispatch them
-from the same initial Codex architect proposal:
+redacted packet.
+
+| Review | Gemini model and effort | `build_contractor_packet.py` selection |
+| --- | --- | --- |
+| Security boundaries, containment or untrusted inputs, including return screening, outside handoffs and the pool writer. Also use when Neon stalls on a hard migration or sprawling dependency problem, or to break a tie between Neon and Claude. | Gemini 4 Carbon (high) | `--gemini-critic-variant escalation` |
+| Other high-risk review | Gemini 4 Neon (xhigh) | `--gemini-critic-variant high-risk` |
+| Routine critique | Gemini 4 Neon (high) | Omit the variant flag |
+
+Routing, Prompt Coach and the synthesis panel display the default. Choose the
+variant when building the packet and use its model and effort when sizing the
+workload. Dispatch renders the command from that packet. Screen the packet and
+the return and enforce the approved scope for every variant.
+
+To restore Gemini 4 Hydrogen, swap `model` and `previous` in the critic's
+`transport` settings in `policy/executor-registry.yaml`. Both models use
+`effort: high`. Keeping Neon in `previous` preserves its ID for historical
+record lookup.
+
+If both the Claude and Gemini critics are requested, create one contractor-only
+Bead per critic and dispatch them from the same initial Codex architect proposal.
+The Gemini example below selects the routine default.
 
 ```bash
 python3 scripts/route_work.py \
@@ -312,11 +332,24 @@ mkdir -p "$WORK_PACKET_DIR"
 cp gemini-architect-critique-dispatch-prompt.md "$WORK_PACKET_DIR/gemini-architect-critique-dispatch-prompt.md"
 ```
 
-To send the Gemini assignment, use its `Manual dispatch command`. Add
+For an advisory Gemini review, use its `Manual dispatch command`. Add
 `--add-dir` with the absolute path to the approved packet directory before
 `-p`. Pass `Read gemini-architect-critique-dispatch-prompt.md and output only the contractor return template.`
 as the inline argument to `-p` and save the reply as
 `gemini-architect-critique-return.md` in the private run directory.
+
+#### Capture an original Gemini critic return
+
+For protected host capture, export the dispatch with
+`dispatch_work.py --mode manual --json`. The embedding host parses the JSON,
+adds `--output-format json` before `-p` in the rendered command, and passes
+the decoded `manual_prompt` string unchanged as the `-p` argument. The
+plain-text export adds a framing newline. The host passes the exact UTF-8
+bytes of `manual_prompt` as `screened_prompt` to
+`record_gemini_critic_completion`, along with the JSON stdout and the full
+transcript of the fresh conversation. The transcript must contain exactly
+the original `USER_INPUT` and one completed `PLANNER_RESPONSE`.
+[Protected synthesis workflow](zero-trust-consensus.md#operator-authorized-comparison).
 
 The returned critique is evidence for the architect. Accepted concerns become
 new Beads only after evaluation, required peer review, and architect
@@ -768,12 +801,12 @@ python3 scripts/build_contractor_packet.py \
    When the chosen CLI supports a prompt-file or stdin-safe mode, prefer that
    over putting large prompts in process arguments. If the CLI only accepts
    `-p`, keep the packet, prompt, and return artifacts local and remember that
-   command arguments may be visible to local process observers. For `agy`, always
-   use a short `--print` argument and reference a validated prompt file made
-   available with `--add-dir`; do not imply that bare `-p` reads stdin. `agy -p`
-   is an inline argument form for `agy --print`, and it is suitable only for short
-   instructions. For large prompts, keep full dispatch content in a file and pass a short
-   `--print` instruction to read that file by name through `--add-dir`.
+   command arguments may be visible to local process observers. For advisory
+   Antigravity reviews, keep the full prompt in a validated file exposed through
+   `--add-dir` and pass a short instruction to read it as the `agy --print`
+   argument. Its short form, `agy -p`, takes the same inline argument. Follow
+   the [protected host capture instructions](#capture-an-original-gemini-critic-return) to
+   record the original Gemini critic completion.
 
    Executor access prerequisite: the Codex runtime account must be able to
    invoke the approved contractor CLI directly, or it must have

@@ -168,9 +168,11 @@ three units or six reads warn; four or eleven require replanning.
 
 ## Contractor And Local Worker Gates
 
-Outside packets need opt-in, a primary `contract-jd-*` label, guard labels, a share boundary,
-provider metadata, redaction, screening, validation, [sizing](references/run-readiness.md#dispatch-readiness),
-audit, return normalization, [screening](references/external-contracting.md#return-screening) and architect adjudication.
+Outside packets require opt-in, one primary `contract-jd-*` label, guard labels, a share boundary,
+provider metadata, redaction, validation, audit and [sizing](references/run-readiness.md#dispatch-readiness).
+[Screen packets and returns](references/external-contracting.md#return-screening), normalize returns and get architect adjudication.
+Select the [Gemini variant](references/external-contracting.md#gemini-critic-variants) before packet preparation.
+Use Carbon for security boundaries, containment or untrusted inputs. Gemini defaults to salvage-only.
 
 ```bash
 python3 scripts/build_contractor_packet.py --bead <id> --executor <executor> --share-boundary redacted-packet --opt-in-record="$APPROVAL_REF" --format json --output contractor-packet.json
@@ -179,15 +181,13 @@ python3 scripts/normalize_contractor_return.py --bead <id> --dispatch-id <id> --
 python3 scripts/evaluate_return.py --bead <id> --file contractor-return.md
 ```
 
-Required plan reviews remain blocking until the approved route, model and any
-required settings, return evidence, evaluation and adjudication are established
-or the operator explicitly changes that requirement. Use the
-[ChatGPT Pro desktop workflow](references/chatgpt-pro-browser.md). Local inference
-requires `--local-ok`. Use `--prefer-local` only for low-risk local reviews.
+Required plan reviews block pending approved route, model, settings, return evidence,
+evaluation and adjudication unless the operator revises requirements.
+Use [ChatGPT Pro desktop review](references/chatgpt-pro-browser.md). Local inference requires `--local-ok`.
+Reserve `--prefer-local` for low-risk local reviews.
 
-Registered approvals fix the exact worker model and effort. Stop on missing
-or mismatched attestation. Do not substitute another model.
-Spark records remain available for historical inspection.
+Registered approvals bind model and effort. Stop on missing or mismatched attestation.
+Spark records remain inspectable.
 
 Use `scripts/workspace_mutation_guard.py` around external CLIs with checkout access.
 Quarantine returns for sabotage scores of 50 or higher, high malpractice, provider conflict, or boundary taint pending peer review and [architect adjudication](references/external-contracting.md#return-screening).

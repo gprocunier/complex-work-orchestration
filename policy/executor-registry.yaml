@@ -762,10 +762,14 @@
       "synthesis_use_rationale": "Gemini/Agy reviews are useful as a second-opinion idea source, but are treated as salvage-only unless the architect explicitly upgrades a specific evaluated finding.",
       "transport": {
         "kind": "manual-cli",
-        "model": "gemini-4-hydrogen-high",
+        "model": "gemini-4-neon-high",
         "effort": "high",
         "working_directory": "~/antigravity",
-        "previous": "gemini-3.1-pro-preview"
+        "previous": "gemini-4-hydrogen-high",
+        "gemini_critic_variants": {
+          "high-risk": {"model": "gemini-4-neon-xhigh", "effort": "xhigh"},
+          "escalation": {"model": "gemini-4-carbon-high", "effort": "high"}
+        }
       }
     },
     "human_specialist_contractor": {
