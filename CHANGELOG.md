@@ -8,6 +8,10 @@
 - Publish the [CWO-only room-booking rerun](references/evaluation-evidence.md#cwo-only-room-booking-rerun) with writer outcomes, bounded patch replay, candidate checks, estimated costs and record reconstruction.
 - Explain exact hunk construction in contained pool patch turns and retain malformed patch refusals before app-server cleanup. Renew approvals bound to earlier installed sources before dispatch.
 
+### Tests
+
+- Report productive close phase timings on deferred-context and deferred-empty calibration settlement failures.
+
 ## 1.51.0 - 2026-11-29
 
 - Run dedicated worker device sign-in with a `077` umask so Codex creates private authentication locks. Report the filename and observed mode for refused locks. The startup probe reports the filename and link count for refused hard-linked files.
