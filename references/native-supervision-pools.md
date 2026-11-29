@@ -156,6 +156,7 @@ that source to the model provider. The host sends the full starting file up to
 8 KiB and refuses larger files. Each patch can use up to 8 KiB and the
 resulting file can use up to 64 KiB. For a fixed-text assignment, give the exact
 `output_text` and a fresh `output_path`.
+The patch turn specifies the final line feed required in the writer's diff string.
 
 Review the ordered tasks, file scope, OpenAI disclosure, model, effort,
 service tier, shared allowance and expiry in Codex's foreground approval form.

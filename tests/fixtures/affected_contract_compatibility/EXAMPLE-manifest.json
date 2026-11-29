@@ -507,7 +507,7 @@
     "scripts/cwo_core/native_pool_preflight.py": "d1c2f86349d95f4ee756828eff0377f9eb5131bc01664b4bfb054078e4f70da1",
     "scripts/cwo_core/native_pool_proportionality.py": "175b824268ef32c54597c57dc0d392f92573804d657d97a194ec780cd8d04e65",
     "scripts/cwo_core/native_pool_qualification_errors.py": "5fd5d32a7b1c5520a21ad77cb3630b6787adfe789297858ba35cb5a1544e3a17",
-    "scripts/cwo_core/native_pool_qualification_patch.py": "eea29535cf7bd8c0b1f3232c42ecf5475cffc3a24db3df19cded984c9620bd12",
+    "scripts/cwo_core/native_pool_qualification_patch.py": "85870775fcfdcbf26c9c9b543ce06bfac6c8b6b62b5c0c60ebfa55f0ffe1767e",
     "scripts/cwo_core/native_pool_qualification_stage.py": "8063f515e14def2ed402b5b56ece1ffe5e399247cd0b233c681d2f19c0096b4c",
     "scripts/cwo_core/native_pool_qualification_tasks.py": "c359a5a06ab03467d06ae09cf3962a6c3c105a3ff44185be9d122568c5054561",
     "scripts/cwo_core/native_pool_schedulability.py": "fe801c2e7351a1b8812eb500064b4ed9b2650efaa974450662b66f7183f82894",
