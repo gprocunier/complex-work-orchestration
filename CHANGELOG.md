@@ -12,6 +12,7 @@
 ### Tests
 
 - Report turn-intent, wire-request and acknowledgement timings when the signed three-worker settlement test fails.
+- Make the registered pool test fixtures drain fake transport replies before EOF and keep Git capture scratch under a stable parent.
 
 ## 1.50.0 - 2026-11-28
 

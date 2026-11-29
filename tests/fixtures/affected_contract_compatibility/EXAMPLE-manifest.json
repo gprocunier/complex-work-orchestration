@@ -725,8 +725,8 @@
     "tests/test_registered_controlled_output_schedule.py": "2cdd3d39ead6c089a9aa1aa594f8817c62fadda752e5ef60da614ca034d7139d",
     "tests/test_registered_finite_input.py": "33786717c01a7dcba7b329674e6a94f2759f5f4b9c71a7b108bbaa4bc378d28a",
     "tests/test_registered_finite_tool_calls.py": "6e9212f48f5dac8b186bee0bef176594c408baddc01cfb51aa288b4ed4913624",
-    "tests/test_registered_finite_tool_wiring.py": "5f792374a05426271e67bab43b921e434c275279ad7fe93014b9b44bb73520f7",
-    "tests/test_registered_n1_factory.py": "1214a4421e021359d2d49825a4b43a2f19c4a0e6b5f58d665d61ee64a5591b5d",
+    "tests/test_registered_finite_tool_wiring.py": "b95a5403d351ff5b443e8324dbd5731e34e6b756e16bab6daefb888d127fee9f",
+    "tests/test_registered_n1_factory.py": "c7892e8fef19cef82a8af0ec76cf5ee15d6133f4ac34a43496333b00b7fb4b86",
     "tests/test_registered_n1_qualification.py": "acc012acc4277cfbedd308dfe02b9139425650e3a0366fd17985c9a83c178a64",
     "tests/test_registered_n1_workflow.py": "9aa08e5ea0c04aa331d83a2f51465d908e4195867ea71b409d131d25d7aeeb38",
     "tests/test_registered_native_pool_host.py": "4cd0bc00dce22022f1754f6defa17adb93759f749fcb7a67634e33eb35a27c4a",
@@ -3051,7 +3051,7 @@
   "registered_current_scope": "Current imports, source bytes/modes and neutral offline compatibility inputs are independently bound. verify_fixture_checkpoint is explicitly fixture-only: archived IDs are non-reverified metadata, historical_artifacts_verified=false and all effect/current/semantic authority is false. verify_checkpoint and the process entry remain strict original Git verification without fixture fallback. Signed qualification permit and provider relay dependencies and their offline witnesses are separately bound current source; fixture mode confers no qualification or live effect authority.",
   "registered_source_callers": {
     "references/registered-effect-contract.md": "cb3fa07a155ab153e1c4774d33aa54a2c55ccc9ebab4c8277b40c04ce2fe3ffd",
-    "tests/test_registered_n1_factory.py": "1214a4421e021359d2d49825a4b43a2f19c4a0e6b5f58d665d61ee64a5591b5d",
+    "tests/test_registered_n1_factory.py": "c7892e8fef19cef82a8af0ec76cf5ee15d6133f4ac34a43496333b00b7fb4b86",
     "tests/test_registered_n1_qualification.py": "acc012acc4277cfbedd308dfe02b9139425650e3a0366fd17985c9a83c178a64",
     "tests/test_registered_provider_network.py": "a0cc3eddbffb6deb3d974a7b681265668d99eb57f06bee8095a3e20f0b72f01d",
     "tests/test_registered_server_requests.py": "ff703a97f8d17242efb8cc9b4ca9822b310d31d5d26f6b9d6ef14432ebdc9ae7"
