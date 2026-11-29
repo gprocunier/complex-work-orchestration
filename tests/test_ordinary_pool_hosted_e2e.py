@@ -1,6 +1,6 @@
 """Exercise signed ordinary pools with inert app servers and actual host custody."""
 
-from contextlib import ExitStack, chdir, contextmanager, nullcontext, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, chdir, contextmanager, redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
@@ -52,18 +52,21 @@ def _measure_synthetic_action(action):
 
 
 @contextmanager
-def _observe_n3_send_input():
-    """Observe the original N3 callbacks without wrapping or replacing them."""
+def _observe_pool_callbacks(*, observe_close):
+    """Observe the original signed pool callbacks without wrapping them."""
     monitoring = getattr(sys, "monitoring", None)
     if monitoring is None:
-        yield {"unavailable": "sys.monitoring is unavailable"}
+        unavailable = {"unavailable": "sys.monitoring is unavailable"}
+        yield unavailable, unavailable
         return
     tool = next((slot for slot in (3, 4) if monitoring.get_tool(slot) is None), None)
     if tool is None:
-        yield {"unavailable": "no test monitoring slot"}
+        unavailable = {"unavailable": "no test monitoring slot"}
+        yield unavailable, unavailable
         return
 
     control_code = adapter._WorkerControl.send_input.__code__
+    close_code = adapter._WorkerControl.close.__code__
     turn_code = adapter._PoolWorker.start_turn.__code__
     labels = {
         control_code: "send_input_control",
@@ -72,10 +75,36 @@ def _observe_n3_send_input():
         stage.PoolQualificationRunLimits.ack_turn.__code__: "turn_ack",
     }
     rows, active = [], {}
-    timings = {"callbacks_ms": rows, "omitted_callbacks": 0}
+    closes, close_active = [], {}
+    send_timings = {"callbacks_ms": rows, "omitted_callbacks": 0}
+    close_timings = {"callbacks_us": closes, "omitted_callbacks": 0}
+
+    def record_close(frame, returned):
+        worker = frame.f_locals["self"].worker
+        if worker.parent.calibration_only:
+            return
+        key = id(frame)
+        if not returned:
+            close_active.pop(key, None)
+            if len(closes) == 6:
+                close_timings["omitted_callbacks"] += 1
+                return
+            row = dict.fromkeys(close_phases)
+            row.update(worker_id=worker.child_id, total_us="incomplete")
+            closes.append(row)
+            close_active[key] = row, dict(close_phases), monotonic_ns()
+        elif current := close_active.pop(key, None):
+            row, before, started = current
+            row["total_us"] = (monotonic_ns() - started + 999) // 1000
+            for phase, elapsed in close_phases.items():
+                if elapsed != before[phase]:
+                    row[phase] = elapsed - (before[phase] or 0)
 
     def observe(code, _offset, *returned):
         frame = sys._getframe(1)
+        if code is close_code:
+            record_close(frame, returned)
+            return
         control = frame
         if code is not control_code:
             turn = frame.f_back
@@ -88,7 +117,7 @@ def _observe_n3_send_input():
         if code is control_code and not returned:
             active.pop(key, None)
             if len(rows) == 6:  # Three calibration and three productive callbacks.
-                timings["omitted_callbacks"] += 1
+                send_timings["omitted_callbacks"] += 1
                 return
             worker = frame.f_locals["self"].worker
             row = dict.fromkeys(labels.values())
@@ -113,19 +142,24 @@ def _observe_n3_send_input():
             started[code] = now
 
     events = monitoring.events.PY_START | monitoring.events.PY_RETURN
-    monitoring.use_tool_id(tool, "signed N3 send_input timing")
-    try:
-        monitoring.register_callback(tool, monitoring.events.PY_START, observe)
-        monitoring.register_callback(tool, monitoring.events.PY_RETURN, observe)
-        for code in labels:
-            monitoring.set_local_events(tool, code, events)
-        yield timings
-    finally:
-        for code in labels:
-            monitoring.set_local_events(tool, code, 0)
-        monitoring.register_callback(tool, monitoring.events.PY_START, None)
-        monitoring.register_callback(tool, monitoring.events.PY_RETURN, None)
-        monitoring.free_tool_id(tool)
+    watched = (*labels, close_code) if observe_close else labels
+    with ExitStack() as stack:
+        if observe_close:
+            # Calibration installs its own recorder. Take a delta for each productive close.
+            _, close_phases = stack.enter_context(containment.collect_calibration_close_timings())
+        monitoring.use_tool_id(tool, "signed pool callback timing")
+        try:
+            monitoring.register_callback(tool, monitoring.events.PY_START, observe)
+            monitoring.register_callback(tool, monitoring.events.PY_RETURN, observe)
+            for code in watched:
+                monitoring.set_local_events(tool, code, events)
+            yield send_timings, close_timings
+        finally:
+            for code in watched:
+                monitoring.set_local_events(tool, code, 0)
+            monitoring.register_callback(tool, monitoring.events.PY_START, None)
+            monitoring.register_callback(tool, monitoring.events.PY_RETURN, None)
+            monitoring.free_tool_id(tool)
 
 
 def _existing_file_patch(slot):
@@ -416,7 +450,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         self._exercise_cohort(2)
 
     def test_signed_n3_settles_exact_writes_and_shared_accounting(self):
-        self._exercise_cohort(3, model="gpt-6.1-terra", observe_send_input=True)
+        self._exercise_cohort(3, model="gpt-6.1-terra")
 
     def test_signed_n3_settles_simultaneous_existing_file_patches(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
@@ -505,9 +539,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertEqual(patch_child["patch_preimage_sha256"], sha256(_PATCH_BEFORE).hexdigest())
             self.assertNotIn("output_mode", text_child)
             self.assertNotIn("patch_preimage_sha256", text_child)
-            exit_code, raw, errors = fixture.submit()
-            self.assertEqual((exit_code, errors), (0, ""), (raw, errors))
-            result = json.loads(raw)
+            result = self._submit_settling_cohort(fixture)
             self.assertTrue(result["accepted"])
             workers = result["validation"]["worker_observations"]
             rows = workers[patch_child["worker_id"]]["host"]["observations"]
@@ -552,17 +584,22 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertIn("signed worker patch preimage changed", errors)
             self.assertFalse(fixture.database.commands.claim_order)
 
-    def _exercise_cohort(self, size, *, observe_send_input=False, **settings):
+    def _submit_settling_cohort(self, fixture, *, observe_close=True):
+        with _observe_pool_callbacks(observe_close=observe_close) as (send_timings, close_timings):
+            exit_code, raw, errors = fixture.submit()
+        failure = (raw, errors)
+        if exit_code != 0:
+            failure = f"{failure}\nsend_input subphase timings {json.dumps(send_timings)}"
+            if observe_close:
+                failure = f"{failure}\nclose subphase timings {json.dumps(close_timings)}"
+        self.assertEqual(exit_code, 0, failure)
+        self.assertEqual(errors, "", (raw, errors))
+        return json.loads(raw)
+
+    def _exercise_cohort(self, size, **settings):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, size, stack, **settings)
-            with (_observe_n3_send_input() if observe_send_input else nullcontext()) as timings:
-                exit_code, raw, errors = fixture.submit()
-            failure = (raw, errors)
-            if exit_code != 0 and timings is not None:
-                failure = f"{failure}\nsend_input subphase timings {json.dumps(timings)}"
-            self.assertEqual(exit_code, 0, failure)
-            self.assertEqual(errors, "")
-            self._assert_settled(fixture, size, json.loads(raw))
+            self._assert_settled(fixture, size, self._submit_settling_cohort(fixture, observe_close=size == 2))
 
     def test_writer_gate_refusal_retains_peer_output_and_full_charge(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
