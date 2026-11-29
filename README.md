@@ -234,6 +234,11 @@ correct candidates from isolated sessions. The registered two-worker route
 stopped before approval on the configured login roster, and all three CWO
 leads held acceptance. Two held candidates passed every check. [Isolated workshop coding comparison](references/evaluation-evidence.md#isolated-workshop-coding-comparison)
 
+The contained room-booking follow-up recorded six correct acceptances in
+isolated plain fanout. The registered pool started six workers across three
+cohorts and retained no settled writer outputs. All three CWO leads held
+acceptance. [Contained room-booking pool follow-up](references/evaluation-evidence.md#contained-room-booking-pool-follow-up)
+
 Two earlier comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long
