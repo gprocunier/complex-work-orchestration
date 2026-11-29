@@ -386,7 +386,7 @@
     "policy/codex-protocol-pins.yaml": "68c4dc5a8e5bcd63131813fc51037873c2955a130f286f70f6d83a8d15f4330c",
     "policy/contracting-controls.yaml": "60a8d052a76d8eaf26be62c31ddada753a54a0e3ba39a07dea7892558fdadcc5",
     "policy/execution-environments.yaml": "36c045160a050a407a5663e7c8fafa5a6da4598236dd642ad4b3571aa07f7485",
-    "policy/executor-registry.yaml": "a82c97428362a286803d8b6f1a549b79459fdfac73422717ce5bddd91cd304b4",
+    "policy/executor-registry.yaml": "59807862f23f1090756e58bab9d9a0e3785f26c1c498a898f58595de92386e5a",
     "policy/expert-registry.yaml": "91161757dfda43cd2fef0218a58f6f28e54a1dc014b4890ebc08f65af58849e5",
     "policy/harness-registry.yaml": "c6f55fdb4d97d39e522c2aedf7c362c446c4f152eca796b669f42e011674da2c",
     "policy/install-projection.yaml": "d17b014bffa51e2bd74465d0d5c91826f1b2f93eaa5633119ea5cca0d08d0cbe",

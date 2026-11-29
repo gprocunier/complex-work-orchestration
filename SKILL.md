@@ -171,8 +171,8 @@ three units or six reads warn; four or eleven require replanning.
 Outside packets require opt-in, one primary `contract-jd-*` label, guard labels, a share boundary,
 provider metadata, redaction, validation, audit and [sizing](references/run-readiness.md#dispatch-readiness).
 [Screen packets and returns](references/external-contracting.md#return-screening), normalize returns and get architect adjudication.
-Select the [Gemini variant](references/external-contracting.md#gemini-critic-variants) before packet preparation.
-Use Carbon for security boundaries, containment or untrusted inputs. Gemini defaults to salvage-only.
+Choose [Gemini effort](references/external-contracting.md#gemini-critic-variants) before packet preparation.
+Pair Claude and Neon for security, containment or untrusted inputs. Gemini defaults to salvage-only.
 
 ```bash
 python3 scripts/build_contractor_packet.py --bead <id> --executor <executor> --share-boundary redacted-packet --opt-in-record="$APPROVAL_REF" --format json --output contractor-packet.json

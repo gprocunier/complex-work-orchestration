@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Use Gemini 4 Neon at high effort for routine architecture critique and xhigh for high-risk review. Select Gemini 4 Carbon at high effort for reviews of security boundaries, containment or untrusted inputs, when Neon stalls on a hard migration or sprawling dependency problem, or to break a tie between Neon and Claude. Gemini findings default to salvage-only.
+- Use Gemini 4 Neon at high effort for routine architecture critique and xhigh for high-risk review. Pair Claude and Neon for reviews of security boundaries, containment or untrusted inputs. Gemini findings default to salvage-only.
 - Publish the [isolated workshop coding comparison](references/evaluation-evidence.md#isolated-workshop-coding-comparison) with frozen test outcomes, foreground admission refusals, screening, estimated costs and reconstruction scores.
 - Show the scope, OpenAI disclosure and shared allowance in one guided pool approval and return a command that runs from the project. Follow the first-use guide through independent acceptance of the integrated changes.
 - Prepare contained pool readiness from scoped assignments and the configured worker policy. Hand completed pool Beads over for independent review so the reviewer can close the exact delivery. Candidate capture also accepts fixed Git paths on read-only system mounts when a user namespace reports their owners as unmapped.

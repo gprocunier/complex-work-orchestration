@@ -450,9 +450,11 @@ architect adjudicates it.
 
 The Gemini architecture critic uses Antigravity in plan mode from its trusted
 working directory. It defaults to Gemini 4 Neon at high effort. Choose Neon
-xhigh for high-risk review and Carbon high for the cases listed under
-[Gemini critic variants](external-contracting.md#gemini-critic-variants) when
-building the packet. Gemini/Agy critique is salvage-only by default.
+xhigh for high-risk review when building the packet. Pair Claude and Neon for
+reviews of security boundaries, containment or untrusted inputs. See the
+[Gemini critic variants](external-contracting.md#gemini-critic-variants) for
+the packet builder flag.
+Gemini/Agy critique is salvage-only by default.
 It can contribute ideas, missing-case prompts, and risk notes, but it does not count toward
 `minimum_usable_inputs` for synthesis readiness. A Gemini/Agy return needs
 concrete evidence, evaluator acceptance, and an explicit architect upgrade
