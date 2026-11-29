@@ -14,6 +14,7 @@
 
 - Give disposable pool workspaces stable path labels so they reach the signed startup and archival checks.
 - Report productive close phase timings on deferred-context and deferred-empty calibration settlement failures.
+- Publish the [whole-file room-booking rerun](references/evaluation-evidence.md#room-booking-rerun-with-whole-file-output) with writer settlement, exact candidate reviews, costs and reconstruction.
 
 ## 1.51.0 - 2026-11-29
 
