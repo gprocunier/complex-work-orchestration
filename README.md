@@ -21,7 +21,7 @@ responses and tool requests as untrusted.
 
 ## What CWO does today
 
-[Check availability and prerequisites for each capability](docs/index.html#capabilities).
+[Current status and prerequisites](docs/reference.html#status).
 
 - **Plans before anyone edits.** Prompt Coach defines the result, sizes the job
   and names the questions worth a second opinion. It does not call reviewers or

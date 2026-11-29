@@ -39,7 +39,9 @@ class EditorialClarityTests(unittest.TestCase):
                        'Limit its access, check its work',
                        'do not make the model trustworthy'):
             self.assertIn(phrase, hero)
-        self.assertIn('Some safeguards are instructions, not enforced restrictions.', hero)
+        # The development-stage limits live on the Reference status section, one click from the homepage.
+        status = self.section_text('reference.html', 'status')
+        self.assertIn('Some safeguards are instructions rather than enforced restrictions', status)
 
     def test_concepts_distinguish_guardrails_from_optional_coordination(self):
         limits = self.section_text('explanation.html', 'limits')
