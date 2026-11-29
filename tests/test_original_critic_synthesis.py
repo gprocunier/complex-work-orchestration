@@ -158,10 +158,9 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
         evaluated = self._run_cli('evaluate_return.py', evaluate_main, *evaluator, '--peer-review-status', 'passed',
             '--peer-review-reviewer', json.dumps(reviewer), '--peer-review-record', self._write_json('peer.json', decision))
         self.assertTrue(evaluated['accepted_for_use'], evaluated['hold_reasons'])
-        self.assertEqual(evaluated['recommended_synthesis_use'], 'salvage-only')
+        self.assertEqual(evaluated['recommended_synthesis_use'], 'primary')
         evaluation, = self.store.find('evaluation', dispatch_id='gemini', evaluation_sha256=pending_evaluation_sha256(evaluated))
-        lane, adjudication = self._lane('gemini', value, raw, evaluation['_record_sha256'])
-        return dict(lane, synthesis_use='primary'), adjudication
+        return self._lane('gemini', value, raw, evaluation['_record_sha256'])
 
     def _lane(self, lane, value, raw, evaluation_ref):
         path = self.root / f'{lane}.md'

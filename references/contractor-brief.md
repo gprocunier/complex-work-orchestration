@@ -103,11 +103,10 @@ source record with the answer. Do not ask for raw hidden reasoning. Return concl
 evidence, plan risks, rejected alternatives, recommended revisions, confidence,
 and escalation triggers in the required contractor return template.
 
-For Gemini or Agy second-opinion work, treat the return as a salvage-only input
-by default. The model can still be useful for spotting missing cases or
-alternative framing, but broad or generic advice must not be promoted to
-consensus evidence. A Gemini/Agy finding becomes primary only when the architect
-explicitly upgrades that specific finding after evaluator and evidence review.
+For a second opinion, use the common revision, requirements and acceptance
+criteria. Record each finding with its evidence, uncertainty and proposed
+action before reading other returns. Eligible Neon findings follow the same
+primary synthesis rules as eligible Opus and Astra findings.
 
 ## Required Startup
 

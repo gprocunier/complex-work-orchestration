@@ -163,11 +163,18 @@ class ExecutorRegistrySchemaTests(unittest.TestCase):
                 del entry[field]
         self.validate(document)
         for path, value in _nodes(self.document):
-            if type(value) is list:
+            if type(value) is list and path[-1] != "surfaces":
                 with self.subTest(array=path):
                     self.validate(_replaced(self.document, path, []))
                     if value:
                         self.validate(_replaced(self.document, path, value + [value[0]]))
+
+    def test_chrome_plugin_metadata_binds_both_supported_surfaces(self) -> None:
+        path = ("executors", "chatgpt_pro_browser_master_reviewer", "transport")
+        self.assert_bad(path + ("plugin",), "other-plugin", "must equal")
+        self.assert_bad(path + ("surfaces",), ["codex-cli"], "at least")
+        self.assert_bad(path + ("surfaces",), ["codex-cli", "codex-cli"], "duplicate")
+        self.assert_bad(path + ("surfaces",), ["codex-cli", "other"], "must be one of")
 
     def test_dynamic_names_and_metadata_are_not_rosters_or_model_pins(self) -> None:
         entry = copy.deepcopy(next(iter(self.document["executors"].values())))

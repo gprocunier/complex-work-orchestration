@@ -12,6 +12,7 @@ from cwo_core.host_records import DESKTOP_BROWSER_HANDOFF
 from cwo_core.outbound_screen import require_clean
 from cwo_core.packet_provenance import require_packet_export_approval, require_production_contractor_packet
 from cwo_core.packets import contractor_packet_language_metadata
+from cwo_core.policy import executor_config, load_policy
 from cwo_core.prepared_outbound import PreparedOutbound, PreparedSource
 from cwo_core.util import artifact_hash
 from generate_manual_dispatch_prompt import load_packet_file, render_packet_prompt, require_packet_workload
@@ -19,6 +20,13 @@ from generate_manual_dispatch_prompt import load_packet_file, render_packet_prom
 
 EXECUTOR_KEY = "chatgpt_pro_browser_master_reviewer"
 REQUEST_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def _require_chrome_plugin_transport(packet: dict[str, Any]) -> None:
+    current = executor_config(EXECUTOR_KEY, load_policy("executor-registry", fresh=True)).get("transport", {})
+    if (current.get("kind") != "chatgpt-chrome-plugin" or packet.get("executor_transport") != current
+            or not {"plugin", "surfaces", "default_model_label"} <= current.keys()):
+        raise SystemExit("historical browser transport or changed registration; build a fresh Chrome-plugin packet")
 
 
 def bound_request(prompt: str, request_id: str) -> str:
@@ -50,6 +58,8 @@ def load_browser_packet_prompt(
     expected_language, expected_language_source = contractor_packet_language_metadata(packet)
     if packet.get("executor") != EXECUTOR_KEY:
         raise SystemExit(f"packet executor must be {EXECUTOR_KEY}")
+    if authorize_export:
+        _require_chrome_plugin_transport(packet)
     profile = packet.get("expert_profile") if isinstance(packet.get("expert_profile"), dict) else {}
     captured = capture.value()
     prompt = render_packet_prompt(captured["packet"])
@@ -103,7 +113,9 @@ class PreparedBrowserPacketRequest:
         """Record the exact prepared Send in the trusted host store before submission."""
         from cwo_core.host_records import configured_store
 
-        require_packet_export_approval(self.packet_source.value()["packet"])
+        packet = self.packet_source.value()["packet"]
+        require_packet_export_approval(packet)
+        _require_chrome_plugin_transport(packet)
         metadata = self.metadata
         submitted = self.require_unchanged().decode("utf-8")
         return configured_store().write_dispatch(

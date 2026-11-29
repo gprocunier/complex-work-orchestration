@@ -8,6 +8,55 @@
   "required": ["version", "roles"],
   "properties": {
     "version": {"type": "integer", "const": 1},
+    "capability_tiers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["measured_on", "benchmark", "source", "architect", "code", "tool"],
+      "properties": {
+        "measured_on": {"type": "string", "minLength": 10},
+        "benchmark": {"type": "string", "minLength": 1},
+        "source": {"type": "string", "minLength": 1},
+        "architect": {
+          "type": "object", "additionalProperties": false, "required": ["anchor", "sol_high", "sol_medium"],
+          "properties": {"anchor": {"type": "integer", "minimum": 1}, "sol_high": {"type": "integer", "minimum": 1}, "sol_medium": {"type": "integer", "minimum": 1}}
+        },
+        "code": {
+          "type": "object", "additionalProperties": false, "required": ["floor", "floor_model", "terra_medium", "terra_high"],
+          "properties": {"floor": {"type": "integer", "minimum": 1}, "floor_model": {"type": "string", "minLength": 1}, "terra_medium": {"type": "integer", "minimum": 1}, "terra_high": {"type": "integer", "minimum": 1}}
+        },
+        "tool": {
+          "type": "object", "additionalProperties": false, "required": ["upper_bound_exclusive", "luna_high"],
+          "properties": {"upper_bound_exclusive": {"type": "integer", "minimum": 1}, "luna_high": {"type": "integer", "minimum": 1}}
+        }
+      }
+    },
+    "second_opinions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lead", "depth_critic", "depth_reasoning_effort", "outside_critics", "release_critics", "outside_families", "provider_terms", "second_pass_jobs", "release_triggers", "consequential_triggers", "depth_triggers"],
+      "properties": {
+        "lead": {"const": "frontier_architect"},
+        "depth_critic": {"const": "codex_astra_architecture_critic"},
+        "depth_reasoning_effort": {"enum": ["high", "xhigh"]},
+        "outside_critics": {"const": ["claude_architecture_critic", "gemini_architecture_critic"]},
+        "release_critics": {"const": ["codex_astra_architecture_critic", "gemini_architecture_critic", "claude_architecture_critic", "chatgpt_pro_browser_master_reviewer"]},
+        "outside_families": {"const": {"ordinary": 1, "consequential": 2, "release-blocking": 2}},
+        "provider_terms": {
+          "type": "object", "additionalProperties": false,
+          "required": ["codex_astra_architecture_critic", "gemini_architecture_critic", "claude_architecture_critic", "chatgpt_pro_browser_master_reviewer"],
+          "properties": {
+            "codex_astra_architecture_critic": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "gemini_architecture_critic": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "claude_architecture_critic": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+            "chatgpt_pro_browser_master_reviewer": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+          }
+        },
+        "second_pass_jobs": {"const": {"dispute": "settle-disputed-finding", "release": "audit-synthesis-for-lost-objections"}},
+        "release_triggers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "consequential_triggers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "depth_triggers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+      }
+    },
     "roles": {
       "type": "object",
       "additionalProperties": false,

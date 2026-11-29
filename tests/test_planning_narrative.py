@@ -135,8 +135,9 @@ class PlanningNarrativeTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(retired_browser_guidance_errors(text, source_name='fixture'))
 
-    def test_withdrawn_copy_detector_allows_desktop_workflow_and_generic_review_rules(self):
+    def test_withdrawn_copy_detector_allows_chrome_plugin_workflow_and_generic_review_rules(self):
         for text in ['Use @Chrome from a paired ChatGPT desktop thread.',
+                     'Use @Chrome from Codex CLI with the paired browser profile.',
                      'Confirm the model and any required settings before review.',
                      'Registry names CWO_CHATGPT_BROWSER_CONFIG without printing values.',
                      'Use a configured local vLLM reviewer and compare evidence.',
@@ -144,15 +145,15 @@ class PlanningNarrativeTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(retired_browser_guidance_errors(text, source_name='fixture'), [])
 
-    def test_desktop_browser_workflow_preserves_required_review(self):
+    def test_chrome_plugin_workflow_preserves_required_review(self):
         page = MainText(source('external-contracting.html')).text
         for phrase in ('Required reviewer gate', 'remains blocking',
                        'the operator changes it', 'model picker label confirmed by the sender',
-                       'ChatGPT desktop app', '@Chrome'):
+                       'Codex CLI', 'ChatGPT desktop app', '@Chrome'):
             self.assertIn(phrase, page)
         self.assertIn('id="master-review"', source('external-contracting.html'))
         workflow = (ROOT / 'references/chatgpt-pro-browser.md').read_text()
-        for phrase in ('@Chrome', 'prepare-browser', '--browser-reply',
+        for phrase in ('Codex CLI', 'ChatGPT desktop app', '@Chrome', 'prepare-browser', '--browser-reply',
                        '--request-id', '--model-label', "operator's decision",
                        'visible message text', 'private run directory',
                        'Share URL and HTML intake is retired'):

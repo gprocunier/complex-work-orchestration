@@ -1,7 +1,7 @@
 # Saved private browser returns
 
 For the current copied-reply workflow, see
-[ChatGPT Pro review in desktop Chrome](chatgpt-pro-browser.md). The verification
+[ChatGPT Pro review through the Chrome plugin](chatgpt-pro-browser.md). The verification
 steps below apply to saved private captures from the earlier CDP browser route.
 
 ## Ingest a saved capture

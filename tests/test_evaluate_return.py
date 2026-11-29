@@ -306,10 +306,10 @@ Escalation needed: no
     ))
 
     text = sample
-    yield ReturnCase('test_gemini_high_quality_return_defaults_to_salvage_only', text, {'executor': "gemini_architecture_critic"}, (
+    yield ReturnCase('test_gemini_high_quality_return_recommends_primary_use', text, {'executor': "gemini_architecture_critic"}, (
         ReturnOutcome(lambda result: result['verdict'], 'accept'),
         ReturnOutcome(lambda result: result['evidence_quality_score'], 100),
-        ReturnOutcome(lambda result: result['recommended_synthesis_use'], 'salvage-only'),
+        ReturnOutcome(lambda result: result['recommended_synthesis_use'], 'primary'),
     ))
 
     text = sample

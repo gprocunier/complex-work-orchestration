@@ -38,28 +38,30 @@ def inferred_work_kind(text: str) -> str | None:
 
 
 _ARCHITECTURE_CONTEXT = ["architect", "architecture", "design"]
-_CRITIQUE_CONTEXT = [
-    "second opinion",
-    "second opinions",
-    "2nd opinion",
-    "2nd opinions",
-    "independent opinion",
-    "independent opinions",
-    "peer opinion",
-    "peer opinions",
-    "critique",
-    "critiques",
-    "critic",
-    "critics",
-    "review",
-    "reviews",
+_SECOND_OPINION_CONTEXT = [
+    "second opinion", "second opinions", "2nd opinion", "2nd opinions",
+    "independent opinion", "independent opinions", "peer opinion", "peer opinions",
 ]
+_CRITIQUE_CONTEXT = [*_SECOND_OPINION_CONTEXT, "critique", "critiques", "critic", "critics", "review", "reviews"]
 _GLM_ARCHITECTURE_CONTEXT = [*_ARCHITECTURE_CONTEXT, "synthesis"]
 _GLM_CRITIQUE_CONTEXT = [*_CRITIQUE_CONTEXT, "synthesis", "synthesize"]
 _GEMINI_TERMS = ["gemini", "agy", "antigravity"]
 _CLAUDE_TERMS = ["claude", "opus", "anthropic"]
 _GLM_5_3_TERMS = ["glm 5.3", "glm-5.3", "glm53"]
 _GLM_TERMS = ["glm", "glm 5.2", "glm-5.2", "glm52", *_GLM_5_3_TERMS]
+
+
+def second_opinion_intent(text: str, task_class: str, policy: dict) -> tuple[str, list[str], bool] | None:
+    release, consequential, depth = (
+        term_hits(text.replace("-", " "), policy[f"{kind}_triggers"])
+        for kind in ("release", "consequential", "depth")
+    )
+    requested = _affirmative_provider_hit(text, _SECOND_OPINION_CONTEXT)
+    if not (release or consequential or depth or requested or task_class == "architecture-review"):
+        return None
+    consequence = "release-blocking" if release else "consequential" if consequential or depth else "ordinary"
+    reasons = release + consequential + depth + (["user-request"] if requested else [])
+    return consequence, list(dict.fromkeys(reasons)) or ["architecture-decision"], requested or bool(depth)
 
 
 def explicit_gemini_architect_critique_requested(text: str) -> bool:
@@ -106,18 +108,12 @@ def architecture_critic_intent_conflicts(text: str) -> list[str]:
     if not (architecture_context and critique_context):
         return []
     conflicts: list[str] = []
-    glm_5_3_requested = explicit_glm_5_3_architect_critique_requested(text)
+    glm_executor = ("rhoai_glm_compact_architecture_critic"
+                    if explicit_glm_5_3_architect_critique_requested(text) else "rhoai_glm_hardened_architecture_critic")
     for executor, terms in [
         ("claude_architecture_critic", _CLAUDE_TERMS),
         ("gemini_architecture_critic", _GEMINI_TERMS),
-        (
-            (
-                "rhoai_glm_compact_architecture_critic"
-                if glm_5_3_requested
-                else "rhoai_glm_hardened_architecture_critic"
-            ),
-            _GLM_TERMS,
-        ),
+        (glm_executor, _GLM_TERMS),
     ]:
         affirmative, excluded = provider_term_intent(text, terms)
         if affirmative and excluded:

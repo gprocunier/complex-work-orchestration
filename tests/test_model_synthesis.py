@@ -120,19 +120,19 @@ def _synthesis_input_rows() -> Iterator[SynthesisInputCase]:
         Check(lambda result: [item['synthesis_use'] for item in result['input_summaries']], ['primary', 'primary']),
     ))
 
-    yield SynthesisInputCase('test_gemini_accepted_input_defaults_to_salvage_only', [
+    yield SynthesisInputCase('test_gemini_and_opus_accepted_inputs_are_primary', [
             {"lane": "gemini", "provider_camp": "google", "disposition": "accepted"},
             {"lane": "opus", "provider_camp": "anthropic", "disposition": "accepted"},
         ], {}, (
-        Check(lambda result: result['status'], 'blocked'),
-        Check(lambda result: result['usable_input_count'], 1),
-        Check(lambda result: result['salvage_input_count'], 1),
-        Check(lambda result: result['input_summaries'][0]['synthesis_use'], 'salvage-only'),
-        Check(lambda result: result['blocked_reasons'], 'salvage-only inputs do not satisfy minimum_usable_inputs', 'contains'),
+        Check(lambda result: result['status'], 'ready'),
+        Check(lambda result: result['usable_input_count'], 2),
+        Check(lambda result: result['salvage_input_count'], 0),
+        Check(lambda result: [item['synthesis_use'] for item in result['input_summaries']], ['primary', 'primary']),
     ))
 
-    yield SynthesisInputCase('test_gemini_salvage_does_not_block_when_two_primary_inputs_remain', [
-            {"lane": "gemini", "provider_camp": "google", "disposition": "accepted"},
+    yield SynthesisInputCase('test_recorded_salvage_does_not_block_when_two_primary_inputs_remain', [
+            {"lane": "gemini", "provider_camp": "google", "disposition": "accepted",
+             "recommended_synthesis_use": "salvage-only"},
             {"lane": "opus", "provider_camp": "anthropic", "disposition": "accepted"},
             {"lane": "chatgpt", "provider_camp": "openai", "disposition": "accepted-with-modification"},
         ], {}, (
@@ -142,16 +142,16 @@ def _synthesis_input_rows() -> Iterator[SynthesisInputCase]:
         Check(lambda result: result['salvage_input_count'], 1),
     ))
 
-    yield SynthesisInputCase('test_glm_local_input_is_primary_eligible_while_gemini_remains_salvage', [
+    yield SynthesisInputCase('test_glm_opus_and_gemini_are_primary_eligible', [
             {"lane": "glm", "provider_camp": "local", "disposition": "accepted"},
             {"lane": "opus", "provider_camp": "anthropic", "disposition": "accepted"},
             {"lane": "gemini", "provider_camp": "google", "disposition": "accepted"},
         ], {}, (
         Check(lambda result: result['status'], 'ready'),
-        Check(lambda result: result['usable_input_count'], 2),
-        Check(lambda result: result['salvage_input_count'], 1),
+        Check(lambda result: result['usable_input_count'], 3),
+        Check(lambda result: result['salvage_input_count'], 0),
         Check(lambda result: result['input_summaries'][0]['synthesis_use'], 'primary'),
-        Check(lambda result: result['input_summaries'][2]['synthesis_use'], 'salvage-only'),
+        Check(lambda result: result['input_summaries'][2]['synthesis_use'], 'primary'),
     ))
 
     yield SynthesisInputCase('test_bound_adjudication_can_upgrade_gemini', [
@@ -160,6 +160,7 @@ def _synthesis_input_rows() -> Iterator[SynthesisInputCase]:
                 "provider_camp": "google",
                 "disposition": "accepted",
                 "synthesis_use": "primary",
+                "recommended_synthesis_use": "salvage-only",
                 "reason": "architect upgraded one evaluated finding",
                 **binding("d-gemini"),
             },
@@ -181,12 +182,12 @@ def _synthesis_input_rows() -> Iterator[SynthesisInputCase]:
             {"lane": "opus", "provider_camp": "anthropic", "disposition": "accepted"},
         ], {}, (
         Check(lambda result: result['status'], 'blocked'),
-        Check(lambda result: result['input_summaries'][0]['synthesis_use'], 'salvage-only'),
+        Check(lambda result: result['input_summaries'][0]['synthesis_use'], 'unknown'),
     ))
 
 
     yield SynthesisInputCase('test_all_salvage_only_inputs_do_not_make_synthesis_ready', [
-            {"lane": "gemini", "provider_camp": "google", "disposition": "accepted"},
+            {"lane": "gemini", "provider_camp": "google", "disposition": "salvage-only"},
             {"lane": "manual", "provider_camp": "openai", "disposition": "accepted", "synthesis_use": "salvage-only"},
         ], {}, (
         Check(lambda result: result['status'], 'blocked'),
@@ -259,7 +260,6 @@ def _synthesis_input_rows() -> Iterator[SynthesisInputCase]:
             "minimum_usable_inputs": 2,
             "partial_status": "partial",
         },
-        "salvage_only_provider_camps": [],
     }
     yield SynthesisInputCase('test_partial_synthesis_disabled_blocks_otherwise_ready_partial_result', [
             {"lane": "opus", "disposition": "accepted"},
@@ -609,8 +609,8 @@ class ModelSynthesisTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["usable_input_count"], 1)
-        self.assertEqual(result["salvage_input_count"], 1)
-        self.assertEqual(result["input_summaries"][0]["synthesis_use"], "salvage-only")
+        self.assertEqual(result["salvage_input_count"], 0)
+        self.assertEqual(result["input_summaries"][0]["synthesis_use"], "unknown")
         self.assertIsNone(result["input_summaries"][0]["requested_synthesis_use"])
 
 

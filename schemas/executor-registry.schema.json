@@ -68,6 +68,9 @@
             "required": ["kind"],
             "properties": {
               "kind": {"type": "string"},
+              "plugin": {"type": "string", "const": "chrome@openai-bundled"},
+              "surfaces": {"type": "array", "minItems": 2, "uniqueItems": true,
+                           "items": {"type": "string", "enum": ["codex-cli", "chatgpt-desktop"]}},
               "base_url_env": {"type": "string"},
               "api_key_env": {"type": "string"},
               "model_env": {"type": "string"},

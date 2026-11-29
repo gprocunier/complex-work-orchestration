@@ -29,7 +29,7 @@ from .native_session_boundary import (
 from .outbound_screen import require_clean
 from .peer_review import pending_evaluation_sha256, validate_peer_review_request
 from .peer_review_identity import identity_token, review_identity, separation_level
-from .policy import GEMINI_CRITIC_EXECUTOR, gemini_critic_dispatch_selection, load_policy
+from .policy import ASTRA_CRITIC_EXECUTOR, GEMINI_CRITIC_EXECUTOR, gemini_critic_dispatch_selection, load_policy
 from .policy_schema import strict_json_loads
 from .reasoning_effort import REASONING_EFFORTS, effort_arguments
 from .returns import make_acceptance_decision
@@ -37,6 +37,7 @@ from .returns import make_acceptance_decision
 
 MAX_CODEX_CAPTURE_BYTES = 16 * 1024 * 1024
 _EXECUTOR = "codex_architecture_critic"
+_CRITIC_ROLES = {_EXECUTOR: "sol", ASTRA_CRITIC_EXECUTOR: "astra"}
 _PROVIDER = "internal_codex"
 _MODE = "main_thread_review"
 _PEER_PREPARATION = "codex_peer_review_prepared"
@@ -327,9 +328,9 @@ def _rollout_messages(groups: dict, context_index: int, terminal_index: int, ses
               "legacy rollout messages differ from the original request or stdout")
 
 
-def _launch_identity(effort: str = "xhigh", model: str | None = None) -> tuple[str, str, str]:
+def _launch_identity(effort: str = "xhigh", model: str | None = None, *, role: str = "sol") -> tuple[str, str, str]:
     # Captures prepared without an effort decision used the original fixed Sol effort.
-    model = model or resolve_model("sol")
+    model = model or resolve_model(role)
     policy = load_policy("model-roles")["roles"]["sol"]
     tier = policy.get("service_tier")
     _need(type(effort) is str and effort in REASONING_EFFORTS and tier == "default",
@@ -373,18 +374,23 @@ def _finish(store, dispatch_id: str, record_id: str, observation: _Observation) 
 
 
 def _critic_launch_identity(dispatch: dict) -> tuple[str, str, str]:
+    role = _CRITIC_ROLES[dispatch.get("executor", _EXECUTOR)]
     metadata = dispatch["evaluation_metadata"]
     selected = metadata.get("codex_reasoning", {})
     model = dispatch.get("model_id") or metadata.get("dispatch_workload", {}).get("execution", {}).get("model")
     if model is not None:
-        _need(model_family_role(model) == "sol", "recorded Codex critic model must be in the Sol family")
-    return _launch_identity(selected.get("reasoning_effort", dispatch.get("reasoning_effort") or "xhigh"), model)
+        _need(model_family_role(model) == role, f"recorded Codex critic model must be in the {role.title()} family")
+    default = "xhigh" if role == "sol" else load_policy("model-roles")["second_opinions"]["depth_reasoning_effort"]
+    effort = selected.get("reasoning_effort", dispatch.get("reasoning_effort") or default)
+    _need(role == "sol" or effort == default, "Astra critic effort differs from policy")
+    return _launch_identity(effort, model, role=role)
 
 
-def _review_workload(workload, request: str, identity: tuple[str, str, str], *, bead_id, prompt=None) -> dict:
+def _review_workload(workload, request: str, identity: tuple[str, str, str], *, bead_id, prompt=None,
+                     executor: str = _EXECUTOR) -> dict:
     try:
         binding = validate_export_workload(workload, request_text=request if prompt is None else prompt,
-            wire_text=request, executor=_EXECUTOR, provider=_PROVIDER, model=identity[0], effort=identity[1],
+            wire_text=request, executor=executor, provider=_PROVIDER, model=identity[0], effort=identity[1],
             bead_id=bead_id)
     except WorkloadRefused as exc:
         raise CWOPolicyError(str(exc)) from exc
@@ -395,15 +401,18 @@ def _review_workload(workload, request: str, identity: tuple[str, str, str], *, 
 
 
 def prepare_codex_critic_request(store, dispatch_id: str, *, request: bytes, bead_id: str | None,
-                                 workload=None, evaluation_metadata: dict | None = None) -> CodexCriticRequest:
+                                 workload=None, evaluation_metadata: dict | None = None,
+                                 executor: str = _EXECUTOR) -> CodexCriticRequest:
     """Validate exact input and sizing before handing a read-only critic request to the embedding host."""
     metadata = {**(evaluation_metadata or {}), "dispatch_mode": _MODE}
     metadata.pop("dispatch_workload", None)
-    identity = _critic_launch_identity({"evaluation_metadata": metadata})
-    binding = _review_workload(workload, _utf8(request, MAX_CODEX_CAPTURE_BYTES), identity, bead_id=bead_id)
+    _need(executor in _CRITIC_ROLES, "requested executor is not a Codex critic")
+    identity = _critic_launch_identity({"evaluation_metadata": metadata, "executor": executor})
+    binding = _review_workload(workload, _utf8(request, MAX_CODEX_CAPTURE_BYTES), identity,
+                               bead_id=bead_id, executor=executor)
     store.write_dispatch(dispatch_id=dispatch_id, dispatch_role="executor", provider="openai",
         model_family=None, model_id=None, reasoning_effort=None, session_id=None, request_sha256=_sha(request),
-        bead_id=bead_id or workload["route_input"]["parent_id"], executor=_EXECUTOR, provider_key=_PROVIDER,
+        bead_id=bead_id or workload["route_input"]["parent_id"], executor=executor, provider_key=_PROVIDER,
         evaluation_metadata={**metadata, "dispatch_workload": binding})
     return CodexCriticRequest(request, identity, binding)
 
@@ -412,7 +421,7 @@ def record_codex_critic_completion(store, dispatch_id: str, *, request: bytes, s
                                    codex_home: Path, exit_code: int) -> CodexCriticCompletion:
     """Complete the prepared internal critic dispatch with its original CLI observation."""
     dispatch = store.require_dispatch(dispatch_id)
-    _need(dispatch.get("dispatch_role") == "executor" and dispatch.get("executor") == _EXECUTOR
+    _need(dispatch.get("dispatch_role") == "executor" and dispatch.get("executor") in _CRITIC_ROLES
           and dispatch.get("provider_key") == _PROVIDER and dispatch.get("provider") == "openai"
           and dispatch.get("evaluation_metadata", {}).get("dispatch_mode") == _MODE,
           "dispatch is not the prepared Codex critic executor")

@@ -663,7 +663,7 @@ default.
 The internal and local model-profile renderer creates a prompt, hash, suggested
 command, and reviewable envelope. External executor bindings require the
 [approved contractor packet workflow](external-contracting.md#dispatch-flow).
-For a ChatGPT Pro master review, [prepare the approved packet for desktop Chrome](chatgpt-pro-browser.md).
+For a ChatGPT Pro master review, [prepare the approved packet for the Chrome plugin](chatgpt-pro-browser.md) in Codex CLI or the ChatGPT desktop app. Astra and ChatGPT Pro share the lead’s OpenAI provider family. [Panel selection](model-roles-and-second-opinions.md#choose-a-second-opinion-panel)
 
 ## Harness Decision Matrix
 

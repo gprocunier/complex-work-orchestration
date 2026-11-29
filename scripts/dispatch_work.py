@@ -19,6 +19,7 @@ from generate_manual_dispatch_prompt import (
     screen_export,
     write_export,
 )
+from model_catalog_startup import configure_cli_model_catalog
 from routing_cli_options import (
     DISCLOSURE_ESCALATION_HELP, add_local_route_arguments, add_route_boundary_arguments, route_decision_options,
 )
@@ -47,7 +48,7 @@ from cwo_core.audit import (
 )
 from cwo_core.telemetry import telemetry_fields
 from cwo_core.waivers import add_waiver_reason_argument, require_waiver_reason, waiver_audit_fields
-from cwo_core.policy import GEMINI_CRITIC_EXECUTOR, executor_config, load_policy
+from cwo_core.policy import ASTRA_CRITIC_EXECUTOR, GEMINI_CRITIC_EXECUTOR, executor_config, load_policy
 from cwo_core.util import (
     artifact_hash,
     make_dispatch_id,
@@ -415,13 +416,28 @@ def _retry_evidence(args: argparse.Namespace, task: str) -> dict[str, Any]:
 def _check_retry_options(args: argparse.Namespace) -> None:
     if args.retry_dispatch is not None and (args.packet or args.execute_local):
         raise SystemExit("--retry-dispatch is available for internal Codex task preparation")
+    if args.second_opinion_critic and (not args.workload or args.packet or args.execute_local or args.rehearsal or not args.audit):
+        raise SystemExit("--second-opinion-critic requires a standalone audited --workload preparation")
 
 
-def _record_critic_route(args, dispatch_id, task, metadata):
+def _select_astra_critic(args, route):
+    if args.second_opinion_critic is None:
+        return
+    members = route["critic_route"].get("second_opinion_panel", {}).get("members", [])
+    member = next((row for row in members if row["executor"] == ASTRA_CRITIC_EXECUTOR), None)
+    candidate = next((row for row in route["ranked_executors"] if row["key"] == ASTRA_CRITIC_EXECUTOR), None)
+    if not member or not candidate or candidate["policy_violations"] or route["hard_stops"]:
+        raise SystemExit("The current second-opinion panel must select Astra and satisfy routing policy.")
+    route.update(route="architect-review", recommended_executor=ASTRA_CRITIC_EXECUTOR,
+                 selected_executor=candidate, external_contract_allowed=False)
+    route["codex_reasoning"]["reviewer"]["reasoning_effort"] = member["reasoning_effort"]
+
+
+def _record_critic_route(args, dispatch_id, task, metadata, executor):
     try:
         workload = read_export_workload(args.workload)
         prepare_codex_critic_request(configured_store(), dispatch_id, request=task.encode('utf-8'),
-            bead_id=args.bead, workload=workload, evaluation_metadata=metadata)
+            bead_id=args.bead, workload=workload, evaluation_metadata=metadata, executor=executor)
     except (WorkloadRefused, CWOPolicyError) as exc:
         raise SystemExit(str(exc)) from exc
 
@@ -442,8 +458,8 @@ def record_route_preparation(args: argparse.Namespace, route: dict[str, Any], ta
         **codex_dispatch_metadata(route),
         **(outbound_metadata or {}),
     }
-    if route['recommended_executor'] == 'codex_architecture_critic':
-        _record_critic_route(args, dispatch_id, task, metadata)
+    if route['recommended_executor'] in ('codex_architecture_critic', ASTRA_CRITIC_EXECUTOR):
+        _record_critic_route(args, dispatch_id, task, metadata, route['recommended_executor'])
         return
     request_sha256 = (
         local_request_sha256(local_envelope) if local_envelope
@@ -584,6 +600,7 @@ def _main() -> None:
     parser.add_argument("--file")
     parser.add_argument("--packet", help="Boundary-gated JSON contractor packet from build_contractor_packet.py.")
     parser.add_argument("--workload", help="Whole-route sizing JSON and selected node for a managed dispatch.")
+    parser.add_argument("--second-opinion-critic", choices=["astra"], help="Prepare an approved Astra review workload.")
     parser.add_argument(
         "--allow-degraded-packet",
         action="store_true",
@@ -800,8 +817,6 @@ def _main() -> None:
 
     task_segments = _local_workload_task(args, workload, files)
     task = "\n\n".join(task_segments)
-    from model_catalog_startup import configure_cli_model_catalog
-
     configure_cli_model_catalog()
     try:
         route = classify_work(
@@ -812,6 +827,7 @@ def _main() -> None:
             **_retry_evidence(args, task),
             **current_authority_file_arguments(args.current_authority),
         )
+        _select_astra_critic(args, route)
     except CWOError as exc:
         raise SystemExit(str(exc))
     if route.get("route") == "external-contract" and not args.allow_raw_manual_prompt:

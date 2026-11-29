@@ -15,7 +15,6 @@
     "active_modes",
     "activation_states",
     "input_disposition_policy",
-    "salvage_only_provider_camps",
     "partial_synthesis_policy",
     "provider_conflict_policy",
     "explicit_terms",
@@ -168,6 +167,7 @@
       }
     },
     "salvage_only_provider_camps": {
+      "description": "Optional restriction in explicitly selected policies. The shipped policy uses evaluator dispositions instead.",
       "type": "array",
       "minItems": 0,
       "items": {

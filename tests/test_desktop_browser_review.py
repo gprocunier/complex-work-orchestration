@@ -1,4 +1,4 @@
-"""Offline witnesses for the desktop Chrome handoff through the CWO CLI."""
+"""Offline witnesses for the Chrome-plugin handoff through the CWO CLI."""
 from __future__ import annotations
 
 from contextlib import redirect_stdout
@@ -110,7 +110,7 @@ class DesktopBrowserReviewTests(unittest.TestCase):
             self.evaluate("0" * 32)
         with self.assertRaisesRegex(SystemExit, "configured host audit store"):
             self.evaluate(request_id, extra=("--audit-file", str(self.packet_path)))
-        with self.assertRaisesRegex(SystemExit, "a prepared desktop browser return requires --browser-reply"):
+        with self.assertRaisesRegex(SystemExit, "a prepared browser return requires --browser-reply"):
             self.invoke("evaluate", "--contractor-packet", str(self.packet_path), "--file", str(self.reply_path))
         self.reply_path.write_bytes(b"\xff")
         with self.assertRaisesRegex(SystemExit, "--browser-reply is unreadable or is not UTF-8"):
@@ -168,6 +168,15 @@ class DesktopBrowserReviewTests(unittest.TestCase):
         self.assertFalse(self.store.find("dispatch"))
         self.assertEqual(self.store.audit_events(), before)
 
+    def test_approval_does_not_override_the_review_count(self):
+        limit = load_policy("contracting-controls")["quota_policy"]["external_manual_dispatches_per_epic"]
+        before = self.store.audit_events()
+        with patch("cwo_core.audit.count_audit_events", return_value=limit):
+            with self.assertRaisesRegex(SystemExit, "external_manual_dispatches_per_epic exhausted"):
+                self.prepare()
+        self.assertFalse(self.store.find("dispatch"))
+        self.assertEqual(self.store.audit_events(), before)
+
     def test_tampered_private_reply_is_refused(self):
         _, request_id = self.prepare()
         self.evaluate(request_id)
@@ -178,9 +187,10 @@ class DesktopBrowserReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "already has a different private reply"):
             self.evaluate(request_id)
 
-    def test_new_packet_identifies_desktop_chrome_and_uses_picker_at_dispatch(self):
+    def test_new_packet_names_both_chrome_plugin_surfaces_and_uses_picker(self):
         self.assertEqual(self.packet["executor_transport"], {
-            "kind": "chatgpt-desktop-chrome", "default_model_label": "Pro",
+            "kind": "chatgpt-chrome-plugin", "plugin": "chrome@openai-bundled",
+            "surfaces": ["codex-cli", "chatgpt-desktop"], "default_model_label": "Pro",
         })
         self.assertIsNone(self.packet["manual_command"])
         _, request_id = self.prepare()
@@ -188,25 +198,31 @@ class DesktopBrowserReviewTests(unittest.TestCase):
         receipt = self.store.require_return(self.packet["dispatch_id"], hashlib.sha256(self.reply).hexdigest())
         self.assertEqual(receipt["desktop_browser"]["model_label"], "Latest > 6 Pro")
 
-    def test_packet_from_legacy_registry_resumes_and_evaluates(self):
+    def test_historical_desktop_packet_allows_bound_reply_but_refuses_new_preparation(self):
         registry = deepcopy(load_policy("executor-registry"))
         registry["executors"][self.packet["executor"]]["transport"] = {
-            "kind": "chatgpt-browser",
-            "config_env": "CWO_CHATGPT_BROWSER_CONFIG",
-            "default_config": "~/.config/cwo/chatgpt-browser.json",
-            "default_model_label": "ChatGPT Pro 5.5",
-            "default_reasoning_label": "Extended Reasoning",
-            "share_link_required": True,
-            "response_timeout_seconds": 1800,
+            "kind": "chatgpt-desktop-chrome", "default_model_label": "Pro",
         }
         with patch("build_contractor_packet.load_policy", side_effect=lambda name: (
             registry if name == "executor-registry" else load_policy(name)
         )):
             self.packet = production_packet()
             self.link_packet(self.packet)
-            request, request_id = self.prepare()
         saved = self.packet_path.read_bytes()
-        self.assertEqual(self.reprepare(), request)
+        self.workload_path = write_workload(self.packet_path.with_name("workload.json"), self.packet, browser=True)
+        with self.assertRaisesRegex(SystemExit, "historical browser transport"):
+            self.reprepare()
+        self.assertFalse(self.store.find("dispatch"))
+        request_id = "da" * 16
+        self.store.write_dispatch(
+            dispatch_id=self.packet["dispatch_id"], dispatch_role="executor", provider=self.packet["provider_family"],
+            model_family=None, model_id=None, reasoning_effort=None, session_id=None,
+            packet_sha256=self.packet["packet_sha256"], bead_id=self.packet["bead_id"],
+            executor=self.packet["executor"], provider_key=self.packet["provider_key"],
+            evaluation_metadata={"browser_handoff": host_records.DESKTOP_BROWSER_HANDOFF,
+                                 "request_id": request_id, "dispatch_mode": "browser_automation",
+                                 "peer_review_required": True},
+        )
         evaluation = json.loads(self.evaluate(request_id))
         self.assertEqual(evaluation["return_sha256"], hashlib.sha256(self.reply).hexdigest())
         self.assertEqual(self.packet_path.read_bytes(), saved)

@@ -207,8 +207,8 @@ class ValidateSiteTests(unittest.TestCase):
             ("Legacy pool routes, campaigns, activation preview and new worker-surface qualification retain their source holds.", "Native live campaigns"),
             ("The legacy native campaign launcher is unavailable.", "Native live campaigns"),
             ("Configured local model dispatch is unavailable in this release.", "Configured local model dispatch"),
-            ("ChatGPT Pro desktop review remains held.", "ChatGPT Pro desktop review"),
-            ("Browser review is unavailable in this release.", "ChatGPT Pro desktop review"),
+            ("ChatGPT Pro desktop review remains held.", "ChatGPT Pro browser review"),
+            ("Browser review is unavailable in this release.", "ChatGPT Pro browser review"),
             ("Legacy CDP browser transport is available.", "Legacy browser live transport"),
             ("The optional cyber fallback remains unavailable in this release.", "Optional cyber fallback"),
         )
@@ -224,7 +224,7 @@ class ValidateSiteTests(unittest.TestCase):
             "<p>Live campaigns and the legacy campaign launcher are retired, not held: the command refuses before any effect.</p>"
             "<p>Before 1.46.0, concurrent native groups were unavailable.</p>"
             "<p>Configured local model dispatch is unavailable when no endpoint is configured.</p>"
-            "<p>ChatGPT Pro desktop review is unavailable without the operator present.</p>"
+            "<p>ChatGPT Pro browser review is unavailable without scoped outbound approval.</p>"
             "<p>Legacy CDP browser transport and share URL or HTML intake are retired.</p>"
             "<p>The optional cyber fallback is unavailable when the account lacks access.</p>"
             "<!-- Concurrent native groups are unavailable. -->"
