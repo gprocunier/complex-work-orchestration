@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -70,7 +71,7 @@ ALLOWED_IMPORTS = {
         "supervision.registered_n1_workflow", "supervision.registered_provider_network",
         "supervision.transport", "supervision.transport.app_server", "supervision.transport.errors",
         "supervision.transport.registered", "supervision.transport.registered_requests",
-        "supervision.turn_observations",
+        "supervision.turn_observations", "work_sizing",
     },
     "supervision.registered_n1_workflow": {
         "adjudication_binding", "adjudication_source", "maintenance_authority", "native_authority",
@@ -240,7 +241,7 @@ ALLOWED_IMPORTS = {
     "policy_schema": {"paths"},
     "qualification_target": {"policy", "policy_schema"},
     "model_identity_scope": {"model_identities", "policy", "policy_schema"},
-    "routing": {"access_profiles", "errors", "harness", "native_containment", "operative_routing", "policy", "reasoning_effort", "risk_features", "routing_signals", "synthesis", "types", "util"},
+    "routing": {"access_profiles", "errors", "harness", "model_identities", "native_containment", "operative_routing", "policy", "reasoning_effort", "risk_features", "routing_signals", "synthesis", "types", "util", "work_sizing"},
     "reasoning_effort": {"policy", "return_advisory", "risk_features", "routing_signals", "util"},
     "routing_signals": {"util"},
     "adjudication": {"policy", "synthesis_inputs"},
@@ -555,19 +556,11 @@ class CwoCoreImportContractTests(unittest.TestCase):
         self.assertEqual(offenders, [])
 
     def test_r6_runtime_and_independent_dependency_declarations_match(self) -> None:
-        source = (ROOT / "scripts" / "validate_repository.py").read_text(encoding="utf-8")
-        declarations = [
-            node for node in ast.parse(source).body
-            if isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id == "CWO_CORE_ALLOWED_IMPORTS"
-                for target in node.targets
-            )
-        ]
-        self.assertEqual(len(declarations), 1)
         # Keep two independent declarations; never replace this test's table
         # with the runtime table and thereby make the direction check circular.
-        runtime_declaration = ast.literal_eval(declarations[0].value)
-        self.assertEqual(ALLOWED_IMPORTS, runtime_declaration)
+        path = ROOT / "tools" / "ci" / "cwo-core-imports.json"
+        runtime_declaration = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(ALLOWED_IMPORTS, {name: set(targets) for name, targets in runtime_declaration.items()})
 
     def test_r6_cwo_core_dependency_direction(self) -> None:
         core = ROOT / "scripts" / "cwo_core"

@@ -8,8 +8,7 @@ from typing import Any
 
 from . import return_advisory
 from .policy import load_policy
-from .risk_features import assess_risk_features, assessed_texts, normalized_tokens
-from .routing_signals import architecture_review_complexity
+from .risk_features import assessed_texts, normalized_tokens
 from .util import term_intent
 
 
@@ -76,25 +75,21 @@ def _security_scope(texts: list[str], risk_features: dict[str, list[str]]) -> bo
 
 def routing_efforts(text: str, *, segments: list[str] | None = None, task_class: str,
                     risk: str, risk_features: dict[str, list[str]], architecture_complexity: str,
-                    failed_delivery: FailedDelivery | None = None) -> dict[str, dict[str, str]]:
+                    failed_delivery: FailedDelivery | None = None,
+                    worker_effort: str | None = None) -> dict[str, dict[str, str]]:
     texts = assessed_texts(text, segments)
     tokens = {token for item in texts for token in normalized_tokens(item)}
     security = _security_scope(texts, risk_features)
     wide = architecture_complexity in {"high", "critical"} and (
         task_class == "architecture-review" or bool(tokens & _PLANNING_SCOPE)
     )
-    return {role: reasoning_effort_selection(role, risk=risk, security_scope=security,
+    efforts = {role: reasoning_effort_selection(role, risk=risk, security_scope=security,
                 wide_scope=wide, failed_delivery=failed_delivery)
             for role in ("lead", "worker", "reviewer", "adjudicator")}
-
-
-def worker_effort_for_estimate(estimate: dict[str, Any], risk: str) -> dict[str, str]:
-    """Recompute effort from the original scope bound into the fit evidence."""
-    text = estimate.get("primary_outcome", "")
-    tokens = set(normalized_tokens(text))
-    security = _security_scope([text], assess_risk_features(text).features)
-    wide = bool(tokens & _PLANNING_SCOPE) and architecture_review_complexity(text, risk) in {"high", "critical"}
-    return reasoning_effort_selection("worker", risk=risk, security_scope=security, wide_scope=wide)
+    if worker_effort:
+        efforts["worker"] = {"reasoning_effort": worker_effort,
+                             "reasoning_effort_reason": "default"}
+    return efforts
 
 
 def effort_arguments(effort: str) -> tuple[str, str]:

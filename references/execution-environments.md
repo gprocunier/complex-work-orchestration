@@ -9,9 +9,10 @@ require separate verification.
 ## Current use and historical boundary
 
 The standard beginner route is the [first-project tutorial](../docs/get-started.html).
-Current native worker selection uses Luna first for focused work, Sol for
-recorded coding escalation and Terra for explicitly classified interface,
-visual or computer-use work. See `policy/model-roles.yaml`. Historical Spark/v2
+Current native worker selection uses Luna high for tool calls and parsing and
+Terra medium for code, patches, whole-file output and interface, visual or
+computer-use work. Recorded coding escalation uses Terra high, then Sol
+medium or high. See `policy/model-roles.yaml`. Historical Spark/v2
 role tables, native command recipes and fallback controls below are retained for
 interpreting old artifacts, not for fresh dispatch. Read the active policy and
 [current supervision overview](native-supervision.md) before selecting a worker.

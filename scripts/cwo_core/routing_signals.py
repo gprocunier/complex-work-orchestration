@@ -19,6 +19,24 @@ def _affirmative_provider_hit(text: str, terms: list[str]) -> bool:
     return affirmative and not excluded
 
 
+_WORK_OUTPUT_PATTERNS = (
+    ("whole-file", r"\b(?:write|replace|return|provide|produce)\b[^.!?\n]{0,40}\b(?:whole[- ]file|entire file|complete file contents)\b"),
+    ("patch", r"\b(?:write|create|draft|generate|return|provide|produce|prepare|apply)\b[^.!?\n]{0,40}\b(?:patch|unified diff)\b"),
+    ("code", r"\b(?:write|implement|create|generate|return|edit|update|modify|fix|refactor)\b[^.!?\n]{0,42}\b(?:code|source file|function|method|class|script|module|unit tests)\b"),
+    ("parsing", r"\b(?:parse|extract|summarize)\b[^.!?\n]{0,42}\b(?:command output|tool output|terminal output|logs|json|yaml|csv)\b"),
+    ("tool-call", r"\b(?:call (?:a|the) tool|run (?:a|the) command|run git [a-z][a-z-]*)\b"),
+)
+
+
+def inferred_work_kind(text: str) -> str | None:
+    """Find an affirmative, explicit output phrase for an advisory route."""
+    for kind, pattern in _WORK_OUTPUT_PATTERNS:
+        phrases = re.findall(pattern, text, flags=re.IGNORECASE)
+        if phrases and _affirmative_provider_hit(text, phrases):
+            return kind
+    return None
+
+
 _ARCHITECTURE_CONTEXT = ["architect", "architecture", "design"]
 _CRITIQUE_CONTEXT = [
     "second opinion",

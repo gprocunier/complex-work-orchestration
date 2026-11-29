@@ -17,7 +17,9 @@ import registered_delegation_approval as approval
 import registered_delegation_entry as entry
 from cwo_core import manual_delivery, workspace_capture
 from cwo_core import native_live_availability
+from cwo_core.model_identities import registered_worker_models, select_worker_effort
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
+from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind
 
 
 _TOOL = {
@@ -31,7 +33,8 @@ _TOOL = {
             'amendments': {'type': 'array', 'items': {'type': 'string'}},
             'output_path': {'type': 'string', 'description': 'One project-relative output path.'},
             'output_text': {'type': 'string', 'description': 'Exact UTF-8 text the worker should deliver.'},
-            'model': {'type': 'string', 'description': 'Exact configured Luna or Terra model ID. Defaults to Luna.'},
+            'work_kind': WORK_KIND_FIELD,
+            **WORKER_FIELDS,
         },
         'required': ['task', 'baseline', 'output_path', 'output_text'],
         'additionalProperties': False,
@@ -56,6 +59,9 @@ class Proposal:
     output_path: str
     output_text: str
     model: str | None
+    work_kind: str | None
+    effort: str | None
+    escalation_reason: str | None
 
 
 def _read(stream):
@@ -92,9 +98,10 @@ def _arguments(params):
     task, baseline, path, text = (args.get(key) for key in ('task', 'baseline', 'output_path', 'output_text'))
     if type(text) is not str or not all(type(value) is str and value.strip() for value in (task, baseline, path)):
         raise ValueError('Supply the assignment, requirement baseline and exact UTF-8 output.')
-    if type(args.get('model', '')) is not str:
-        raise ValueError('Supply an exact configured worker model.')
-    return Proposal(task, baseline, tuple(amendments), path, text, args.get('model'))
+    if any(type(args.get(key, '')) is not str for key in (*WORKER_FIELDS, 'work_kind')):
+        raise ValueError('Supply worker selection values as strings.')
+    return Proposal(task, baseline, tuple(amendments), path, text,
+                    args.get('model'), args.get('work_kind'), args.get('effort'), args.get('escalation_reason'))
 
 
 def _require_output(policy, proposal):
@@ -114,28 +121,48 @@ def _pending_assignment(project, proposal):
         existing, replaces = entry.open_foreground_assignment(project, database, proposal.task, chain)
     except entry.StandingApprovalMissing:
         existing = replaces = None
-    model = proposal.model
     if existing is not None:
         _require_output(existing.config.policy.report, proposal)
-        spec = existing.config.native_bundle[0]['registered_n1']
         if replaces is None:
-            if proposal.model is not None and spec['model'] != proposal.model:
-                raise ValueError('The selected model differs from the original registered assignment.')
+            _require_retained_selection(existing.config.native_bundle[0]['registered_n1'], proposal)
             existing._production_selected()
             return None
-        model = spec['model'] if model is None else model
     from registered_delegation_preparation import prepare
     pending = prepare(project=project, database=database, task=proposal.task, chain=chain,
-                      output_path=proposal.output_path, output_text=proposal.output_text, model=model)
+                      output_path=proposal.output_path, output_text=proposal.output_text, model=proposal.model,
+                      work_kind=proposal.work_kind, effort=proposal.effort, escalation_reason=proposal.escalation_reason)
     return replace(pending, _replaces=replaces)
+
+
+def _require_retained_selection(spec: dict, proposal: Proposal) -> None:
+    if proposal.effort is not None:
+        role, _ = registered_worker_models().get(proposal.model or spec['model'], (None, None))
+        if role is not None:
+            select_worker_effort(role, proposal.effort, escalation_reason=proposal.escalation_reason or spec.get('escalation_reason'))
+    if proposal.work_kind is not None and spec.get('work_kind') != assignment_work_kind(
+        path=proposal.output_path, kind=proposal.work_kind,
+    ):
+        raise ValueError('The selected work kind differs from the original registered assignment.')
+    for field, requested in (('model', proposal.model), ('effort', proposal.effort),
+                             ('escalation_reason', proposal.escalation_reason)):
+        if requested is not None and requested != spec.get(field):
+            raise ValueError(f'The selected {field} differs from the original registered assignment.')
+
+
+def _worker_line(model: str, effort: str, tier: str | None = None) -> str:
+    role = registered_worker_models()[model][0].capitalize()
+    tier_label = f', tier {tier}' if tier is not None else ''
+    return f'Worker role {role}, model {model}, effort {effort}{tier_label} through OpenAI.'
 
 
 def _prompt(pending, proposal):
     scope = pending.approval_scope
     node = json.loads(pending._receipt.selected_node_bytes)
     plan, native = json.loads(pending._plans)[0]
-    _require_output(plan['registered_n1']['validation_policy'], proposal)
+    spec = plan['registered_n1']
+    _require_output(spec['validation_policy'], proposal)
     reservation = native['reservation']
+    escalation = (f'Escalation reason {json.dumps(spec["escalation_reason"])}',) if 'escalation_reason' in spec else ()
     return '\n'.join((
         'Approve this CWO assignment for one registered Codex worker?',
         f'Project {json.dumps(scope.get("project", scope["target"]))}',
@@ -143,7 +170,8 @@ def _prompt(pending, proposal):
         f'Task {json.dumps(node["prompt"])}',
         f'Output path {json.dumps(proposal.output_path)}',
         f'Exact output text {json.dumps(proposal.output_text)}',
-        f'Model {native["model"]} at {plan["registered_n1"]["effort"]} effort through OpenAI',
+        _worker_line(native['model'], spec['effort']),
+        *escalation,
         f'Budget {reservation["tool_calls"]} tool calls, {reservation["runtime_seconds"]} seconds',
         'Delivery requires independent review.',
     ))
@@ -223,10 +251,12 @@ def _pool_prompt(pending):
     rows = [
         f"Approve {subject}?",
         f"Project {json.dumps(scope['project'])}\nEpic {json.dumps(scope['epic_id'])}",
-        f"Model {model}, effort {effort}, tier {tier}. Disclosure is provider-only to OpenAI.",
+        _worker_line(model, effort, tier) + " Disclosure is provider-only to OpenAI.",
         f"Worker run budget {width} {'session' if width == 1 else 'sessions'}, "
         f"{limits['tool_calls']} tool calls and {limits['runtime_seconds']} seconds.",
     ]
+    if "escalation_reason" in scope:
+        rows.insert(3, f"Escalation reason {json.dumps(scope['escalation_reason'])}")
     if seconds := scope["calibration_seconds"]:
         total = scope["limits"]
         rows.extend((f"Shared maximum for calibration and execution is {total['sessions']} sessions, "

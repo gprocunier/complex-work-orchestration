@@ -43,7 +43,7 @@
     },
     {
       "cwo_role": "workerbee",
-      "connected_default": "Configured Luna first, with Terra for documented escalation.",
+      "connected_default": "Terra medium for code, patches, whole-file output, interface, visual and computer-use work. Luna high for tools and parsing. Recorded coding escalation uses Terra high, Sol medium, then Sol high.",
       "airgapped_profile": "rhoai-worker-qwen2-5-coder-32b-fp8",
       "enterprise_profiles": [
         "rhoai-worker-qwen2-5-coder-32b-fp8",
@@ -54,7 +54,7 @@
     },
     {
       "cwo_role": "review_worker",
-      "connected_default": "Configured Luna for enforced read-only review, with Terra for documented escalation.",
+      "connected_default": "Luna high for bounded, enforced read-only review after sizing.",
       "airgapped_profile": "rhoai-reviewer-nemotron-3-nano-30b-fp8",
       "enterprise_profiles": [
         "rhoai-reviewer-nemotron-3-nano-30b-fp8",

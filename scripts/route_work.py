@@ -11,6 +11,7 @@ from cwo_core.routing import classify_work, experts_with_required, unmet_require
 from cwo_core.types import RouteResult
 from cwo_core.util import read_text_segments
 from cwo_core.waivers import add_waiver_reason_argument, require_waiver_reason
+from cwo_core.work_sizing import WORK_KINDS
 from model_catalog_startup import configure_cli_model_catalog
 
 from routing_cli_options import (
@@ -44,9 +45,17 @@ def json_route(route: RouteResult, *, include_catalog: bool) -> dict[str, Any]:
     return result
 
 
+def _print_task(route: dict[str, object]) -> None:
+    print(f"Task class: {route['task_class']}")
+    if route.get("work_kind"):
+        print(f"Work kind: {route['work_kind']}")
+    if route.get("worker_model_role"):
+        print(f"Worker: {route['worker_model_role']} at {route['worker_reasoning_effort']} effort")
+
+
 def print_human(route: dict[str, object], top_n: int) -> None:
     print(f"Route: {route['route']}")
-    print(f"Task class: {route['task_class']}")
+    _print_task(route)
     print(f"Risk: {route['risk_level']}")
     print(f"Data sensitivity: {route['data_sensitivity']}")
     print(f"Data sensitivity source: {route.get('data_sensitivity_source')}")
@@ -104,7 +113,7 @@ def print_human(route: dict[str, object], top_n: int) -> None:
         print("\nOperative route:")
         print(f"- Primary model: {operative.get('primary_model')}")
         print(f"- Spark availability: {operative.get('availability_status')}")
-        print(f"- Selected model: {operative.get('selected_model') or 'none'}")
+        _print_operative_worker(operative)
         print(f"- Selection source: {operative.get('selection_source') or 'none'}")
         print(f"- Dispatch authorized: {operative.get('dispatch_authorized')}")
         if operative.get("stop_reason"):
@@ -182,6 +191,12 @@ def print_human(route: dict[str, object], top_n: int) -> None:
         print(",".join(labels))  # type: ignore[arg-type]
 
 
+def _print_operative_worker(operative: dict[str, Any]) -> None:
+    print(f"- Selected model: {operative.get('selected_model') or 'none'}")
+    if operative.get("reasoning_effort"):
+        print(f"- Reasoning effort: {operative['reasoning_effort']}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Classify work against orchestration policy and rank experts/executors.")
     parser.add_argument("text", nargs="*", help="Task text to classify.")
@@ -189,6 +204,7 @@ def main() -> None:
     parser.add_argument("--external-ok", action="store_true", help="User has opted in to third-party contracting.")
     parser.add_argument("--allow-disclosure-escalation", action="store_true", help=DISCLOSURE_ESCALATION_HELP)
     add_task_routing_arguments(parser)
+    parser.add_argument("--work-kind", choices=WORK_KINDS, help="Declare the assignment's required output.")
     add_beads_context_depth_argument(parser)
     parser.add_argument("--top-n", type=int, default=5)
     add_operative_route_arguments(parser)
@@ -211,6 +227,7 @@ def main() -> None:
             file_paths=args.file_path,
             stage=args.stage,
             unattended=args.unattended,
+            work_kind=args.work_kind,
             **routing_options(args),
         )
     except CWOError as exc:

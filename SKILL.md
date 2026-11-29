@@ -32,7 +32,7 @@ protected approvals and review evidence. [Threat model](references/security-thre
 - For local model calls, require `--local-ok`, an explicitly configured endpoint
   and original workload admission. Review and adjudicate the captured advisory
   return before implementation. [Local model dispatch](references/local-inference.md#dispatch).
-- Size native work first. Luna handles focused work. Sol handles recorded coding escalation, architecture and adjudication. Terra handles interface, visual and computer-use work. Astra reviews unresolved architecture. Spark records are historical.
+- Size native work first. Luna high handles tools and parsing. Terra medium handles code, patches, whole files, interfaces, visuals and computer use. Record coding escalation to Terra high, Sol medium or Sol high. Sol leads architecture and adjudication. Astra reviews unresolved architecture.
 - Default mode is conservative. Explicit coach requests present coach options before plan creation unless execution was requested; Plan mode asks only questions that change execution.
 - Keep model names and versions in policy and use executor aliases from `policy/executor-registry.yaml` in plans and docs.
 
@@ -75,8 +75,7 @@ durability. Claim Beads sync only with a Dolt remote.
 
 ## Scaffold Choices
 
-Use one manual Bead for narrow work because no smaller scaffold tier exists.
-A tight chain keeps architecture, implementation, docs, validation and wrap-up.
+Use one Bead for narrow work because no smaller scaffold tier exists. A tight chain spans design through wrap-up.
 
 ```bash
 python3 scripts/scaffold_workgraph.py \
@@ -103,8 +102,8 @@ three units or six reads warn; four or eleven require replanning.
 
 ## Routing and Maintenance Controls
 
-- Use the exact role models in `policy/model-roles.yaml`. Record the escalation
-  reason for Sol. Set `work_kind` in the estimate for Terra assignments.
+- Classify assignments with `work_kind`. Check the role and effort against
+  `policy/model-roles.yaml` when approving. Record coding escalation reasons.
 - Current dispatch needs verified model, tool profile, workspace, ownership,
   qualification, source image and attempt bindings. Caller JSON is evidence,
   not a grant. Omitted authority must not revive historical Spark dispatch. The absent-by-default `cyber_fallback` permits one unchanged, same-budget retry only with catalog access and an owner-private mark outside worker roots.

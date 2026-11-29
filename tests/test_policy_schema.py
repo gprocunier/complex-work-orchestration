@@ -101,6 +101,22 @@ class MalformedPolicyAtConsumersTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, r"roles\.luna\.selection.*must be one of"):
                 policy.load_policy("model-roles")
 
+    def test_model_role_policy_refuses_unsupported_worker_efforts_at_load(self) -> None:
+        cases = (
+            ("luna", "reasoning_effort", "medium"),
+            ("terra", "reasoning_effort", "xhigh"),
+            ("terra", "escalation_reasoning_effort", "max"),
+            ("sol", "worker_reasoning_effort", "high"),
+            ("sol", "worker_escalation_reasoning_effort", "xhigh"),
+        )
+        for role, field, effort in cases:
+            with self.subTest(role=role, field=field, effort=effort):
+                document = _read("model-roles")
+                document["roles"][role][field] = effort
+                with malformed_policy("model-roles", raw=json.dumps(document)):
+                    with self.assertRaisesRegex(SystemExit, rf"roles\.{role}\.{field}.*must equal"):
+                        policy.load_policy("model-roles")
+
     def test_optional_cyber_fallback_policy_loads_only_with_exact_settings(self) -> None:
         from cwo_core.model_identities import validate_model_role_config
 

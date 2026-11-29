@@ -20,6 +20,7 @@ from validate_repository import (  # noqa: E402
     CI_REQUIRED_COMMANDS,
     validate_closure_pressure_contract,
     validate_ci_workflow,
+    validate_cwo_core_contract,
     validate_local_inference_peer_review_guidance,
     validate_native_pool_capacity_invariants,
     validate_native_supervision_tech_preview_copy,
@@ -57,9 +58,10 @@ class ValidateRepositoryTests(unittest.TestCase):
 <p>id="failure-recovery"</p>
 <p>id="concurrency-preview"</p>
 <p>no unsupervised opt-out</p>
-<p>configured Luna model</p>
-<p>Sol handles recorded coding escalation</p>
-<p>Terra handles explicitly classified interface, visual and computer-use work</p>
+<p>Luna high handles tool calls, output parsing and structured extraction.</p>
+<p>Terra medium handles code, patches, whole-file output and interface, visual and computer-use work.</p>
+<p>For coding escalation, record a reason and use Terra high, then Sol medium, then Sol high.</p>
+<p>Terra worker requests at xhigh or max are refused.</p>
 <p>Do not silently substitute an available model</p>
 <p>Save the control state and register monitoring before sending the assignment</p>
 <p>enforced filesystem/network boundaries</p>
@@ -77,6 +79,29 @@ class ValidateRepositoryTests(unittest.TestCase):
 
     def test_repository_control_plane_is_consistent(self) -> None:
         self.assertEqual(validate_repository(), [])
+
+    def test_cwo_core_contract_rejects_invalid_import_roster(self) -> None:
+        cases = (
+            (None, "Could not read cwo_core import roster"),
+            ('{"core":[],"core":[]}', "duplicate key"),
+            ('[]', "must be a nonempty object"),
+            ('{"../core":[]}', "entry for '../core'"),
+            ('{"core":"core"}', "entry for 'core'"),
+            ('{"core":["missing"]}', "entry for 'core'"),
+            ('{"core":["core","core"]}', "entry for 'core'"),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "tools" / "ci" / "cwo-core-imports.json"
+            path.parent.mkdir(parents=True)
+            with mock.patch.object(validate_repository_module, "REPO_ROOT", root):
+                for source, diagnostic in cases:
+                    with self.subTest(source=source):
+                        if source is not None:
+                            path.write_text(source, encoding="utf-8")
+                        errors: list[str] = []
+                        validate_cwo_core_contract(errors)
+                        self.assertTrue(any(diagnostic in error for error in errors), errors)
 
     def test_documentation_requirements_preserve_rule_and_file_order(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -430,9 +455,10 @@ class ValidateRepositoryTests(unittest.TestCase):
             'failure section anchor': ('id="failure-recovery"', 'REMOVED_CONTRACT'),
             'concurrency section anchor': ('id="concurrency-preview"', 'REMOVED_CONTRACT'),
             'mandatory supervision': ('no unsupervised opt-out', 'REMOVED_CONTRACT'),
-            'configured Luna role': ('configured Luna model', 'REMOVED_CONTRACT'),
-            'Sol escalation role': ('Sol handles recorded coding escalation', 'REMOVED_CONTRACT'),
-            'Terra assignment': ('Terra handles explicitly classified interface, visual and computer-use work', 'REMOVED_CONTRACT'),
+            'Luna tool assignment': ('Luna high handles tool calls', 'REMOVED_CONTRACT'),
+            'Terra code assignment': ('Terra medium handles code, patches, whole-file output', 'REMOVED_CONTRACT'),
+            'recorded coding escalation': ('Terra high, then Sol medium, then Sol high', 'Terra high, then Sol high'),
+            'Terra effort ceiling': ('Terra worker requests at xhigh or max are refused', 'REMOVED_CONTRACT'),
             'no model substitution': ('Do not silently substitute an available model', 'REMOVED_CONTRACT'),
             'persistence before triggering': ('Save the control state and register monitoring before sending the assignment', 'REMOVED_CONTRACT'),
             'enforced effect boundary': ('enforced filesystem/network boundaries', 'REMOVED_CONTRACT'),

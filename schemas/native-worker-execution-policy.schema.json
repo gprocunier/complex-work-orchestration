@@ -451,7 +451,7 @@
           "properties": {
             "sizing": {"type": "string"},
             "approved_roles": {"type": "array", "items": {"enum": ["luna", "terra", "sol"]}, "minItems": 3, "uniqueItems": true},
-            "primary_role": {"const": "luna"},
+            "luna_selection": {"type": "string"},
             "sol_selection": {"type": "string"},
             "terra_selection": {"type": "string"},
             "model_substitution": {"type": "string"}

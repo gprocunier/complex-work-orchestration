@@ -439,7 +439,7 @@
       "minLength": 1
     },
     "work_kind": {
-      "enum": ["interface", "visual", "computer-use"]
+      "enum": ["code", "patch", "whole-file", "interface", "visual", "computer-use", "tool-call", "parsing"]
     },
     "primary_outcome": {
       "type": "string",

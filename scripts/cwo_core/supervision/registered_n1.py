@@ -23,7 +23,8 @@ from . import offline_artifact_validation as validation
 from . import registered_n1_qualification as qualification
 from . import registered_finite_tool_calls as finite_calls
 from cwo_core.maintenance_authority import require_maintenance_operation, MaintenanceStateStore
-from cwo_core.model_identities import registered_worker_models
+from cwo_core.model_identities import registered_worker_role
+from cwo_core.work_sizing import worker_role_for_work_kind
 from cwo_core.native_control import build_control_turn_contract
 from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core import native_live_availability as live_availability
@@ -209,9 +210,11 @@ def require_production_scope(spec, plan, operation, route):
           "Registered production requires one product worker and one reserved session.")
     _need(spec['model'] == plan['selected_model'] == operation['model'] == plan['children'][0]['requested_model'],
           "Registered production requires the original signed model selection.")
-    role, effort = registered_worker_models().get(spec['model'], (None, None))
-    _need(role is not None and effort == spec['effort'],
-          "Registered production requires a configured worker model and its exact effort.")
+    role = registered_worker_role(spec['model'], spec['effort'], escalation_reason=spec.get('escalation_reason'))
+    _need(role is not None, "Registered production requires a configured worker model and its exact effort.")
+    work_role = worker_role_for_work_kind(spec.get('work_kind'))
+    _need(work_role in (None, role) or (work_role, role) == ('terra', 'sol'),
+          'Registered production requires the worker role selected for the original assignment.')
 
 
 def _production_guard_owner(guard):
@@ -558,7 +561,7 @@ class RegisteredN1Factory:
                   and spec['finite_tool_mode'] == 'captured-live-host-tools',
                   "Qualification requires the signed live finite tool mode.")
         elif self.production_live:
-            _need(set(spec) == fields | {PRODUCTION_LIVE, 'finite_tool_mode'}
+            _need(set(spec) - {'work_kind', 'escalation_reason'} == fields | {PRODUCTION_LIVE, 'finite_tool_mode'}
                   and spec['finite_tool_mode'] == finite_calls.LIVE_CAPTURE_MODE,
                   "Registered production requires the signed live finite tool mode.")
         else:

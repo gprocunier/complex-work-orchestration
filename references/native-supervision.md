@@ -9,11 +9,12 @@ lead-run supervision checks in this reference are advisory. See the
 
 Registered workflow approvals bind the installed Python source image. Renew
 the approval against the installed sources when an upgrade changes that image.
-For a standing-approved assignment, `authorize_assignment` defaults to the
-configured Luna model. Supply the optional `model` field with the exact
-configured Terra model ID to select it. The approval shows the model and its
-configured effort, which the host checks against actual app-server readback
-before sending the task. A current approval can be reused for the same selection.
+For a standing-approved assignment, `authorize_assignment` selects the
+configured model and effort from the assignment's output and optional
+`work_kind`. If you supply a model explicitly, use its exact configured ID.
+The form shows the role and effort, and the host checks the bound settings
+against actual app-server readback before sending the task. A current approval
+can be reused for the same selection.
 
 Single-worker execution is the default. A trusted controller can admit a fixed
 group of two or three workers through the [registered contained pool](native-supervision-pools.md).
@@ -30,16 +31,13 @@ checks it before releasing the isolated writer. In explicit `unified-diff`
 mode, the worker gets numbered source and returns the patch. The pool report
 includes the checked writer's refusal reason. [Assignment and disclosure](native-supervision-pools.md#start-an-approved-cohort).
 
-For a new assignment, estimate the whole task before selecting a worker. Luna
-is the first choice for focused native work. Sol handles escalation when the
-attempt records a fit, risk or cost reason bound to its fit evidence.
-
-For an assignment primarily about an interface, visual material or computer
-use, set `work_kind` to `interface`, `visual` or `computer-use` in the version 2
-native work estimate under `fit_inputs.work_estimate`. This classification
-selects the Terra lane even when the task includes coding. Omit `work_kind`
-for general coding or other work. Terra selection requires the explicit field;
-task descriptions alone do not classify work.
+Estimate the whole assignment before selecting a worker. Use `work_kind` in
+the version 2 native work estimate under `fit_inputs.work_estimate`, or pass
+`--work-kind` to `route_work.py` when planning. Use `code`, `patch`, or
+`whole-file` for code-producing work and `tool-call` or `parsing` for tool
+calls, command output parsing and structured extraction. The existing
+`interface`, `visual`, and `computer-use` kinds also select Terra. A registered
+patch or whole-file output selects Terra from its approved output mode.
 
 A current launch must bind the exact selected model,
 source revision and context, task scope, candidate and attempt identities, and
@@ -53,10 +51,8 @@ at startup. The optional `pin` takes precedence over discovery. The selected
 model stays fixed for that attempt. To roll back, select the explicit mode and
 use the model recorded in `previous`.
 
-The shipped worker policy records `gpt-6-luna` as its preferred model, matching
-the shipped Luna role. Active routing resolves the role for each new attempt.
-Older Spark-first records use the historical routing policy and its exact-model
-rosters.
+Active routing resolves the role for each new attempt. Older Spark-first
+records use the historical routing policy and its exact-model rosters.
 
 The shipped policy does not contain a `cyber_fallback` role. A user who chooses
 to enable refusal recovery adds this entry under `roles` in their installed
@@ -167,13 +163,25 @@ cannot authorize the retry.
 
 ### Reasoning effort routing
 
-The `luna` and `terra` roles in `policy/model-roles.yaml` supply
-`reasoning_effort` for registered single-worker and contained-pool assignments.
-Both ship with `high`, which also applies to older worker-role entries that omit
-the field. These registered product routes accept only the exact configured
-Luna or Terra selection. The `sol` role supplies `reasoning_effort` (`high`)
-and `escalation_reasoning_effort` (`xhigh`) for the existing eligible routes.
-The interactive lead launch reads the Sol default.
+| Assignment | Worker selection |
+| --- | --- |
+| Tool calls, parsing and structured extraction | Luna high |
+| Code, patches, whole-file output, interface, visual or computer-use work | Terra medium |
+| Coding escalation with a recorded reason | Terra high, then Sol medium, then Sol high |
+
+For registered coding escalation, provide `effort` and a nonblank
+`escalation_reason` at approval. For Sol, also supply its exact configured
+`model`. Terra worker requests for `xhigh` or `max` are refused with guidance to
+use Sol medium, then Sol high. The interactive lead uses Sol's separate
+default effort, which is high.
+
+The routing choice uses Artificial Analysis Intelligence Index v5.0.2. Luna
+high costs about $0.073 per index task. Terra medium scores 34.5% on FrontierCode
+2.0 at $0.17 per index task. Sol medium scores 52 overall at $0.41 per task,
+compared with 45 and $0.40 for Terra xhigh. These measurements informed role
+selection. [Terra and Luna results](https://artificialanalysis.ai/models/comparisons/gpt-6-1-terra-vs-gpt-6-luna) · [Sol and Luna results](https://artificialanalysis.ai/models/comparisons/gpt-6-2-sol-vs-gpt-6-luna)
+
+Lead and reviewer escalation retains these signals.
 
 | Signal | Eligible role |
 | --- | --- |

@@ -14,7 +14,7 @@ from typing import Callable
 from cwo_core import beads, native_live_availability as availability
 from cwo_core import native_pool_qualification_stage as stage
 from cwo_core.invocation_ledger import InvocationLedger
-from cwo_core.model_identities import registered_worker_models
+from cwo_core.model_identities import registered_worker_role
 from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_contracts import canonical_sha256
@@ -56,8 +56,10 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def configured_pool_selection(selection: tuple[str, str, str]) -> bool:
-    return selection in tuple((model, effort, TIER) for model, (_, effort) in registered_worker_models().items())
+def configured_pool_role(selection: tuple[str, ...], *, escalation_reason: str | None = None) -> str | None:
+    if len(selection) == 3 and selection[2] == TIER:
+        return registered_worker_role(selection[0], selection[1], escalation_reason=escalation_reason)
+    return None
 
 
 def directory_identity(path):
@@ -98,6 +100,7 @@ class OrdinaryPoolChild:
     bead_projection_sha256: str
     output_mode: str | None = None
     patch_preimage_sha256: str | None = None
+    work_kind: str | None = None
 
     @classmethod
     def from_scope(cls, row):
@@ -218,14 +221,15 @@ class ApprovedOrdinaryPool:
 
 def _verify(scope: dict, directive: dict, signature: PoolSignatureCheck, now: float) -> None:
     require(type(scope) is dict and _SCOPE_FIELDS <= scope.keys()
-            <= _SCOPE_FIELDS | {"callback_implementation_sha256", "readiness"},
+            <= _SCOPE_FIELDS | {"callback_implementation_sha256", "readiness", "escalation_reason"},
             "The original signed ordinary pool manifest is required.")
     authorized_scope = signature()
     issued_at = datetime.fromisoformat(directive["issued_at"])
     require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
             and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
             "The ordinary pool approval expired or does not authorize this cohort.")
-    require(scope["scope"] in (APPROVAL_SCOPE, SINGLE_PATCH_SCOPE) and configured_pool_selection(tuple(scope["selection"]))
+    require(scope["scope"] in (APPROVAL_SCOPE, SINGLE_PATCH_SCOPE)
+            and configured_pool_role(tuple(scope["selection"]), escalation_reason=scope.get("escalation_reason")) is not None
             and scope["provider"] == "openai" and scope["disclosure"] == "provider-only",
             "The exact contained pool model, effort, tier and provider disclosure are required.")
     if scope["scope"] == SINGLE_PATCH_SCOPE:
@@ -254,7 +258,8 @@ def require_ordinary_custody(approved):
              "original-ordinary-approval-required")
     approved.require_current()
     require_ordinary_runtime_source(approved)
-    _require(configured_pool_selection(approved.selection), "unsupported-run-selection")
+    _require(configured_pool_role(approved.selection, escalation_reason=approved._scope.get("escalation_reason")) is not None,
+             "unsupported-run-selection")
 
 
 def require_ordinary_runtime_source(approved):

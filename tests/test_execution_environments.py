@@ -24,15 +24,15 @@ from tests.test_policy_schema import malformed_policy  # noqa: E402
 class ExecutionEnvironmentTests(unittest.TestCase):
     def test_connected_worker_resolves_only_the_configured_model_for_its_role(self) -> None:
         def model_change(document):
-            document["roles"]["luna"]["current"] = "gpt-9.9-luna"
+            document["roles"]["terra"]["current"] = "gpt-9.9-terra"
 
         with malformed_policy("model-roles", model_change):
             dispatch = {"task": "Implement a bounded packet", "dispatch_id": "placeholder-model",
                         "environment_key": "connected-codex", "role": "worker"}
-            current = resolve_model("luna")
+            current = resolve_model("terra")
             self.assertEqual(build_harness_dispatch(**dispatch)["model"], current)
             self.assertEqual(build_harness_dispatch(**dispatch, model=current)["model"], current)
-            for invalid in ("gpt-9.8-luna", resolve_model("terra")):
+            for invalid in ("gpt-9.8-terra", resolve_model("luna")):
                 with self.subTest(model=invalid), self.assertRaisesRegex(SystemExit, "configured Codex model"):
                     build_harness_dispatch(**dispatch, model=invalid)
 
@@ -171,24 +171,24 @@ class ExecutionEnvironmentTests(unittest.TestCase):
         self.assertIn("Codex conversation", envelope["suggested_command"])
         self.assertEqual(validate_harness_dispatch_envelope(envelope), [])
 
-    def test_connected_codex_worker_resolves_luna_first_model(self) -> None:
+    def test_connected_codex_worker_resolves_terra_for_the_manual_code_binding(self) -> None:
         environment = execution_environment_registry()["profiles"]["connected-codex"]
         binding = environment["role_bindings"]["worker"]
 
-        self.assertEqual(binding["executor"], "internal_worker_luna")
-        self.assertEqual(binding["model_role"], "luna")
-        self.assertEqual(binding["variant"], "luna")
+        self.assertEqual(binding["executor"], "internal_worker_terra")
+        self.assertEqual(binding["model_role"], "terra")
+        self.assertEqual(binding["variant"], "terra")
 
         envelope = build_harness_dispatch(
             task="Implement the bounded operative packet.",
-            dispatch_id="dispatch-luna-test",
+            dispatch_id="dispatch-terra-test",
             environment_key="connected-codex",
             role="worker",
-            bead_id="cwo-luna-test",
+            bead_id="cwo-terra-test",
         )
         self.assertEqual(envelope["harness"], "codex_cli")
-        self.assertEqual(envelope["model"], resolve_model("luna"))
-        self.assertEqual(envelope["variant"], "luna")
+        self.assertEqual(envelope["model"], resolve_model("terra"))
+        self.assertEqual(envelope["variant"], "terra")
         self.assertEqual(envelope["access_profile"], "codex-connected-shell")
         self.assertEqual(validate_harness_dispatch_envelope(envelope), [])
 

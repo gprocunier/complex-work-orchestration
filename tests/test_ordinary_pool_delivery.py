@@ -131,7 +131,7 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
         self.assertEqual(closure["manual_acceptance_event"], result["acceptance_event"])
         self.assertEqual(closure["event_hash"], result["closure_event"])
 
-    def test_signed_luna_patches_reach_exact_independent_hand_acceptance(self):
+    def test_signed_terra_patches_reach_exact_independent_hand_acceptance(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1, 2), sparse_admission=True)
             base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fixture.project, text=True).strip()
@@ -142,7 +142,8 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
             self.assertCountEqual(report["manual_review_handoff"]["released"],
                                   [child["bead_id"] for child in fixture.scope["children"]])
             self.assertEqual(report["request_pool_id"], fixture.request["pool_id"])
-            self.assertEqual(report["worker_selection"]["model"], "gpt-6-luna")
+            self.assertEqual(report["worker_selection"], {"model": "gpt-6.1-terra", "effort": "medium",
+                                                          "service_tier": "default"})
             self.assertEqual(report["validation"]["qualification_settlement"]["outcome"], "verified")
             self.assertFalse(fixture.store.audit_file.exists())
             delivered = []

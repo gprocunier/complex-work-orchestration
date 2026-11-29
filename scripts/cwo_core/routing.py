@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,7 @@ from .access_profiles import (
 )
 from .errors import CWOPolicyError, CWOValidationError
 from .harness import binding_model
+from .model_identities import select_worker_effort
 from .native_containment import native_operative_containment
 from .operative_routing import NONOPERATIVE_ROLE, nonoperative_model_refusal, resolve_operative_route
 from .risk_features import (
@@ -61,6 +62,7 @@ from .routing_signals import (
     explicit_glm_5_3_architect_critique_requested,
     explicit_glm_architect_critique_requested,
     explicit_openai_deep_research_requested,
+    inferred_work_kind,
     requested_architecture_critic_executor_keys,
 )
 from .synthesis import (
@@ -68,8 +70,9 @@ from .synthesis import (
     recommend_model_synthesis,
     zero_trust_route_requirement,
 )
-from .types import RouteResult
+from .types import RouteName, RouteResult
 from .util import rank_allows, rank_max, term_hits
+from .work_sizing import estimate_worker_role, validate_work_kind, worker_role_for_work_kind
 
 
 SENSITIVITY_HEURISTIC_DISCLAIMER = (
@@ -942,7 +945,7 @@ def executor_policy_violations(
     return violations
 
 
-def _scoring_executors() -> dict[str, dict[str, Any]]:
+def _scoring_executors(worker_model_role: str | None = None) -> dict[str, dict[str, Any]]:
     registry = load_policy("executor-registry")["executors"]
     registry.pop("internal_worker_sol", None)
     routing = load_policy("native-worker-execution")["task_selected_routing"]
@@ -953,7 +956,7 @@ def _scoring_executors() -> dict[str, dict[str, Any]]:
     # The generic planning key retains its acceptance semantics. Role projection
     # supplies current metadata here while the operative selector binds its own executor.
     return {
-        key: project_executor_model("internal_worker_luna" if key == "internal_worker" else key, executor)
+        key: project_executor_model(f"internal_worker_{worker_model_role or 'luna'}" if key == "internal_worker" else key, executor)
         for key, executor in registry.items()
         if key not in {"internal_worker_gpt55", "internal_worker_terra"}
     }
@@ -974,17 +977,16 @@ def score_executors(
     text: str,
     unattended: bool = False,
     provider_conflict_domains: list[str] | None = None,
+    worker_model_role: str | None = None,
 ) -> list[dict[str, Any]]:
     scoring = load_policy("routing-policy").get("scoring", {}).get("executor", {})
-    preferred: set[str] = set()
-    for expert in experts:
-        preferred.update(expert.get("preferred_executors", []))
+    preferred = set().union(*(expert.get("preferred_executors", []) for expert in experts))
 
     need_web = bool(term_hits(text, ["web", "research", "standards", "vendor", "ecosystem", "latest"]))
     need_shell = bool(term_hits(text, ["shell", "repo", "patch", "command", "test", "ci", "script"]))
     results: list[dict[str, Any]] = []
 
-    for key, executor in _scoring_executors().items():
+    for key, executor in _scoring_executors(worker_model_role).items():
         capabilities = executor.get("capabilities", [])
         access_profile_key = access_profile_for_executor({**executor, "key": key})
         score = 0
@@ -1133,6 +1135,7 @@ def select_executor_for_expert(
     local_profile: str | None = None,
     unattended: bool = False,
     provider_conflict_domains: list[str] | None = None,
+    worker_model_role: str | None = None,
 ) -> dict[str, Any]:
     gate_requires_internal_review = bool(expert.get("validation_gate_required"))
     ranked = score_executors(
@@ -1158,6 +1161,7 @@ def select_executor_for_expert(
         ),
         unattended=unattended,
         provider_conflict_domains=provider_conflict_domains,
+        worker_model_role=worker_model_role,
     )
     viable = [item for item in ranked if not item["policy_violations"]]
     selected = viable[0] if viable else ranked[0]
@@ -1198,6 +1202,50 @@ def _peer_review_route_record(
     }
 
 
+def _planning_worker(
+    text: str, work_kind: str | None, work_estimate: Any, current_authority: Any,
+) -> tuple[str | None, str | None]:
+    if work_kind is not None:
+        try:
+            return work_kind, worker_role_for_work_kind(work_kind)
+        except ValueError as error:
+            raise CWOValidationError(str(error)) from error
+    inputs = current_authority.get("fit_inputs") if isinstance(current_authority, Mapping) else None
+    estimate = inputs.get("work_estimate") if isinstance(inputs, Mapping) else work_estimate
+    if not isinstance(estimate, Mapping):
+        inferred = inferred_work_kind(text)
+        return inferred, worker_role_for_work_kind(inferred)
+    try:
+        validate_work_kind(estimate)
+        return estimate.get("work_kind"), estimate_worker_role(estimate)
+    except ValueError:
+        # The operative evaluator reports malformed evidence as a protected stop.
+        return None, None
+
+
+def _planning_worker_fields(
+    work_kind: str | None, worker_model_role: str | None, worker_effort: str | None,
+) -> dict[str, str]:
+    result = {"work_kind": work_kind} if work_kind else {}
+    if worker_model_role and worker_effort:
+        result.update(worker_model_role=worker_model_role, worker_reasoning_effort=worker_effort)
+    return result
+
+
+def _planning_worker_effort(executor: str, role: str | None) -> str | None:
+    return select_worker_effort(role) if executor == "internal_worker" and role else None
+
+
+def _dispatch_route_name(selected: dict[str, Any], executor: str) -> RouteName:
+    if selected.get("external"):
+        return "external-contract"
+    if selected.get("dispatch_mode") in LOCAL_DISPATCH_MODES:
+        return "local-worker"
+    if executor in {"frontier_architect", "contractor_evaluator"}:
+        return "architect-review"
+    return "internal-worker"
+
+
 def classify_work(
     text: str,
     *,
@@ -1229,6 +1277,7 @@ def classify_work(
     risk_evidence_dir: str | None = None,
     risk_use: Any = None,
     failed_delivery: FailedDelivery | None = None,
+    work_kind: str | None = None,
 ) -> RouteResult:
     """Classify work for routing.
 
@@ -1242,6 +1291,7 @@ def classify_work(
     ``file_paths`` or ``stage`` value never resolves a feature.
     """
     refuse_risk_narrowing(risk_scope=risk_scope, risk_evidence_dir=risk_evidence_dir, source="classify_work")
+    routed_kind, worker_model_role = _planning_worker(text, work_kind, operative_work_estimate, current_authority)
     native_dispatch = native_operative_containment()
     routing = load_policy("routing-policy")
     expert_registry = load_policy("expert-registry")
@@ -1346,6 +1396,7 @@ def classify_work(
                 local_profile=effective_local_profile,
                 unattended=unattended,
                 provider_conflict_domains=provider_conflict_domains,
+                worker_model_role=worker_model_role,
             )
         )
         enriched_experts.append(expert_result)
@@ -1369,13 +1420,15 @@ def classify_work(
         text=text,
         unattended=unattended,
         provider_conflict_domains=provider_conflict_domains,
+        worker_model_role=worker_model_role,
     )
     selected = route_primary.get("selected_executor") or ranked_executors[0]
     recommended_executor = route_primary.get("recommended_executor", selected["key"])
     architecture_complexity = architecture_review_complexity(text, risk)
+    worker_effort = _planning_worker_effort(recommended_executor, worker_model_role)
     codex_reasoning = routing_efforts(text, segments=text_segments, task_class=task_class, risk=risk,
         risk_features=risk_assessment.features, architecture_complexity=architecture_complexity,
-        failed_delivery=failed_delivery)
+        failed_delivery=failed_delivery, worker_effort=worker_effort)
     claude_effort = configured_claude_critic()["effort"]
     requested_critic_keys = requested_architecture_critic_executor_keys(text)
     critic_intent_conflicts = architecture_critic_intent_conflicts(text)
@@ -1458,15 +1511,7 @@ def classify_work(
         architecture_critic_contracts.append(contract)
 
     chatgpt_master_review_required = explicit_chatgpt_master_plan_review_requested(text)
-    dispatch_mode = selected.get("dispatch_mode")
-    if selected.get("external"):
-        route = "external-contract"
-    elif dispatch_mode in LOCAL_DISPATCH_MODES:
-        route = "local-worker"
-    elif recommended_executor in ["frontier_architect", "contractor_evaluator"]:
-        route = "architect-review"
-    else:
-        route = "internal-worker"
+    route = _dispatch_route_name(selected, recommended_executor)
 
     hard_stops = list(selected.get("policy_violations", []))
     hard_stops.extend(
@@ -1556,6 +1601,7 @@ def classify_work(
         aggregate_budget=aggregate_budget,
         previous_route=previous_operative_route,
         evaluated_at=operative_evaluated_at,
+        work_kind=work_kind,
         **authority_arguments,
     )
     critic_route = _critic_route_record(
@@ -1576,6 +1622,7 @@ def classify_work(
     )
 
     result: RouteResult = {
+        **_planning_worker_fields(routed_kind, worker_model_role, worker_effort),
         "route": route,
         "task_class": task_class,
         "risk_level": risk,

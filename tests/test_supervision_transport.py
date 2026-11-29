@@ -296,6 +296,9 @@ class CoreContractCoversSubpackagesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "tests").mkdir()
+            roster = Path("tools/ci/cwo-core-imports.json")
+            (root / roster).parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / roster, root / roster)
             for relative, text in files.items():
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)

@@ -210,12 +210,48 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             self.assertEqual(stderr.getvalue(), "")
 
     def test_configured_pool_models_and_effort(self):
-        proposal = {"epic_id": "epic", "effort": "high", "service_tier": "default",
-                    "assignments": [{}, {}]}
-        for model in ("gpt-6-luna", "gpt-6.1-terra"):
-            with self.subTest(model=model):
-                _, selection, _ = preparation._proposal(dict(proposal, model=model))
-                self.assertEqual(selection, (model, "high", "default"))
+        for assignments, expected in (
+            ([{"output_path": "one.txt", "output_text": "", "work_kind": "tool-call"},
+              {"output_path": "two.txt", "output_text": "", "work_kind": "parsing"}],
+             ("gpt-6-luna", "high", "default")),
+            ([{"output_path": "one.py"}, {"output_path": "two.txt", "output_mode": "unified-diff"}],
+             ("gpt-6.1-terra", "medium", "default")),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(preparation._proposal({"epic_id": "epic", "assignments": assignments})[1], expected)
+
+    def test_pool_code_escalation_requires_a_reason_and_rejects_terra_xhigh_or_max(self):
+        proposal = {"epic_id": "epic", "assignments": [{"output_path": "one.py"}, {"output_path": "two.py"}]}
+        with self.assertRaisesRegex(ValueError, "escalation reason"):
+            preparation._proposal(dict(proposal, effort="high"))
+        reason = "The preceding worker effort did not settle the assignment."
+        for model, effort in (("gpt-6.1-terra", "high"), ("gpt-6.2-sol", "medium"), ("gpt-6.2-sol", "high")):
+            with self.subTest(model=model, effort=effort):
+                self.assertEqual(preparation._proposal(dict(proposal, model=model, effort=effort,
+                                                            escalation_reason=reason))[1], (model, effort, "default"))
+        for effort in ("xhigh", "max"):
+            with self.subTest(effort=effort), self.assertRaisesRegex(ValueError, "Sol medium, then Sol high"):
+                preparation._proposal(dict(proposal, effort=effort))
+
+    def test_pool_proposal_refuses_to_apply_one_model_to_different_worker_roles(self):
+        proposal = {"epic_id": "epic", "assignments": [{"output_path": "one.py"},
+                                                        {"output_path": "two.txt", "output_text": ""}]}
+        with self.assertRaisesRegex(ValueError, "separate pools"):
+            preparation._proposal(proposal)
+
+    def test_signed_pool_does_not_authorize_escalation_without_reason(self):
+        now = datetime.now(timezone.utc)
+        directive = {"issued_at": now.isoformat(), "parent_receipt_sha256": None}
+        scope = dict.fromkeys(contained._SCOPE_FIELDS)
+        scope.update(scope=contained.APPROVAL_SCOPE, expires_at=now.timestamp() + 60,
+                     provider="openai", disclosure="provider-only")
+        for model, effort in (("gpt-6.1-terra", "high"), ("gpt-6.2-sol", "medium"), ("gpt-6.2-sol", "high")):
+            with self.subTest(model=model, effort=effort):
+                signed = dict(scope, selection=(model, effort, "default"))
+                with self.assertRaisesRegex(ValueError, "exact contained pool model, effort"):
+                    contained._verify(signed, directive, lambda: "complete-task", now.timestamp())
+                signed["escalation_reason"] = "The previous effort did not settle the assignment."
+                contained._verify(signed, directive, lambda: "complete-task", now.timestamp())
 
     def test_retained_pool_selection_rechecks_role_file_with_a_warm_cache(self):
         from cwo_core import policy
@@ -236,7 +272,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             signed["selection"] = preparation._proposal(proposal)[1]
             self.assertEqual(signed["selection"], ("gpt-6.2-terra", "medium", "default"))
             contained._verify(signed, directive, lambda: "complete-task", now.timestamp())
-            roles["roles"]["terra"]["reasoning_effort"] = "high"
+            roles["roles"]["terra"]["pin"] = "gpt-6.3-terra"
             path.write_text(json.dumps(roles), encoding="utf-8")
             self.assertEqual(policy.load_policy("model-roles"), snapshot)
             with self.assertRaisesRegex(ValueError, "exact contained pool model, effort"):
@@ -249,7 +285,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             for model, effort in (("gpt-6-luna", "xhigh"), ("gpt-6.2-sol", "xhigh"),
                                   ("gpt-5.6-luna", "high"), ("unknown", "high")):
                 with self.subTest(model=model, effort=effort), self.assertRaisesRegex(
-                    ValueError, "model, effort and tier are unavailable",
+                    ValueError, "supports these efforts|configured worker model",
                 ), preparation.prepare_pool(Path.cwd(), dict(proposal, model=model, effort=effort)):
                     self.fail("unsupported selection reached approval")
             discovery.assert_not_called()
@@ -285,10 +321,10 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
 
     def test_generated_pool_checkout_coordinate_passes_original_outbound_screen(self):
         proposal = {"epic_id": "epic", "model": "gpt-6-luna", "effort": "high", "service_tier": "default",
-                    "assignments": [{}, {}]}
+                    "assignments": [{"output_text": "a"}, {"output_text": "b"}]}
         assignments = [{"bead_id": "a", "write_path": "a.txt"}, {"bead_id": "b", "write_path": "b.txt"}]
 
-        def planned(root, *_args):
+        def planned(root, *_args, **_kwargs):
             return {"cwd": str(root / "workspaces" / "worker-1")}
 
         with hosted._pool_test_directory() as directory:

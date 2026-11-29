@@ -79,6 +79,7 @@ class ForegroundTests(unittest.TestCase):
         self.assertIn(str(self.project), question['params']['message'])
         self.assertIn('result.txt', question['params']['message'])
         self.assertIn(json.dumps(native.F.fixtures.host_fixtures.OUTPUT.decode()), question['params']['message'])
+        self.assertIn('Worker role Terra, model gpt-6.1-terra, effort medium', question['params']['message'])
         foreground.entry.retain_approved_assignment.assert_not_called()
         self.send(method='notifications/roots/list_changed')
         self.send(id=question['id'], result={'action': 'accept', 'content': {'approve': True}})
@@ -164,22 +165,23 @@ class ForegroundTests(unittest.TestCase):
         self.connect()
         digest = "a" * 64
         scope = {
-            "project": str(self.project), "epic_id": "example-epic", "selection": ["gpt-6-luna", "high", "default"],
+            "project": str(self.project), "epic_id": "example-epic", "selection": ["gpt-6.1-terra", "high", "default"],
+            "escalation_reason": "The previous effort did not settle the assignment.",
             "productive_limits": {"tool_calls": 10, "runtime_seconds": 300},
             "limits": {"sessions": 4, "tool_calls": 11, "runtime_seconds": 480}, "calibration_seconds": 180,
             "expires_at": 1795914000,
             "children": [
                 {"bead_id": "example-epic.1", "task": "Revise the existing module.",
                  "write_path": "src/first.py", "patch_preimage_sha256": digest},
-                {"bead_id": "example-epic.2", "task": "Create a new note.",
-                 "write_path": "notes.txt", "expected_utf8": "Exact note.\n"},
+                {"bead_id": "example-epic.2", "task": "Create a new helper.",
+                 "write_path": "helper.py", "expected_utf8": "result = 1\n"},
             ],
         }
         assignment = {"epic_id": "example-epic", "assignments": [
             {"task": "Revise the existing module.", "baseline": "first.json",
              "output_path": "src/first.py", "output_mode": "unified-diff"},
-            {"task": "Create a new note.", "baseline": "notes.json",
-             "output_path": "notes.txt", "output_text": "Exact note.\n"},
+            {"task": "Create a new helper.", "baseline": "helpers.json",
+             "output_path": "helper.py", "output_text": "result = 1\n"},
         ]}
         pending = pool_preparation.PendingOrdinaryPool(self.project, json.dumps(scope).encode())
         request_path = self.project / "pool's private request.json"
@@ -205,11 +207,12 @@ class ForegroundTests(unittest.TestCase):
         self.assertEqual(shlex.split(command), [sys.executable, str(installed), "delegate-pool",
                                                "--pool-request", str(request_path)])
         prompt = question["params"]["message"]
-        for text in ('Epic "example-epic"', "gpt-6-luna", "OpenAI", "provider-only",
+        for text in ('Epic "example-epic"', "Worker role Terra, model gpt-6.1-terra, effort high", "OpenAI", "provider-only",
+                     'Escalation reason "The previous effort did not settle the assignment."',
                      "Independent review is required before acceptance.",
                      "Expires 2026-11-29 01:00:00 UTC",
                      "10 tool calls", "300 seconds", "4 sessions", "11 tool calls", "480 seconds", "180 seconds",
-                     'Edit "src/first.py"', digest, 'Fresh file "notes.txt"', json.dumps("Exact note.\n")):
+                     'Edit "src/first.py"', digest, 'Fresh file "helper.py"', json.dumps("result = 1\n")):
             self.assertIn(text, prompt)
         self.assertLess(prompt.index('Bead "example-epic.1"'), prompt.index('Bead "example-epic.2"'))
         self.assert_unstarted()
