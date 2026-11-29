@@ -43,7 +43,8 @@ def file_identity(path):
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     with os.fdopen(descriptor, 'rb') as stream:
         before = os.fstat(descriptor)
-        _need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1, 'A distinct regular file is required.')
+        _need(stat.S_ISREG(before.st_mode) and before.st_nlink == 1,
+              f'A distinct regular file is required for {path.name!r} (hard-link count {before.st_nlink}).')
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
         after = path.stat(follow_symlinks=False)
     identity = [getattr(before, name) for name in _FILE_IDENTITY_FIELDS]

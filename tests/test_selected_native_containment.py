@@ -981,6 +981,13 @@ class SelectedContainmentContractTests(unittest.TestCase):
             with self.assertRaisesRegex(selected.SelectedProbeError, 'changed'):
                 probe._check_identity()
 
+    def test_hardlinked_executable_refusal_names_file_and_link_count(self):
+        with tempfile.TemporaryDirectory() as root:
+            binary = self.executable(Path(root) / 'codex', b'checked bytes')
+            os.link(binary, binary.with_name('other-codex'))
+            with self.assertRaisesRegex(selected.SelectedProbeError, "'codex'.*hard-link count 2"):
+                selected._observe_binary(binary)
+
     def test_capability_check_rechecks_executable_bytes_before_initializing(self):
         with tempfile.TemporaryDirectory() as root:
             binary = self.executable(Path(root) / 'codex', b'original bytes')

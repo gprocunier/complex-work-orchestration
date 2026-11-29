@@ -103,7 +103,9 @@ The public contract is deliberately small:
 Configure two or three existing dedicated login homes from the installed skill
 directory. For a new home, run `python3 scripts/setup_delegation.py --worker-home`
 with that path and complete the device sign-in. This also selects that home for
-single-worker delegation. Use a separate home for each pool slot.
+single-worker delegation. Use a separate home for each pool slot. Existing homes
+must meet the same [worker login requirements](native-live-route-holds.md#registered-single-worker-production),
+including mode `0600` for any authentication lock.
 
 ```bash
 python3 scripts/setup_delegation.py \

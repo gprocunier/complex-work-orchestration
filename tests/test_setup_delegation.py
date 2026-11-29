@@ -40,11 +40,12 @@ class DelegationSetupTests(unittest.TestCase):
                binary_on_path=None, during_startup=None):
         import setup_delegation as setup
 
-        def fake_login(command, *, env, check):
+        def fake_login(command, *, env, check, umask):
             self.probe.return_value.read_configuration.assert_called_once()
             self.assertEqual(command, [str(self.binary), "-c", 'cli_auth_credentials_store="file"',
                                        "login", "--device-auth"])
             self.assertTrue(check)
+            self.assertEqual(umask, 0o077)
             if login_exit:
                 raise subprocess.CalledProcessError(login_exit, command)
             isolated = Path(env["CODEX_HOME"])
@@ -53,6 +54,7 @@ class DelegationSetupTests(unittest.TestCase):
             auth = isolated / "auth.json"
             auth.write_text("EXAMPLE dedicated worker auth")
             auth.chmod(0o600)
+            (isolated / "auth.lock").touch(mode=0o666 & ~umask)
 
         with ExitStack() as stack:
             stack.enter_context(host_records.using_test_store(self.store))
@@ -91,6 +93,7 @@ class DelegationSetupTests(unittest.TestCase):
         self.login.assert_called_once()
         self.probe.assert_called_once_with(codex=self.binary)
         self.assertEqual(stat.S_IMODE(self.worker_home.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE((self.worker_home / "auth.lock").stat().st_mode), 0o600)
         self.assertEqual(self.configured(), self.worker_home)
         self.assertIn("startup", self.out.getvalue())
         self.assertNotIn("EXAMPLE dedicated worker auth", self.out.getvalue())
@@ -155,6 +158,22 @@ class DelegationSetupTests(unittest.TestCase):
         self.login.assert_not_called()
         self.probe.assert_not_called()
         self.assertIsNone(self.configured())
+
+    def test_existing_public_authentication_lock_is_refused_with_name_and_mode(self):
+        self.worker_home.mkdir(mode=0o700)
+        (self.worker_home / "auth.json").touch(mode=0o600)
+        for name in ("auth.lock", "auth.json.lock"):
+            with self.subTest(name=name), ExitStack() as cleanup:
+                lock = self.worker_home / name
+                lock.touch()
+                cleanup.callback(lock.unlink)
+                lock.chmod(0o644)
+                self.assertEqual(self.invoke(), 1)
+                self.assertIn(f"{name} has mode 0644.", self.err.getvalue())
+                self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o644)
+                self.login.assert_not_called()
+                self.probe.assert_not_called()
+                self.assertIsNone(self.configured())
 
     def test_public_worker_directory_is_refused_without_changing_its_permissions(self):
         self.worker_home.mkdir(mode=0o755)

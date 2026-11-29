@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Run dedicated worker device sign-in with a `077` umask so Codex creates private authentication locks. Report the filename and observed mode for refused locks. The startup probe reports the filename and link count for refused hard-linked files.
 - Use Gemini 4 Neon at high effort for routine architecture critique and xhigh for high-risk review. Pair Claude and Neon for reviews of security boundaries, containment or untrusted inputs. Gemini findings default to salvage-only.
 - Publish the [isolated workshop coding comparison](references/evaluation-evidence.md#isolated-workshop-coding-comparison) with frozen test outcomes, foreground admission refusals, screening, estimated costs and reconstruction scores.
 - Show the scope, OpenAI disclosure and shared allowance in one guided pool approval and return a command that runs from the project. Follow the first-use guide through independent acceptance of the integrated changes.
