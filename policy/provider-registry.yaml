@@ -166,6 +166,14 @@
       }
     },
     "google": {
+      "gemini-4-hydrogen-high": {
+        "model_family": "gemini",
+        "stronger_than": []
+      },
+      "gemini-4-neon-high": {
+        "model_family": "gemini",
+        "stronger_than": []
+      },
       "gemini-3.1-pro-preview": {
         "model_family": "gemini",
         "stronger_than": []

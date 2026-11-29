@@ -13,7 +13,7 @@ from .errors import CWOPolicyError
 from .host_records import HostRecordStore
 from .host_return_intake import MAX_RETURN_BYTES, record_received_return
 from .peer_review_identity import registered_review_model
-from .policy import GEMINI_CRITIC_EXECUTOR, executor_config, provider_profile
+from .policy import GEMINI_CRITIC_EXECUTOR, executor_config, gemini_critic_dispatch_selection, provider_profile
 from .policy_schema import strict_json_loads
 
 
@@ -134,14 +134,12 @@ def record_gemini_critic_completion(store: HostRecordStore, dispatch_id: str, *,
     executor = executor_config(GEMINI_CRITIC_EXECUTOR)
     provider_key = executor['provider_key']
     provider = provider_profile(provider_key).get('family')
-    transport = executor['transport']
-    model, raw_return = _completed_return(screened_prompt, stdout, full_transcript, conversation_id, transport['model'])
-    registered = registered_review_model(provider, model)
-    effort = transport['effort']
-    _require(provider == 'google' and registered is not None and model.endswith('-' + effort),
-             'Gemini observed model variant has no registered critic effort')
     dispatch = store.require_dispatch(dispatch_id)
     _require_prepared_dispatch(dispatch, provider_key, provider, screened_prompt)
+    expected_model, effort = gemini_critic_dispatch_selection(dispatch)
+    model, raw_return = _completed_return(screened_prompt, stdout, full_transcript, conversation_id, expected_model)
+    registered = registered_review_model(provider, model)
+    _require(provider == 'google' and registered is not None, 'Gemini observed critic model is not registered')
     observation = sha256(b'cwo:agy-completion-v1\0' + sha256(stdout).digest() + sha256(full_transcript).digest())
     fields = dict(observation_sha256=observation.hexdigest(), provider=provider,
                   model_family=registered['model_family'], model_id=model,

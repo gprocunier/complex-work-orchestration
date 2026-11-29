@@ -29,7 +29,7 @@ from .native_session_boundary import (
 from .outbound_screen import require_clean
 from .peer_review import pending_evaluation_sha256, validate_peer_review_request
 from .peer_review_identity import identity_token, review_identity, separation_level
-from .policy import configured_gemini_critic, load_policy
+from .policy import GEMINI_CRITIC_EXECUTOR, gemini_critic_dispatch_selection, load_policy
 from .policy_schema import strict_json_loads
 from .reasoning_effort import REASONING_EFFORTS, effort_arguments
 from .returns import make_acceptance_decision
@@ -434,11 +434,11 @@ def record_codex_critic_completion(store, dispatch_id: str, *, request: bytes, s
 def _peer_review_request(store, dispatch_id: str, target_dispatch_id: str, target_return: bytes) -> CodexPeerReviewRequest:
     dispatch_id = identity_token(dispatch_id)
     dispatch = store.require_dispatch(target_dispatch_id)
-    profile = configured_gemini_critic()
-    expected = dict(stage="observed", dispatch_role="executor", executor="gemini_architecture_critic",
-                    provider="google", model_family="gemini", provider_key="google_gemini_manual",
-                    model_id=profile["model"], reasoning_effort=profile["effort"])
+    expected = dict(stage="observed", dispatch_role="executor", executor=GEMINI_CRITIC_EXECUTOR,
+                    provider="google", model_family="gemini", provider_key="google_gemini_manual")
     _need(all(dispatch.get(key) == value for key, value in expected.items()), "target is not the observed Gemini critic")
+    _need((dispatch["model_id"], dispatch["reasoning_effort"]) == gemini_critic_dispatch_selection(dispatch),
+          "observed Gemini critic differs from the selected model and effort")
     _need(dispatch_id != target_dispatch_id and "/" not in dispatch_id, "peer dispatch id is invalid or matches target")
     text = _utf8(target_return, MAX_RETURN_BYTES)
     return_digest = _sha(target_return)

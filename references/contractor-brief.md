@@ -49,9 +49,10 @@ rendered prompt. Its model and effort come from `claude_architecture_critic`
 in `policy/executor-registry.yaml`.
 
 For the Gemini architecture critic, use the Antigravity `Manual dispatch
-command` in the rendered prompt. Its model, effort and trusted working
-directory come from `gemini_architecture_critic` in the same registry. The
-command selects plan mode.
+command` in the rendered prompt. The packet carries the selected
+[Gemini critic variant](external-contracting.md#gemini-critic-variants).
+The command uses the matching model and effort in plan mode from the trusted
+working directory in the executor registry.
 
 ## Operating Model
 

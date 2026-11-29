@@ -21,6 +21,7 @@ from cwo_core.util import (
 from cwo_core.policy import (
     boundary_allows_external,
     boundary_config,
+    configured_gemini_critic,
     executor_config,
     load_policy,
     manual_dispatch_command,
@@ -63,14 +64,9 @@ from cwo_core.browser_provenance import add_candidate_arguments, candidate_conte
 
 
 def extract_labels(bead: Any) -> list[str]:
-    if isinstance(bead, list) and len(bead) == 1:
-        bead = bead[0]
-    if isinstance(bead, dict):
-        source = bead.get("issue") if isinstance(bead.get("issue"), dict) else bead
-        labels = source.get("labels") or source.get("label_names") or []
-        if isinstance(labels, list):
-            return [str(label) for label in labels]
-    return []
+    source = _single_bead_object(bead)
+    labels = source.get("labels") or source.get("label_names") or []
+    return [str(label) for label in labels] if isinstance(labels, list) else []
 
 
 def _single_bead_object(bead: Any) -> dict[str, Any]:
@@ -120,9 +116,7 @@ def find_job_label(labels: list[str]) -> str:
     job_labels = [label for label in labels if label.startswith("contract-jd-")]
     if len(job_labels) > 1:
         raise SystemExit("assigned Bead must have exactly one primary job-description label; found: " + ", ".join(job_labels))
-    for label in job_labels:
-        return label
-    return "contract-jd-general-reasoning"
+    return job_labels[0] if job_labels else "contract-jd-general-reasoning"
 
 
 def persona_for_job_label(job_description_label: str) -> str | None:
@@ -166,25 +160,17 @@ def validate_gate(
     missing = [label for label in ["contractor-only", "no-codex-exec"] if label not in labels]
     if missing:
         raise SystemExit(f"assigned Bead is missing contractor guard labels: {', '.join(missing)}")
-    job_labels = [label for label in labels if label.startswith("contract-jd-")]
-    if len(job_labels) > 1:
-        raise SystemExit("assigned Bead must have exactly one primary job-description label; found: " + ", ".join(job_labels))
+    find_job_label(labels)
     if job_description_label not in labels:
         raise SystemExit(f"assigned Bead is missing job-description label: {job_description_label}")
     return "cli-flag" if external_ok else "audit-record"
 
 
 def collect_snippets(paths: list[str], max_lines: int, *, require_policy_patterns: bool = False) -> list[dict[str, Any]]:
-    snippets: list[dict[str, Any]] = []
-    for raw in paths:
-        snippets.append(
-            file_snippet(
-                (REPO_ROOT / raw).resolve(),
-                max_lines=max_lines,
-                require_policy_patterns=require_policy_patterns,
-            )
-        )
-    return snippets
+    return [
+        file_snippet((REPO_ROOT / raw).resolve(), max_lines=max_lines, require_policy_patterns=require_policy_patterns)
+        for raw in paths
+    ]
 
 
 def inline_snippet(snippet: str, *, index: int, max_lines: int, path: str | None = None) -> dict[str, Any]:
@@ -204,11 +190,6 @@ def inline_snippet(snippet: str, *, index: int, max_lines: int, path: str | None
         "sha256": artifact_hash(redacted),
         "content": redacted,
     }
-
-
-def _assigned_review_profile(profile: dict[str, Any] | None, bead: Any, job_label: str) -> dict[str, Any]:
-    source_profile = managed_review_profile(bead, job_label=job_label)
-    return profile or source_profile
 
 
 def _review_input_contract(
@@ -250,10 +231,11 @@ def build_packet(
     candidate_record: Any = None,
     candidate_root: Path | None = None,
     assigned_review: dict[str, Any] | None = None,
+    gemini_critic_variant: str | None = None,
 ) -> dict[str, Any]:
     boundary = boundary_config(share_boundary)
     registered_executor = load_policy("executor-registry").get("executors", {}).get(executor, {})
-    executor_info = project_executor_model(executor, registered_executor)
+    executor_info = project_executor_model(executor, registered_executor, gemini_critic_variant=gemini_critic_variant)
     provider_metadata = provider_metadata_for_executor(executor_info)
     transport = executor_info.get("transport") if isinstance(executor_info.get("transport"), dict) else {}
     manual_command = manual_dispatch_command(transport)
@@ -261,32 +243,22 @@ def build_packet(
     dispatch_id = dispatch_id or make_dispatch_id(bead_id, now.replace("-", "").replace(":", ""))
     try:
         bead_summary = sanitize_bead(bead_json, share_boundary, require_policy_patterns=True)
-        selected_snippets = collect_snippets(
-            allowed_files,
-            int(boundary.get("snippet_line_limit", 80)),
-            require_policy_patterns=True,
-        )
+        snippet_line_limit = int(boundary.get("snippet_line_limit", 80))
+        selected_snippets = collect_snippets(allowed_files, snippet_line_limit, require_policy_patterns=True)
         profile_path = expert_profile_path or persona_for_job_label(job_description_label)
-        expert_profile = (
-            load_expert_profile(
-                profile_path,
-                require_policy_patterns=True,
-            )
-            if include_expert_profile and profile_path
-            else {}
-        )
+        expert_profile = {}
+        if include_expert_profile and profile_path:
+            expert_profile = load_expert_profile(profile_path, require_policy_patterns=True)
     except (CWOPolicyError, SystemExit) as exc:
         raise SystemExit(f"invalid secret-field policy configuration: {exc}") from exc
     if not expert_profile and not degraded_context_justification.strip():
         raise SystemExit("degraded packet requires --degraded-context-justification")
     snippet_files = snippet_files or []
     for index, snippet in enumerate(inline_snippets, 1):
-        selected_snippets.append(
-            inline_snippet(snippet, index=index, max_lines=int(boundary.get("snippet_line_limit", 80)))
-        )
+        selected_snippets.append(inline_snippet(snippet, index=index, max_lines=snippet_line_limit))
     offset = len(inline_snippets)
     for index, raw_path in enumerate(snippet_files, 1):
-        candidate = (REPO_ROOT / raw_path) if not Path(raw_path).is_absolute() else Path(raw_path)
+        candidate = REPO_ROOT / raw_path
         if not candidate.exists():
             raise SystemExit(f"snippet file not found: {raw_path}")
         path = assert_repo_safe_path(candidate)
@@ -295,18 +267,11 @@ def build_packet(
             content = path.read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
             raise SystemExit(f"refusing non-UTF-8 snippet file: {display_path}") from exc
-        selected_snippets.append(
-            inline_snippet(
-                content,
-                index=offset + index,
-                max_lines=int(boundary.get("snippet_line_limit", 80)),
-                path=display_path,
-            )
-        )
+        snippet = inline_snippet(content, index=offset + index, max_lines=snippet_line_limit, path=display_path)
+        selected_snippets.append(snippet)
 
-    review_profile = _assigned_review_profile(assigned_review, bead_json, job_description_label)
-    input_contract = _review_input_contract(review_profile, expert_profile, bead_summary, selected_snippets)
-
+    source_profile = managed_review_profile(bead_json, job_label=job_description_label)
+    input_contract = _review_input_contract(assigned_review or source_profile, expert_profile, bead_summary, selected_snippets)
     included = [
         {"type": "assignment_summary", "sha256": artifact_hash(json.dumps(bead_summary, sort_keys=True))},
         *[{key: item[key] for key in ["type", "path", "line_count", "truncated", "sha256"]} for item in selected_snippets],
@@ -403,12 +368,6 @@ def build_packet(
     return packet
 
 
-def _result_class_line(packet: dict[str, Any]) -> str:
-    if "result_class" not in packet:
-        return ""
-    return f"\nResult class: {packet['result_class']} (not production dispatch or acceptance evidence)"
-
-
 def resolve_share_boundary(explicit: str | None) -> str:
     """The packet's share boundary: the explicit argument, or the contracting-controls default.
 
@@ -476,24 +435,20 @@ def _packet_dispatch_id(args: argparse.Namespace) -> str:
 
 
 def packet_markdown(packet: dict[str, Any]) -> str:
-    snippets = []
-    for item in packet.get("selected_snippets", []):
-        snippets.append(
-            f"### {item['path']}\n\n{fenced_block(item['content'], 'text')}"
-        )
+    snippets = [f"### {item['path']}\n\n{fenced_block(item['content'], 'text')}"
+                for item in packet.get("selected_snippets", [])]
+    result_class = ""
+    if "result_class" in packet:
+        result_class = f"\nResult class: {packet['result_class']} (not production dispatch or acceptance evidence)"
     profile = packet.get("expert_profile") or {}
     if profile:
-        profile_block = f"""## Expert Profile
-
-Path: {profile['path']}
+        profile_block = f"""Path: {profile['path']}
 SHA-256: {profile['sha256']}
 
 {fenced_block(profile['content'], 'markdown')}
 """
     else:
-        profile_block = f"""## Expert Profile
-
-No expert profile included. This is a degraded packet.
+        profile_block = f"""No expert profile included. This is a degraded packet.
 
 Justification:
 {packet.get('degraded_context_justification', '')}
@@ -508,7 +463,7 @@ Job-description label: {packet['job_description_label']}
 Share boundary: {packet['share_boundary']}
 Disclosure stage: {packet['disclosure_stage']}
 Disclosure escalation approved: {packet['disclosure_escalation_approved']}
-Packet SHA-256: {packet['packet_sha256']}{_result_class_line(packet)}
+Packet SHA-256: {packet['packet_sha256']}{result_class}
 Expected return language: {packet.get('expected_return_language', 'policy-default')}
 
 ## Boundary
@@ -535,6 +490,8 @@ Expected return language: {packet.get('expected_return_language', 'policy-defaul
 
 {chr(10).join(snippets) if snippets else 'No file snippets included.'}
 
+## Expert Profile
+
 {profile_block}
 
 ## Required Return Sections
@@ -547,11 +504,13 @@ Expected return language: {packet.get('expected_return_language', 'policy-defaul
 """
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Build a boundary-aware contractor packet.")
-    add_candidate_arguments(parser)
+def add_packet_assignment_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--bead", required=True)
     parser.add_argument("--executor", default="openai_deep_research_manual")
+    parser.add_argument(
+        "--gemini-critic-variant", choices=tuple(configured_gemini_critic().get("gemini_critic_variants", {})),
+        help="Choose an alternate model and effort for the Gemini architecture critic.",
+    )
     parser.add_argument(
         "--share-boundary",
         help=(
@@ -567,6 +526,12 @@ def main() -> None:
     parser.add_argument("--job-description")
     parser.add_argument("--expected-return-language")
     parser.add_argument("--bead-json-file")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build a boundary-aware contractor packet.")
+    add_candidate_arguments(parser)
+    add_packet_assignment_arguments(parser)
     parser.add_argument("--external-ok", action="store_true", help="Simulate consent during rehearsal.")
     parser.add_argument("--opt-in-record", help="Protected outbound approval reference, or a local JSON file in rehearsal.")
     parser.add_argument("--epic", help="Epic quota scope. Defaults to the assigned Bead parent when present.")
@@ -646,6 +611,7 @@ def main() -> None:
         expected_return_language=args.expected_return_language,
         nonproduction=args.rehearsal,
         assigned_review=_live_packet_review(args, project, job_label),
+        gemini_critic_variant=args.gemini_critic_variant,
         **candidate_context(args),
     )
     packet_errors = validate_contractor_packet(
@@ -657,9 +623,9 @@ def main() -> None:
         raise SystemExit("contractor packet validation failed before render: " + "; ".join(packet_errors))
     rendered = _render_packet(packet, args)
     if args.audit:
-        included_artifacts = packet.get("included_artifacts") if isinstance(packet.get("included_artifacts"), list) else []
-        selected_snippets = packet.get("selected_snippets") if isinstance(packet.get("selected_snippets"), list) else []
-        profile = packet.get("expert_profile") if isinstance(packet.get("expert_profile"), dict) else {}
+        included_artifacts = packet["included_artifacts"]
+        selected_snippets = packet["selected_snippets"]
+        profile = packet["expert_profile"] or {}
         record_audit_event(
             {
                 "event_type": "packet_built",
@@ -690,12 +656,10 @@ def main() -> None:
                     degraded_packet=not bool(packet.get("expert_profile_included")),
                     disclosure_escalation_approved=bool(packet.get("disclosure_escalation_approved")),
                     included_artifacts_count=len(included_artifacts),
-                    included_artifact_types=[item.get("type") for item in included_artifacts if isinstance(item, dict)],
+                    included_artifact_types=[item["type"] for item in included_artifacts],
                     selected_snippets_count=len(selected_snippets),
-                    selected_snippet_paths=[item.get("path") for item in selected_snippets if isinstance(item, dict) and item.get("path")],
-                    selected_snippet_lines=sum(
-                        int(item.get("line_count") or 0) for item in selected_snippets if isinstance(item, dict)
-                    ),
+                    selected_snippet_paths=[item["path"] for item in selected_snippets if item["path"]],
+                    selected_snippet_lines=sum(item["line_count"] for item in selected_snippets),
                     packet_output_sha256=artifact_hash(rendered),
                     expected_return_language=packet.get("expected_return_language"),
                     expected_return_language_source="packet-v2",

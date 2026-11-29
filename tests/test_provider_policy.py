@@ -136,7 +136,7 @@ class ProviderPolicyTests(unittest.TestCase):
         self.assertTrue(executor["supports_repo_read"])
         self.assertFalse(executor["supports_repo_write"])
         self.assertIn("architecture-review", executor["allowed_task_classes"])
-        self.assertEqual(executor["transport"]["previous"], "gemini-3.1-pro-preview")
+        self.assertEqual(executor["transport"]["previous"], "gemini-4-hydrogen-high")
         self.assertNotIn("default_command", executor["transport"])
         self.assertIn("gemini_architecture_critic", controls["allowed_external_executors"])
 

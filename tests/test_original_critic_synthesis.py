@@ -18,6 +18,7 @@ from cwo_core.codex_critic_capture import (
     record_codex_critic_completion,
     record_codex_peer_review_completion,
 )
+from cwo_core.errors import CWOPolicyError
 from cwo_core.host_acceptance import _host_inputs, record_received_evaluation
 from cwo_core.host_records import HostRecordStore, using_test_store
 from cwo_core.manual_gemini_critic import record_gemini_critic_completion
@@ -28,6 +29,7 @@ from cwo_core.returns import make_acceptance_decision
 from dispatch_work import main as dispatch_main
 from evaluate_return import main as evaluate_main
 from evaluate_synthesis import main as synthesis_main
+from generate_manual_dispatch_prompt import render_packet_prompt
 from tests.dispatch_workload_fixture import write_workload
 from tests.outbound_approval_helpers import REFERENCE, approved_outbound, outbound_grant
 from tests.test_codex_critic_capture import OriginalCodexProcess, jsonl, planned_critic, sha
@@ -84,21 +86,31 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
         evaluation_id = record_received_evaluation(report, evaluation)
         return self._lane('codex', '3', observed.final, evaluation_id)
 
-    def _prepare_gemini(self):
+    def _prepare_gemini(self, variant, model, effort):
         bead = self._write_json('gemini-bead.json', dict(id='retry-architecture', title=QUESTION,
             description='Review the public plan for the local retry log.', labels=['contractor-only', 'no-codex-exec', JOB]))
         packet = self._run_cli('build_contractor_packet.py', build_main, '--bead', 'retry-architecture',
             '--bead-json-file', bead, '--executor', 'gemini_architecture_critic', '--opt-in-record', REFERENCE,
             '--epic', 'original-critic-synthesis', '--share-boundary', 'redacted-packet', '--format', 'json',
-            '--dispatch-id', 'gemini')
+            '--dispatch-id', 'gemini', '--gemini-critic-variant', variant)
+        transport = packet['executor_transport']
+        self.assertEqual((transport['model'], transport['effort']), (model, effort))
+        self.assertEqual(packet['manual_command'], f'cd -- ~/antigravity && agy --model {model} --mode plan -p')
         packet_path = self._write_json('gemini-packet.json', packet)
+        wrong_effort = 'xhigh' if effort == 'high' else 'high'
+        wrong_sizing = write_workload(self.root / 'wrong-workload.json',
+            dict(packet, executor_transport=dict(transport, effort=wrong_effort)), prompt=render_packet_prompt(packet))
+        with self.assertRaisesRegex(SystemExit, 'model or effort differs from dispatch'):
+            self._run_cli('dispatch_work.py', dispatch_main, '--packet', packet_path,
+                          '--workload', wrong_sizing, '--json')
+        self.assertEqual(self.store.find('dispatch', dispatch_id='gemini'), [])
         workload = write_workload(self.root / 'gemini-workload.json', packet)
         preparation = self._run_cli('dispatch_work.py', dispatch_main, '--packet', packet_path,
                                     '--workload', workload, '--json')
         return packet_path, preparation['manual_prompt']
 
-    def _gemini(self, value):
-        packet, prompt = self._prepare_gemini()
+    def _gemini(self, value, variant, model, effort):
+        packet, prompt = self._prepare_gemini(variant, model, effort)
         report = self._return(value)
         conversation = '0d8a007f-8426-4fd1-933a-e2da67d88714'
         steps = [dict(type='USER_INPUT', source='USER_EXPLICIT', status='DONE', step_index=0,
@@ -106,12 +118,20 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
                  dict(type='PLANNER_RESPONSE', source='MODEL', status='DONE', step_index=1,
                       model=configured_gemini_critic()['model'], content=report[:-1])]
         stdout = dict(conversation_id=conversation, status='SUCCESS', num_turns=1, response=report)
+        prepared = self.store.require_dispatch('gemini')
+        with self.assertRaisesRegex(CWOPolicyError, 'does not observe the selected critic model'):
+            record_gemini_critic_completion(self.store, 'gemini', screened_prompt=prompt.encode(),
+                stdout=json.dumps(stdout).encode(), full_transcript=jsonl(steps), conversation_id=conversation)
+        self.assertEqual(self.store.find('dispatch', dispatch_id='gemini'), [prepared])
+        steps[1]['model'] = model
         record_gemini_critic_completion(self.store, 'gemini', screened_prompt=prompt.encode(),
             stdout=json.dumps(stdout).encode(), full_transcript=jsonl(steps), conversation_id=conversation)
+        dispatch = self.store.require_dispatch('gemini')
+        self.assertEqual((dispatch['model_id'], dispatch['reasoning_effort']), (model, effort))
         return packet, report.encode()
 
-    def _gemini_reviewed(self, value):
-        packet, raw = self._gemini(value)
+    def _gemini_reviewed(self, value, variant, model, effort):
+        packet, raw = self._gemini(value, variant, model, effort)
         return_path = self.root / 'gemini.md'
         return_path.write_bytes(raw)
         evaluator = ('--contractor-packet', packet, '--file', str(return_path), '--json', '--peer-review-required')
@@ -153,14 +173,14 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
             authority={'rule': 'synthesis-input-adjudication'}, adjudicator='lead')
         return item, decision
 
-    def _synthesize(self, gemini_value):
-        inputs, adjudications = zip(self._codex(), self._gemini_reviewed(gemini_value))
+    def _synthesize(self, gemini_value, variant, model, effort):
+        inputs, adjudications = zip(self._codex(), self._gemini_reviewed(gemini_value, variant, model, effort))
         return self._run_cli('evaluate_synthesis.py', synthesis_main, '--candidate', CANDIDATE, '--scope', SCOPE,
             '--inputs', self._write_json('inputs.json', inputs), '--zero-trust-required',
             '--adjudications', self._write_json('adjudications.json', adjudications))
 
     def test_two_original_camps_agree_after_independent_review(self):
-        result = self._synthesize('3')
+        result = self._synthesize('3', 'high-risk', 'gemini-4-neon-xhigh', 'xhigh')
         self.assertEqual(result['status'], 'ready', result['blocked_reasons'])
         self.assertEqual(result['primary_input_count'], 2)
         self.assertFalse(result['execution_permitted'])
@@ -170,7 +190,7 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
         self.assertEqual(consensus['consensus_status'], 'informational')
 
     def test_material_disagreement_between_original_camps_blocks(self):
-        result = self._synthesize('4')
+        result = self._synthesize('4', 'escalation', 'gemini-4-carbon-high', 'high')
         self.assertEqual(result['primary_input_count'], 2)
         self.assertEqual(result['status'], 'blocked')
         consensus = result['zero_trust_consensus']
