@@ -229,6 +229,11 @@ excluded their assignments and no independently reviewed candidate was
 available. The six plain-fanout leads accepted their candidates. Five of
 those runs accessed the installed CWO distribution. [Configured-role coding comparison](references/evaluation-evidence.md#configured-role-coding-comparison)
 
+In a follow-up workshop coding exercise, all six plain-fanout leads accepted
+correct candidates from isolated sessions. The registered two-worker route
+stopped before approval on the configured login roster, and all three CWO
+leads held acceptance. Two held candidates passed every check. [Isolated workshop coding comparison](references/evaluation-evidence.md#isolated-workshop-coding-comparison)
+
 Two earlier comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Publish the [isolated workshop coding comparison](references/evaluation-evidence.md#isolated-workshop-coding-comparison) with frozen test outcomes, foreground admission refusals, screening, estimated costs and reconstruction scores.
 - Show the scope, OpenAI disclosure and shared allowance in one guided pool approval and return a command that runs from the project. Follow the first-use guide through independent acceptance of the integrated changes.
 - Prepare contained pool readiness from scoped assignments and the configured worker policy. Hand completed pool Beads over for independent review so the reviewer can close the exact delivery. Candidate capture also accepts fixed Git paths on read-only system mounts when a user namespace reports their owners as unmapped.
 - Use the configured Luna and Terra model IDs and reasoning efforts for registered single-worker assignments and contained pools. Renew approvals bound to earlier installed sources before dispatch.
