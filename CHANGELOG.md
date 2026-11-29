@@ -9,6 +9,7 @@
 - Prepare contained pool readiness from scoped assignments and the configured worker policy. Hand completed pool Beads over for independent review so the reviewer can close the exact delivery. Candidate capture also accepts fixed Git paths on read-only system mounts when a user namespace reports their owners as unmapped.
 - Use the configured Luna and Terra model IDs and reasoning efforts for registered single-worker assignments and contained pools. Renew approvals bound to earlier installed sources before dispatch.
 - Record the [nine-run configured-role coding comparison](references/evaluation-evidence.md#configured-role-coding-comparison), including test outcomes, admission stops, screening, model cost estimates and record reconstruction.
+- Publish the [contained room-booking pool follow-up](references/evaluation-evidence.md#contained-room-booking-pool-follow-up) with registered worker starts, transport failures, isolated baseline outcomes, costs and durable-record reconstruction.
 
 ### Tests
 
