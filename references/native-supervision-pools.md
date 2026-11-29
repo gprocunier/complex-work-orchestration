@@ -130,8 +130,8 @@ cwo-codex -C "$PWD"
 Ask the architect to prepare two or three independent assignments under one
 epic. Each assignment needs its own open Bead, recorded
 [requirement baseline](run-readiness.md#requirement-baselines) and distinct
-project-relative output path. Prepare the work plans and shared allowance on
-the Beads before requesting approval. The lead calls
+project-relative output path. The host derives work plans and the shared allowance from those
+assignments before showing the approval. The lead calls
 `cwo-delegation.authorize_pool` with `epic_id` and the ordered `assignments`.
 Each assignment supplies `task`, the `baseline` JSON path, any `amendments`
 in the order applied, and its output scope. The host creates the worker
@@ -140,7 +140,7 @@ checkouts.
 Supply the exact configured `model` and `effort` from
 `policy/model-roles.yaml` and set `service_tier` to `default`. The shipped
 Luna and Terra settings both use `high` effort. Use one selection for the
-whole cohort, including calibration, and use that model in each Bead's work
+whole cohort, including calibration, and use that model in any explicit work
 plan. The host checks the app-server settings and rollout for the same
 selection and records it in `worker_selection` in the final report.
 
@@ -156,6 +156,7 @@ that source to the model provider. The host sends the full starting file up to
 8 KiB and refuses larger files. Each patch can use up to 8 KiB and the
 resulting file can use up to 64 KiB. For a fixed-text assignment, give the exact
 `output_text` and a fresh `output_path`.
+The patch turn specifies the final line feed required in the writer's diff string.
 
 Review the ordered tasks, file scope, OpenAI disclosure, model, effort,
 service tier, shared allowance and expiry in Codex's foreground approval form.
@@ -181,9 +182,12 @@ refactored with the same validation rules.
 
 ## Review and accept the deliveries
 
-The report's `ACCEPTED` state confirms that the pool completed and the host
-validated its outputs. The lead still needs to integrate the changes and post
-the delivered candidates for independent review.
+A successful report has `accepted: true`. The host has validated the outputs
+and cleared its exact Beads assignments, leaving the Beads in progress for
+the independent reviewer. If the handoff is incomplete, the report lists the
+confirmed releases and the first unconfirmed Bead under `manual_review_handoff`.
+The lead integrates the changes and posts the delivered candidates for review
+after a successful handoff.
 
 For a unified diff, find each worker under the report's
 `validation.worker_observations`. Read its `host.worktree` and the
@@ -233,6 +237,15 @@ and use the same `BEADS_DIR` setting if the project uses one.
 [Accept a delivery by hand](run-readiness.md#accepting-a-delivery-by-hand)
 
 ## Readiness-first transaction launcher
+
+For ordinary contained pools, `authorize_pool` reads each ready, unassigned
+Bead and its baseline. The host sizes the one-file assignment and derives its
+writer scope, worktree lease and share of the allowance. It uses the configured
+worker role and the bundled model catalog for readiness. Provider readback
+and the original worker observations still have to agree before productive
+results can be used. The signed approval binds the derived readiness, and the
+host checks it again before claiming the Beads. A refusal identifies the first
+problem to fix when the scope, policy or Bead evidence differs.
 
 The registered controller retains the exact cohort approval and passes the
 pool request to the finite launcher with the original bound host. A standalone

@@ -13,6 +13,7 @@ from hashlib import sha256
 from itertools import combinations
 import json
 from pathlib import PurePosixPath
+from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
 from .native_authority import (
@@ -33,6 +34,7 @@ from .native_pool_capacity import PoolCapacityLimits, load_pool_capacity
 from .native_pool_schedulability import scheduling_budget_proof
 from .native_tool_isolation import (
     canonical_sha256 as canonical_tool_sha256,
+    contained_pool_tool_surface, is_contained_pool_tool_policy,
     validate_tool_policy,
     validate_tool_surface_snapshot,
 )
@@ -197,20 +199,23 @@ def _issue_labels(item: Mapping[str, Any]) -> list[str]:
     return sorted({str(entry).strip() for entry in values if str(entry).strip()})
 
 
-def _admission_metadata(item: Mapping[str, Any]) -> Mapping[str, Any] | None:
+def _admission_metadata(item: Mapping[str, Any], *, strict: bool = False) -> Mapping[str, Any] | None:
     raw = _raw_issue(item)
-    metadata = _json_mapping(raw.get("metadata")) or {}
+    metadata = _json_mapping(raw.get("metadata"))
+    if strict and metadata is None and raw.get("metadata") is not None:
+        raise ReadySetError(f"Replace malformed metadata on Bead {_issue_id(item)} with an object.")
     for key in (
         "cwo_ready_set_admission",
         "ready_set_admission",
         "cwo_metadata_ready_set_admission",
     ):
-        candidate = _json_mapping(metadata.get(key))
-        if candidate is not None:
-            return candidate
-        candidate = _json_mapping(raw.get(key))
-        if candidate is not None:
-            return candidate
+        for source in (metadata or {}, raw):
+            if key in source:
+                candidate = _json_mapping(source[key])
+                if strict and candidate is None:
+                    raise ReadySetError(f"Replace malformed {key} on Bead {_issue_id(item)} with an object.")
+                if candidate is not None:
+                    return candidate
     return None
 
 
@@ -573,82 +578,43 @@ def _validate_issue_assignment(item: Mapping[str, Any], reasons: list[dict[str, 
 def _validate_admission_metadata_fields(
     admission: Mapping[str, Any], reasons: list[dict[str, str]],
 ) -> None:
-    if admission.get("version") != ADMISSION_METADATA_VERSION:
-        reasons.append(
-            _exclusion(
-                "invalid-admission-metadata",
-                f"admission metadata version must equal {ADMISSION_METADATA_VERSION}",
-            )
-        )
-    missing_admission_fields = sorted(
-        ADMISSION_METADATA_REQUIRED_FIELDS - set(admission)
-    )
-    unknown_admission_fields = sorted(
-        set(admission)
-        - ADMISSION_METADATA_REQUIRED_FIELDS
-        - ADMISSION_METADATA_OPTIONAL_FIELDS
-    )
-    if missing_admission_fields:
-        reasons.append(
-            _exclusion(
-                "invalid-admission-metadata",
-                "admission metadata is missing fields: "
-                + ", ".join(missing_admission_fields),
-            )
-        )
-    if unknown_admission_fields:
-        reasons.append(
-            _exclusion(
-                "invalid-admission-metadata",
-                "admission metadata has unknown fields: "
-                + ", ".join(unknown_admission_fields),
-            )
-        )
+    fields = admission.keys()
+    if type(admission.get("version")) is not int or admission["version"] != ADMISSION_METADATA_VERSION:
+        reasons.append(_exclusion("invalid-admission-metadata",
+                                 f"admission metadata version must equal {ADMISSION_METADATA_VERSION}"))
+    for detail, difference in (
+        ("is missing", ADMISSION_METADATA_REQUIRED_FIELDS - fields),
+        ("has unknown", fields - ADMISSION_METADATA_REQUIRED_FIELDS - ADMISSION_METADATA_OPTIONAL_FIELDS),
+    ):
+        if difference:
+            reasons.append(_exclusion("invalid-admission-metadata",
+                                     f"admission metadata {detail} fields: " + ", ".join(sorted(difference))))
 
 
 def _declared_paths_and_tools(
     admission: Mapping[str, Any], reasons: list[dict[str, str]],
 ) -> tuple[list[str], list[str], list[str], list[str]]:
-    read_paths, read_errors = _relative_paths(
-        admission.get("declared_read_paths"),
-        field="declared_read_paths",
-    )
-    write_paths, write_errors = _relative_paths(
-        admission.get("declared_write_paths"),
-        field="declared_write_paths",
-    )
-    targets, target_errors = _relative_paths(
-        admission.get("integration_target_paths"),
-        field="integration_target_paths",
-    )
-    tools, tool_errors = _string_list(
-        admission.get("required_tools"), field="required_tools"
-    )
-    reasons.extend(
-        _exclusion("invalid-admission-metadata", error)
-        for error in [
-            *read_errors,
-            *write_errors,
-            *target_errors,
-            *tool_errors,
-        ]
-    )
-    return read_paths, write_paths, targets, tools
+    read, write, target = (_relative_paths(admission.get(field), field=field)
+                           for field in ("declared_read_paths", "declared_write_paths", "integration_target_paths"))
+    tools, tool_errors = _string_list(admission.get("required_tools"), field="required_tools")
+    reasons.extend(_exclusion("invalid-admission-metadata", error)
+                   for error in (*read[1], *write[1], *target[1], *tool_errors))
+    return read[0], write[0], target[0], tools
 
 
 def _admission_budgets(
     admission: Mapping[str, Any], reasons: list[dict[str, str]],
 ) -> tuple[dict[str, int], dict[str, int]]:
     hard_budget, hard_budget_errors = _budget(admission.get("hard_budget"), field="hard_budget")
-    aggregate_budget, aggregate_budget_errors = _budget(
-        admission.get("aggregate_hard_budget"),
-        field="aggregate_hard_budget",
-    )
-    reasons.extend(
-        _exclusion("invalid-budget-evidence", error)
-        for error in [*hard_budget_errors, *aggregate_budget_errors]
-    )
+    aggregate_budget, aggregate_errors = _budget(admission.get("aggregate_hard_budget"), field="aggregate_hard_budget")
+    reasons.extend(_exclusion("invalid-budget-evidence", error) for error in (*hard_budget_errors, *aggregate_errors))
     return hard_budget, aggregate_budget
+
+
+def contained_work_budget(estimate: Mapping[str, Any]) -> dict[str, int]:
+    limits = estimate["aggregate_allowance"]
+    return {"tool_calls": limits["tool_calls_hard"], "runtime_seconds": limits["runtime_seconds_hard"],
+            "compactions": limits["max_compactions"], "full_suite_runs": 0, "mutations": 1}
 
 
 def _admission_scalar_fields(
@@ -668,6 +634,56 @@ def _admission_scalar_fields(
     return scalar_fields
 
 
+@dataclass(frozen=True, slots=True)
+class OrdinaryAdmissionDefaults:
+    """Admission evidence derived by the protected ordinary pool preparer."""
+
+    admission: Mapping[str, Any]
+    assignment_commitment: Mapping[str, Any] | None
+    configured_capability: Mapping[str, Any] | None
+
+
+def _capability_errors(
+    receipt: Mapping[str, Any] | None, assessed_at: str | None, model: str | None, surface_id: str | None,
+    policy: Mapping[str, Any], *, configured: bool,
+) -> list[dict[str, str]]:
+    reasons = []
+    if assessed_at is None or _parse_aware_datetime(assessed_at) is None:
+        reasons.append(_exclusion("invalid-capability-assessed-at", "capability_assessed_at must be an aware RFC3339 timestamp"))
+    if receipt is None:
+        return [_exclusion("invalid-capability-receipt", "capability_receipt must be an operative provenance-bearing receipt"), *reasons]
+    if configured:
+        return reasons
+    errors = validate_native_capability_receipt(dict(receipt))
+    receipt_errors = [_exclusion("invalid-capability-receipt", error)
+                      for error in (*errors, *_capability_ttl_errors(receipt, policy))]
+    if not errors and model is not None and surface_id is not None and assessed_at is not None:
+        if not capability_receipt_applies(dict(receipt), model, surface_id, assessed_at):
+            receipt_errors.append(_exclusion("capability-receipt-not-applicable",
+                "capability receipt must bind the requested model, tool surface, and assessed time"))
+    return [*receipt_errors, *reasons]
+
+
+def _work_scope_errors(
+    work_plan: Mapping[str, Any] | None, write_paths: Sequence[str], hard_budget: Mapping[str, int],
+) -> list[dict[str, str]]:
+    if work_plan is None:
+        return []
+    reasons = []
+    planned_paths = work_plan.get("write_paths")
+    if not isinstance(planned_paths, list) or any(type(path) is not str for path in planned_paths) or sorted(planned_paths) != write_paths:
+        reasons.append(_exclusion("work-estimate-scope-mismatch", "declared_write_paths must exactly match work_plan.write_paths"))
+    allowance = work_plan.get("aggregate_allowance")
+    if isinstance(allowance, Mapping) and hard_budget:
+        for field, key, label in (("tool_calls", "tool_calls_hard", "tool-call"),
+                                  ("runtime_seconds", "runtime_seconds_hard", "runtime"),
+                                  ("compactions", "max_compactions", "compaction")):
+            limit = allowance.get(key)
+            if type(limit) is not int or hard_budget.get(field, 0) > limit:
+                reasons.append(_exclusion("hard-budget-exceeds-work-estimate", f"{label} budget exceeds work-plan allowance"))
+    return reasons
+
+
 def evaluate_ready_candidate(
     item: Mapping[str, Any],
     *,
@@ -676,6 +692,7 @@ def evaluate_ready_candidate(
     share_policy_document: Mapping[str, Any] | None = None,
     operator_approval_verifier: OperatorApprovalVerifier | None = None,
     current_authority: Any = None,
+    ordinary: OrdinaryAdmissionDefaults | None = None,
 ) -> tuple[ReadyCandidate | None, list[dict[str, str]]]:
     """Validate one exact-show-enriched ready issue for pool candidacy."""
 
@@ -702,7 +719,7 @@ def evaluate_ready_candidate(
         reasons.append(_exclusion("restricted-label", f"label {label} forbids normal pool pickup"))
     _validate_issue_assignment(item, reasons)
 
-    admission = _admission_metadata(item)
+    admission = ordinary.admission if ordinary is not None else _admission_metadata(item)
     if admission is None:
         reasons.append(
             _exclusion(
@@ -731,7 +748,8 @@ def evaluate_ready_candidate(
             )
         if str(work_plan.get("bead_id") or "") != issue_id:
             reasons.append(_exclusion("work-estimate-bead-mismatch", "work_plan.bead_id must match the ready issue"))
-    if work_plan is not None and commitment is not None:
+    assignment_commitment = ordinary is not None and commitment == ordinary.assignment_commitment
+    if work_plan is not None and commitment is not None and not assignment_commitment:
         commitment_errors = validate_worker_commitment(
             commitment,
             work_plan,
@@ -839,6 +857,12 @@ def evaluate_ready_candidate(
 
     tool_policy = _json_mapping(admission.get("tool_policy"))
     tool_surface = _json_mapping(admission.get("tool_surface"))
+    # Candidate evidence only. Runtime authorization still needs the protected child scope.
+    registered_writer = (tool_policy is not None and is_contained_pool_tool_policy(tool_policy)
+                         and tool_surface is not None and type(tool_surface.get("version")) is int
+                         and tool_surface.get("server_allowlist_supported") is False
+                         and tool_surface == contained_pool_tool_surface()
+                         and isolation == "mutable-isolated" and len(write_paths) == 1 and targets == write_paths)
     capability_receipt = _json_mapping(admission.get("capability_receipt"))
     capability_assessed_at = _nonempty_string(
         admission.get("capability_assessed_at")
@@ -850,7 +874,7 @@ def evaluate_ready_candidate(
     else:
         reasons.extend(
             _exclusion("invalid-tool-policy", error)
-            for error in validate_tool_policy(tool_policy)
+            for error in ([] if registered_writer else validate_tool_policy(tool_policy))
         )
         permitted = tool_policy.get("permitted_tools")
         if isinstance(permitted, list) and tools != permitted:
@@ -864,7 +888,7 @@ def evaluate_ready_candidate(
         reasons.append(
             _exclusion("invalid-tool-surface", "tool_surface must be an object")
         )
-    elif tool_policy is not None:
+    elif tool_policy is not None and not registered_writer:
         reasons.extend(
             _exclusion("invalid-tool-surface", error)
             for error in validate_tool_surface_snapshot(tool_surface, tool_policy)
@@ -881,49 +905,10 @@ def evaluate_ready_candidate(
                 "tool_surface_id must equal tool_surface.surface_sha256",
             )
         )
-    if capability_receipt is None:
-        reasons.append(
-            _exclusion(
-                "invalid-capability-receipt",
-                "capability_receipt must be an operative provenance-bearing receipt",
-            )
-        )
-    else:
-        receipt_errors = validate_native_capability_receipt(dict(capability_receipt))
-        reasons.extend(
-            _exclusion("invalid-capability-receipt", error)
-            for error in [
-                *receipt_errors,
-                *_capability_ttl_errors(capability_receipt, policy),
-            ]
-        )
-        if (
-            not receipt_errors
-            and requested_model is not None
-            and tool_surface_id is not None
-            and capability_assessed_at is not None
-            and not capability_receipt_applies(
-                dict(capability_receipt),
-                requested_model,
-                tool_surface_id,
-                capability_assessed_at,
-            )
-        ):
-            reasons.append(
-                _exclusion(
-                    "capability-receipt-not-applicable",
-                    "capability receipt must bind the requested model, tool surface, and assessed time",
-                )
-            )
-    if capability_assessed_at is None or _parse_aware_datetime(
-        capability_assessed_at
-    ) is None:
-        reasons.append(
-            _exclusion(
-                "invalid-capability-assessed-at",
-                "capability_assessed_at must be an aware RFC3339 timestamp",
-            )
-        )
+    configured_capability = ordinary is not None and capability_receipt == ordinary.configured_capability
+    receipt_errors = _capability_errors(capability_receipt, capability_assessed_at, requested_model,
+                                       tool_surface_id, policy, configured=configured_capability)
+    reasons.extend(receipt_errors)
 
     lease_scope, lease_errors = _lease_scope(
         admission.get("lease_scope"),
@@ -935,30 +920,7 @@ def evaluate_ready_candidate(
         for error in lease_errors
     )
 
-    if work_plan is not None:
-        planned_paths = work_plan.get("write_paths")
-        if not isinstance(planned_paths, list) or sorted(planned_paths) != write_paths:
-            reasons.append(
-                _exclusion(
-                    "work-estimate-scope-mismatch",
-                    "declared_write_paths must exactly match work_plan.write_paths",
-                )
-            )
-        allowance = work_plan.get("aggregate_allowance")
-        if isinstance(allowance, Mapping) and hard_budget:
-            if hard_budget.get("tool_calls", 0) > int(allowance.get("tool_calls_hard", -1)):
-                reasons.append(_exclusion("hard-budget-exceeds-work-estimate", "tool-call budget exceeds work-plan allowance"))
-            if hard_budget.get("runtime_seconds", 0) > int(allowance.get("runtime_seconds_hard", -1)):
-                reasons.append(_exclusion("hard-budget-exceeds-work-estimate", "runtime budget exceeds work-plan allowance"))
-            if hard_budget.get("compactions", 0) > int(
-                allowance.get("max_compactions", -1)
-            ):
-                reasons.append(
-                    _exclusion(
-                        "hard-budget-exceeds-work-estimate",
-                        "compaction budget exceeds work-plan allowance",
-                    )
-                )
+    reasons.extend(_work_scope_errors(work_plan, write_paths, hard_budget))
 
     authority_approval_audit_sha256: str | None = None
     change_labels = sorted(labels & AUTHORITY_CHANGE_LABELS)
@@ -971,6 +933,9 @@ def evaluate_ready_candidate(
     )
     authority_change_required = bool(change_labels or disclosure_change)
     if authority_change_required:
+        if assignment_commitment or configured_capability:
+            reasons.append(_exclusion("operative-authority-evidence-required",
+                                     "Provide operative readiness evidence for an authority or disclosure change."))
         authority_before = _json_mapping(admission.get("authority_change_before"))
         authority_provenance = _json_mapping(
             admission.get("authority_provenance")
@@ -1022,10 +987,10 @@ def evaluate_ready_candidate(
             and commitment is not None
             and capability_receipt is not None
             and not receipt_errors
+            and not (assignment_commitment or configured_capability)
             and _sha256_hex(capability_receipt.get("receipt_sha256"))
             and isolation is not None
-            and bool(hard_budget)
-            and bool(aggregate_budget)
+            and all((hard_budget, aggregate_budget))
         )
         if prerequisites:
             expected_after = authority_after_artifact(
@@ -1243,126 +1208,48 @@ def candidate_conflicts(
     issue_ids = sorted([left.issue_id, right.issue_id])
     reasons: list[dict[str, Any]] = []
 
+    def record(code: str, evidence: list[str]) -> None:
+        reasons.append({"code": code, "issue_ids": issue_ids, "evidence": evidence})
+
     left_mutable = [*left.write_paths, *left.integration_target_paths]
     right_mutable = [*right.write_paths, *right.integration_target_paths]
     mutable_overlap = _scope_overlap(left_mutable, right_mutable)
     if mutable_overlap:
-        reasons.append(
-            {
-                "code": "mutable-path-conflict",
-                "issue_ids": issue_ids,
-                "evidence": mutable_overlap,
-            }
-        )
+        record("mutable-path-conflict", mutable_overlap)
     read_write_overlap = sorted(
         set(_scope_overlap(left.read_paths, right_mutable))
         | set(_scope_overlap(right.read_paths, left_mutable))
     )
     if read_write_overlap:
-        reasons.append(
-            {
-                "code": "read-write-conflict",
-                "issue_ids": issue_ids,
-                "evidence": read_write_overlap,
-            }
-        )
+        record("read-write-conflict", read_write_overlap)
     protected_overlap = sorted(set(left.protected_domains) & set(right.protected_domains))
     if protected_overlap and (left_mutable or right_mutable):
-        reasons.append(
-            {
-                "code": "protected-domain-conflict",
-                "issue_ids": issue_ids,
-                "evidence": protected_overlap,
-            }
-        )
-    if left.topology != right.topology:
-        reasons.append(
-            {
-                "code": "topology-conflict",
-                "issue_ids": issue_ids,
-                "evidence": sorted([left.topology, right.topology]),
-            }
-        )
-    if (
-        left.isolation_class != right.isolation_class
-        and (left.isolation_class != "read-only-shared" or right.isolation_class != "read-only-shared")
+        record("protected-domain-conflict", protected_overlap)
+    for name, code in (
+        ("topology", "topology-conflict"),
+        ("isolation_class", "isolation-class-conflict"),
+        ("architecture_authority", "architecture-authority-conflict"),
+        ("execution_authority", "execution-authority-conflict"),
+        ("share_boundary", "share-boundary-conflict"),
+        ("requested_model", "model-conflict"),
     ):
-        reasons.append(
-            {
-                "code": "isolation-class-conflict",
-                "issue_ids": issue_ids,
-                "evidence": sorted([left.isolation_class, right.isolation_class]),
-            }
-        )
-    for name in ("architecture_authority", "execution_authority", "share_boundary"):
         left_value = getattr(left, name)
         right_value = getattr(right, name)
         if left_value != right_value:
-            reasons.append(
-                {
-                    "code": f"{name.replace('_', '-')}-conflict",
-                    "issue_ids": issue_ids,
-                    "evidence": sorted([left_value, right_value]),
-                }
-            )
-    if left.requested_model != right.requested_model:
-        reasons.append(
-            {
-                "code": "model-conflict",
-                "issue_ids": issue_ids,
-                "evidence": sorted([left.requested_model, right.requested_model]),
-            }
-        )
+            record(code, sorted([left_value, right_value]))
     if left.tool_surface_id != right.tool_surface_id or left.required_tools != right.required_tools:
-        reasons.append(
-            {
-                "code": "tool-surface-conflict",
-                "issue_ids": issue_ids,
-                "evidence": sorted(
-                    {
-                        left.tool_surface_id,
-                        right.tool_surface_id,
-                        *left.required_tools,
-                        *right.required_tools,
-                    }
-                ),
-            }
-        )
-    if (
-        left.integration_root_identity_sha256
-        != right.integration_root_identity_sha256
-    ):
-        reasons.append(
-            {
-                "code": "lease-integration-root-conflict",
-                "issue_ids": issue_ids,
-                "evidence": sorted(
-                    [
-                        left.integration_root_identity_sha256,
-                        right.integration_root_identity_sha256,
-                    ]
-                ),
-            }
-        )
+        record("tool-surface-conflict", sorted({left.tool_surface_id, right.tool_surface_id,
+                                                *left.required_tools, *right.required_tools}))
+    if left.integration_root_identity_sha256 != right.integration_root_identity_sha256:
+        record("lease-integration-root-conflict",
+               sorted([left.integration_root_identity_sha256, right.integration_root_identity_sha256]))
     if left.workspace_scope_sha256 == right.workspace_scope_sha256:
-        reasons.append(
-            {
-                "code": "lease-workspace-identity-conflict",
-                "issue_ids": issue_ids,
-                "evidence": [left.workspace_scope_sha256],
-            }
-        )
+        record("lease-workspace-identity-conflict", [left.workspace_scope_sha256])
     if left.aggregate_hard_budget != right.aggregate_hard_budget:
-        reasons.append(
-            {
-                "code": "aggregate-budget-contract-conflict",
-                "issue_ids": issue_ids,
-                "evidence": [
-                    canonical_json_sha256(left.aggregate_hard_budget_dict()),
-                    canonical_json_sha256(right.aggregate_hard_budget_dict()),
-                ],
-            }
-        )
+        record("aggregate-budget-contract-conflict", [
+            canonical_json_sha256(left.aggregate_hard_budget_dict()),
+            canonical_json_sha256(right.aggregate_hard_budget_dict()),
+        ])
     return reasons
 
 
@@ -1613,6 +1500,7 @@ def build_ready_set_evidence(
     share_policy_document: Mapping[str, Any] | None = None,
     operator_approval_verifier: OperatorApprovalVerifier | None = None,
     current_authority: Any = None,
+    ordinary_admissions: Mapping[str, OrdinaryAdmissionDefaults] = MappingProxyType({}),
 ) -> dict[str, Any]:
     """Build sealed candidate evidence without claims, leases, or dispatch."""
 
@@ -1689,6 +1577,7 @@ def build_ready_set_evidence(
             share_policy_document=share_policy,
             operator_approval_verifier=operator_approval_verifier,
             current_authority=current_authority,
+            ordinary=ordinary_admissions.get(issue_id),
         )
         if candidate is None:
             exclusions[issue_id] = sorted(
@@ -1791,107 +1680,48 @@ def build_ready_set_evidence(
                 all_budget_conflicts[canonical_json_sha256(conflict)] = conflict
 
     selected_issue_ids = [candidate.issue_id for candidate in selected]
-    fanout_reasons: list[dict[str, Any]] = [
-        {
-            "code": "candidate-capacity-bound",
-            "issue_ids": selected_issue_ids,
-            "provenance": "policy/native-worker-execution.yaml",
-            "detail": (
-                f"requested={requested_workers}; released={limits.released_max_active_workers}; "
-                f"schedulable_candidate_capacity={capacity}"
-            ),
-        }
-    ]
+    fanout_reasons: list[dict[str, Any]] = []
+
+    def reason(code: str, issue_ids: list[str], provenance: str, detail: str) -> None:
+        fanout_reasons.append({"code": code, "issue_ids": issue_ids, "provenance": provenance, "detail": detail})
+
+    policy_path = "policy/native-worker-execution.yaml"
+    reason("candidate-capacity-bound", selected_issue_ids, policy_path,
+           f"requested={requested_workers}; released={limits.released_max_active_workers}; "
+           f"schedulable_candidate_capacity={capacity}")
     if selected_exceeds_released_capacity:
-        fanout_reasons.append(
-            {
-                "code": "offline-unreleased-capacity-candidate",
-                "issue_ids": selected_issue_ids,
-                "provenance": "policy/native-worker-execution.yaml",
-                "detail": (
-                    f"selected={len(selected)} exceeds released dispatch capacity "
-                    f"{limits.released_max_active_workers}; candidate remains offline evidence only"
-                ),
-            }
-        )
+        reason("offline-unreleased-capacity-candidate", selected_issue_ids, policy_path,
+               f"selected={len(selected)} exceeds released dispatch capacity "
+               f"{limits.released_max_active_workers}; candidate remains offline evidence only")
     if requested_workers > MAX_PHASE1_CANDIDATE_WORKERS:
-        fanout_reasons.append(
-            {
-                "code": "phase1-candidate-ceiling-applied",
-                "issue_ids": selected_issue_ids,
-                "provenance": SNAPSHOT_TYPE,
-                "detail": (
-                    f"requested={requested_workers} is capped at Phase 1 candidate ceiling "
-                    f"{MAX_PHASE1_CANDIDATE_WORKERS}; N>=4 remains rejected"
-                ),
-            }
+        reason("phase1-candidate-ceiling-applied", selected_issue_ids, SNAPSHOT_TYPE,
+               f"requested={requested_workers} is capped at Phase 1 candidate ceiling "
+               f"{MAX_PHASE1_CANDIDATE_WORKERS}; N>=4 remains rejected")
+    for conflicts, detail in (
+        (all_conflicts, "conflict graph prevents concurrent candidate admission"),
+        (all_budget_conflicts.values(), "candidate subset exceeds the shared aggregate hard budget"),
+    ):
+        fanout_reasons.extend(
+            {**conflict, "provenance": SNAPSHOT_TYPE, "detail": detail}
+            for conflict in sorted(conflicts, key=lambda value: (value["code"], value["issue_ids"]))
         )
-    fanout_reasons.extend(
-        {
-            **conflict,
-            "provenance": SNAPSHOT_TYPE,
-            "detail": "conflict graph prevents concurrent candidate admission",
-        }
-        for conflict in sorted(
-            all_conflicts,
-            key=lambda value: (value["code"], value["issue_ids"]),
-        )
-    )
-    fanout_reasons.extend(
-        {
-            **conflict,
-            "provenance": SNAPSHOT_TYPE,
-            "detail": "candidate subset exceeds the shared aggregate hard budget",
-        }
-        for conflict in sorted(
-            all_budget_conflicts.values(),
-            key=lambda value: (value["code"], value["issue_ids"]),
-        )
-    )
+    snapshot_id = snapshot["snapshot_sha256"]
     if len(selected) >= 2:
         decision = "pool"
-        fanout_reasons.append(
-            {
-                "code": "bounded-pool-candidate",
-                "issue_ids": selected_issue_ids,
-                "provenance": snapshot["snapshot_sha256"],
-                "detail": "safe fixed-cohort candidate found; claims and preflight are still required",
-            }
-        )
+        reason("bounded-pool-candidate", selected_issue_ids, snapshot_id,
+               "safe fixed-cohort candidate found; claims and preflight are still required")
     elif ranked_ready:
         decision = "single"
-        fanout_reasons.append(
-            {
-                "code": "single-lane-fallback",
-                "issue_ids": (
-                    [selected[0].issue_id] if selected else [ready_ids[0]]
-                ),
-                "provenance": snapshot["snapshot_sha256"],
-                "detail": "no multi-worker candidate is authorized by this evidence",
-            }
-        )
+        reason("single-lane-fallback", [selected[0].issue_id if selected else ready_ids[0]], snapshot_id,
+               "no multi-worker candidate is authorized by this evidence")
     else:
         decision = "blocked"
-        fanout_reasons.append(
-            {
-                "code": "no-ready-executable-leaves",
-                "issue_ids": [],
-                "provenance": snapshot["snapshot_sha256"],
-                "detail": "canonical Beads readiness returned no executable leaves",
-            }
-        )
-    fanout_reasons.append(
-        {
-            "code": "p1-13b-final-revalidation-required",
-            "issue_ids": selected_issue_ids,
-            "provenance": snapshot["snapshot_sha256"],
-            "detail": (
-                "P1-13B must revalidate canonical readiness, issue drift, claims, "
-                "capability freshness, tool surface, proportionality, and operative "
-                "leases before any dispatch admission"
-            ),
-        }
-    )
+        reason("no-ready-executable-leaves", [], snapshot_id,
+               "canonical Beads readiness returned no executable leaves")
+    reason("p1-13b-final-revalidation-required", selected_issue_ids, snapshot_id,
+           "P1-13B must revalidate canonical readiness, issue drift, claims, "
+           "capability freshness, tool surface, proportionality, and operative "
+           "leases before any dispatch admission")
 
     return {
         "ranked_ready_issues": ready_ids,

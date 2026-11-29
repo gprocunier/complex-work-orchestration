@@ -496,6 +496,21 @@ class BeadsClaimAdapter:
         )
         return ClaimTransition(receipt=receipt, post_issue=post)
 
+    def release_owned_for_review(self, bead_id: str, *, expected_pre_show_sha256: str) -> None:
+        """Clear the original claim while preserving the non-runnable issue status."""
+        pre = self.show_exact(bead_id)
+        if (canonical_admission_sha256(pre) != expected_pre_show_sha256
+                or pre.get("status") != "in_progress" or pre.get("assignee") != self.actor):
+            raise NativePoolAdmissionError(f"review-handoff-claim-drift:{bead_id}")
+        result = self._run(("update", "--assignee=", "--if-assignee", self.actor,
+                            "--if-status", "in_progress", "--json", "--", bead_id))
+        post = self.show_exact(bead_id)
+        cleared = {"assignee", "heartbeat_at", "lease_expires_at"}
+        mutable = cleared | {"updated_at", "revision"}
+        before, after = ({key: value for key, value in row.items() if key not in mutable} for row in (pre, post))
+        if result.returncode == 13 or before != after or any(post.get(key) not in (None, "") for key in cleared):
+            raise NativePoolAdmissionError(f"review-handoff-unconfirmed:{bead_id} (exit {result.returncode}, timeout {result.timed_out})")
+
     def close_owned(
         self,
         bead_id: str,

@@ -6,12 +6,14 @@ import errno
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1146,6 +1148,31 @@ class MetadataDependencyTests(unittest.TestCase):
 
 
 class TrustedGitTests(unittest.TestCase):
+    def test_an_unmapped_owner_requires_read_only_fixed_git_ancestry(self) -> None:
+        path = "/usr/bin/git"
+        overflow = 65534
+        cases = (
+            (path, overflow, None, 0, False, True),
+            (path, overflow, "/usr", 0, False, False),
+            (path, overflow, None, stat.S_IWGRP, False, False),
+            (path, overflow, None, 0, True, False),
+            (path, overflow - 1, None, 0, False, False),
+            ("/opt/git", overflow, None, 0, False, False),
+        )
+        for executable, owner, writable, group_write, mapped, expected in cases:
+            with self.subTest(executable=executable, owner=owner, writable=writable,
+                              group_write=group_write, mapped=mapped):
+                mapping = f"{overflow if mapped else 1000} 0 1\n"
+                with mock.patch.object(os, "geteuid", return_value=1000), \
+                        mock.patch.object(os, "access", return_value=True), \
+                        mock.patch.object(os, "stat", return_value=SimpleNamespace(
+                            st_uid=owner, st_mode=stat.S_IFREG | 0o755 | group_write)), \
+                        mock.patch.object(os, "statvfs", side_effect=lambda component: SimpleNamespace(
+                            f_flag=0 if str(component) == writable else os.ST_RDONLY)), \
+                        mock.patch.object(Path, "read_text", autospec=True, side_effect=lambda file, **_: (
+                            str(overflow) if file.name == "overflowuid" else mapping)):
+                    self.assertEqual(workspace_capture._trustworthy(executable), expected)
+
     def test_only_fixed_trustworthy_paths_are_used(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             base = Path(tmpdir)
@@ -3341,9 +3368,9 @@ class RoundElevenTests(unittest.TestCase):
             moved = inside / "scratch-parent"
             real_pin = workspace_capture._pin_directory
 
-            def pin_then_move(path: str) -> object:
+            def pin_then_move(path: str, *, readonly_ancestors: bool = False) -> object:
                 # After the parent is pinned and checked, a writer moves it into the workspace.
-                pinned = real_pin(path)
+                pinned = real_pin(path, readonly_ancestors=readonly_ancestors)
                 if pinned is not None and os.path.realpath(path) == os.path.realpath(parent):
                     self.REAL_RENAME(parent, moved)
                 return pinned

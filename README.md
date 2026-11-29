@@ -152,7 +152,7 @@ file. For example, ask it to update an existing hostname parser to normalize
 ASCII DNS names and distinguish empty labels from labels over 63 characters.
 In a separate existing port parser, ask it to support inclusive port ranges
 while keeping decimal strings and rejecting reversed or out-of-range values.
-Ask it to record the checks and work plans in separate Beads under one epic
+Ask it to record the checks in separate Beads under one epic
 and prepare a Luna pool with one unified diff per file. The architect uses
 `cwo-delegation.authorize_pool` to open the approval form.
 
@@ -166,9 +166,11 @@ the returned path.
 python3 "$CWO/scripts/cwo.py" delegate-pool --pool-request "$pool_request"
 ```
 
-Have the lead check the worker outputs, integrate the scoped changes and record
-each candidate as `pending-acceptance`. From a separate foreground terminal,
-review the exact candidate and its acceptance checks before closing the Bead.
+After the pool reports success, its Beads are in progress and unassigned for
+review. Have the lead check the worker outputs, integrate the scoped changes and
+record each candidate as `pending-acceptance`. From a separate foreground
+terminal, review the exact candidate and its acceptance checks before closing
+the Bead.
 [Delivery and independent acceptance](references/native-supervision-pools.md#review-and-accept-the-deliveries)
 
 ## Example: one project across two fresh sessions
@@ -246,6 +248,8 @@ fences pending server-request replies before reporting a transport failure. See 
 
 The [registered contained pool](references/native-supervision-pools.md)
 runs two or three preapproved, independent assignments on one trusted host.
+For ordinary assignments, the host prepares sizing, tool scope and the shared
+allowance before it presents the cohort for approval.
 Each app server sees a read-only checkout and reaches only the model provider.
 The registered writer can create an exact approved output or apply a checked
 worker-authored patch to one existing assigned file in its checkout.

@@ -121,12 +121,27 @@ class _DisposableBeads:
             return subprocess.CompletedProcess(command, 0, json.dumps([self.commands.issues[options[-1]]]), "")
         if options[0] != "--actor" or options[2] not in {"show", "update", "close"}:
             raise AssertionError("Unexpected Beads operation for disposable pool")
+        if list(options[2:4]) == ["update", "--assignee="]:
+            return self._handoff(command, options[1], options[2:])
         result = self.commands(tuple(options[2:]), actor=options[1])
         return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
 
+    def _handoff(self, command, actor, options):
+        bead_id = options[-1]
+        if list(options) != ["update", "--assignee=", "--if-assignee", actor,
+                            "--if-status", "in_progress", "--json", "--", bead_id]:
+            raise AssertionError("Unexpected Beads handoff for disposable pool")
+        issue = self.commands.issues[bead_id]
+        if issue.get("assignee") != actor or issue["status"] != "in_progress":
+            return subprocess.CompletedProcess(command, 13, "", "Beads guard mismatch")
+        for field in ("assignee", "heartbeat_at", "lease_expires_at"):
+            issue.pop(field, None)
+        return subprocess.CompletedProcess(command, 0, json.dumps([issue]), "")
+
 
 class _HostedPoolFixture:
-    def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model="gpt-6-luna"):
+    def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model="gpt-6-luna",
+                 sparse_admission=False):
         self.root = Path(root)
         self.calibration_behavior = calibration_behavior
         self.patches = {slot: _existing_file_patch(slot) for slot in patch_slots}
@@ -144,6 +159,13 @@ class _HostedPoolFixture:
             auth.write_text(f"synthetic pool login {slot}\n", encoding="utf-8")
             auth.chmod(0o600)
         self.args, items = self._assignments(size, model)
+        if sparse_admission:
+            for item in items:
+                admission = item["raw"]["metadata"]["cwo_ready_set_admission"]
+                item["raw"]["metadata"]["cwo_ready_set_admission"] = {
+                    "declared_write_paths": admission["declared_write_paths"],
+                    "aggregate_hard_budget": {"tool_calls": 74, "runtime_seconds": 1440},
+                }
         self.database = _DisposableBeads(self.project, items)
         self.executable = self._inert_appserver()
         self._replace_host_boundaries(stack)
@@ -261,6 +283,57 @@ class _HostedPoolFixture:
 
 @unittest.skipUnless(_LAUNCHER.is_file(), "Bubblewrap is required for the registered hosted pool witness")
 class HostedOrdinaryPoolTests(unittest.TestCase):
+    def test_sparse_beads_admit_the_approved_assignments(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1, 2), sparse_admission=True)
+            approved = producer.open_approved_pool(fixture.project, fixture.request["pool_id"])._approved
+            evidence, estimates, assessment = producer._cohort(approved)
+            self.assertEqual(evidence["excluded_ready_issues"], [])
+            self.assertFalse(evidence["dispatch_authorized"])
+            self.assertEqual(set(assessment["selected_cohort"]["issue_ids"]), set(estimates))
+            self.assertEqual(fixture.scope["productive_limits"], {"sessions": 2, "tool_calls": 74, "runtime_seconds": 1440})
+            retained = fixture.scope["readiness"]["admission_sha256"]
+            self.assertEqual(retained, {row["id"]: row["admission_metadata_sha256"]
+                                        for row in evidence["recommended_ready_set"]})
+            for child in approved.children.values():
+                plan = estimates[child.bead_id]
+                self.assertEqual(plan["write_paths"], [child.write_path])
+                self.assertEqual(plan["requested_model"], approved.model)
+            self.assertEqual(fixture.database.commands.claim_order, [])
+
+    def test_ordinary_approval_preparation_defaults_absent_metadata(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1, 2), sparse_admission=True)
+            for issue in fixture.database.commands.issues.values():
+                issue.pop("metadata")
+            with prepare.prepare_pool(fixture.project, fixture.args) as pending:
+                scope = json.loads(pending.manifest)
+                self.assertEqual(scope["productive_limits"], {"sessions": 2, "tool_calls": 74, "runtime_seconds": 1440})
+                self.assertEqual(set(scope["readiness"]["admission_sha256"]), set(fixture.database.commands.issues))
+                self.assertFalse((pending.root / producer.APPROVAL_FILE).exists())
+            self.assertEqual(fixture.database.commands.claim_order, [])
+
+    def test_ordinary_approval_preparation_refuses_malformed_explicit_readiness(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1, 2), sparse_admission=True)
+            issue = fixture.database.commands.issues["pool-task-1"]
+            key = "cwo_ready_set_admission"
+            original = issue["metadata"][key]
+            cases = (
+                (None, key),
+                ({**original, "work_plan": None}, "work_plan"),
+                ({**original, "worker_commitment": None}, "worker_commitment"),
+                ({**original, "capability_receipt": None}, "capability_receipt"),
+                ({**original, "declared_write_paths": ["another.py"]}, "declared_write_paths"),
+                ({**original, "aggregate_hard_budget": {"tool_calls": True}}, "aggregate_hard_budget"),
+            )
+            for malformed, reason in cases:
+                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    issue["metadata"][key] = malformed
+                    with prepare.prepare_pool(fixture.project, fixture.args):
+                        self.fail("Malformed Bead evidence reached the operator prompt")
+            self.assertEqual(fixture.database.commands.claim_order, [])
+
     def test_signed_n2_settles_exact_writes_and_shared_accounting(self):
         self._exercise_cohort(2)
 

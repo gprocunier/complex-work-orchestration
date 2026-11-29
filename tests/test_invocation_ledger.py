@@ -1074,8 +1074,8 @@ class SchemaAndContainmentTests(unittest.TestCase):
             # The registered reply registry preserves the first fault when adding a note.
             "scripts/cwo_core/supervision/transport/registered_requests.py",
             "scripts/dispatch_work.py",
-            # Preparation checks that the proposed limits fit the ledger's numeric bound.
-            "scripts/registered_contained_pool_preparation.py",
+            # The protected pool host checks the proposed limits against the ledger's numeric bound.
+            "scripts/registered_contained_pool_host.py",
             # The ordinary runtime checks the exact ledger and shares its allowance across both phases.
             "scripts/registered_pool_ordinary_runtime.py",
         ])

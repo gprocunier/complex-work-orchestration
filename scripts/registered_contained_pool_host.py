@@ -3,13 +3,22 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Iterator, Sequence
 
 from cwo_core import manual_delivery, native_live_availability, workspace_capture
-from cwo_core.beads_ready_set import build_ready_set_evidence, read_ready_set_admission_metadata as _admission_metadata
-from cwo_core.native_pool_admission import AdmissionCandidate, build_admission_child_binding, reserve_pool_cohort
+from cwo_core.beads_ready_set import (
+    ADMISSION_METADATA_REQUIRED_FIELDS, ADMISSION_METADATA_VERSION, LEASE_SCOPE_TYPE, LEASE_SCOPE_VERSION,
+    OrdinaryAdmissionDefaults, build_ready_set_evidence, canonical_json_sha256, contained_work_budget,
+    read_ready_set_admission_metadata as _admission_metadata,
+)
+from cwo_core.invocation_ledger import MAX_UNITS
+from cwo_core.model_identities import registered_worker_models
+from cwo_core.native_pool_admission import AdmissionCandidate, BeadsClaimAdapter, build_admission_child_binding, reserve_pool_cohort
 from cwo_core.native_pool_preflight import effective_child_packet_sha256
 from cwo_core.native_pool_proportionality import pool_proportionality_check
 from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
+from cwo_core.native_tool_isolation import contained_pool_tool_policy, contained_pool_tool_surface
+from cwo_core.policy import load_policy
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
 from cwo_core.supervision.registered_pool_approval import (
@@ -19,9 +28,11 @@ from cwo_core.supervision.registered_pool_approval import (
     database_coordinates as database_coordinates, directory_identity as directory_identity, encode as encode,
     pool_state as pool_state, require as require,
 )
+from cwo_core.work_sizing import DIMENSIONS, canonical_work_estimate_sha256, evaluate_work_estimate, validate_work_estimate
 from registered_delegation_entry import IDENTITY_SOURCE as IDENTITY_SOURCE, protected_controller_store as _protected_store
 from registered_delegation_entry import bind_pool_signature
 from registered_native_pool_client import CONTAINED_EXECUTION_ROUTE, validate_structure
+from registered_pool_configuration import CATALOG_NAME, MAX_CATALOG_BYTES, require_trimmed_model_catalog
 
 
 REQUEST_FILE = "request.json"
@@ -35,32 +46,180 @@ def project_root(path):
     return project
 
 
-def _cohort(approved):
-    items, estimates = [], {}
-    digest, run = manual_delivery.project_beads(approved.project)
-    require(digest == approved._scope["database"]["sha256"], "The project Beads database changed.")
-    ready = manual_delivery.projection(run(["ready", "--json", "--parent", approved._scope["epic_id"],
+def _ready_assignments(scope: dict, claim: BeadsClaimAdapter) -> Iterator[tuple[dict, dict]]:
+    digest, run = manual_delivery.project_beads(Path(scope["project"]))
+    require(digest == scope["database"]["sha256"], "The project Beads database changed.")
+    ready = manual_delivery.projection(run(["ready", "--json", "--parent", scope["epic_id"],
                                           "--unassigned", "--limit", "0"]), "ready pool Beads")
     require(type(ready) is list and all(type(row) is dict and type(row.get("id")) is str for row in ready),
             "The original project Beads ready set is required.")
     ranks = {row["id"]: rank for rank, row in enumerate(ready)}
-    for child in approved.children.values():
-        issue = dict(approved.claim_adapter.show_exact(child.bead_id))
-        require(child.bead_id in ranks and execution_authoritative_bead_sha256(issue) == child.bead_projection_sha256,
-                "An approved Bead changed before pool admission.")
-        item = {"id": issue["id"], "raw": issue, "_cwo_canonical_ready_rank": ranks[child.bead_id]}
-        metadata = _admission_metadata(item)
-        require(metadata is not None and type(metadata.get("work_plan")) is dict,
-                "Each Bead needs original pool readiness metadata.")
-        estimate = metadata["work_plan"]
-        require(estimate["write_paths"] == [child.write_path] and estimate["requested_model"] == approved.model,
-                "The Bead's work plan differs from its signed pool assignment.")
-        estimates[child.bead_id] = estimate
-        items.append(item)
-    evidence = build_ready_set_evidence(items, epic_id=approved._scope["epic_id"], requested_workers=len(items))
-    assessment = pool_proportionality_check(evidence, estimates, requested_workers=len(items))
+    for child in scope["children"]:
+        bead = child["bead_id"]
+        issue = dict(claim.show_exact(bead))
+        require(bead in ranks, f"Make Bead {bead} ready and unassigned under epic {scope['epic_id']}.")
+        require(execution_authoritative_bead_sha256(issue) == child["bead_projection_sha256"],
+                f"Prepare a new assignment for changed Bead {bead}.")
+        yield {"id": bead, "raw": issue, "_cwo_canonical_ready_rank": ranks[bead]}, child
+
+
+def _sized_assignment(child: dict, model: str, policy: dict) -> dict:
+    sizing = policy["work_sizing"]["enforcement"]["foundation-canary"]
+    profile = sizing["task_class_policy"]["bounded-implementation"]
+    bead, path = child["bead_id"], child["write_path"]
+    estimates = {key: profile[key] for key in ("tool_calls_p50", "tool_calls_p90",
+                                                "runtime_seconds_p50", "runtime_seconds_p90")}
+    estimates["context_tokens_p90"] = sizing["hard_caps"]["max_context_tokens_p90"]
+    return evaluate_work_estimate({
+        "estimate_type": "cwo-native-work-estimate", "version": 1,
+        "work_unit_id": f"ordinary-{bead}", "bead_id": bead, "requested_model": model,
+        "primary_outcome": child["task"], "expected_artifacts": [path], "expert_profiles": ["workerbee"],
+        "frozen_decisions": ["one registered writer and exact baseline"], "unresolved_decisions": [],
+        "subsystems": [path], "write_paths": [path], "context_manifest": [],
+        "acceptance_checks": [f"Check the retained baseline against {path}."],
+        "estimates": estimates, "scores": dict.fromkeys(DIMENSIONS, 0),
+    }, policy=policy)
+
+
+def _catalog_pin(scope: dict) -> str | None:
+    catalog = scope["host_inputs"].get("model_catalog")
+    if catalog is None:
+        return None
+    path = Path(scope["integration_root"]).parents[1] / CATALOG_NAME
+    require(catalog["path"] == str(path), "Prepare the pool with its original bundled model catalog.")
+    with PrivateDirectory.open(path.parent) as directory:
+        raw = directory.read(path.name, max_bytes=MAX_CATALOG_BYTES)
+    require_trimmed_model_catalog(raw, catalog["sha256"], model=scope["selection"][0])
+    return catalog["sha256"]
+
+
+def _scope_defaults(scope: dict, policy: dict) -> dict:
+    model, effort, tier = scope["selection"]
+    role, configured_effort = registered_worker_models().get(model, (None, None))
+    require(role is not None and configured_effort == effort, "Use the configured worker model and reasoning effort.")
+    tools, surface = contained_pool_tool_policy(), contained_pool_tool_surface()
+    capability = {"receipt_type": "cwo-configured-pool-capability", "version": 1, "role": role,
+                  "configured_model": model, "effort": effort, "service_tier": tier,
+                  "bundled_catalog_sha256": _catalog_pin(scope), "tool_surface_id": surface["surface_sha256"]}
+    capability["receipt_sha256"] = canonical_json_sha256(capability)
+    return {"version": ADMISSION_METADATA_VERSION, "architecture_authority": "architect",
+            "execution_authority": "workerbee", "topology": policy["precommit_supervision"]["control_topology"],
+            "share_boundary": "no-outside-sharing", "isolation_class": "mutable-isolated",
+            "required_tools": tools["permitted_tools"], "tool_policy": tools, "tool_surface": surface,
+            "tool_surface_id": surface["surface_sha256"], "capability_receipt": capability,
+            "capability_assessed_at": scope["readiness"]["assessed_at"]}
+
+
+def _assignment_defaults(scope: dict, child: dict, estimate: dict, budget: dict[str, int]) -> dict:
+    bead, path = child["bead_id"], child["write_path"]
+    lease = {"lease_scope_type": LEASE_SCOPE_TYPE, "version": LEASE_SCOPE_VERSION, "issue_id": bead,
+             "integration_root_identity_sha256": scope["integration_identity_sha256"],
+             "workspace_scope_sha256": child["worktree_identity_sha256"], "target_paths": [path]}
+    lease["lease_scope_sha256"] = canonical_json_sha256(lease)
+    return {"work_plan": estimate, "declared_write_paths": [path], "integration_target_paths": [path],
+            "declared_read_paths": [path] if child.get("output_mode") == PATCH_OUTPUT_MODE else [],
+            "lease_scope": lease, "hard_budget": budget,
+            "worker_commitment": {"commitment_type": "cwo-ordinary-assignment-commitment", "version": 1,
+                                  "decision": "assigned", "assignment_sha256": canonical_json_sha256(child),
+                                  "work_estimate_sha256": canonical_work_estimate_sha256(estimate)}}
+
+
+def _aggregate_budget(original: dict[str, dict], child_budgets: Sequence[dict[str, int]]) -> dict[str, int]:
+    aggregate = {field: sum(row[field] for row in child_budgets) for field in child_budgets[0]}
+    provided = {}
+    for bead, admission in original.items():
+        budget = admission.get("aggregate_hard_budget", {})
+        require(type(budget) is dict and set(budget) <= set(aggregate), f"Set a valid aggregate_hard_budget on Bead {bead}.")
+        for field, value in budget.items():
+            require(type(value) is int and value >= 0 and provided.get(field, value) == value,
+                    f"Align aggregate_hard_budget.{field} on Bead {bead} with the pool.")
+            provided[field] = value
+    effective = aggregate | provided
+    require(all(effective[field] >= minimum for field, minimum in aggregate.items()),
+            "Set aggregate_hard_budget to cover the pool's combined worker allowances.")
+    return effective
+
+
+def _ordinary_admissions(scope: dict, assignments: Sequence[tuple[dict, dict]], estimates: dict[str, dict],
+                         original: dict[str, dict], policy: dict) -> tuple[dict[str, OrdinaryAdmissionDefaults], dict[str, int]]:
+    shared = _scope_defaults(scope, policy)
+    budgets = {bead: contained_work_budget(plan) for bead, plan in estimates.items()}
+    aggregate = _aggregate_budget(original, list(budgets.values()))
+    defaults = {}
+    for _, child in assignments:
+        bead = child["bead_id"]
+        supplied = original[bead]
+        derived = shared | _assignment_defaults(scope, child, estimates[bead], budgets[bead])
+        fields = ("declared_write_paths", "integration_target_paths", "isolation_class")
+        if ADMISSION_METADATA_REQUIRED_FIELDS - supplied.keys():
+            fields += ("tool_policy", "tool_surface", "lease_scope", "hard_budget")
+        for field in fields:
+            require(supplied.get(field, derived[field]) == derived[field],
+                    f"Align {field} on Bead {bead} with its registered assignment.")
+        if "precommit_receipt" in supplied:
+            commitment = supplied.get("worker_commitment")
+            require(type(commitment) is dict and commitment.get("version") == 2,
+                    f"Bind precommit_receipt on Bead {bead} to its validated worker commitment.")
+        admission = {**derived, **supplied, "aggregate_hard_budget": aggregate}
+        defaults[bead] = OrdinaryAdmissionDefaults(admission,
+            None if "worker_commitment" in supplied else derived["worker_commitment"],
+            None if "capability_receipt" in supplied else derived["capability_receipt"])
+    return defaults, aggregate
+
+
+def _assignment_estimate(child: dict, model: str, admission: dict, policy: dict) -> dict:
+    bead, path = child["bead_id"], child["write_path"]
+    estimate = admission["work_plan"] if "work_plan" in admission else _sized_assignment(child, model, policy)
+    errors = validate_work_estimate(estimate, policy=policy)
+    if errors:
+        raise ValueError(f"Correct work_plan on Bead {bead}. {errors[0]}")
+    require(estimate["write_paths"] == [path] and estimate["requested_model"] == model,
+            f"Match work_plan on Bead {bead} to its exact assigned path and worker model.")
+    if "work_plan" not in admission:
+        require(estimate["route"] == "spark" and not estimate["protected_surface_matches"],
+                f"Provide architect-reviewed sizing for the protected or wider scope on Bead {bead}.")
+    return estimate
+
+
+def prepare_cohort(scope: dict, claim: BeadsClaimAdapter) -> tuple[dict, dict, dict, dict, dict]:
+    assignments = tuple(_ready_assignments(scope, claim))
+    model = scope["selection"][0]
+    policy = load_policy("native-worker-execution", fresh=True)
+    original, estimates = {}, {}
+    for item, child in assignments:
+        bead = item["id"]
+        original[bead] = admission = _admission_metadata(item, strict=True) or {}
+        estimates[bead] = _assignment_estimate(child, model, admission, policy)
+    if "readiness" in scope:
+        defaults, aggregate = _ordinary_admissions(scope, assignments, estimates, original, policy)
+    else:
+        defaults, aggregate = {}, next(iter(original.values())).get("aggregate_hard_budget", {})
+    items = [item for item, _ in assignments]
+    evidence = build_ready_set_evidence(items, epic_id=scope["epic_id"], requested_workers=len(items),
+                                        policy_document=policy, ordinary_admissions=defaults)
+    for item in evidence["excluded_ready_issues"]:
+        raise ValueError(f"Fix pool readiness on Bead {item['id']}. {item['reasons'][0]['detail']}")
+    assessment = pool_proportionality_check(evidence, estimates, requested_workers=len(items), policy_document=policy)
     selected = (assessment.get("selected_cohort") or {}).get("issue_ids", [])
-    require(set(selected) == set(estimates), "Current readiness and proportionality did not admit the signed cohort.")
+    require(set(selected) == set(estimates), "Use distinct, compatible Bead scopes with enough allowance and parallel work.")
+    tools, seconds = aggregate["tool_calls"], aggregate["runtime_seconds"]
+    require(len(items) <= tools < MAX_UNITS and 0 < seconds <= MAX_UNITS - scope["calibration_seconds"],
+            "Set a positive bounded pool tool and runtime allowance that covers calibration.")
+    limits = {"sessions": len(items), "tool_calls": tools, "runtime_seconds": seconds}
+    if not defaults:
+        return evidence, estimates, assessment, limits, {}
+    snapshot = evidence["beads_readiness_snapshot"]
+    binding = {key: snapshot[key] for key in ("native_worker_policy_sha256", "share_boundaries_policy_sha256")}
+    binding["admission_sha256"] = {bead: canonical_json_sha256(data.admission) for bead, data in defaults.items()}
+    return evidence, estimates, assessment, limits, binding
+
+
+def _cohort(approved):
+    scope = approved._scope
+    evidence, estimates, assessment, limits, binding = prepare_cohort(scope, approved.claim_adapter)
+    retained = {key: value for key, value in scope.get("readiness", {}).items() if key != "assessed_at"}
+    require(limits == scope["productive_limits"] and binding == retained,
+            "Prepare a new pool approval for the changed policy, catalog, or Bead readiness.")
     return evidence, estimates, assessment
 
 
@@ -129,6 +288,18 @@ class RegisteredContainedPoolHost:
             require(directory.contains("execution-intent.json") is False, "The original pool approval was already used.")
             admission, packets = _admit(approved, directory, build_registered_contained_pool_packet)
         result = run_registered_contained_pool(approved, admission, packets=packets)
+        if result.get("accepted") is True and result.get("state") == "ACCEPTED":
+            handoff = result["manual_review_handoff"] = {"released": []}
+            for claim in admission.receipt["claims"]:
+                bead_id = claim["bead_id"]
+                try:
+                    approved.require_current(resolve_database=True)
+                    admission.claim_adapter.release_owned_for_review(bead_id, expected_pre_show_sha256=claim["post_show_sha256"])
+                except (OSError, ValueError, SystemExit, native_live_availability.NativeLiveUnavailable) as exc:
+                    handoff.update(unconfirmed=bead_id, error=str(exc))
+                    result["accepted"] = False
+                    break
+                handoff["released"].append(bead_id)
         return {**result, "execution_route": CONTAINED_EXECUTION_ROUTE, "evidence_directory": str(approved.root)}
 
 

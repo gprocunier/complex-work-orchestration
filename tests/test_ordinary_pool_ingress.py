@@ -35,6 +35,7 @@ from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval
 from cwo_core.supervision.transport.app_server import _prepare_native_frame
+from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch
 from tests import test_ordinary_pool_hosted_e2e as hosted
 
 
@@ -86,6 +87,17 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
         self.assertEqual(sha256(excerpt.encode()).hexdigest(), row["patch_preimage_sha256"])
         self.assertEqual(excerpt.encode(), original)
         self.assertNotIn("Other source stays private", prompt)
+
+    def test_patch_turn_teaches_the_required_final_line_feed(self):
+        original = b"before\n"
+        row = self.prepare(original)
+        path = self.path.name
+        diff = f"--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-before\n+after"
+        with self.assertRaisesRegex(WorkerPatchError, "diff must end with LF"):
+            apply_worker_patch(diff, path, original, maximum_bytes=MAX_WORKER_PATCH_BYTES)
+        self.assertEqual(apply_worker_patch(diff + "\n", path, original, maximum_bytes=MAX_WORKER_PATCH_BYTES), b"after\n")
+        instructions, _, _ = row["prompt"].partition("\n--- Begin assigned source ---\n")
+        self.assertIn("End the diff string with a line feed (\\n)", instructions)
 
     def test_patch_drift_refuses_an_already_screened_turn(self):
         row = self.prepare(b"Original bytes for this assignment.\n")
@@ -238,9 +250,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
     def test_generated_pool_checkout_coordinate_passes_original_outbound_screen(self):
         proposal = {"epic_id": "epic", "model": "gpt-6-luna", "effort": "high", "service_tier": "default",
                     "assignments": [{}, {}]}
-        budget = {"aggregate_hard_budget": {"tool_calls": 2, "runtime_seconds": 180}}
-        assignments = [({"bead_id": "a", "write_path": "a.txt"}, budget),
-                       ({"bead_id": "b", "write_path": "b.txt"}, budget)]
+        assignments = [{"bead_id": "a", "write_path": "a.txt"}, {"bead_id": "b", "write_path": "b.txt"}]
 
         def planned(root, *_args):
             return {"cwd": str(root / "workspaces" / "worker-1")}

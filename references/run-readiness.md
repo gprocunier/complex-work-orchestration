@@ -284,6 +284,11 @@ configured filter, hook or monitor runs; the history (root commits, base
 ancestry) is read from the object store, and the base commit is named by its
 full object ID.
 
+In a Linux user namespace, candidate capture can use Git from a fixed system
+path when the namespace reports an unmapped owner and the affected mount is
+read-only. Capture still checks executable identity, requires a writable
+private scratch parent, and refuses group- or other-writable Git paths.
+
 Every delivered symlink, committed or not, must resolve over the delivered
 content alone to a delivered file or directory. A link into excluded, ignored
 or absent content, outside the repository, into `.git`, to the repository root
@@ -447,9 +452,10 @@ checkout from another directory. They use that checkout's Beads database or
 the one selected by `BEADS_DIR`. A prior narrative summary can be left in place
 and the lead can post a bound delivery for review.
 
-For a contained pool, use this hand-posted delivery flow in the original
-project checkout after integrating the scoped worker output. Record and
-review a candidate for each Bead. [Pool delivery procedure](native-supervision-pools.md#review-and-accept-the-deliveries)
+For a successful contained pool, the host leaves each Bead in progress and
+unassigned so the reviewer can close it. Use this hand-posted delivery flow in
+the original project checkout after integrating the scoped worker output.
+Record and review a candidate for each Bead. [Pool delivery procedure](native-supervision-pools.md#review-and-accept-the-deliveries)
 
 For a registered single-worker assignment, the host posts the delivery and
 retains the original dispatch and return receipts. Use the `repo` and `project` paths
