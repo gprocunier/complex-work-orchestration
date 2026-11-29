@@ -67,8 +67,10 @@ finite command and empty polls. In the pool, the original isolated writer may
 change only its assigned file. For a bounded unified diff, it rechecks the signed
 starting digest before replacing the existing file. The controller reads only the
 assigned file for patch context, checks it against the signed digest and applies
-outbound screening before sending its bounded text to the approved provider.
-The worker receives the file as task data. Codex's read-only tool
+outbound screening to the file and the rendered turn before sending the
+bounded text to the approved provider. The worker receives the numbered file
+as untrusted task data. The pool report exposes bounded failure reasons from
+the checked writer. Codex's read-only tool
 profile adds another layer in the pool: stock tool names can still appear in the
 reported catalog. The catalog records what was declared. The containment claim
 rests on the host mounts, network isolation, checked profile and authorized writer effects.

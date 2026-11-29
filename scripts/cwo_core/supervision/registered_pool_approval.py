@@ -29,8 +29,7 @@ PoolSignatureCheck = Callable[[], str]
 APPROVAL_SCOPE = "cwo-ordinary-contained-pool-v1"
 
 APPROVAL_FILE = "approval.json"
-
-APPROVAL_MAX_BYTES = 65_536
+APPROVAL_MAX_BYTES = 256 * 1024  # Up to three signed prompts with numbered 8 KiB sources.
 
 PATCH_OUTPUT_MODE = "unified-diff"
 

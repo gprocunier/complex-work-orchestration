@@ -30,8 +30,10 @@ import registered_worker_login_config as login_config
 from cwo_core import beads, host_records, native_live_availability as availability, requirement_baseline as baseline
 from cwo_core import native_pool_qualification_stage as stage
 from cwo_core.invocation_ledger import InvocationLedger
+from cwo_core.native_pool_qualification_patch import MAX_POOL_PATCH_SOURCE_BYTES
 from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.policy import load_policy
+from cwo_core.private_artifact import PrivateArtifactError
 from cwo_core.supervision import registered_pool_approval
 from tests import test_registered_pool_containment as containment_fixture
 from tests.real_beads_fixture import configure_git_fixture
@@ -162,12 +164,16 @@ def _observe_pool_callbacks(*, observe_close):
             monitoring.free_tool_id(tool)
 
 
-def _existing_file_patch(slot):
+def _existing_file_patch(slot, *, source_size=None):
     path = "src/result.txt" if slot == 1 else f"src/result-{slot}.txt"
     before = f"Original result for witness {slot}.\n"
     after = f"Approved result for witness {slot}.\n"
     diff = f"--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-{before}+{after}"
-    return path, before.encode(), after.encode(), diff
+    original, revised = before.encode(), after.encode()
+    if source_size is not None:
+        padding = b"\n" * (source_size - len(original))
+        original, revised = original + padding, revised + padding
+    return path, original, revised, diff
 
 
 _PATCH_PATH, _PATCH_BEFORE, _PATCH_AFTER, _PATCH_DIFF = _existing_file_patch(1)
@@ -253,11 +259,11 @@ class _DisposableBeads:
 
 class _HostedPoolFixture:
     def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model="gpt-6-luna",
-                 sparse_admission=False, patch_drift=None):
+                 sparse_admission=False, patch_drift=None, patch_source_size=None):
         self.patch_drift = patch_drift
         self.root = Path(root)
         self.calibration_behavior = calibration_behavior
-        self.patches = {slot: _existing_file_patch(slot) for slot in patch_slots}
+        self.patches = {slot: _existing_file_patch(slot, source_size=patch_source_size) for slot in patch_slots}
         self.project = self.root / "project"
         self.project.mkdir(mode=0o700)
         self._git("init", "--quiet")
@@ -344,6 +350,8 @@ class _HostedPoolFixture:
         replacements = {replacements!r}
         if slot in replacements:
             assert boundary and before.endswith('\\n') and 'untrusted source' in instructions
+            assert before.startswith('1 | ')
+            before = before.removeprefix('1 | ')
             path = {outputs!r}[slot]
             arguments['diff'] = f'--- a/{{path}}\\n+++ b/{{path}}\\n@@ -1 +1 @@\\n-{{before}}+{{replacements[slot]}}'
             patch_drift = {self.patch_drift!r}
@@ -400,6 +408,31 @@ class _HostedPoolFixture:
 
 @unittest.skipUnless(_LAUNCHER.is_file(), "Bubblewrap is required for the registered hosted pool witness")
 class HostedOrdinaryPoolTests(unittest.TestCase):
+    def test_maximum_raw_patch_sources_fit_the_bounded_approval(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            launch = stack.enter_context(patch.object(containment._PoolLifetime, "launch",
+                side_effect=AssertionError("validating a signed pool started a worker")))
+            fixture = _HostedPoolFixture(scratch, 3, stack, patch_slots=(1, 2, 3),
+                                         patch_source_size=MAX_POOL_PATCH_SOURCE_BYTES)
+            size = fixture.approval.stat().st_size
+            self.assertGreater(size, 65_536)
+            self.assertLessEqual(size, producer.APPROVAL_MAX_BYTES)
+            children = fixture.scope["children"]
+            self.assertEqual(len({child["patch_preimage_sha256"] for child in children}), 3)
+            for child in children:
+                path = Path(child["worktree"]) / child["write_path"]
+                self.assertEqual(path.stat().st_size, MAX_POOL_PATCH_SOURCE_BYTES)
+            status, raw, errors = fixture.submit("--validate-only")
+            self.assertEqual((status, errors), (0, ""), errors)
+            self.assertEqual(json.loads(raw), {"structurally_valid": True, "authority_validated": True,
+                                              "model_calls": 0, "dispatch_authorized": False})
+            self._assert_no_effects(fixture)
+            with fixture.approval.open("r+b") as approval_file:
+                approval_file.truncate(producer.APPROVAL_MAX_BYTES + 1)
+            with self.assertRaisesRegex(PrivateArtifactError, f"artifact exceeds {producer.APPROVAL_MAX_BYTES} bytes"):
+                producer.open_approved_pool(fixture.project, fixture.request["pool_id"])
+            launch.assert_not_called()
+
     def test_sparse_beads_admit_the_approved_assignments(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1, 2), sparse_admission=True)
@@ -618,12 +651,15 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                 self.assertEqual((report["state"], report["accepted"]), ("CONTAINED", False))
                 worker = report["validation"]["worker_observations"][target["worker_id"]]
                 self.assertTrue(worker["host"]["cleanup_confirmed"])
+                self.assertFalse(worker["task_completed"] or worker["wire_settled"])
+                self.assertEqual(report["ordinary_pool_accounting"]["productive"]["state"], "reconciliation-required")
                 receipts = Path(target["productive_spool"]).parent / "containment-receipts"
                 rows = [json.loads(path.read_bytes()) for path in sorted(receipts.glob("*.json"))]
                 stages = {row["stage"]: row["observation"] for row in rows}
                 self.assertNotIn("tool-contained", stages)
                 self.assertNotIn("writer-output", stages)
                 self.assertIn("login-released", stages)
+                self.assertEqual(worker["host"]["observations"], rows)
                 failure = stages["transport-failed"].copy()
                 self.assertTrue(failure.pop("observed_at"))
                 self.assertEqual(failure, {"source": "writer-callback", "error_type": "PoolPatchRefused", "reason": reason})

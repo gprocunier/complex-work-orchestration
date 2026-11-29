@@ -158,10 +158,13 @@ that source to the model provider. The host sends the full starting file up to
 8 KiB and refuses larger files. Each patch can use up to 8 KiB and the
 resulting file can use up to 64 KiB. For a fixed-text assignment, give the exact
 `output_text` and a fresh `output_path`.
-The patch turn tells workers how to count hunk lines and match context to the
-exact source. The diff string requires a final line feed. If the parser
-refuses the diff, the host captures the reason before shutting down the app
-server and records it in the private worker receipt after cleanup.
+The patch turn labels each source line with its original line number,
+including blank lines. Use the labels to place each hunk and copy only the
+source after the label into context or removed lines. The diff string
+requires a final line feed. If the parser refuses the diff, the host captures
+the bounded reason before shutting down the app server. After cleanup, find
+it in the `transport-failed` entry in the worker's `host.observations` under
+`validation.worker_observations` in the pool report.
 
 Review the ordered tasks, file scope, OpenAI disclosure, model, effort,
 service tier, shared allowance and expiry in Codex's foreground approval form.
