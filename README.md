@@ -254,6 +254,10 @@ With whole-file output and Terra coding assignments, all six writes settled.
 All three integrated candidates passed seven checks and exact independent
 review. [Whole-file rerun](references/evaluation-evidence.md#room-booking-rerun-with-whole-file-output)
 
+After the measured cutoffs, the operator accepted all nine whole-file
+deliveries and all three numbered-source B2 deliveries. CWO recorded a verified
+closure for each delivery. [Operator acceptance](references/evaluation-evidence.md#post-cutoff-operator-acceptance)
+
 Two earlier comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long
