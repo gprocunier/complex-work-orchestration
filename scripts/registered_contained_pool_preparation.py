@@ -17,8 +17,6 @@ import registered_contained_pool_host as pool
 from cwo_core.supervision.registered_pool_approval import configured_pool_selection
 from cwo_core.supervision.registered_n1_qualification import TIER
 from cwo_core import manual_delivery, native_live_availability, outbound_screen
-from cwo_core.beads_ready_set import read_ready_set_admission_metadata as _admission_metadata
-from cwo_core.invocation_ledger import MAX_UNITS
 from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
@@ -117,24 +115,10 @@ def _assignment(project, proposal, run, claim):
     pool.require(_IDENTITY.fullmatch(bead_id) is not None, "The requirement baseline needs the exact Bead ID.")
     everyday_delegation._open_task(manual_delivery.Delivery(bead_id, project, chain, {}), run)
     issue = dict(claim.show_exact(bead_id))
-    admission = _admission_metadata({"id": bead_id, "raw": issue})
-    pool.require(admission is not None, "The Bead lacks original pool readiness metadata.")
     return {
         "bead_id": bead_id, "baseline_sha256": chain["digest"], "task": task, **output,
         "bead_projection_sha256": execution_authoritative_bead_sha256(issue),
-    }, admission
-
-
-def _limits(admissions, size):
-    budgets = [admission.get("aggregate_hard_budget") for admission in admissions]
-    pool.require(all(type(budget) is dict for budget in budgets) and all(row == budgets[0] for row in budgets),
-                 "All approved members must share one existing aggregate Beads allowance.")
-    budget = budgets[0]
-    tools, seconds = budget.get("tool_calls"), budget.get("runtime_seconds")
-    pool.require(type(tools) is int and size <= tools < MAX_UNITS
-                 and type(seconds) is int and 0 < seconds <= MAX_UNITS - _CALIBRATION_SECONDS,
-                 "The original pool allowance must bound tool calls and runtime.")
-    return {"sessions": size, "tool_calls": tools, "runtime_seconds": seconds}
+    }
 
 
 def _mounts(size):
@@ -212,7 +196,7 @@ def _workspace(root, project, row, mount, index):
             "completion_marker": marker}
 
 
-def _manifest(root, project, database, epic, selection, assignments, limits, mounts):
+def _manifest(root, project, database, epic, selection, assignments, claim: BeadsClaimAdapter, mounts):
     (root / "workspaces").mkdir(mode=0o700)
     integration = root / "workspaces" / "integration"
     _clone(project, integration)
@@ -221,17 +205,21 @@ def _manifest(root, project, database, epic, selection, assignments, limits, mou
                 for index, (row, mount) in enumerate(zip(assignments, mounts), 1)]
     host = _host_inputs(root, selection[0])
     factory = Path(__file__).resolve().with_name("registered_pool_qualification.py")
-    total = {"sessions": 2 * limits["sessions"], "tool_calls": limits["tool_calls"] + 1,
-             "runtime_seconds": limits["runtime_seconds"] + _CALIBRATION_SECONDS}
-    return {"scope": pool.APPROVAL_SCOPE, "pool_id": root.name, "root_identity": pool.directory_identity(root),
+    now = datetime.now(timezone.utc)
+    manifest = {"scope": pool.APPROVAL_SCOPE, "pool_id": root.name, "root_identity": pool.directory_identity(root),
             "project": str(project), "project_identity": pool.directory_identity(project), "database": database,
-            "epic_id": epic, "children": children, "selection": selection, "limits": total, "productive_limits": limits,
+            "epic_id": epic, "children": children, "selection": selection, "readiness": {"assessed_at": now.isoformat()},
             "integration_root": str(integration), "integration_identity_sha256": integration_identity,
             "control_turn_id": uuid4().hex,
             "calibration_seconds": _CALIBRATION_SECONDS, "provider": "openai", "disclosure": "provider-only",
-            "expires_at": int(datetime.now(timezone.utc).timestamp()) + total["runtime_seconds"] + _SETUP_SECONDS,
             "runtime_adapter_sha256": sha256(factory.read_bytes()).hexdigest(),
             "callback_implementation_sha256": callback_implementation_sha256(), "host_inputs": host}
+    _, _, _, limits, binding = pool.prepare_cohort(manifest, claim)
+    manifest["readiness"].update(binding)
+    total = {"sessions": 2 * limits["sessions"], "tool_calls": limits["tool_calls"] + 1,
+             "runtime_seconds": limits["runtime_seconds"] + _CALIBRATION_SECONDS}
+    return {**manifest, "limits": total, "productive_limits": limits,
+            "expires_at": int(now.timestamp()) + total["runtime_seconds"] + _SETUP_SECONDS}
 
 
 @contextmanager
@@ -243,10 +231,9 @@ def prepare_pool(project, args):
     digest, run = manual_delivery.project_beads(project)
     pool.require(digest == database["sha256"], "The original project Beads database changed.")
     claim = BeadsClaimAdapter(directory=project, database=database["selector"], actor=pool.actor())
-    rows, admissions = zip(*(_assignment(project, proposal, run, claim) for proposal in proposals))
+    rows = [_assignment(project, proposal, run, claim) for proposal in proposals]
     pool.require(all(len({row[field] for row in rows}) == len(rows) for field in ("bead_id", "write_path")),
                  "Pool assignments need distinct Beads and output paths.")
-    limits = _limits(admissions, len(rows))
     mounts = _mounts(len(rows))
     store = pool._protected_store(project, *(mount.home for mount in mounts))
     with PrivateDirectory.open(pool.pool_state(store), create=True) as parent:
@@ -255,7 +242,7 @@ def prepare_pool(project, args):
         os.fsync(parent.descriptor)
         identity = pool.directory_identity(root)
         try:
-            manifest = _manifest(root, project, database, epic, selection, rows, limits, mounts)
+            manifest = _manifest(root, project, database, epic, selection, rows, claim, mounts)
             yield PendingOrdinaryPool(root, pool.encode(manifest))
         finally:
             with PrivateDirectory.open(root) as directory:

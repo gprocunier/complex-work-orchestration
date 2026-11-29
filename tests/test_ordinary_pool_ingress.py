@@ -238,9 +238,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
     def test_generated_pool_checkout_coordinate_passes_original_outbound_screen(self):
         proposal = {"epic_id": "epic", "model": "gpt-6-luna", "effort": "high", "service_tier": "default",
                     "assignments": [{}, {}]}
-        budget = {"aggregate_hard_budget": {"tool_calls": 2, "runtime_seconds": 180}}
-        assignments = [({"bead_id": "a", "write_path": "a.txt"}, budget),
-                       ({"bead_id": "b", "write_path": "b.txt"}, budget)]
+        assignments = [{"bead_id": "a", "write_path": "a.txt"}, {"bead_id": "b", "write_path": "b.txt"}]
 
         def planned(root, *_args):
             return {"cwd": str(root / "workspaces" / "worker-1")}

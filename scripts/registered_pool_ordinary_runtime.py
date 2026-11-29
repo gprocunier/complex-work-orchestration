@@ -15,6 +15,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from cwo_core import native_live_availability as availability
 from cwo_core import native_pool_qualification_stage as stage
+from cwo_core.beads_ready_set import contained_work_budget
 from cwo_core.invocation_ledger import MAX_UNITS
 from cwo_core.native_pool_admission import BeadsClaimAdapter, PoolAdmissionReservation, canonical_admission_sha256
 from cwo_core.native_pool_config import ADMITTED_RENDER_REQUEST_SCHEMA, RENDER_REQUEST_TYPE
@@ -101,12 +102,6 @@ _PATCH_DIGEST_FIELDS = ("patch_preimage_sha256", "request_sha256", "diff_sha256"
 _PATCH_OBSERVATION_FIELDS = {*_PATCH_DIGEST_FIELDS, "path", "call_id"}
 
 
-def _hard_budget(estimate):
-    limits = estimate["aggregate_allowance"]
-    return {"tool_calls": limits["tool_calls_hard"], "runtime_seconds": limits["runtime_seconds_hard"],
-            "compactions": limits["max_compactions"], "full_suite_runs": 0, "mutations": 1}
-
-
 def build_registered_contained_pool_packet(child_id, child, work_estimate, selection: tuple[str, str, str]):
     """Bind the original ordinary task and one-file scope before claiming the cohort."""
     prospective = f"{child_id}-prospective"
@@ -120,7 +115,7 @@ def build_registered_contained_pool_packet(child_id, child, work_estimate, selec
         "worktree": str(child.worktree), "isolation_class": "mutable-isolated",
         "completion_evidence_policy": default_completion_evidence_policy("mutable-isolated"),
         "tool_policy": policy, "prompt": child.prompt, "prompt_preflight": prompt_preflight,
-        "tool_surface": contained_pool_tool_surface(), "hard_budget": _hard_budget(work_estimate),
+        "tool_surface": contained_pool_tool_surface(), "hard_budget": contained_work_budget(work_estimate),
         "declared_write_paths": [child.write_path], "integration_target_paths": [child.write_path],
     }
     return {**packet, "packet_sha256": effective_child_packet_sha256(packet)}
@@ -158,7 +153,7 @@ def _original_packet(approved, packet, binding, claims):
     child = approved.children[binding["child_id"]]
     estimate = approved.work_estimates[child.bead_id]
     expected = (child.bead_id, child.worktree_identity_sha256, child.prompt, str(child.worktree), [child.write_path],
-                [child.write_path], _hard_budget(estimate), contained_pool_tool_policy(), contained_pool_tool_surface())
+                [child.write_path], contained_work_budget(estimate), contained_pool_tool_policy(), contained_pool_tool_surface())
     observed = (binding["bead_id"], binding["worktree_identity_sha256"], packet["prompt"], packet["worktree"],
                 packet["declared_write_paths"], packet["integration_target_paths"], packet["hard_budget"],
                 packet["tool_policy"], packet["tool_surface"])

@@ -1,29 +1,23 @@
 """Inert, bounded capture of a Git worktree for retrospective mutation checks.
 
-Git runs through one executable chosen from fixed absolute paths, accepted only
-when it and every parent directory are owned by root or the current user and
-not writable by group or others, and re-checked by identity at the end of the
-capture. Each command gets a controlled environment and flags that disable
-system and global config, fsmonitor, hooks, the untracked cache, optional
-locks, lazy fetches, replace objects and every transport; its output is read
-under the shared byte budget and its timeout is the remaining deadline.
+Git runs through one executable chosen from fixed absolute paths and rechecked
+by identity at the end of capture. Group or other write bits are refused. Each
+component must be owned by root or the current user, or have an unmapped owner
+on a read-only mount at a fixed system location. Commands use a controlled
+environment and flags to disable system and global config, fsmonitor, hooks,
+the untracked cache, optional locks, lazy fetches, replace objects and all
+transports. Output and time are bounded by the shared capture budget.
 
-Git is never pointed at a file of the inspected workspace or its repository. A capture
-copies, through the pinned reader below, the index and the ignore files into a
-private scratch repository it creates and writes only through descriptors,
-under a parent pinned and checked component by component, and runs exactly
-two read-only commands there. A location checkpoint, climbing from the
-scratch descriptor through ``..``, runs before every write, before and after
-each Git command and before cleanup; a scratch directory found moved is
-abandoned (never written to or removed again) and reported, and change marks
-taken around each Git command are compared, a best-effort check for a
-replacement made and restored while it ran. The commands are
-``ls-files --stage`` for the index and
-``ls-files --others --ignored --exclude-standard`` on a mirror of the
-untracked names. Config, HEAD and references are parsed, and HEAD's tree is
-read from loose and packed objects, without Git (``git_store``), each object
-checked against its identifier. Nothing applies clean or smudge filters or
-queries attributes.
+Git receives only a private scratch repository. Capture reads the index and
+ignore files through pinned readers and writes them through descriptors under
+a component-pinned parent. It runs ``ls-files --stage`` for the index and
+``ls-files --others --ignored --exclude-standard`` on mirrored untracked names.
+Before each write, around each command and before cleanup, it checks location by
+climbing ``..`` from the scratch descriptor. It reports and abandons relocated
+scratch, and compares change marks around each command to detect replace-and-
+restore attempts on a best-effort basis. Capture parses config, HEAD and refs
+and reads HEAD's tree with ``git_store``, verifying each object identifier.
+No clean or smudge filters or attribute queries run.
 
 The worktree itself is read without Git, through descriptors opened one
 component at a time with ``O_NOFOLLOW``. Every entry is inventoried with its
@@ -334,25 +328,35 @@ class GitExecutable:
 _GIT_CACHE: dict[str, GitExecutable] = {}
 
 
-def _owned_and_not_shared(path: str) -> bool:
+def _protected_owner(uid: int, location: str | Path | int, *, readonly: bool) -> bool:
+    if uid in {0, os.geteuid()}:
+        return True
+    try:
+        if not readonly or not os.statvfs(location).f_flag & os.ST_RDONLY:
+            return False
+        # Linux reports the overflow UID for owners outside the current user namespace.
+        if uid != int(Path("/proc/sys/kernel/overflowuid").read_text(encoding="ascii")):
+            return False
+        ranges = Path("/proc/self/uid_map").read_text(encoding="ascii").splitlines()
+        return bool(ranges) and all(not start <= uid < start + size
+                                    for start, _, size in (map(int, row.split()) for row in ranges))
+    except (OSError, ValueError):
+        return False
+
+
+def _owned_and_not_shared(path: str | Path, *, readonly: bool) -> bool:
     try:
         info = os.stat(path)
     except OSError:
         return False
-    return info.st_uid in {0, os.geteuid()} and not info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+    return not info.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and _protected_owner(info.st_uid, path, readonly=readonly)
 
 
 def _trustworthy(path: str) -> bool:
     if not os.path.isabs(path) or not os.path.isfile(path) or not os.access(path, os.X_OK):
         return False
-    current = path
-    while True:
-        if not _owned_and_not_shared(current):
-            return False
-        parent = os.path.dirname(current)
-        if parent == current:
-            return True
-        current = parent
+    return all(_owned_and_not_shared(component, readonly=path in TRUSTED_GIT_PATHS)
+               for component in (path, *Path(path).parents))
 
 
 def _identity(path: str) -> tuple[int, int, int, int] | None:
@@ -807,35 +811,31 @@ def _scratch_candidates() -> list[str]:
     return list(dict.fromkeys(absolute))
 
 
-def _private_enough(info: os.stat_result) -> bool:
-    """A directory owned by root or this user that nobody else can rename entries in.
-
-    Group- or world-writable directories qualify only with the sticky bit
-    (as ``/tmp`` has), which stops others from renaming or removing what
-    this user creates there.
-    """
-    return (stat.S_ISDIR(info.st_mode) and info.st_uid in {0, os.geteuid()}
+def _private_enough(info: os.stat_result, fd: int, *, readonly: bool) -> bool:
+    """A protected directory. The sticky bit limits renames in shared directories."""
+    return (stat.S_ISDIR(info.st_mode) and _protected_owner(info.st_uid, fd, readonly=readonly)
             and (not info.st_mode & (stat.S_IWGRP | stat.S_IWOTH) or bool(info.st_mode & stat.S_ISVTX)))
 
 
-def _pin_directory(path: str) -> tuple[int, list[tuple[int, int]]] | None:
+def _pin_directory(path: str, *, readonly_ancestors: bool = False) -> tuple[int, list[tuple[int, int]]] | None:
     """A descriptor for the absolute, resolved ``path``, opened one component at a time from ``/``.
 
-    No component is followed if it is a symlink, and each directory on the
-    way must be ``_private_enough``. Returns the descriptor and the device and
-    inode of every directory on the way, in order from ``/`` to ``path``, or
-    None when the path cannot be pinned like this.
+    Every directory must pass ``_private_enough``. With ``readonly_ancestors``,
+    unmapped owners can qualify on read-only mounts above the final directory.
+    Returns the descriptor and device and inode pairs in order from ``/`` to
+    ``path``, or None when the path cannot be pinned without following symlinks.
     """
     descriptor = os.open("/", _ROOT_FLAGS)
     identities: list[tuple[int, int]] = []
     try:
-        for name in ("", *(part for part in path.split("/") if part)):
+        components = ("", *(part for part in path.split("/") if part))
+        for index, name in enumerate(components):
             if name:
                 following = os.open(name, _DIR_FLAGS, dir_fd=descriptor)
                 os.close(descriptor)
                 descriptor = following
             info = os.fstat(descriptor)
-            if not _private_enough(info):
+            if not _private_enough(info, descriptor, readonly=readonly_ancestors and index < len(components) - 1):
                 os.close(descriptor)
                 return None
             identities.append((info.st_dev, info.st_ino))
@@ -916,8 +916,8 @@ def _scratch_directory(
     Each candidate parent is resolved, then opened one component at a time
     without following symlinks (``_pin_directory``), and checked on those
     descriptors: every directory on the way must be owned by root or this
-    user and not open to renames by others, and none may be a protected
-    directory by device and inode (a bind mount of one). Immediately before
+    user or have an unmapped owner on a read-only ancestor mount. The chain must
+    disallow renames by others and contain no protected inode. Immediately before
     the creation, the location checkpoint (``_check_location``) climbs from
     the parent's descriptor through ``..`` and confirms that the parent still
     sits on the pinned chain, with no protected directory above it; a parent
@@ -940,7 +940,7 @@ def _scratch_directory(
             continue
         if _inside(parent, real):
             continue
-        pinned = _pin_directory(parent)
+        pinned = _pin_directory(parent, readonly_ancestors=True)
         if pinned is None:
             continue
         parent_fd, chain = pinned

@@ -212,7 +212,8 @@ class ApprovedOrdinaryPool:
 
 
 def _verify(scope, directive, signature: PoolSignatureCheck, now):
-    require(type(scope) is dict and set(scope) in (_SCOPE_FIELDS, _SCOPE_FIELDS | {"callback_implementation_sha256"}),
+    require(type(scope) is dict and _SCOPE_FIELDS <= scope.keys()
+            <= _SCOPE_FIELDS | {"callback_implementation_sha256", "readiness"},
             "The original signed ordinary pool manifest is required.")
     authorized_scope = signature()
     issued_at = datetime.fromisoformat(directive["issued_at"])

@@ -284,6 +284,11 @@ configured filter, hook or monitor runs; the history (root commits, base
 ancestry) is read from the object store, and the base commit is named by its
 full object ID.
 
+In a Linux user namespace, candidate capture can use Git from a fixed system
+path when the namespace reports an unmapped owner and the affected mount is
+read-only. Capture still checks executable identity, requires a writable
+private scratch parent, and refuses group- or other-writable Git paths.
+
 Every delivered symlink, committed or not, must resolve over the delivered
 content alone to a delivered file or directory. A link into excluded, ignored
 or absent content, outside the repository, into `.git`, to the repository root

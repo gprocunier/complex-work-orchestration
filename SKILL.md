@@ -132,8 +132,8 @@ three units or six reads warn; four or eleven require replanning.
   realignment remains nonaccepted. Containment precedes owned-state restoration.
 - For one known text output, use `cwo-delegation` in local `cwo-codex` to get the operator's standing approval, then run `cwo delegate` with the same task and baseline.
   Lead-run supervision checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
-- For independent one-file edits, use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) in interactive `cwo-codex`. Run the returned command in the project.
-- Direct v2 pool launch, including `--validate-only`, requires trusted factory authority. Patch turns carry screened source. Renew stale approvals after upgrades.
+- Use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) for independent edits. The host derives readiness from scoped assignments and policy.
+- Direct v2 pool launch requires trusted factory authority. Patch turns carry screened source. Renew approvals after upgrades.
 - Maintenance transactions use the explicit version-8 plan and opaque owner
   capabilities. Missing authority rejects before runtime adapter execution,
   including validate-only. The trusted parent selects/pins the installed factory.
