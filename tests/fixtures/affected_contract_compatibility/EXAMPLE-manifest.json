@@ -696,7 +696,7 @@
     "tests/test_beads_ready_set.py": "f0d40bac7c5596fbef8e9d2739b0823eb3df1abd1b10fe8a5bca183d2983a8cc",
     "tests/test_codex_tool_surface.py": "5527d43f3b5658669a99ee02e6403b0ed57f1cc6f8491f6a3f373eb5bfd1d9b8",
     "tests/test_finite_fixture_progress_acknowledgment.py": "feeb62727805eec0e27bd4b8049e4b7c402105edd9fee33ee94c6d593600f0d6",
-    "tests/test_invocation_ledger.py": "ecabb4005ae51b2b3781d664a4a459d27a28c39280050653ebd2c1f1c588e84b",
+    "tests/test_invocation_ledger.py": "f6d218d6d1d6b55e712f341da964fdc71b0ab4f010e5ddb8cdf38cfa82211e7f",
     "tests/test_linux_owned_children.py": "95c50998fb7e5cbc961ca6c7bbc53af6b703d5dfc39fff9df9106722db2b9e92",
     "tests/test_local_admission_preparation.py": "14ed2f96f61711f1701042cc3e9a7898c623b86123741de42981c0f5b656852b",
     "tests/test_maintenance_authority.py": "64e2cfd2c3ec5914632cc465f928e17b1689edc7821d2bb36fd9c512e1bc8b4d",
