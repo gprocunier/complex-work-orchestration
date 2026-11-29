@@ -12,6 +12,7 @@
 
 ### Tests
 
+- Give disposable pool workspaces stable path labels so they reach the signed startup and archival checks.
 - Report productive close phase timings on deferred-context and deferred-empty calibration settlement failures.
 
 ## 1.51.0 - 2026-11-29

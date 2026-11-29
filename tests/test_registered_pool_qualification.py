@@ -290,6 +290,16 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
                 raise TimeoutError("inert original pipe produced no expected result")
             sleep(.01)
 
+    def test_startup_accepts_fixture_with_token_like_temp_name(self):
+        def directory_with_token_like_name(*, dir, prefix, suffix):
+            return tempfile.TemporaryDirectory(dir=dir, prefix=prefix + "ghp_", suffix=suffix)
+
+        with patch("tests.ordinary_pool_test_helpers.TemporaryDirectory", side_effect=directory_with_token_like_name):
+            parent = self._prepare_workers(1)
+
+        worker, = parent.workers.values()
+        self.assertIsNotNone(worker._startup)
+
     def test_two_original_pipes_join_distinct_workers_and_both_startup_shapes(self):
         parent = self._prepare_workers(2)
         first, second = parent.workers.values()
