@@ -1,6 +1,6 @@
 """Exercise signed ordinary pools with inert app servers and actual host custody."""
 
-from contextlib import ExitStack, chdir, contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, chdir, contextmanager, nullcontext, redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 from threading import Barrier, Event
+from time import monotonic_ns
 from types import MethodType
 import unittest
 from unittest.mock import patch
@@ -48,6 +49,83 @@ _PYTHON = Path("/usr/bin/python3").resolve()
 def _measure_synthetic_action(action):
     """Run the original calibration action with a deterministic fixture duration."""
     return action(), 1.0
+
+
+@contextmanager
+def _observe_n3_send_input():
+    """Observe the original N3 callbacks without wrapping or replacing them."""
+    monitoring = getattr(sys, "monitoring", None)
+    if monitoring is None:
+        yield {"unavailable": "sys.monitoring is unavailable"}
+        return
+    tool = next((slot for slot in (3, 4) if monitoring.get_tool(slot) is None), None)
+    if tool is None:
+        yield {"unavailable": "no test monitoring slot"}
+        return
+
+    control_code = adapter._WorkerControl.send_input.__code__
+    turn_code = adapter._PoolWorker.start_turn.__code__
+    labels = {
+        control_code: "send_input_control",
+        stage.PoolQualificationRunLimits.before_turn.__code__: "turn_intent",
+        adapter._WorkerWire.request.__code__: "wire_request",
+        stage.PoolQualificationRunLimits.ack_turn.__code__: "turn_ack",
+    }
+    rows, active = [], {}
+    timings = {"callbacks_ms": rows, "omitted_callbacks": 0}
+
+    def observe(code, _offset, *returned):
+        frame = sys._getframe(1)
+        control = frame
+        if code is not control_code:
+            turn = frame.f_back
+            if turn is None or turn.f_code is not turn_code:
+                return
+            control = turn.f_back
+            if control is None or control.f_code is not control_code:
+                return
+        key = id(control)
+        if code is control_code and not returned:
+            active.pop(key, None)
+            if len(rows) == 6:  # Three calibration and three productive callbacks.
+                timings["omitted_callbacks"] += 1
+                return
+            worker = frame.f_locals["self"].worker
+            row = dict.fromkeys(labels.values())
+            row.update(worker_id=worker.child_id, phase="calibration" if worker.parent.calibration_only else "productive")
+            rows.append(row)
+            active[key] = row, {}
+        current = active.get(key)
+        if current is None:
+            return
+        row, started = current
+        label = labels[code]
+        now = monotonic_ns()
+        if returned:
+            begun = started.pop(code, None)
+            if begun is not None:
+                row[label] = round((now - begun) / 1_000_000, 3)
+            if code is control_code:
+                del active[key]
+        else:
+            # None means the phase was never entered. Leave this marker if it unwinds.
+            row[label] = "incomplete"
+            started[code] = now
+
+    events = monitoring.events.PY_START | monitoring.events.PY_RETURN
+    monitoring.use_tool_id(tool, "signed N3 send_input timing")
+    try:
+        monitoring.register_callback(tool, monitoring.events.PY_START, observe)
+        monitoring.register_callback(tool, monitoring.events.PY_RETURN, observe)
+        for code in labels:
+            monitoring.set_local_events(tool, code, events)
+        yield timings
+    finally:
+        for code in labels:
+            monitoring.set_local_events(tool, code, 0)
+        monitoring.register_callback(tool, monitoring.events.PY_START, None)
+        monitoring.register_callback(tool, monitoring.events.PY_RETURN, None)
+        monitoring.free_tool_id(tool)
 
 
 def _existing_file_patch(slot):
@@ -338,7 +416,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         self._exercise_cohort(2)
 
     def test_signed_n3_settles_exact_writes_and_shared_accounting(self):
-        self._exercise_cohort(3, model="gpt-6.1-terra")
+        self._exercise_cohort(3, model="gpt-6.1-terra", observe_send_input=True)
 
     def test_signed_n3_settles_simultaneous_existing_file_patches(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
@@ -474,11 +552,15 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertIn("signed worker patch preimage changed", errors)
             self.assertFalse(fixture.database.commands.claim_order)
 
-    def _exercise_cohort(self, size, **settings):
+    def _exercise_cohort(self, size, *, observe_send_input=False, **settings):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, size, stack, **settings)
-            exit_code, raw, errors = fixture.submit()
-            self.assertEqual(exit_code, 0, (raw, errors))
+            with (_observe_n3_send_input() if observe_send_input else nullcontext()) as timings:
+                exit_code, raw, errors = fixture.submit()
+            failure = (raw, errors)
+            if exit_code != 0 and timings is not None:
+                failure = f"{failure}\nsend_input subphase timings {json.dumps(timings)}"
+            self.assertEqual(exit_code, 0, failure)
             self.assertEqual(errors, "")
             self._assert_settled(fixture, size, json.loads(raw))
 
