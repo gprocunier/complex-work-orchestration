@@ -41,6 +41,7 @@ from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, appl
 from . import offline_host_files as native, registered_containment as n1
 from . import registered_n1_qualification as qualification
 from . import registered_pool_configuration as config
+from .registered_pool_configuration import PoolPatchRefused
 from .registered_pool import original_worker_login as _require_original_worker, require_original_writer as _require_original_writer
 
 require = config.require
@@ -762,6 +763,8 @@ class PoolWorkerContainment:
                     pending.params['arguments'], pending.request_sha256, deadline))
             except BaseException as error:
                 self._failed = True
+                if isinstance(error, PoolPatchRefused):
+                    self._close_preserving(error, lambda failure=error: authorize.retain_patch_refusal(failure), 'Patch refusal observation')
                 self._close_preserving(error)
                 raise
 
@@ -776,7 +779,7 @@ class PoolWorkerContainment:
         try:
             content = apply_worker_patch(diff, self._output_path, before, maximum_bytes=MAX_WORKER_PATCH_BYTES)
         except WorkerPatchError as failure:
-            raise config.PoolContainmentError(str(failure)) from failure
+            raise PoolPatchRefused(str(failure)) from failure
         return _PreparedPatch(content, preimage_sha256, request_sha256, sha256(diff.encode('utf-8')).hexdigest(),
                               _patch_mark(info), stat.S_IMODE(info.st_mode))
 

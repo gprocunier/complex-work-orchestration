@@ -8,7 +8,7 @@ from pathlib import Path
 import tomllib
 from typing import Mapping
 
-from cwo_core.native_pool_qualification_errors import PoolContainmentError, require
+from cwo_core.native_pool_qualification_errors import PoolContainmentError, PoolPatchRefused as PoolPatchRefused, require
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_TOOL
 from cwo_core.policy_schema import strict_json_loads
 from cwo_core.worker_patch import MAX_WORKER_DIFF_BYTES

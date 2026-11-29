@@ -1,8 +1,11 @@
 """Shared refusal type for contained pool configuration and filesystem checks."""
 
-
 class PoolContainmentError(ValueError):
     """A contained pool worker rejected configuration or lost original custody."""
+
+
+class PoolPatchRefused(PoolContainmentError):
+    """The proposed diff failed the strict checked-patch parser."""
 
 
 def require(condition: object, message: str) -> None:

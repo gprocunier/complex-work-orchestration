@@ -37,7 +37,8 @@ from cwo_core.native_pool_contracts import (
 )
 from cwo_core.native_pool_leases import PoolLeaseRegistry
 from cwo_core.native_pool_preflight import effective_child_packet_sha256, run_pool_preflight
-from cwo_core.native_pool_qualification_errors import require
+from cwo_core.native_pool_qualification_errors import PoolPatchRefused, require
+from cwo_core.native_pool_qualification_evidence import WorkerToolObservation, observe_worker_tools
 from cwo_core.native_pool_transaction import (
 
     AdmittedPoolLaunch,
@@ -453,8 +454,6 @@ class _PoolWorker:
         return self._result
 
     def _verify_result(self, status):
-        from cwo_core.native_pool_qualification_evidence import observe_worker_tools
-
         prefix = self._writer_prefix or self._calibration_prefix or self._startup_prefix
         boundary, rows = self._capture_active_rollout(baseline=prefix)
         _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"],
@@ -480,8 +479,6 @@ class _PoolWorker:
             return self.wire.marker == self.task["completion_marker"]
 
     def retained_tools(self):
-        from cwo_core.native_pool_qualification_evidence import WorkerToolObservation, observe_worker_tools
-
         if self._result is not None:
             return self._result["tools"]
         if self.turn_id is None or self._rollout is None:
@@ -539,6 +536,10 @@ class _PoolWriterAuthorization:
 
     def __call__(self, release):
         self.worker._authorize_writer(self.pending, self.proof, release)
+
+    def retain_patch_refusal(self, failure: PoolPatchRefused) -> None:
+        # The reader or callback wakes waiters after the first fault is latched.
+        self.worker.wire._publish_transport_failure(failure, source="writer-callback")
 
 
 def original_worker_login(

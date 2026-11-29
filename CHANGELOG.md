@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Explain exact hunk construction in contained pool patch turns and retain malformed patch refusals before app-server cleanup. Renew approvals bound to earlier installed sources before dispatch.
+
 ## 1.51.0 - 2026-11-29
 
 - Run dedicated worker device sign-in with a `077` umask so Codex creates private authentication locks. Report the filename and observed mode for refused locks. The startup probe reports the filename and link count for refused hard-linked files.
