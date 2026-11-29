@@ -301,8 +301,7 @@ class WorkerLoginMount(ManagedLoginMount):
             mode = stat.S_IMODE(lock.st_mode)
             _need(stat.S_ISREG(lock.st_mode) and mode == 0o600
                   and lock.st_uid == os.getuid() and lock.st_nlink == 1,
-                  f'The worker login requires a private authentication lock file with mode 0600. '
-                  f'{name} has mode {mode:04o}.')
+                  f'{name} has mode {mode:04o}. The worker login requires a private lock with mode 0600.')
         return auth
 
     def _require_original_home(self):

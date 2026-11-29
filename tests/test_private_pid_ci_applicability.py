@@ -46,7 +46,7 @@ s._pid_reuse_entry(sys.argv[2:])
 # Current source and stack for the unchanged primitive cursor write. The archived
 # fixture retains the original hosted measurement and coordinates.
 _PRIVATE_CURSOR_SOURCE_SHA256 = '2f6e98ee6af6d903fb5c2a9e4679edd86ca1b9604ef77bd16726c52be00ee486'
-_PRIVATE_SCHEMA_PROBE_SHA256 = 'a480da377f54e36038e9c1e38dd4826065d09da159eecd739a795d2cb7db5d3d'
+_PRIVATE_SCHEMA_PROBE_SHA256 = 'c8ea34f9c21f165050bf998b745249851bce80b5265f0b5db05bc42b0db370e3'
 _PRIVATE_CURSOR_LOCATIONS = [
     {'file': 'selected_native_containment.py', 'function': '_pid_reuse_entry', 'line': 1130},
     {'file': 'selected_native_containment.py', 'function': '_reuse_case', 'line': 1016},
