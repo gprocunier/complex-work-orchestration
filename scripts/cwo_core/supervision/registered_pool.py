@@ -1030,6 +1030,7 @@ class _PoolParent:
         _require(not self.calibration_only, "calibration-cannot-validate-productive-launch")
         self.cancel_unreleased_cohort()
         settled = self.cleanup(self.limits.deadline)
+        retain_transport_failures(self.start_worker)
         workers = {key: self._settlement(worker) for key, worker in self.workers.items()}
         accepted = settled and launched.get("pool_receipt", {}).get("accepting") is True
         accepted = accepted and len(workers) == len(self.children) and all(row["task_completed"] and row["wire_settled"]
@@ -1074,7 +1075,7 @@ def original_calibration_parent(runtime: TransactionRuntime) -> _PoolParent:
 
 
 def retain_transport_failures(start_worker: object) -> None:
-    """Append private diagnostics after the protected controller settles a stopped run."""
+    """Append private diagnostics for closed workers from the original pool."""
     if (type(start_worker) is not MethodType or type(start_worker.__self__) is not _PoolParent
             or start_worker.__func__ is not _PoolParent.start_worker):
         return
