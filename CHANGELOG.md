@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Publish the [CWO-only room-booking rerun](references/evaluation-evidence.md#cwo-only-room-booking-rerun) with writer outcomes, bounded patch replay, candidate checks, estimated costs and record reconstruction.
 - Explain exact hunk construction in contained pool patch turns and retain malformed patch refusals before app-server cleanup. Renew approvals bound to earlier installed sources before dispatch.
 
 ## 1.51.0 - 2026-11-29
