@@ -11,7 +11,7 @@ from typing import Mapping
 from cwo_core.native_pool_qualification_errors import PoolContainmentError, PoolPatchRefused as PoolPatchRefused, require
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_TOOL
 from cwo_core.policy_schema import strict_json_loads
-from cwo_core.worker_patch import MAX_WORKER_DIFF_BYTES
+from cwo_core.worker_patch import MAX_WORKER_DIFF_BYTES, MAX_WORKER_PATCH_BYTES
 from cwo_core.supervision.registered_n1_qualification import APPROVAL_POLICY, FINITE_TOOL_NAMESPACE, HISTORY_MODE, LOGIN_MOUNT, PROVIDER
 
 PROFILE = 'cwo-pool-contained'
@@ -116,30 +116,31 @@ def require_named_deny_policy(worktree: Path, content: bytes) -> None:
             'The named login deny policy or its worker scope differs.')
 
 
-def _writer_registration(*, patch_mode: bool) -> list[dict[str, object]]:
+def _writer_registration(*, patch_mode: bool, whole_file: bool) -> list[dict[str, object]]:
     input_schema: dict[str, object] = {'type': 'object', 'properties': {}, 'additionalProperties': False}
-    tool = {'type': 'function', 'name': WRITER_TOOL,
-            'description': 'The controller writes the signed fixture already selected for this worker. '
-                           'The worker shell and checkout stay read-only.',
-            'inputSchema': input_schema}
-    description = 'Registered qualification writer.'
+    namespace = 'Registered qualification writer.'
+    description = 'The controller writes the signed fixture already selected for this worker.'
     if patch_mode:
-        description = 'Registered one-file patch writer.'
-        tool['description'] = ('Submit a unified text diff for the signed file already selected for this worker. '
-                               'The worker shell and checkout stay read-only.')
-        input_schema.update({
-            'properties': {'diff': {'type': 'string', 'minLength': 1, 'maxLength': MAX_WORKER_DIFF_BYTES}},
-            'required': ['diff'],
-        })
-    return [{'type': 'namespace', 'name': FINITE_TOOL_NAMESPACE, 'description': description, 'tools': [tool]}]
+        namespace = 'Registered one-file patch writer.'
+        if whole_file:
+            argument, bounds = 'content', {'maxLength': MAX_WORKER_PATCH_BYTES}
+            description = 'Submit the complete new UTF-8 contents of the one signed file.'
+        else:
+            argument, bounds = 'diff', {'minLength': 1, 'maxLength': MAX_WORKER_DIFF_BYTES}
+            description = 'Submit a unified text diff for the signed file already selected for this worker.'
+        input_schema.update(properties={argument: {'type': 'string', **bounds}}, required=[argument])
+    tool = {'type': 'function', 'name': WRITER_TOOL, 'inputSchema': input_schema,
+            'description': description + ' The worker shell and checkout stay read-only.'}
+    return [{'type': 'namespace', 'name': FINITE_TOOL_NAMESPACE, 'description': namespace, 'tools': [tool]}]
 
 
-def thread_start_selectors(worktree: str | Path, selection: tuple[str, str, str], *, patch_mode: bool = False) -> dict[str, object]:
-    require(type(patch_mode) is bool, 'The original writer mode is required.')
+def thread_start_selectors(worktree: str | Path, selection: tuple[str, str, str], *, patch_mode: bool = False,
+                           whole_file: bool = False) -> dict[str, object]:
+    require(type(patch_mode) is type(whole_file) is bool and (patch_mode or not whole_file), 'The original writer mode is required.')
     return {'cwd': str(worktree), 'runtimeWorkspaceRoots': [str(worktree)], 'permissions': PROFILE,
             'approvalPolicy': APPROVAL_POLICY, 'approvalsReviewer': 'user', 'ephemeral': False,
             'model': selection[0], 'modelProvider': PROVIDER, 'serviceTier': selection[2], 'historyMode': HISTORY_MODE,
-            'allowProviderModelFallback': False, 'dynamicTools': _writer_registration(patch_mode=patch_mode)}
+            'allowProviderModelFallback': False, 'dynamicTools': _writer_registration(patch_mode=patch_mode, whole_file=whole_file)}
 
 
 def require_thread_readback(worktree: str | Path, response: object, selection: tuple[str, str, str]) -> None:

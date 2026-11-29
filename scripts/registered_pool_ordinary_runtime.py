@@ -56,6 +56,7 @@ from cwo_core.native_tool_isolation import (
     contained_pool_tool_surface,
 )
 from cwo_core.outbound_screen import OutboundRefused
+from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
 from cwo_core.supervision.registered_pool_approval import (
@@ -108,7 +109,8 @@ def build_registered_contained_pool_packet(child_id, child, work_estimate, selec
     policy = contained_pool_tool_policy()
     prompt_preflight = scan_prompt_against_policy(child.prompt, policy)
     _require(prompt_preflight["accepted"], "ordinary-prompt-refused")
-    _screen_worker_start(child.worktree, selection, patch_mode=child.patch_preimage_sha256 is not None)
+    _screen_worker_start(child.worktree, selection, patch_mode=child.patch_preimage_sha256 is not None,
+                         whole_file=child.output_mode == WHOLE_FILE_OUTPUT)
     packet = {
         "child_id": child_id, "packet_id": str(uuid4()), "lease_id": str(uuid4()),
         "attempt_nonce": str(uuid4()), "session_id": prospective, "agent_id": prospective,
@@ -121,9 +123,9 @@ def build_registered_contained_pool_packet(child_id, child, work_estimate, selec
     return {**packet, "packet_sha256": effective_child_packet_sha256(packet)}
 
 
-def _screen_worker_start(worktree, selection: tuple[str, str, str], *, patch_mode: bool = False):
+def _screen_worker_start(worktree, selection: tuple[str, str, str], *, patch_mode: bool = False, whole_file: bool = False):
     try:
-        params = thread_start_selectors(worktree, selection, patch_mode=patch_mode)
+        params = thread_start_selectors(worktree, selection, patch_mode=patch_mode, whole_file=whole_file)
         _prepare_native_frame({"id": 1, "method": "thread/start", "params": params}, "thread/start")
     except OutboundRefused as error:
         raise NativePoolTransactionError("registered-contained-pool-worker-start-screening-refused") from error
@@ -450,16 +452,19 @@ def _require_ordinary_admission(approved, admission):
 
 
 def run_registered_contained_pool(approved, admission, *, packets):
-    """Run one writer-held calibration and one productive cohort under one signed limit."""
+    """Run the signed assignment, with callback calibration for concurrent workers."""
     require_ordinary_custody(approved)
     _require_ordinary_admission(approved, admission)
     packets = _original_packets(approved, admission, packets)
     baseline = _fresh_baselines(approved)
-    calibration_run = _seal_phase(approved, admission, packets, _CALIBRATION_MODE)
     limits = _productive_limits(packets)
-    allowance = _allowance(approved, calibration_run, limits)
-    capability, opportunity, calibration = _calibrate(approved, calibration_run, allowance, baseline)
-    productive = _seal_phase(approved, admission, packets, _ORDINARY_MODE, capability=capability, opportunity=opportunity)
+    mode = _ORDINARY_MODE if approved.single_patch else _CALIBRATION_MODE
+    first = _seal_phase(approved, admission, packets, mode)
+    allowance = _allowance(approved, first, limits)
+    productive, calibration = first, None
+    if not approved.single_patch:
+        capability, opportunity, calibration = _calibrate(approved, first, allowance, baseline)
+        productive = _seal_phase(approved, admission, packets, _ORDINARY_MODE, capability=capability, opportunity=opportunity)
     runtime = _bound_productive_runtime(approved, productive, limits)
     result = _run_phase(productive, runtime, allowance, limits)
     result["request_pool_id"] = approved.pool_id

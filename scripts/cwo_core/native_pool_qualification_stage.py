@@ -254,9 +254,15 @@ class ContainedPoolAdmission:
         self._guard()
         _require_attestation(self._calibration is None, "calibration-productive-launch-refused")
         from .native_pool_deferred_context import QUALIFICATION_ADAPTER_VERSION, QUALIFICATION_SURFACE
-        _require_attestation(self._startups.keys() == self._children and isinstance(receipt, Mapping)
-                 and receipt.get("execution_surface") == QUALIFICATION_SURFACE
-                 and receipt.get("adapter_version") == QUALIFICATION_ADAPTER_VERSION, "contained-cohort-required")
+        if self._selection.ordinary.single_patch:
+            reservation = inputs[0]
+            valid = (receipt is None and len(self._children) == 1 and isinstance(reservation, Mapping)
+                     and reservation.get("candidate_mode") == "single"
+                     and reservation.get("admission_nonce") == self._selection.ordinary.binding_sha256)
+        else:
+            valid = (isinstance(receipt, Mapping) and receipt.get("execution_surface") == QUALIFICATION_SURFACE
+                     and receipt.get("adapter_version") == QUALIFICATION_ADAPTER_VERSION)
+        _require_attestation(self._startups.keys() == self._children and valid, "contained-cohort-required")
         _require_attestation(self._launch_inputs is None, "contained-cohort-already-bound")
         self._launch_inputs = inputs
         self._launch_artifacts_sha256 = _dispatch_artifact_hash(inputs)

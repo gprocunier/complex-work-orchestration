@@ -322,10 +322,9 @@ def _rollout_finite_call(item):
 
 
 def parse_finite_tool_request(
-    message: object, *, namespace: str | None = None, permitted_tools: Collection[str] = (FINITE_COMMAND, FINITE_POLL),
+    request: object, *, namespace: str | None = None, permitted_tools: Collection[str] = (FINITE_COMMAND, FINITE_POLL),
 ) -> tuple[protocol.ServerRequest, dict[str, Any]]:
-    """Validate a dynamic call against its selected tool names and namespace."""
-    request = protocol.classify_message(message)
+    """Validate a classified dynamic call against its selected tools and namespace."""
     if type(request) is not protocol.ServerRequest or request.method != 'item/tool/call':
         raise FiniteToolError('Only the pinned dynamic tool request is supported.')
     params = json.loads(request.params_json)

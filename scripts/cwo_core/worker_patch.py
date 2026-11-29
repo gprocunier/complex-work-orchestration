@@ -12,6 +12,12 @@ class WorkerPatchError(ValueError):
 
 MAX_WORKER_DIFF_BYTES = 8_192
 MAX_WORKER_PATCH_BYTES = 65_536
+MAX_WORKER_PATCH_SOURCE_BYTES = 8_192
+UNIFIED_DIFF_OUTPUT = "unified-diff"
+WHOLE_FILE_OUTPUT = "whole-file"
+PATCH_OUTPUT_MODES = (WHOLE_FILE_OUTPUT, UNIFIED_DIFF_OUTPUT)
+# One prefix per LF line, two canonical path headers, and one hunk header.
+_HOST_DIFF_BYTES = 2 * (MAX_WORKER_PATCH_SOURCE_BYTES + MAX_WORKER_PATCH_BYTES + 4_095) + 256
 
 _INDEX = re.compile(rb"index ([0-9a-f]{4,64})\.\.([0-9a-f]{4,64})(?: 100(?:644|755))?\n")
 _NUMBER = rb"(0|[1-9][0-9]{0,18})"
@@ -21,8 +27,7 @@ _BODY_OPERATIONS = (b" ", b"-", b"+")
 _NO_NEWLINE = b"\\ No newline at end of file\n"
 
 
-def _diff_bytes(diff: str, before: bytes, maximum_bytes: int) -> bytes:
-    diff_limit = min(maximum_bytes, MAX_WORKER_DIFF_BYTES)
+def _diff_bytes(diff: str, before: bytes, maximum_bytes: int, diff_limit: int) -> bytes:
     if type(diff) is not str or type(before) is not bytes:
         raise WorkerPatchError("the diff and its preimage must be text and bytes")
     if len(diff) > diff_limit or len(before) > maximum_bytes:
@@ -120,17 +125,20 @@ def _apply_hunk(
     return index, result
 
 
-def apply_worker_patch(diff: str, target: str, before: bytes, *, maximum_bytes: int) -> bytes:
+def apply_worker_patch(diff: str, target: str, before: bytes, *, maximum_bytes: int,
+                       host_generated: bool = False) -> bytes:
     """Apply LF-delimited UTF-8 hunks to one existing file's exact preimage.
 
     The caller's cap applies to all inputs and the result. The protocol diff
-    limit and the file byte limit also apply. File headers name the exact
+    limit and the file byte limit also apply. A host-generated diff has a
+    separate bound for its preimage, replacement, and headers. File headers name the exact
     canonical target. An unquoted Git envelope may supply ordinary index metadata.
     """
     if type(maximum_bytes) is not int or maximum_bytes <= 0:
         raise WorkerPatchError("a positive patch byte limit is required")
     maximum_bytes = min(maximum_bytes, MAX_WORKER_PATCH_BYTES)
-    wire = _diff_bytes(diff, before, maximum_bytes)
+    diff_limit = _HOST_DIFF_BYTES if host_generated else min(maximum_bytes, MAX_WORKER_DIFF_BYTES)
+    wire = _diff_bytes(diff, before, maximum_bytes, diff_limit)
     lines = BytesIO(wire).readlines()
     index = _headers(lines, _target_bytes(target, maximum_bytes))
     if index == len(lines):
@@ -158,3 +166,34 @@ def apply_worker_patch(diff: str, target: str, before: bytes, *, maximum_bytes: 
     if after == before:
         raise WorkerPatchError("the patch leaves the file unchanged")
     return after
+
+
+def encode_worker_replacement(content: object) -> bytes:
+    if type(content) is not str or len(content) > MAX_WORKER_PATCH_BYTES:
+        raise WorkerPatchError("the whole-file replacement exceeds its byte limit or is not text")
+    try:
+        data = content.encode("utf-8")
+    except UnicodeError as error:
+        raise WorkerPatchError("the whole-file replacement must be UTF-8") from error
+    if len(data) > MAX_WORKER_PATCH_BYTES or b"\x00" in data:
+        raise WorkerPatchError("the whole-file replacement exceeds its byte limit or is not text")
+    return data
+
+
+def _host_diff_lines(prefix: bytes, lines: list[bytes]):
+    for line in lines:
+        yield prefix + line + (b"" if line.endswith(b"\n") else b"\n" + _NO_NEWLINE)
+
+
+def build_host_worker_diff(target: str, before: bytes, replacement: str) -> str:
+    """Make one deterministic LF-delimited hunk for the approved file."""
+    target_bytes = _target_bytes(target, 4_095)
+    after = encode_worker_replacement(replacement)
+    if len(before) > MAX_WORKER_PATCH_SOURCE_BYTES or before == after:
+        raise WorkerPatchError("the patch leaves the file unchanged or its preimage exceeds the byte limit")
+    old, new = BytesIO(before).readlines(), BytesIO(after).readlines()
+    old_range = f"{int(bool(old))},{len(old)}" if len(old) != 1 else "1"
+    new_range = f"{int(bool(new))},{len(new)}" if len(new) != 1 else "1"
+    headers = b"--- a/" + target_bytes + b"\n+++ b/" + target_bytes + b"\n"
+    hunk = f"@@ -{old_range} +{new_range} @@\n".encode()
+    return b"".join((headers, hunk, *_host_diff_lines(b"-", old), *_host_diff_lines(b"+", new))).decode("utf-8")

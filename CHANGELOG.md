@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Default new registered single-worker and pool patch approvals to whole-file output. The worker returns up to 64 KiB of complete updated text for one assigned file. The host derives the patch from up to 8 KiB of approved source and uses the existing checked writer. Explicit unified-diff mode remains available.
 - Number the approved source lines in contained pool patch turns and include the checked writer's refusal reason in the pool report.
 - Publish the [CWO-only room-booking rerun](references/evaluation-evidence.md#cwo-only-room-booking-rerun) with writer outcomes, bounded patch replay, candidate checks, estimated costs and record reconstruction.
 - Explain exact hunk construction in contained pool patch turns and retain malformed patch refusals before app-server cleanup. Renew approvals bound to earlier installed sources before dispatch.

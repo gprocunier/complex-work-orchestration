@@ -697,7 +697,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             plan = self._seal_authority(plan, authority, values)
             with self.assertRaisesRegex(NativePoolTransactionError, "original-ordinary-approval-required"):
                 adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={})
-            ordinary = SimpleNamespace(model=POOL_SELECTION[0], selection=POOL_SELECTION)
+            ordinary = SimpleNamespace(model=POOL_SELECTION[0], selection=POOL_SELECTION, single_patch=False)
             with patch("cwo_core.supervision.registered_pool_approval.require_ordinary_custody"):
                 with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-admission-required"):
                     adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={}, ordinary=ordinary)
@@ -782,8 +782,9 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
 
 class PatchCallbackTests(unittest.TestCase):
     def test_only_patch_thread_registers_diff_schema(self):
-        def schema(*, patch_mode):
-            selectors = config.thread_start_selectors(Path("/checkout"), POOL_SELECTION, patch_mode=patch_mode)
+        def schema(*, patch_mode, whole_file=False):
+            selectors = config.thread_start_selectors(Path("/checkout"), POOL_SELECTION, patch_mode=patch_mode,
+                                                       whole_file=whole_file)
             namespace, = selectors["dynamicTools"]
             tool, = namespace["tools"]
             self.assertEqual((namespace["name"], tool["name"]), (config.FINITE_TOOL_NAMESPACE, config.WRITER_TOOL))
@@ -796,6 +797,10 @@ class PatchCallbackTests(unittest.TestCase):
             "type": "object", "properties": {"diff": {"type": "string", "minLength": 1,
                                                       "maxLength": config.MAX_WORKER_DIFF_BYTES}},
             "required": ["diff"], "additionalProperties": False,
+        })
+        self.assertEqual(schema(patch_mode=True, whole_file=True), {
+            "type": "object", "properties": {"content": {"type": "string", "maxLength": config.MAX_WORKER_PATCH_BYTES}},
+            "required": ["content"], "additionalProperties": False,
         })
 
     @staticmethod

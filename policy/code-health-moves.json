@@ -1,5 +1,11 @@
 {
   "version": 2,
-  "batch": null,
-  "moves": []
+  "batch": "native-pool-contract-builder",
+  "moves": [
+    {
+      "from": "scripts/cwo_core/native_pool_config.py::_build_pool_contract",
+      "to": "scripts/cwo_core/native_pool_config.py::build_pool_contract",
+      "reason": "Keep the public contract renderer and remove its identical forwarding wrapper."
+    }
+  ]
 }

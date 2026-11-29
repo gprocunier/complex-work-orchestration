@@ -37,7 +37,8 @@ from cwo_core.native_pool_qualification_patch import (
     render_pool_patch_prompt as render_pool_patch_prompt,
 )
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER as CONTAINED_POOL_WRITER
-from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch
+from cwo_core.outbound_screen import OutboundRefused, require_clean
+from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch, build_host_worker_diff
 from . import offline_host_files as native, registered_containment as n1
 from . import registered_n1_qualification as qualification
 from . import registered_pool_configuration as config
@@ -95,8 +96,7 @@ def open_parent(parts):
             os.close(parent)
             parent = following
             info = os.fstat(parent)
-            if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
-                raise ValueError
+            require(info.st_uid in (0, os.geteuid()) and not info.st_mode & 0o022)
         return parent
     except BaseException:
         os.close(parent)
@@ -106,9 +106,8 @@ def read_current(root, path, expected_mark, expected_sha):
     pinned = os.open(path, os.O_PATH | PIN_FLAGS, dir_fd=root)
     try:
         info = os.fstat(pinned)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
-                or info.st_nlink != 1 or info.st_mode & 0o7022 or mark(info) != expected_mark):
-            raise ValueError
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                and info.st_nlink == 1 and not info.st_mode & 0o7022 and mark(info) == expected_mark)
         with open("/proc/self/fd/%d" % pinned, "rb") as current:
             before = current.read(LIMIT + 1)
             require(mark(os.fstat(current.fileno())) == expected_mark)
@@ -121,10 +120,9 @@ def replace_current(root, path, data, info, temporary, identity):
     pinned = os.open(temporary, os.O_PATH | PIN_FLAGS, dir_fd=root)
     try:
         staged_info = os.fstat(pinned)
-        if ((staged_info.st_dev, staged_info.st_ino) != identity or not stat.S_ISREG(staged_info.st_mode)
-                or staged_info.st_uid != os.geteuid() or staged_info.st_gid != info.st_gid
-                or staged_info.st_nlink != 1 or staged_info.st_size != 0):
-            raise ValueError
+        require((staged_info.st_dev, staged_info.st_ino) == identity and stat.S_ISREG(staged_info.st_mode)
+                and staged_info.st_uid == os.geteuid() and staged_info.st_gid == info.st_gid
+                and staged_info.st_nlink == 1 and staged_info.st_size == 0)
         with open("/proc/self/fd/%d" % pinned, "wb") as staged:
             require(staged.write(data) == len(data))
             staged.flush()
@@ -523,7 +521,7 @@ class PoolWorkerContainment:
     def __init__(self, *, worker_id, worktree, spool, login_slot, executable, executable_sha256,
                  launcher, launcher_sha256, validator, validator_sha256, protected_roots,
                  write_path, expected_utf8, require_effect, peer_worktrees=(), model_catalog=None,
-                 patch_preimage_sha256: str | None = None):
+                 patch_preimage_sha256: str | None = None, whole_file: bool = False):
         require(type(worker_id) is str and _ID.fullmatch(worker_id) is not None,
                 'The original protected worker and effect check are required.')
         login_home, login_homes, self._selection = _require_original_worker(require_effect, worker_id, worktree, spool, login_slot)
@@ -552,6 +550,7 @@ class PoolWorkerContainment:
         self._configure_spec()
         self._output_path = write_path
         self._patch_preimage_sha256 = patch_preimage_sha256
+        self._whole_file = whole_file
         self._output = self._select_output(expected_utf8)
         self._workspace_capture_guard = Lock()
         self._patch_staging_retired = True
@@ -702,7 +701,8 @@ class PoolWorkerContainment:
                 raise
 
     def thread_start_selectors(self):
-        return config.thread_start_selectors(self.host.worker, self._selection, patch_mode=self._patch_preimage_sha256 is not None)
+        return config.thread_start_selectors(self.host.worker, self._selection,
+                                             patch_mode=self._patch_preimage_sha256 is not None, whole_file=self._whole_file)
 
     def require_thread_start(self, params):
         require(type(params) is dict and n1._snapshot(self.thread_start_selectors()) == n1._snapshot(params),
@@ -769,17 +769,28 @@ class PoolWorkerContainment:
                 raise
 
     def _prepare_patch(self, arguments: object, request_sha256: object, deadline: float) -> _PreparedPatch:
-        require(type(arguments) is dict and set(arguments) == {'diff'}
+        field = 'content' if self._whole_file else 'diff'
+        require(type(arguments) is dict and arguments.keys() == {field}
                 and type(request_sha256) is str and _SHA256.fullmatch(request_sha256) is not None,
                 'The checked patch requires the original bounded callback.')
-        before, info = _read_patch_target(self.host.worker, self._output_path, deadline=deadline)
+        source_cap = MAX_POOL_PATCH_SOURCE_BYTES if self._whole_file else MAX_WORKER_PATCH_BYTES
+        before, info = _read_patch_target(self.host.worker, self._output_path, deadline=deadline, maximum_bytes=source_cap)
         preimage_sha256 = sha256(before).hexdigest()
         require(preimage_sha256 == self._patch_preimage_sha256, 'The checked patch preimage changed.')
-        diff = arguments['diff']
+        diff = arguments[field]
         try:
-            content = apply_worker_patch(diff, self._output_path, before, maximum_bytes=MAX_WORKER_PATCH_BYTES)
+            if self._whole_file:
+                diff = build_host_worker_diff(self._output_path, before, diff)
+                require_clean(arguments[field], surface='registered pool replacement')
+                require_clean(diff, surface='registered pool host diff')
+            content = apply_worker_patch(diff, self._output_path, before, maximum_bytes=MAX_WORKER_PATCH_BYTES,
+                                         host_generated=self._whole_file)
+        except OutboundRefused:
+            raise PoolPatchRefused('whole-file output failed screening') from None
         except WorkerPatchError as failure:
             raise PoolPatchRefused(str(failure)) from failure
+        require(not self._whole_file or content.decode('utf-8') == arguments[field],
+                'The checked diff differs from the complete replacement.')
         return _PreparedPatch(content, preimage_sha256, request_sha256, sha256(diff.encode('utf-8')).hexdigest(),
                               _patch_mark(info), stat.S_IMODE(info.st_mode))
 

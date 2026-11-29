@@ -1486,6 +1486,25 @@ def _split_release_artifacts(value: Any) -> tuple[list[dict[str, Any]], list[dic
     return [dict(item) for item in bindings], [dict(item) for item in dependencies]
 
 
+def _refresh_release_readiness(
+    plan: Mapping[str, Any], runtime: TransactionRuntime, context: Mapping[str, Any],
+    readiness: Mapping[str, Any] | None, clock: Callable[[], dt.datetime],
+    baseline: int, started: list[dict[str, Any]], *,
+    bead_records: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    packet_bindings, refreshed = _split_release_artifacts(runtime.refresh_release_artifacts(plan, context, readiness))
+    _assert_trusted_session_count(runtime, baseline=baseline, attempts=started, phase="release-refresh")
+    if bead_records is None:
+        bead_records = {
+            child["bead_id"]: runtime.read_bead(child["bead_id"])
+            for child in plan["children"]
+        }
+    return build_readiness_record(
+        plan, bead_records, packet_bindings, refreshed, now=clock(),
+        parent_readiness_sha256=readiness["readiness_sha256"] if readiness is not None else None,
+    )
+
+
 def _binding_readiness(plan, runtime, context, readiness, clock, baseline_session_count, started):
     binding_horizon_errors = readiness_horizon_errors(
         readiness,
@@ -1494,26 +1513,8 @@ def _binding_readiness(plan, runtime, context, readiness, clock, baseline_sessio
         remaining_allocations=0,
     )
     if binding_horizon_errors:
-        packet_bindings, refreshed = _split_release_artifacts(
-            runtime.refresh_release_artifacts(plan, context, readiness)
-        )
-        _assert_trusted_session_count(
-            runtime,
-            baseline=baseline_session_count,
-            attempts=started,
-            phase="release-refresh",
-        )
-        bead_records = {
-            item["bead_id"]: runtime.read_bead(item["bead_id"])
-            for item in plan["children"]
-        }
-        readiness = build_readiness_record(
-            plan,
-            bead_records,
-            packet_bindings,
-            refreshed,
-            now=clock(),
-            parent_readiness_sha256=readiness["readiness_sha256"],
+        readiness = _refresh_release_readiness(
+            plan, runtime, context, readiness, clock, baseline_session_count, started,
         )
         binding_horizon_errors = readiness_horizon_errors(
             readiness,
@@ -1731,21 +1732,9 @@ def execute_native_pool_transaction(
         except NativePoolTransactionError as exc:
             if "release-dependency-" not in str(exc):
                 raise
-            packet_bindings, refreshed = _split_release_artifacts(
-                runtime.refresh_release_artifacts(plan, context, None)
-            )
-            _assert_trusted_session_count(
-                runtime,
-                baseline=baseline_session_count,
-                attempts=started,
-                phase="release-refresh",
-            )
-            readiness = build_readiness_record(
-                plan,
-                bead_records,
-                packet_bindings,
-                refreshed,
-                now=clock(),
+            readiness = _refresh_release_readiness(
+                plan, runtime, context, None, clock, baseline_session_count, started,
+                bead_records=bead_records,
             )
         initial_errors = readiness_horizon_errors(
             readiness,
@@ -1755,22 +1744,9 @@ def execute_native_pool_transaction(
             include_pre_allocation=True,
         )
         if initial_errors:
-            packet_bindings, refreshed = _split_release_artifacts(
-                runtime.refresh_release_artifacts(plan, context, readiness)
-            )
-            _assert_trusted_session_count(
-                runtime,
-                baseline=baseline_session_count,
-                attempts=started,
-                phase="release-refresh",
-            )
-            readiness = build_readiness_record(
-                plan,
-                bead_records,
-                packet_bindings,
-                refreshed,
-                now=clock(),
-                parent_readiness_sha256=readiness["readiness_sha256"],
+            readiness = _refresh_release_readiness(
+                plan, runtime, context, readiness, clock, baseline_session_count, started,
+                bead_records=bead_records,
             )
             initial_errors = readiness_horizon_errors(
                 readiness,
@@ -1803,23 +1779,8 @@ def execute_native_pool_transaction(
                 remaining_allocations=remaining,
             )
             if horizon_errors:
-                packet_bindings, refreshed = _split_release_artifacts(
-                    runtime.refresh_release_artifacts(plan, context, readiness)
-                )
-                _assert_trusted_session_count(
-                    runtime,
-                    baseline=baseline_session_count,
-                    attempts=started,
-                    phase="release-refresh",
-                )
-                bead_records = {item["bead_id"]: runtime.read_bead(item["bead_id"]) for item in plan["children"]}
-                readiness = build_readiness_record(
-                    plan,
-                    bead_records,
-                    packet_bindings,
-                    refreshed,
-                    now=clock(),
-                    parent_readiness_sha256=readiness["readiness_sha256"],
+                readiness = _refresh_release_readiness(
+                    plan, runtime, context, readiness, clock, baseline_session_count, started,
                 )
                 horizon_errors = readiness_horizon_errors(
                     readiness,
@@ -1996,61 +1957,12 @@ def execute_native_pool_transaction(
             "validation": validation,
             "journal_last_event_sha256": journal.read()[-1]["event_sha256"],
         }
-    except NativePoolProtectedError as exc:
-        # A protected boundary is neither a product correction nor routine
-        # infrastructure.  Contain every started session, preserve the exact
-        # evidence, and keep the exception visible to the controlling Sol.
-        containment = {"all_contained": True, "started_thread_count": 0}
-        if started:
-            try:
-                containment = dict(runtime.contain(started, str(exc), context))
-            except BaseException as containment_exc:
-                containment = {
-                    "all_contained": False,
-                    "error": f"{type(containment_exc).__name__}:{containment_exc}",
-                }
-        journal.append(
-            event_type="protected-stop",
-            state=state or "PREPARED",
-            details={
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-                "started_session_count": len(started),
-                "protected_evidence_sha256": canonical_sha256(exc.evidence),
-                "containment_sha256": canonical_sha256(containment),
-                "all_contained": containment.get("all_contained") is True,
-            },
-            now=clock(),
-        )
-        if (
-            state is not None
-            and state not in TERMINAL_STATES
-            and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
-        ):
-            _transition(
-                journal,
-                state,
-                "CONTAINED",
-                event_type="transaction-terminal",
-                details={
-                    "accepted": False,
-                    "failure_class": "protected",
-                    "all_contained": containment.get("all_contained") is True,
-                },
-                now=clock(),
-            )
-        raise
-    except NativePoolItemError as exc:
-        # Product or focused-validation rejection is attributable to the item,
-        # not to controller infrastructure.  Retain the healthy evidence,
-        # contain all live sessions, and return a typed non-accepted result so
-        # the caller can spend the item's bounded correction allowance.
-        if not started:
-            if (
-                state is not None
-                and state not in TERMINAL_STATES
-                and "DEFERRED" in _STATE_TRANSITIONS.get(state, frozenset())
-            ):
+    except BaseException as exc:
+        failure_type = type(exc)
+        protected = issubclass(failure_type, NativePoolProtectedError)
+        had_started = bool(started)
+        if not had_started and not protected:
+            if state is not None and state not in TERMINAL_STATES and "DEFERRED" in _STATE_TRANSITIONS.get(state, frozenset()):
                 _transition(
                     journal,
                     state,
@@ -2060,96 +1972,8 @@ def execute_native_pool_transaction(
                     now=clock(),
                 )
             raise
-        try:
-            containment = dict(runtime.contain(started, str(exc), context))
-        except BaseException as containment_exc:
-            containment = {
-                "all_contained": False,
-                "error": f"{type(containment_exc).__name__}:{containment_exc}",
-            }
-        journal.append(
-            event_type="item-failure",
-            state=state or "PREPARED",
-            details={
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-                "started_session_count": len(started),
-                "item_evidence_sha256": canonical_sha256(exc.evidence),
-                "containment_sha256": canonical_sha256(containment),
-                "all_contained": containment.get("all_contained") is True,
-            },
-            now=clock(),
-        )
-        if containment.get("all_contained") is not True:
-            journal.append(
-                event_type="infrastructure-failure",
-                state=state or "PREPARED",
-                details={
-                    "error_type": "NativePoolInfrastructureError",
-                    "error": "item-failure-containment-incomplete",
-                    "started_session_count": len(started),
-                    "containment_sha256": canonical_sha256(containment),
-                    "all_contained": False,
-                },
-                now=clock(),
-            )
-            if (
-                state not in TERMINAL_STATES
-                and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
-            ):
-                _transition(
-                    journal,
-                    state,
-                    "CONTAINED",
-                    event_type="transaction-terminal",
-                    details={"accepted": False, "all_contained": False},
-                    now=clock(),
-                )
-            raise NativePoolInfrastructureError(
-                "item-failure-containment-incomplete"
-            ) from exc
-        if (
-            state not in TERMINAL_STATES
-            and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
-        ):
-            state = _transition(
-                journal,
-                state,
-                "CONTAINED",
-                event_type="transaction-terminal",
-                details={
-                    "accepted": False,
-                    "failure_class": "item",
-                    "all_contained": True,
-                    "healthy_evidence_retained": True,
-                    "atomic_promotion_authorized": False,
-                },
-                now=clock(),
-            )
-        validation = {
-            "accepted": False,
-            "failure_class": "item",
-            "error": str(exc),
-            "item_evidence": deepcopy(exc.evidence),
-            "healthy_evidence_retained": True,
-            "atomic_promotion_authorized": False,
-            "all_contained": True,
-        }
-        return {
-            "transaction_id": plan["transaction_id"],
-            "state": state,
-            "accepted": False,
-            "failure_class": "item",
-            "plan_sha256": plan["plan_sha256"],
-            "readiness_sha256": readiness["readiness_sha256"] if readiness else None,
-            "launch_result": deepcopy(dict(launched or {})),
-            "validation": validation,
-            "journal_last_event_sha256": journal.read()[-1]["event_sha256"],
-        }
-    except BaseException as exc:
-        # A deterministic rejection before any session is not an infrastructure
-        # failure and consumes no item correction allowance.
-        if started:
+        containment = {"all_contained": True, "started_thread_count": 0}
+        if had_started:
             try:
                 containment = dict(runtime.contain(started, str(exc), context))
             except BaseException as containment_exc:
@@ -2157,19 +1981,28 @@ def execute_native_pool_transaction(
                     "all_contained": False,
                     "error": f"{type(containment_exc).__name__}:{containment_exc}",
                 }
+        if protected:
+            # A protected boundary is neither a product correction nor routine
+            # infrastructure.  Contain every started session, preserve the exact
+            # evidence, and keep the exception visible to the controlling Sol.
             journal.append(
-                event_type="infrastructure-failure",
+                event_type="protected-stop",
                 state=state or "PREPARED",
                 details={
                     "error_type": type(exc).__name__,
                     "error": str(exc),
                     "started_session_count": len(started),
+                    "protected_evidence_sha256": canonical_sha256(exc.evidence),
                     "containment_sha256": canonical_sha256(containment),
                     "all_contained": containment.get("all_contained") is True,
                 },
                 now=clock(),
             )
-            if state not in TERMINAL_STATES and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset()):
+            if (
+                state is not None
+                and state not in TERMINAL_STATES
+                and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
+            ):
                 _transition(
                     journal,
                     state,
@@ -2177,17 +2010,118 @@ def execute_native_pool_transaction(
                     event_type="transaction-terminal",
                     details={
                         "accepted": False,
+                        "failure_class": "protected",
                         "all_contained": containment.get("all_contained") is True,
                     },
                     now=clock(),
                 )
-        elif state is not None and state not in TERMINAL_STATES and "DEFERRED" in _STATE_TRANSITIONS.get(state, frozenset()):
+            raise
+        if issubclass(failure_type, NativePoolItemError):
+            # Product or focused-validation rejection is attributable to the item,
+            # not to controller infrastructure.  Retain the healthy evidence,
+            # contain all live sessions, and return a typed non-accepted result so
+            # the caller can spend the item's bounded correction allowance.
+            journal.append(
+                event_type="item-failure",
+                state=state or "PREPARED",
+                details={
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                    "started_session_count": len(started),
+                    "item_evidence_sha256": canonical_sha256(exc.evidence),
+                    "containment_sha256": canonical_sha256(containment),
+                    "all_contained": containment.get("all_contained") is True,
+                },
+                now=clock(),
+            )
+            if containment.get("all_contained") is not True:
+                journal.append(
+                    event_type="infrastructure-failure",
+                    state=state or "PREPARED",
+                    details={
+                        "error_type": "NativePoolInfrastructureError",
+                        "error": "item-failure-containment-incomplete",
+                        "started_session_count": len(started),
+                        "containment_sha256": canonical_sha256(containment),
+                        "all_contained": False,
+                    },
+                    now=clock(),
+                )
+                if (
+                    state not in TERMINAL_STATES
+                    and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
+                ):
+                    _transition(
+                        journal,
+                        state,
+                        "CONTAINED",
+                        event_type="transaction-terminal",
+                        details={"accepted": False, "all_contained": False},
+                        now=clock(),
+                    )
+                raise NativePoolInfrastructureError(
+                    "item-failure-containment-incomplete"
+                ) from exc
+            if (
+                state not in TERMINAL_STATES
+                and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
+            ):
+                state = _transition(
+                    journal,
+                    state,
+                    "CONTAINED",
+                    event_type="transaction-terminal",
+                    details={
+                        "accepted": False,
+                        "failure_class": "item",
+                        "all_contained": True,
+                        "healthy_evidence_retained": True,
+                        "atomic_promotion_authorized": False,
+                    },
+                    now=clock(),
+                )
+            validation = {
+                "accepted": False,
+                "failure_class": "item",
+                "error": str(exc),
+                "item_evidence": deepcopy(exc.evidence),
+                "healthy_evidence_retained": True,
+                "atomic_promotion_authorized": False,
+                "all_contained": True,
+            }
+            return {
+                "transaction_id": plan["transaction_id"],
+                "state": state,
+                "accepted": False,
+                "failure_class": "item",
+                "plan_sha256": plan["plan_sha256"],
+                "readiness_sha256": readiness["readiness_sha256"] if readiness else None,
+                "launch_result": deepcopy(dict(launched or {})),
+                "validation": validation,
+                "journal_last_event_sha256": journal.read()[-1]["event_sha256"],
+            }
+        journal.append(
+            event_type="infrastructure-failure",
+            state=state or "PREPARED",
+            details={
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "started_session_count": len(started),
+                "containment_sha256": canonical_sha256(containment),
+                "all_contained": containment.get("all_contained") is True,
+            },
+            now=clock(),
+        )
+        if state not in TERMINAL_STATES and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset()):
             _transition(
                 journal,
                 state,
-                "DEFERRED",
-                event_type="deterministic-zero-session-abort",
-                details={"error_type": type(exc).__name__, "error": str(exc)},
+                "CONTAINED",
+                event_type="transaction-terminal",
+                details={
+                    "accepted": False,
+                    "all_contained": containment.get("all_contained") is True,
+                },
                 now=clock(),
             )
         raise

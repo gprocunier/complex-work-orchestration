@@ -153,6 +153,30 @@ class WorkerPatchTests(unittest.TestCase):
             self.apply(DIRECT + UPDATE, maximum_bytes=16)
 
 
+class HostWorkerDiffTests(unittest.TestCase):
+    def test_host_diff_round_trips_the_complete_replacement(self):
+        from cwo_core.worker_patch import build_host_worker_diff
+
+        for before, replacement in (
+            (b"", "new\n"), (b"before\n", ""), (b"before", "after"),
+            (b"cafe\r\nfin", "café\r\nété\u0085\n"),
+            (b"first\n", "--- a/neighbor.txt\n+++ b/neighbor.txt\n@@ -1 +1 @@\n-a\n+b\n"),
+            (b"\n" * 8192, "\n" * MAX_WORKER_PATCH_BYTES),
+        ):
+            with self.subTest(before_size=len(before), replacement_size=len(replacement)):
+                diff = build_host_worker_diff(TARGET, before, replacement)
+                self.assertTrue(diff.startswith(PREFIXED))
+                self.assertEqual(apply_worker_patch(diff, TARGET, before, maximum_bytes=MAX_WORKER_PATCH_BYTES,
+                                                    host_generated=True), replacement.encode())
+
+    def test_host_diff_refuses_oversize_unchanged_or_invalid_replacements(self):
+        from cwo_core.worker_patch import build_host_worker_diff
+
+        for content in ("é" * (MAX_WORKER_PATCH_BYTES // 2 + 1), "before\n", "after\x00", "\ud800"):
+            with self.subTest(content_length=len(content)), self.assertRaises(WorkerPatchError):
+                build_host_worker_diff(TARGET, b"before\n", content)
+
+
 class OrdinaryPatchSettlementTests(unittest.TestCase):
     def test_requires_a_changed_output_that_matches_the_writer_receipt(self):
         before = b"before\n"

@@ -22,16 +22,18 @@ from cwo_core.native_pool_qualification_patch import pool_patch_path, require_pa
 from cwo_core.native_pool_qualification_tasks import require_ordinary_pool_condition as _require
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.private_artifact import PrivateDirectory
+from cwo_core.worker_patch import PATCH_OUTPUT_MODES, UNIFIED_DIFF_OUTPUT
 from .registered_n1_qualification import TIER, pool_worker_login_mount, worker_login_state
-from .registered_worker_login_config import read_pool_worker_login_homes
+from .registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
 
 PoolSignatureCheck = Callable[[], str]
 APPROVAL_SCOPE = "cwo-ordinary-contained-pool-v1"
+SINGLE_PATCH_SCOPE = "cwo-ordinary-contained-single-patch-v1"
 
 APPROVAL_FILE = "approval.json"
 APPROVAL_MAX_BYTES = 256 * 1024  # Up to three signed prompts with numbered 8 KiB sources.
 
-PATCH_OUTPUT_MODE = "unified-diff"
+PATCH_OUTPUT_MODE = UNIFIED_DIFF_OUTPUT
 
 _ISSUER = object()
 
@@ -101,10 +103,10 @@ class OrdinaryPoolChild:
     def from_scope(cls, row):
         if "output_mode" in row or "patch_preimage_sha256" in row:
             digest = row.get("patch_preimage_sha256")
-            require(row.get("output_mode") == PATCH_OUTPUT_MODE and row["expected_utf8"] is None
+            require(row.get("output_mode") in PATCH_OUTPUT_MODES and row["expected_utf8"] is None
                     and type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
-                    "A signed unified-diff assignment requires one exact preimage digest.")
-            require(pool_patch_path(row["write_path"]), "A signed unified-diff assignment requires a canonical relative path.")
+                    "A signed patch assignment requires one exact mode and preimage digest.")
+            require(pool_patch_path(row["write_path"]), "A signed patch assignment requires a canonical relative path.")
         paths = ("worktree", "login_home", "calibration_spool", "productive_spool")
         return cls(**{**row, **{key: Path(row[key]) for key in paths}, "login_identity": tuple(row["login_identity"])})
 
@@ -166,6 +168,10 @@ class ApprovedOrdinaryPool:
         return self.model, self.effort, self.service_tier
 
     @property
+    def single_patch(self) -> bool:
+        return self._scope["scope"] == SINGLE_PATCH_SCOPE
+
+    @property
     def login_homes(self) -> tuple[Path, ...]:
         return tuple(child.login_home for child in self.children.values())
 
@@ -182,7 +188,7 @@ class ApprovedOrdinaryPool:
                 and str(Path(database["selector"]).resolve(strict=True)) == database["selector"]
                 and (not resolve_database or database_coordinates(self.project) == database),
                 "The original project Beads database changed.")
-        homes = read_pool_worker_login_homes()
+        homes = (read_worker_login_home(),) if self.single_patch else read_pool_worker_login_homes()
         selected = self.login_homes
         require(homes[:len(selected)] == selected, "The configured pool worker logins changed.")
         _verify(*self._approval, self.ledger.current_time())
@@ -210,7 +216,7 @@ class ApprovedOrdinaryPool:
             require(_worktree_identity(child) == child.worktree_identity_sha256, "An approved worker worktree changed.")
 
 
-def _verify(scope, directive, signature: PoolSignatureCheck, now):
+def _verify(scope: dict, directive: dict, signature: PoolSignatureCheck, now: float) -> None:
     require(type(scope) is dict and _SCOPE_FIELDS <= scope.keys()
             <= _SCOPE_FIELDS | {"callback_implementation_sha256", "readiness"},
             "The original signed ordinary pool manifest is required.")
@@ -219,9 +225,21 @@ def _verify(scope, directive, signature: PoolSignatureCheck, now):
     require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
             and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
             "The ordinary pool approval expired or does not authorize this cohort.")
-    require(scope["scope"] == APPROVAL_SCOPE and configured_pool_selection(tuple(scope["selection"]))
+    require(scope["scope"] in (APPROVAL_SCOPE, SINGLE_PATCH_SCOPE) and configured_pool_selection(tuple(scope["selection"]))
             and scope["provider"] == "openai" and scope["disclosure"] == "provider-only",
             "The exact contained pool model, effort, tier and provider disclosure are required.")
+    if scope["scope"] == SINGLE_PATCH_SCOPE:
+        _verify_single_patch(scope)
+
+
+def _verify_single_patch(scope: dict) -> None:
+    children, limits = scope["children"], scope["limits"]
+    require(type(children) is list and len(children) == 1 and type(children[0]) is dict
+            and children[0].get("output_mode") in PATCH_OUTPUT_MODES
+            and type(scope["calibration_seconds"]) is int and scope["calibration_seconds"] == 0
+            and type(limits) is dict and limits == scope["productive_limits"]
+            and type(limits.get("sessions")) is int and limits["sessions"] == 1,
+            "Approve one contained patch and one productive session.")
 
 
 def _worktree_identity(child):
@@ -249,7 +267,8 @@ def require_ordinary_runtime_source(approved):
 
 
 def calibration_limits(approved):
-    return {"sessions": len(approved.children), "tool_calls": 1, "runtime_seconds": approved.calibration_seconds}
+    return {"sessions": 0 if approved.single_patch else len(approved.children),
+            "tool_calls": int(not approved.single_patch), "runtime_seconds": approved.calibration_seconds}
 
 
 def ordinary_budget_id(approved):

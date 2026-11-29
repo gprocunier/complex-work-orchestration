@@ -39,7 +39,7 @@ def ordinary_pool_tasks(
                 "write_path": child.write_path, "expected_utf8": child.expected_utf8,
                 "completion_marker": child.completion_marker}
         if child.patch_preimage_sha256 is not None:
-            task["patch_preimage_sha256"] = child.patch_preimage_sha256
+            task.update(output_mode=child.output_mode, patch_preimage_sha256=child.patch_preimage_sha256)
         tasks[row["child_id"]] = task
     return tasks
 

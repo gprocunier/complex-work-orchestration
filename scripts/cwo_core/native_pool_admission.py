@@ -613,46 +613,26 @@ def _lease_revision(value: Any) -> bool:
     return type(value) is str and re.fullmatch(r"-?[0-9]+", value) is not None
 
 
-def _exact_claim_lease_delta(pre: Mapping[str, Any], post: Mapping[str, Any]) -> bool:
-    """Accept only the observed bd 1.3 lease creation or a legacy no-lease claim."""
-    before_heartbeat = pre.get("heartbeat_at")
-    before_expiry = pre.get("lease_expires_at")
-    after_heartbeat = post.get("heartbeat_at")
-    after_expiry = post.get("lease_expires_at")
-    if all(value in (None, "") for value in (before_heartbeat, before_expiry, after_heartbeat, after_expiry)):
-        return pre.get("revision") == post.get("revision")
-    heartbeat = _lease_instant(after_heartbeat)
-    expiry = _lease_instant(after_expiry)
-    return bool(
-        before_heartbeat in (None, "")
-        and before_expiry in (None, "")
-        and heartbeat is not None
-        and expiry is not None
-        and heartbeat < expiry
-        and expiry > dt.datetime.now(dt.timezone.utc)
-        and _lease_revision(pre.get("revision"))
-        and _lease_revision(post.get("revision"))
-        and pre["revision"] != post["revision"]
-    )
+def _empty_lease(stamps: tuple[Any, ...]) -> bool:
+    return all(stamp in (None, "") for stamp in stamps)
 
 
-def _exact_close_lease_delta(pre: Mapping[str, Any], post: Mapping[str, Any]) -> bool:
-    """A close clears the exact current lease; old no-lease records stay parseable."""
-    before_heartbeat = pre.get("heartbeat_at")
-    before_expiry = pre.get("lease_expires_at")
-    after_heartbeat = post.get("heartbeat_at")
-    after_expiry = post.get("lease_expires_at")
-    if all(value in (None, "") for value in (before_heartbeat, before_expiry, after_heartbeat, after_expiry)):
+def _exact_lease_delta(pre: Mapping[str, Any], post: Mapping[str, Any], *, clearing: bool) -> bool:
+    """Require exact lease creation or clearance and allow legacy no-lease records."""
+    before = pre.get("heartbeat_at"), pre.get("lease_expires_at")
+    after = post.get("heartbeat_at"), post.get("lease_expires_at")
+    if _empty_lease((*before, *after)):
         return pre.get("revision") == post.get("revision")
-    heartbeat = _lease_instant(before_heartbeat)
-    expiry = _lease_instant(before_expiry)
+    active, inactive = (before, after) if clearing else (after, before)
+    heartbeat, expiry = map(_lease_instant, active)
+    if not clearing and not _empty_lease(inactive):
+        return False
     return bool(
         heartbeat is not None
         and expiry is not None
         and heartbeat < expiry
         and expiry > dt.datetime.now(dt.timezone.utc)
-        and after_heartbeat in (None, "")
-        and after_expiry in (None, "")
+        and (not clearing or _empty_lease(inactive))
         and _lease_revision(pre.get("revision"))
         and _lease_revision(post.get("revision"))
         and pre["revision"] != post["revision"]
@@ -689,7 +669,7 @@ def _is_exact_claim_transition(
         and post.get("status") == "in_progress"
         and post.get("assignee") == actor
         and started_at_transition_is_exact
-        and _exact_claim_lease_delta(pre, post)
+        and _exact_lease_delta(pre, post, clearing=False)
         and _claim_immutable_projection(pre) == _claim_immutable_projection(post)
     )
 
@@ -749,7 +729,7 @@ def _is_exact_close_transition(
         and post.get("started_at") == pre.get("started_at")
         and _nonempty(post.get("closed_at"))
         and post.get("close_reason") == reason
-        and _exact_close_lease_delta(pre, post)
+        and _exact_lease_delta(pre, post, clearing=True)
         and _close_immutable_projection(pre)
         == _close_immutable_projection(post)
     )
@@ -1515,11 +1495,7 @@ def reserve_pool_cohort(
             status="offline-candidate",
             created_at=created_at,
         )
-        return PoolAdmissionReservation(
-            receipt=receipt,
-            capability=None,
-            claim_adapter=None,
-        )
+        return PoolAdmissionReservation(receipt=receipt, capability=None, claim_adapter=None)
 
     attempt_factory = getattr(claim_adapter, "for_admission_attempt", None)
     if not callable(attempt_factory):
@@ -1603,31 +1579,13 @@ def reserve_pool_cohort(
                 child_bindings_sha256=bindings_hash,
                 token=_CAPABILITY_TOKEN,
             )
-            return PoolAdmissionReservation(
-                receipt=receipt,
-                capability=capability,
-                claim_adapter=claim_adapter,
-            )
+            return PoolAdmissionReservation(receipt=receipt, capability=capability, claim_adapter=claim_adapter)
 
-        if rebuild is None or recompute_count == 1:
-            receipt = _reservation_receipt(
-                validated,
-                admission_nonce=admission_nonce,
-                claim_actor=actor,
-                claims=claims,
-                retained_owned=sorted(owned),
-                recompute_count=recompute_count,
-                status="claim-lost",
-                created_at=created_at,
-            )
-            return PoolAdmissionReservation(
-                receipt=receipt,
-                capability=None,
-                claim_adapter=claim_adapter,
-            )
-        recompute_count = 1
-        excluded_loss = lost_issue
-        replacement = rebuild(validated.source, frozenset(owned), lost_issue)
+        replacement = None
+        if rebuild is not None and recompute_count == 0:
+            recompute_count = 1
+            excluded_loss = lost_issue
+            replacement = rebuild(validated.source, frozenset(owned), lost_issue)
         if replacement is None:
             receipt = _reservation_receipt(
                 validated,
@@ -1639,11 +1597,7 @@ def reserve_pool_cohort(
                 status="claim-lost",
                 created_at=created_at,
             )
-            return PoolAdmissionReservation(
-                receipt=receipt,
-                capability=None,
-                claim_adapter=claim_adapter,
-            )
+            return PoolAdmissionReservation(receipt=receipt, capability=None, claim_adapter=claim_adapter)
         validated = _validate_candidate(replacement, policy_document=effective_policy)
         if len(validated.issue_ids) >= 4:
             raise NativePoolAdmissionError("cohort-size-four-or-more-forbidden")
