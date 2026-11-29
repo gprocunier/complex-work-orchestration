@@ -93,6 +93,8 @@ def render_pool_patch_prompt(task: str, path: str, marker: str, source: bytes, p
     return (f"Approved task: {task}\n"
             f"Call only `{CONTAINED_POOL_WRITER}`, exactly once, with a `diff` string containing "
             f"a unified diff against {path}. Use its exact repository-relative path in both diff headers. "
+            "Count source lines from 1, including blank lines. Copy context and removed lines exactly. "
+            "For hunk counts, count space and minus lines for the old range and space and plus lines for the new range. "
             "End the diff string with a line feed (\\n) after the last hunk line. "
             f"Return this exact marker only when the writer reports success:\n{marker}\n\n"
             f"The source block below occupies the rest of this message ({len(source)} UTF-8 bytes, "

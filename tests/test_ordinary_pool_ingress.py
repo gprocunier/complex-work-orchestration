@@ -88,7 +88,7 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
         self.assertEqual(excerpt.encode(), original)
         self.assertNotIn("Other source stays private", prompt)
 
-    def test_patch_turn_teaches_the_required_final_line_feed(self):
+    def test_patch_turn_teaches_exact_hunk_construction(self):
         original = b"before\n"
         row = self.prepare(original)
         path = self.path.name
@@ -98,6 +98,9 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
         self.assertEqual(apply_worker_patch(diff + "\n", path, original, maximum_bytes=MAX_WORKER_PATCH_BYTES), b"after\n")
         instructions, _, _ = row["prompt"].partition("\n--- Begin assigned source ---\n")
         self.assertIn("End the diff string with a line feed (\\n)", instructions)
+        self.assertIn("Count source lines from 1, including blank lines.", instructions)
+        self.assertIn("Copy context and removed lines exactly", instructions)
+        self.assertIn("count space and minus lines for the old range and space and plus lines for the new range", instructions)
 
     def test_patch_drift_refuses_an_already_screened_turn(self):
         row = self.prepare(b"Original bytes for this assignment.\n")

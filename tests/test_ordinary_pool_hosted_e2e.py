@@ -253,7 +253,8 @@ class _DisposableBeads:
 
 class _HostedPoolFixture:
     def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model="gpt-6-luna",
-                 sparse_admission=False):
+                 sparse_admission=False, patch_drift=None):
+        self.patch_drift = patch_drift
         self.root = Path(root)
         self.calibration_behavior = calibration_behavior
         self.patches = {slot: _existing_file_patch(slot) for slot in patch_slots}
@@ -345,6 +346,10 @@ class _HostedPoolFixture:
             assert boundary and before.endswith('\\n') and 'untrusted source' in instructions
             path = {outputs!r}[slot]
             arguments['diff'] = f'--- a/{{path}}\\n+++ b/{{path}}\\n@@ -1 +1 @@\\n-{{before}}+{{replacements[slot]}}'
+            patch_drift = {self.patch_drift!r}
+            if patch_drift and not calibration and slot == 1:
+                old, new = patch_drift
+                arguments['diff'] = arguments['diff'].replace(old, new, 1)
         else:
             assert not boundary
 """
@@ -600,6 +605,30 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, size, stack, **settings)
             self._assert_settled(fixture, size, self._submit_settling_cohort(fixture, observe_close=size == 2))
+
+    def test_malformed_patch_retains_original_refusal_through_cleanup(self):
+        cases = (("+1 @@", "+1,2 @@", "hunk-count"), ("-Original", "-Changed", "hunk-context"))
+        for old, new, reason in cases:
+            with self.subTest(reason=reason), _pool_test_directory() as scratch, ExitStack() as stack:
+                fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1,), patch_drift=(old, new))
+                target = fixture.scope["children"][0]
+                status, raw, errors = fixture.submit()
+                self.assertEqual((status, errors), (2, ""), (raw, errors))
+                report = json.loads(raw)
+                self.assertEqual((report["state"], report["accepted"]), ("CONTAINED", False))
+                worker = report["validation"]["worker_observations"][target["worker_id"]]
+                self.assertTrue(worker["host"]["cleanup_confirmed"])
+                receipts = Path(target["productive_spool"]).parent / "containment-receipts"
+                rows = [json.loads(path.read_bytes()) for path in sorted(receipts.glob("*.json"))]
+                stages = {row["stage"]: row["observation"] for row in rows}
+                self.assertNotIn("tool-contained", stages)
+                self.assertNotIn("writer-output", stages)
+                self.assertIn("login-released", stages)
+                failure = stages["transport-failed"].copy()
+                self.assertTrue(failure.pop("observed_at"))
+                self.assertEqual(failure, {"source": "writer-callback", "error_type": "PoolPatchRefused", "reason": reason})
+                self.assertEqual((Path(target["worktree"]) / target["write_path"]).read_bytes(), _PATCH_BEFORE)
+                self.assertFalse(list(fixture.login_state.glob("login-*.lock")))
 
     def test_writer_gate_refusal_retains_peer_output_and_full_charge(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
