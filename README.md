@@ -246,6 +246,10 @@ The later CWO-only room-booking rerun recorded six bounded writer attempts and
 zero settled receipts after the patch guidance update. All six retained diffs
 failed offline replay against the approved source. [CWO-only rerun](references/evaluation-evidence.md#cwo-only-room-booking-rerun)
 
+With numbered source, two of six Luna writes settled in one cohort. The
+integrated candidate passed all seven checks and exact independent review.
+Four patches failed hunk-count validation. [Numbered-source rerun](references/evaluation-evidence.md#room-booking-rerun-with-numbered-source)
+
 Two earlier comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long
