@@ -17,7 +17,13 @@ class ObserverHttp(RouteTestCase):
   for phase in ['invocation-intent','request']:
    for kind in ['url','http']:
     with self.subTest(phase=phase,kind=kind):
-     body=Body();self.addCleanup(body.close);error=URLError('observer-url') if kind=='url' else HTTPError('http://127.0.0.1:8000/post',403,'observer-http',{},body)
+     body = Body()
+     if kind == 'url':
+      error = URLError('observer-url')
+      self.addCleanup(body.close)
+     else:
+      error = HTTPError('http://127.0.0.1:8000/post', 403, 'observer-http', {}, body)
+      self.addCleanup(error.close)
      def observe(event):
       if event['event']==phase:
        local.open_ledger().finish(event['attempt']['reservation_id'],'aborted-before-effect',reason='fixture terminal')

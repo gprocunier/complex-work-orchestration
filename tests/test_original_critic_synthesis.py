@@ -89,10 +89,11 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
     def _prepare_gemini(self, variant, model, effort):
         bead = self._write_json('gemini-bead.json', dict(id='retry-architecture', title=QUESTION,
             description='Review the public plan for the local retry log.', labels=['contractor-only', 'no-codex-exec', JOB]))
+        variant_args = ('--gemini-critic-variant', variant) if variant else ()
         packet = self._run_cli('build_contractor_packet.py', build_main, '--bead', 'retry-architecture',
             '--bead-json-file', bead, '--executor', 'gemini_architecture_critic', '--opt-in-record', REFERENCE,
             '--epic', 'original-critic-synthesis', '--share-boundary', 'redacted-packet', '--format', 'json',
-            '--dispatch-id', 'gemini', '--gemini-critic-variant', variant)
+            '--dispatch-id', 'gemini', *variant_args)
         transport = packet['executor_transport']
         self.assertEqual((transport['model'], transport['effort']), (model, effort))
         self.assertEqual(packet['manual_command'], f'cd -- ~/antigravity && agy --model {model} --mode plan -p')
@@ -113,10 +114,12 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
         packet, prompt = self._prepare_gemini(variant, model, effort)
         report = self._return(value)
         conversation = '0d8a007f-8426-4fd1-933a-e2da67d88714'
+        profile = configured_gemini_critic()
+        wrong_model = profile['model'] if variant else profile['gemini_critic_variants']['high-risk']['model']
         steps = [dict(type='USER_INPUT', source='USER_EXPLICIT', status='DONE', step_index=0,
                       content=f'<USER_REQUEST>\n{prompt}\n</USER_REQUEST>'),
                  dict(type='PLANNER_RESPONSE', source='MODEL', status='DONE', step_index=1,
-                      model=configured_gemini_critic()['model'], content=report[:-1])]
+                      model=wrong_model, content=report[:-1])]
         stdout = dict(conversation_id=conversation, status='SUCCESS', num_turns=1, response=report)
         prepared = self.store.require_dispatch('gemini')
         with self.assertRaisesRegex(CWOPolicyError, 'does not observe the selected critic model'):
@@ -190,7 +193,7 @@ class OriginalCriticSynthesisTests(unittest.TestCase):
         self.assertEqual(consensus['consensus_status'], 'informational')
 
     def test_material_disagreement_between_original_camps_blocks(self):
-        result = self._synthesize('4', 'escalation', 'gemini-4-carbon-high', 'high')
+        result = self._synthesize('4', None, 'gemini-4-neon-high', 'high')
         self.assertEqual(result['primary_input_count'], 2)
         self.assertEqual(result['status'], 'blocked')
         consensus = result['zero_trust_consensus']

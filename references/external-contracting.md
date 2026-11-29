@@ -270,9 +270,8 @@ redacted packet.
 
 | Review | Gemini model and effort | `build_contractor_packet.py` selection |
 | --- | --- | --- |
-| Security boundaries, containment or untrusted inputs, including return screening, outside handoffs and the pool writer. Also use when Neon stalls on a hard migration or sprawling dependency problem, or to break a tie between Neon and Claude. | Gemini 4 Carbon (high) | `--gemini-critic-variant escalation` |
-| Other high-risk review | Gemini 4 Neon (xhigh) | `--gemini-critic-variant high-risk` |
 | Routine critique | Gemini 4 Neon (high) | Omit the variant flag |
+| High-risk review | Gemini 4 Neon (xhigh) | `--gemini-critic-variant high-risk` |
 
 Routing, Prompt Coach and the synthesis panel display the default. Choose the
 variant when building the packet and use its model and effort when sizing the
@@ -284,9 +283,11 @@ To restore Gemini 4 Hydrogen, swap `model` and `previous` in the critic's
 `effort: high`. Keeping Neon in `previous` preserves its ID for historical
 record lookup.
 
-If both the Claude and Gemini critics are requested, create one contractor-only
-Bead per critic and dispatch them from the same initial Codex architect proposal.
-The Gemini example below selects the routine default.
+Pair the Claude critic with Neon for reviews of security boundaries,
+containment or untrusted inputs, including return screening, outside handoffs
+and the pool writer. For a paired review, create one contractor-only Bead per
+critic and dispatch them from the same initial Codex architect proposal. The
+Gemini example below selects the routine default.
 
 ```bash
 python3 scripts/route_work.py \

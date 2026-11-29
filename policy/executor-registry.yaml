@@ -767,8 +767,7 @@
         "working_directory": "~/antigravity",
         "previous": "gemini-4-hydrogen-high",
         "gemini_critic_variants": {
-          "high-risk": {"model": "gemini-4-neon-xhigh", "effort": "xhigh"},
-          "escalation": {"model": "gemini-4-carbon-high", "effort": "high"}
+          "high-risk": {"model": "gemini-4-neon-xhigh", "effort": "xhigh"}
         }
       }
     },
