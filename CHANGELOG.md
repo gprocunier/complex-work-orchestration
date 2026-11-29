@@ -7,6 +7,10 @@
 - Use the configured Luna and Terra model IDs and reasoning efforts for registered single-worker assignments and contained pools. Renew approvals bound to earlier installed sources before dispatch.
 - Record the [nine-run configured-role coding comparison](references/evaluation-evidence.md#configured-role-coding-comparison), including test outcomes, admission stops, screening, model cost estimates and record reconstruction.
 
+### Tests
+
+- Report turn-intent, wire-request and acknowledgement timings when the signed three-worker settlement test fails.
+
 ## 1.50.0 - 2026-11-28
 
 - Hold Daybreak Blue security-work marks in the protected authority host. Publish them with `lead_authority_host.py publish security-work-mark` and resolve them with `AuthorityMarkStore`; the fallback controller now refuses a file-based mark unless the caller opts in for fixtures with `allow_file_marks=True`.
