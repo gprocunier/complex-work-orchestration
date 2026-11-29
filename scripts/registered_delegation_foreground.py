@@ -17,6 +17,7 @@ import registered_delegation_approval as approval
 import registered_delegation_entry as entry
 from cwo_core import manual_delivery, workspace_capture
 from cwo_core import native_live_availability
+from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 
 
 _TOOL = {
@@ -217,19 +218,26 @@ def _pool_prompt(pending):
     limits = scope["productive_limits"]
     model, effort, tier = scope["selection"]
     expiry = datetime.fromtimestamp(scope["expires_at"], timezone.utc)
+    width = len(scope["children"])
+    subject = "this registered single-worker patch" if width == 1 else f"this contained pool of {width} registered Codex workers"
     rows = [
-        f"Approve this contained pool of {len(scope['children'])} registered Codex workers?",
+        f"Approve {subject}?",
         f"Project {json.dumps(scope['project'])}\nEpic {json.dumps(scope['epic_id'])}",
         f"Model {model}, effort {effort}, tier {tier}. Disclosure is provider-only to OpenAI.",
-        f"Worker run budget {limits['tool_calls']} tool calls and {limits['runtime_seconds']} seconds.",
-        f"Shared maximum for calibration and execution is {scope['limits']['sessions']} sessions, "
-        f"{scope['limits']['tool_calls']} tool calls and {scope['limits']['runtime_seconds']} seconds.",
-        f"Callback calibration reserves up to {scope['calibration_seconds']} seconds. Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.",
+        f"Worker run budget {width} {'session' if width == 1 else 'sessions'}, "
+        f"{limits['tool_calls']} tool calls and {limits['runtime_seconds']} seconds.",
     ]
+    if seconds := scope["calibration_seconds"]:
+        total = scope["limits"]
+        rows.extend((f"Shared maximum for calibration and execution is {total['sessions']} sessions, "
+                     f"{total['tool_calls']} tool calls and {total['runtime_seconds']} seconds.",
+                     f"Callback calibration reserves up to {seconds} seconds."))
+    rows.append(f"Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.")
     for child in scope["children"]:
         rows.extend((f"Bead {json.dumps(child['bead_id'])}", f"Task {json.dumps(child['task'])}"))
         if preimage := child.get("patch_preimage_sha256"):
-            rows.extend((f"Edit {json.dumps(child['write_path'])} with one unified diff and send its bounded, screened source to OpenAI.",
+            mode = "whole-file output and a host-generated diff" if child.get("output_mode") == WHOLE_FILE_OUTPUT else "one unified diff"
+            rows.extend((f"Edit {json.dumps(child['write_path'])} with {mode} and send its bounded, screened source to OpenAI.",
                          f"Signed preimage SHA-256 {preimage}"))
         else:
             rows.extend((f"Fresh file {json.dumps(child['write_path'])}",

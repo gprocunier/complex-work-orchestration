@@ -21,6 +21,7 @@ from cwo_core.native_tool_isolation import contained_pool_tool_policy, contained
 from cwo_core.policy import load_policy
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
+from cwo_core.worker_patch import PATCH_OUTPUT_MODES
 from cwo_core.supervision.registered_pool_approval import (
     APPROVAL_FILE as APPROVAL_FILE, APPROVAL_MAX_BYTES as APPROVAL_MAX_BYTES, APPROVAL_SCOPE as APPROVAL_SCOPE,
     PATCH_OUTPUT_MODE as PATCH_OUTPUT_MODE,
@@ -117,7 +118,7 @@ def _assignment_defaults(scope: dict, child: dict, estimate: dict, budget: dict[
              "workspace_scope_sha256": child["worktree_identity_sha256"], "target_paths": [path]}
     lease["lease_scope_sha256"] = canonical_json_sha256(lease)
     return {"work_plan": estimate, "declared_write_paths": [path], "integration_target_paths": [path],
-            "declared_read_paths": [path] if child.get("output_mode") == PATCH_OUTPUT_MODE else [],
+            "declared_read_paths": [path] if child.get("output_mode") in PATCH_OUTPUT_MODES else [],
             "lease_scope": lease, "hard_budget": budget,
             "worker_commitment": {"commitment_type": "cwo-ordinary-assignment-commitment", "version": 1,
                                   "decision": "assigned", "assignment_sha256": canonical_json_sha256(child),
@@ -200,8 +201,8 @@ def prepare_cohort(scope: dict, claim: BeadsClaimAdapter) -> tuple[dict, dict, d
     for item in evidence["excluded_ready_issues"]:
         raise ValueError(f"Fix pool readiness on Bead {item['id']}. {item['reasons'][0]['detail']}")
     assessment = pool_proportionality_check(evidence, estimates, requested_workers=len(items), policy_document=policy)
-    selected = (assessment.get("selected_cohort") or {}).get("issue_ids", [])
-    require(set(selected) == set(estimates), "Use distinct, compatible Bead scopes with enough allowance and parallel work.")
+    require(set(_selected_beads(scope, assessment)) == set(estimates),
+            "Use distinct, compatible Bead scopes with enough allowance and parallel work.")
     tools, seconds = aggregate["tool_calls"], aggregate["runtime_seconds"]
     require(len(items) <= tools < MAX_UNITS and 0 < seconds <= MAX_UNITS - scope["calibration_seconds"],
             "Set a positive bounded pool tool and runtime allowance that covers calibration.")
@@ -212,6 +213,12 @@ def prepare_cohort(scope: dict, claim: BeadsClaimAdapter) -> tuple[dict, dict, d
     binding = {key: snapshot[key] for key in ("native_worker_policy_sha256", "share_boundaries_policy_sha256")}
     binding["admission_sha256"] = {bead: canonical_json_sha256(data.admission) for bead, data in defaults.items()}
     return evidence, estimates, assessment, limits, binding
+
+
+def _selected_beads(scope: dict, assessment: dict) -> list[str]:
+    if scope.get("scope") == approval.SINGLE_PATCH_SCOPE:
+        return [assessment["fallback_issue_id"]] if assessment["decision"] == "single" else []
+    return (assessment.get("selected_cohort") or {}).get("issue_ids", [])
 
 
 def _cohort(approved):
@@ -228,7 +235,7 @@ def _admit(approved, directory, packet_builder):
     approved._retain_admission_evidence(evidence, estimates)
     by_bead = {child.bead_id: child for child in approved.children.values()}
     packets = tuple(packet_builder(child.worker_id, child, estimates[child.bead_id], approved.selection)
-                    for child in (by_bead[bead_id] for bead_id in assessment["selected_cohort"]["issue_ids"]))
+                    for child in (by_bead[bead_id] for bead_id in _selected_beads(approved._scope, assessment)))
     _require_packet_budget(approved, packets)
     indexed = {packet["child_id"]: packet for packet in packets}
 
@@ -255,13 +262,14 @@ def _admit(approved, directory, packet_builder):
 
 
 def _require_packet_budget(approved, packets):
-    calibration = {"sessions": len(packets), "tool_calls": 1, "runtime_seconds": approved.calibration_seconds}
+    calibration = approval.calibration_limits(approved)
     productive = approved._scope["productive_limits"]
     for key in ("tool_calls", "runtime_seconds"):
         total = sum(packet["hard_budget"][key] for packet in packets)
         require(0 < total <= productive[key] and total + calibration[key] <= approved.limits[key],
                 "The approved aggregate allowance cannot cover the productive and calibration phases.")
-    require(approved.limits["sessions"] == 2 * len(packets), "The signed pool session allowance changed.")
+    require(approved.limits["sessions"] == len(packets) + calibration["sessions"],
+            "The signed pool session allowance changed.")
 
 
 class RegisteredContainedPoolHost:

@@ -66,10 +66,11 @@ The [installer](docs/install.html#install) can set up and check the dedicated
 worker login. Device sign-in creates private authentication locks. See the
 [worker login requirements](references/native-live-route-holds.md#registered-single-worker-production).
 For two or three independent edits to existing files, try the
-[guided pool walkthrough](#delegate-your-first-file-edits). For an eligible
+[guided pool walkthrough](#delegate-your-first-file-edits). To delegate a
+single existing-file edit, use the same approval tool with one patch
+assignment and run the returned `cwo delegate-pool` command. For an eligible
 assignment with one known text output, the local architect session can ask
-for standing approval. `cwo delegate` uses it to dispatch one registered
-worker.
+for standing approval for `cwo delegate`.
 
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
@@ -155,8 +156,8 @@ ASCII DNS names and distinguish empty labels from labels over 63 characters.
 In a separate existing port parser, ask it to support inclusive port ranges
 while keeping decimal strings and rejecting reversed or out-of-range values.
 Ask it to record the checks in separate Beads under one epic
-and prepare a Luna pool with one unified diff per file. The architect uses
-`cwo-delegation.authorize_pool` to open the approval form.
+and prepare a Luna pool with one existing file assigned to each worker. The
+architect uses `cwo-delegation.authorize_pool` to open the approval form.
 
 Check the tasks, file scope, provider disclosure and shared allowance in the
 form. If you approve it, run the command the tool returns from the same
@@ -264,19 +265,23 @@ fences pending server-request replies before reporting a transport failure. See 
 
 The [registered contained pool](references/native-supervision-pools.md)
 runs two or three preapproved, independent assignments on one trusted host.
-For ordinary assignments, the host prepares sizing, tool scope and the shared
-allowance before it presents the cohort for approval.
+The same approval workflow runs one patch assignment using the configured
+single-worker login. The host prepares sizing, tool scope and the allowance
+before it presents the assignments for approval.
 Each app server sees a read-only checkout and reaches only the model provider.
 The registered writer can create an exact approved output or apply a checked
-worker-authored patch to one existing assigned file in its checkout.
-For a patch assignment, the host verifies the approved starting file and
-includes its bounded, screened source with original line numbers and hunk
-construction guidance in the worker turn. The pool report includes parser
-refusals in its worker observations after cleanup.
+patch to one existing assigned file in its checkout. New registered patch
+approvals default to whole-file output. The host sends up to 8 KiB of
+screened source from the approved starting file. The worker returns the
+complete updated text, up to 64 KiB, and the host derives the unified diff
+from the exact approved source. You can also request `unified-diff` mode
+explicitly. The pool report includes patch refusals in its worker
+observations after cleanup.
 Each worker uses a separate configured login. A three-worker qualification can
 use the existing dedicated logins as a complete roster. The host accounts for
-calibration and execution against the approved allowance. Renew worker and pool
-approvals after an upgrade changes their installed source bindings.
+execution and any concurrency calibration against the approved allowance. Renew
+worker and pool approvals after an upgrade changes their installed source
+bindings.
 
 The native app-server integration supports Codex CLI 0.163.0 and later releases
 that provide the required protocol capabilities. CWO checks the installed CLI's

@@ -17,12 +17,18 @@ before sending the task. A current approval can be reused for the same selection
 
 Single-worker execution is the default. A trusted controller can admit a fixed
 group of two or three workers through the [registered contained pool](native-supervision-pools.md).
-The controller requires exact approval and fresh callback calibration on the
-same host.
-For a one-file patch assignment, the controller sends the bounded, screened
-source with original line numbers from the approved starting file in the
-worker turn and refuses file drift. The pool report includes the checked
-writer's refusal reason. [Patch assignment and disclosure](native-supervision-pools.md#start-an-approved-cohort).
+The concurrent route requires exact approval and fresh callback calibration on
+the same host. For one existing-file edit, `authorize_pool` accepts a single
+patch assignment and returns a `cwo delegate-pool` command. That route uses the
+configured single-worker login and reserves one productive session.
+
+For a one-file patch assignment, the controller verifies the approved
+starting file and sends up to 8 KiB of screened UTF-8 source. In the
+default `whole-file` mode, the worker returns the complete updated text, up to
+64 KiB. The host derives a unified diff from the exact approved source and
+checks it before releasing the isolated writer. In explicit `unified-diff`
+mode, the worker gets numbered source and returns the patch. The pool report
+includes the checked writer's refusal reason. [Assignment and disclosure](native-supervision-pools.md#start-an-approved-cohort).
 
 For a new assignment, estimate the whole task before selecting a worker. Luna
 is the first choice for focused native work. Sol handles escalation when the

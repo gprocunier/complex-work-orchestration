@@ -64,6 +64,7 @@ from cwo_core.supervision.transport.private_io import load_private_bytes
 from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests as RegisteredServerRequests
 from cwo_core.supervision.transport.registered_tool_observations import QualifiedToolEvidence as QualifiedToolEvidence
 from cwo_core.policy_schema import strict_json_loads
+from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from .registered_pool_configuration import turn_selectors
 
 if TYPE_CHECKING:
@@ -163,6 +164,10 @@ class _PoolWorker:
     def patch_mode(self) -> bool:
         return self._patch_preimage_sha256 is not None
 
+    @property
+    def whole_file(self) -> bool:
+        return self.task.get("output_mode") == WHOLE_FILE_OUTPUT
+
     def _writer_selection(self) -> tuple[str | None, str | None]:
         expected, preimage = self.task["expected_utf8"], self._patch_preimage_sha256
         if self.patch_mode:
@@ -213,6 +218,7 @@ class _PoolWorker:
             worker_id=self.child_id, worktree=self.worktree, spool=self.spool, login_slot=self.login_slot,
             protected_roots=self.parent.protected_roots, write_path=self.task["write_path"],
             expected_utf8=expected_utf8, patch_preimage_sha256=patch_preimage_sha256,
+            whole_file=self.whole_file,
             require_effect=self.require_effect, peer_worktrees=self._peer_worktrees(),
             **self.parent.host_inputs,
         )
@@ -374,7 +380,7 @@ class _PoolWorker:
         acknowledgement = {"child_id": self.child_id, "thread_id": self.thread_id, "turn_id": self.turn_id}
         self._writer_prefix = boundary
         return attest_deferred_turn(self._startup, turn_ack=acknowledgement, evidence=evidence,
-                                    pending_callback=callback, patch_mode=self.patch_mode)
+                                    pending_callback=callback, patch_mode=self.patch_mode, whole_file=self.whole_file)
 
     def write(self, pending):
         _require(not self.parent.calibration_only, "calibration-writer-closed")
@@ -402,9 +408,6 @@ class _PoolWorker:
     def calibration_writer_refused(self):
         """Read the original same-turn refusal after its reply and item completion."""
         _require(self.parent.calibration_only, "calibration-refusal-outside-calibration")
-        return self._original_writer_refused(_transport.POOL_CALIBRATION_REFUSAL)
-
-    def _original_writer_refused(self, refusal):
         wire = self.wire
         if wire is None or self.turn_id is None:
             return False
@@ -416,7 +419,7 @@ class _PoolWorker:
             evidence = wire.qualified_tool_evidence
             call = evidence.calls.get(identity)
             return (identity[:2] == (self.thread_id, self.turn_id) and call is not None
-                    and call.reply == (False, refusal.decode("utf-8"))
+                    and call.reply == (False, _transport.POOL_CALIBRATION_REFUSAL.decode("utf-8"))
                     and evidence.completion(identity) == "committed")
 
     def _recheck_pending(self, pending):
@@ -456,10 +459,7 @@ class _PoolWorker:
     def _verify_result(self, status):
         prefix = self._writer_prefix or self._calibration_prefix or self._startup_prefix
         boundary, rows = self._capture_active_rollout(baseline=prefix)
-        _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"],
-                 "terminal-source-drift")
-        self._verify_session_meta(rows)
-        trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
+        self._require_rollout_context(boundary, rows, prefix, "terminal-source-drift")
         terminal = trusted_terminal_event(rows, turn_id=self.turn_id)
         _require(terminal is not None and terminal["status"] == status, "durable-terminal-missing")
         task_completed = (status == "completed" and not self.parent.calibration_only
@@ -487,13 +487,15 @@ class _PoolWorker:
             prefix = self._writer_prefix or self._calibration_prefix or self._startup_prefix
             source = locate_unique_session(self.spool, self.thread_id)
             boundary, rows = _capture_rollout(source.path, self.thread_id, baseline=prefix)
-            _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"],
-                     "retained-tool-rollout-source-drift")
-            self._verify_session_meta(rows)
-            trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
+            self._require_rollout_context(boundary, rows, prefix, "retained-tool-rollout-source-drift")
             return asdict(observe_worker_tools(rows, turn_id=self.turn_id))
         except (OSError, ValueError):
             return asdict(WorkerToolObservation())
+
+    def _require_rollout_context(self, boundary: Mapping, rows: list[dict], prefix: Mapping | None, reason: str) -> None:
+        _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"], reason)
+        self._verify_session_meta(rows)
+        trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
 
     def interrupt(self):
         if self.turn_id is None or self.wire.terminal is not None or self.wire.transport_failure is not None:
@@ -669,17 +671,19 @@ def _check_factory_source(plan):
              and _digest(path.read_bytes()) == plan["runtime_adapter_sha256"], "installed-factory-source-drift")
 
 
-def _read_authority(path, digest):
+def _read_authority(path: Path, digest: str, *, single_patch: bool) -> dict[str, Any]:
     contents = _private_artifact(path, digest, "contained-pool-authority")
     value = strict_json_loads(contents.decode("utf-8"))
     _require(type(value) is dict and value.get("scope") == _ORDINARY_SCOPE, "unknown-controller-authority")
-    _check_authority_phase(value)
+    _check_authority_phase(value, single_patch=single_patch)
     return value
 
 
-def _check_authority_phase(value):
+def _check_authority_phase(value: dict[str, Any], *, single_patch: bool) -> None:
     mode = value.get("mode")
-    if mode == _ORDINARY_MODE:
+    if single_patch:
+        _require(mode == _ORDINARY_MODE and value.keys() == _AUTHORITY_FIELDS, "invalid-single-patch-authority")
+    elif mode == _ORDINARY_MODE:
         opportunity = value.get(_OPPORTUNITY_FIELD)
         _require(value.keys() == _AUTHORITY_FIELDS | {_OPPORTUNITY_FIELD} and type(opportunity) is str
                  and re.fullmatch(r"[0-9a-f]{64}", opportunity) is not None, "invalid-qualification-authority")
@@ -712,7 +716,7 @@ class _PoolParent:
         self.plan = deepcopy(plan)
         self._ordinary = ordinary
         self.authority_path = _private_path(authority_path)
-        self.authority = _read_authority(self.authority_path, self.plan["authority_sha256"])
+        self.authority = self._read_authority()
         self._capability = capability
         _check_admission(admission, self.authority)
         self.admission = admission
@@ -821,15 +825,21 @@ class _PoolParent:
         _require(bead_id in {child["bead_id"] for child in self.children.values()}, "unbound-bead-read")
         return self.claim_adapter.show_exact(bead_id)
 
+    def _read_authority(self) -> dict[str, Any]:
+        return _read_authority(self.authority_path, self.plan["authority_sha256"], single_patch=self._ordinary.single_patch)
+
     def _verify_artifacts(self):
         _check_factory_source(self.plan)
-        observed = _read_authority(self.authority_path, self.plan["authority_sha256"])
-        _require(observed == self.authority, "retained-authority-drift")
+        _require(self._read_authority() == self.authority, "retained-authority-drift")
         for name in ("candidate_manifest", "controller_overlay"):
             path = _private_path(self.authority["artifacts"][name])
             _private_artifact(path, self.plan[name + "_sha256"], "contained-pool-" + name)
 
     def _validate_capability(self):
+        if self._ordinary.single_patch:
+            _require(self._capability is None and len(self.children) == 1 and self.receipt["candidate_mode"] == "single",
+                     "original-single-patch-admission-required")
+            return None
         from cwo_core.native_pool_deferred_context import QUALIFICATION_ADAPTER_VERSION, QUALIFICATION_SURFACE
         from .registered_pool_qualification_capability import (
             ConnectedPoolCallbackCapability,

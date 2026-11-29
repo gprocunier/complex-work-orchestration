@@ -7,12 +7,7 @@ metadata:
 
 # Complex Work Orchestration
 
-Use this skill to scale orchestration while keeping work durable through Beads,
-evidence, validation, and handoff.
-
 ## When To Use
-
-Use CWO when:
 
 - work spans sessions, repos, environments, or agents
 - the user asks for a coach, PM, architect, workerbee, contractor, model synthesis, prompt review, or handoff setup
@@ -75,13 +70,13 @@ test -d .beads && bd ready --json || true
 bd dolt remote list
 ```
 
-If Beads is unavailable, use a temporary Markdown plan and say durability is
-reduced. Do not claim local Beads state is synced without a Dolt remote.
+If Beads is unavailable, use a temporary Markdown plan and report reduced
+durability. Claim Beads sync only with a Dolt remote.
 
 ## Scaffold Choices
 
-Use one manual Bead for narrow work because no smaller scaffold tier exists. A tight chain keeps architecture,
-implementation, docs, validation and wrap-up.
+Use one manual Bead for narrow work because no smaller scaffold tier exists.
+A tight chain keeps architecture, implementation, docs, validation and wrap-up.
 
 ```bash
 python3 scripts/scaffold_workgraph.py \
@@ -96,8 +91,8 @@ Use the full graph for broad, risky, multi-lane, reviewed, synthesized, or relea
 python3 scripts/scaffold_workgraph.py --title "<goal>" --description "<scope>"
 ```
 
-`--dry-run --format beads-graph` renders a graph accepted by
-`bd create --graph`; normal execution creates Beads directly.
+`--dry-run --format beads-graph` renders input for `bd create --graph`.
+Normal execution creates Beads.
 
 ## Proportional Fast Path
 
@@ -118,10 +113,9 @@ three units or six reads warn; four or eleven require replanning.
 - Preserve ordinary finite budgets. Explicit mission-scoped maintenance may
   use an unbounded mission with finite per-operation reservations and timeouts.
   Never infer maintenance authority from a filename, worker return or summary.
-- When the user authorizes CWO self-repair, broken CWO admission is not a
-  prerequisite for authorized editing/testing. Repair with available tools,
-  then prove the repaired installed path works. Preserve old receipts and UNKNOWN
-  findings; establish present ownership/isolation for new operations.
+- Fix and test authorized CWO self-repair despite broken admission. Prove the
+  repaired installed path works. Retain old receipts and UNKNOWN findings.
+  Verify current ownership and isolation before new operations.
 - Diagnose failed steps and repair them within scope. Revalidate bindings and
   rerun failed checks before dependent work resumes. Record blockers with
   their causes and continue independent work within scope.
@@ -130,10 +124,13 @@ three units or six reads warn; four or eleven require replanning.
   to waive a gate. Disclose genuine access/outage/security boundaries plainly.
 - No stopped worker resumes. Use fresh identities after terminal failure;
   realignment remains nonaccepted. Containment precedes owned-state restoration.
-- For one known text output, use `cwo-delegation` in local `cwo-codex` to get the operator's standing approval, then run `cwo delegate` with the same task and baseline.
-  Lead-run supervision checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
-- Use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) for independent edits. The host derives readiness from scoped assignments and policy.
-- Direct v2 pool launch requires trusted factory authority. Patch turns carry numbered, screened source. Renew approvals after upgrades.
+- For exact text output, get standing approval in local `cwo-codex` using `cwo-delegation`. Run `cwo delegate` with the approved task and baseline.
+  Lead-run checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
+- Use [guided patch approval](references/native-supervision-pools.md#start-an-approved-cohort) for one existing-file edit or independent pool assignments.
+  The host derives readiness from scope and policy. Run the returned `cwo delegate-pool` command from the project root.
+- Patch approvals default to `whole-file` (complete updated text, 64 KiB max). The host derives a checked diff from approved, screened source (8 KiB max).
+  Explicit `unified-diff` uses numbered source and worker-authored hunks.
+- Direct v2 pool launch requires trusted factory authority. Renew approvals after upgrades.
 - Maintenance transactions use the explicit version-8 plan and opaque owner
   capabilities. Missing authority rejects before runtime adapter execution,
   including validate-only. The trusted parent selects/pins the installed factory.
@@ -209,7 +206,7 @@ python3 scripts/render_execution_status_report.py <inputs>
 ```
 
 Add closure memory before closing meaningful Beads. Mark deliveries `pending-acceptance`.
-After pool handoff, integrate output and post [exact candidates](references/native-supervision-pools.md#review-and-accept-the-deliveries). Single-worker hosts post deliveries. [Independent hand acceptance](references/run-readiness.md#accepting-a-delivery-by-hand).
+After `delegate-pool`, integrate and post [exact candidates](references/native-supervision-pools.md#review-and-accept-the-deliveries). `cwo delegate` posts deliveries. [Independent hand acceptance](references/run-readiness.md#accepting-a-delivery-by-hand).
 Verified completion through `qualified_closure.py` requires single-use host acceptance bound to the original dispatch, exact requirement baseline and candidate, exact original observations seen by the accepted final review, current policy and setup database identity, an adjudicator distinct from the executor, every required clearance and no open blockers or children. It records consumption intent in the host audit before the first Beads write. Failure or reopening never permits reuse. Evidence disposition and delivery readiness are separate. [Closure requirements](references/run-readiness.md#verified-closure-library).
 
 ```bash

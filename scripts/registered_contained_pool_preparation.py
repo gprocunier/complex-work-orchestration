@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import everyday_delegation
 import registered_contained_pool_host as pool
-from cwo_core.supervision.registered_pool_approval import configured_pool_selection
+from cwo_core.supervision.registered_pool_approval import SINGLE_PATCH_SCOPE, configured_pool_selection
 from cwo_core.supervision.registered_n1_qualification import TIER
 from cwo_core import manual_delivery, native_live_availability, outbound_screen
 from cwo_core.native_authority import canonical_authority_sha256
@@ -23,6 +23,7 @@ from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER
 from cwo_core.private_artifact import PrivateDirectory
+from cwo_core.worker_patch import PATCH_OUTPUT_MODES, WHOLE_FILE_OUTPUT
 from registered_delegation_preparation import (
     PendingOrdinaryPool, clone_worker_checkout as _clone, new_custody_ticket as _custody_ticket,
     encode_delegation_text as _text, require_clean_delegation_text as _screen, retain_approved_pool as retain_approved_pool,
@@ -33,7 +34,7 @@ from registered_n1_qualification import login_paths_overlap as _login_overlap, p
 from registered_pool_configuration import PoolContainmentError, trim_model_catalog
 from registered_pool_containment import MAX_POOL_PATCH_SOURCE_BYTES, encode_pool_writer_text as _writer_bytes, pool_patch_path, read_pool_patch_file, render_pool_patch_prompt
 from registered_pool_qualification_capability import callback_implementation_sha256
-from registered_worker_login_config import read_pool_worker_login_homes
+from registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
 
 
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -46,12 +47,13 @@ _ASSIGNMENT_PROPERTIES = {
     "amendments": {"type": "array", "items": {"type": "string"}},
     "output_path": {"type": "string"},
     "output_text": {"type": "string"},
-    "output_mode": {"type": "string", "enum": [pool.PATCH_OUTPUT_MODE]},
+    "output_mode": {"type": "string", "enum": list(PATCH_OUTPUT_MODES),
+                    "description": "Existing file patch format. Defaults to whole-file when output_text is omitted."},
 }
 _ASSIGNMENT_REQUIRED = {"task", "baseline", "output_path"}
 TOOL = {
     "name": "authorize_pool",
-    "description": "Approve one ordered, contained pool of two or three registered assignments.",
+    "description": "Approve one registered patch assignment or a contained pool of two or three assignments.",
     "inputSchema": {
         "type": "object",
         "properties": {
@@ -60,10 +62,10 @@ TOOL = {
             "effort": {"type": "string", "description": "Reasoning effort configured for this worker model."},
             "service_tier": {"type": "string", "enum": [TIER]},
             "assignments": {
-                "type": "array", "minItems": 2, "maxItems": 3,
+                "type": "array", "minItems": 1, "maxItems": 3,
                 "items": {"type": "object", "properties": _ASSIGNMENT_PROPERTIES,
                           "required": sorted(_ASSIGNMENT_REQUIRED), "additionalProperties": False,
-                          "oneOf": [{"required": ["output_text"]}, {"required": ["output_mode"]}]},
+                          "not": {"required": ["output_text", "output_mode"]}},
             },
         },
         "required": ["epic_id", "model", "effort", "service_tier", "assignments"],
@@ -80,19 +82,22 @@ def _proposal(args):
     pool.require(configured_pool_selection(selection), "The requested pool model, effort and tier are unavailable.")
     epic, assignments = args["epic_id"], args["assignments"]
     pool.require(type(epic) is str and _IDENTITY.fullmatch(epic) is not None, "Supply the original epic ID.")
-    pool.require(type(assignments) is list and len(assignments) in (2, 3), "Supply two or three ordered assignments.")
+    pool.require(type(assignments) is list and 1 <= len(assignments) <= 3, "Supply one to three ordered assignments.")
+    if len(assignments) == 1:
+        pool.require(type(assignments[0]) is dict and "output_text" not in assignments[0],
+                     "A single contained assignment requires a patch to an existing file.")
     return epic, selection, assignments
 
 
 def _assignment_output(proposal: dict[str, object], task: str) -> dict[str, str | None]:
-    if "output_mode" in proposal:
-        pool.require(proposal["output_mode"] == pool.PATCH_OUTPUT_MODE and "output_text" not in proposal,
-                     "Unified-diff assignments require output_mode and omit output_text.")
+    pool.require(not {"output_mode", "output_text"} <= proposal.keys(), "Supply either output_mode or output_text.")
+    if "output_text" not in proposal:
+        mode = proposal.get("output_mode", WHOLE_FILE_OUTPUT)
+        pool.require(type(mode) is str and mode in PATCH_OUTPUT_MODES, "Supply a supported patch output mode.")
         path, _ = _known_output_data(proposal["output_path"], task)
-        pool.require(pool_patch_path(path), "A unified diff requires one canonical relative file path.")
+        pool.require(pool_patch_path(path), "A patch requires one canonical relative file path.")
         _screen(task, "")
-        return {"write_path": path, "expected_utf8": None, "output_mode": pool.PATCH_OUTPUT_MODE}
-    pool.require("output_text" in proposal, "Supply exact output_text or choose unified-diff mode.")
+        return {"write_path": path, "expected_utf8": None, "output_mode": mode}
     text = proposal["output_text"]
     path, _ = _known_output_data(proposal["output_path"], text)
     _writer_bytes(path, text)
@@ -122,6 +127,10 @@ def _assignment(project, proposal, run, claim):
 
 
 def _mounts(size):
+    if size == 1:
+        home = read_worker_login_home()
+        pool.require(home is not None, "Configure the existing single-worker login with cwo setup-delegation.")
+        return (pool_worker_login_mount(home, worker_login_state(), (home,)),)
     homes = read_pool_worker_login_homes()[:size]
     pool.require(len(homes) == size, "Configure one distinct dedicated login per concurrent worker.")
     state = worker_login_state()
@@ -162,10 +171,10 @@ def _bundled_catalog(host, model: str):
 
 def _bind_output(worktree: Path, row: dict[str, str | None], marker: str) -> dict[str, str | None]:
     path = row["write_path"]
-    if row.get("output_mode") == pool.PATCH_OUTPUT_MODE:
+    if (mode := row.get("output_mode")) in PATCH_OUTPUT_MODES:
         before = read_pool_patch_file(worktree, path, maximum_bytes=MAX_POOL_PATCH_SOURCE_BYTES)
         digest = outbound_screen.require_clean(before, surface="registered pool patch source").sha256
-        prompt = render_pool_patch_prompt(row["task"], path, marker, before, digest)
+        prompt = render_pool_patch_prompt(row["task"], path, marker, before, digest, output_mode=mode)
         outbound_screen.require_clean(prompt, surface="registered pool patch prompt")
         return {**row, "patch_preimage_sha256": digest, "prompt": prompt}
     pool.require(not os.path.lexists(worktree / path), "The contained writer requires a fresh output path.")
@@ -197,6 +206,8 @@ def _workspace(root, project, row, mount, index):
 
 
 def _manifest(root, project, database, epic, selection, assignments, claim: BeadsClaimAdapter, mounts):
+    single_patch = len(assignments) == 1
+    calibration_seconds = 0 if single_patch else _CALIBRATION_SECONDS
     (root / "workspaces").mkdir(mode=0o700)
     integration = root / "workspaces" / "integration"
     _clone(project, integration)
@@ -206,18 +217,19 @@ def _manifest(root, project, database, epic, selection, assignments, claim: Bead
     host = _host_inputs(root, selection[0])
     factory = Path(__file__).resolve().with_name("registered_pool_qualification.py")
     now = datetime.now(timezone.utc)
-    manifest = {"scope": pool.APPROVAL_SCOPE, "pool_id": root.name, "root_identity": pool.directory_identity(root),
+    manifest = {"scope": SINGLE_PATCH_SCOPE if single_patch else pool.APPROVAL_SCOPE,
+            "pool_id": root.name, "root_identity": pool.directory_identity(root),
             "project": str(project), "project_identity": pool.directory_identity(project), "database": database,
             "epic_id": epic, "children": children, "selection": selection, "readiness": {"assessed_at": now.isoformat()},
             "integration_root": str(integration), "integration_identity_sha256": integration_identity,
             "control_turn_id": uuid4().hex,
-            "calibration_seconds": _CALIBRATION_SECONDS, "provider": "openai", "disclosure": "provider-only",
+            "calibration_seconds": calibration_seconds, "provider": "openai", "disclosure": "provider-only",
             "runtime_adapter_sha256": sha256(factory.read_bytes()).hexdigest(),
             "callback_implementation_sha256": callback_implementation_sha256(), "host_inputs": host}
     _, _, _, limits, binding = pool.prepare_cohort(manifest, claim)
     manifest["readiness"].update(binding)
-    total = {"sessions": 2 * limits["sessions"], "tool_calls": limits["tool_calls"] + 1,
-             "runtime_seconds": limits["runtime_seconds"] + _CALIBRATION_SECONDS}
+    total = limits if single_patch else {"sessions": 2 * limits["sessions"], "tool_calls": limits["tool_calls"] + 1,
+                                        "runtime_seconds": limits["runtime_seconds"] + calibration_seconds}
     return {**manifest, "limits": total, "productive_limits": limits,
             "expires_at": int(now.timestamp()) + total["runtime_seconds"] + _SETUP_SECONDS}
 

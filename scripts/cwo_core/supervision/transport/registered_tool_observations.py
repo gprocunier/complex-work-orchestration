@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 import json
 import threading
@@ -323,9 +323,10 @@ def _rollout_finite_call(item):
 
 def parse_finite_tool_request(
     message: object, *, namespace: str | None = None, permitted_tools: Collection[str] = (FINITE_COMMAND, FINITE_POLL),
+    classify: Callable[[object], object] | None = None,
 ) -> tuple[protocol.ServerRequest, dict[str, Any]]:
-    """Validate a dynamic call against its selected tool names and namespace."""
-    request = protocol.classify_message(message)
+    """Validate a dynamic call against its selected tools and namespace."""
+    request = (protocol.classify_message if classify is None else classify)(message)
     if type(request) is not protocol.ServerRequest or request.method != 'item/tool/call':
         raise FiniteToolError('Only the pinned dynamic tool request is supported.')
     params = json.loads(request.params_json)

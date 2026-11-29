@@ -62,15 +62,18 @@ settings fails before the worker receives the assignment. The pool also checks
 the selected model and effort in its owned rollout before releasing its writer.
 
 The registered single-worker and contained pool app servers run
-with read-only checkout mounts. The single-worker route exposes the approved
-finite command and empty polls. In the pool, the original isolated writer may
-change only its assigned file. For a bounded unified diff, it rechecks the signed
-starting digest before replacing the existing file. The controller reads only the
-assigned file for patch context, checks it against the signed digest and applies
-outbound screening to the file and the rendered turn before sending the
-bounded text to the approved provider. The worker receives the numbered file
-as untrusted task data. The pool report exposes bounded failure reasons from
-the checked writer. Codex's read-only tool
+with read-only checkout mounts. The finite single-worker profile exposes the
+approved command and empty polls. For a patch assignment, the controller
+reads only the assigned file for patch context, checks it
+against the signed digest and screens the source and rendered turn before
+sending up to 8 KiB of source as untrusted task data to the approved provider.
+With `whole-file` output, the host derives the unified diff from those exact
+approved bytes and the worker's complete result, up to 64 KiB. With
+`unified-diff` output, the worker authors the patch using numbered source.
+Both modes use the checked patch and the isolated writer, which can change
+only the assigned file and rechecks its signed starting digest before
+replacement. The host verifies the resulting bytes. The pool report exposes
+bounded failure reasons from the checked writer. Codex's read-only tool
 profile adds another layer in the pool: stock tool names can still appear in the
 reported catalog. The catalog records what was declared. The containment claim
 rests on the host mounts, network isolation, checked profile and authorized writer effects.

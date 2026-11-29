@@ -201,6 +201,10 @@ admission. Renew the approval against the installed sources after an upgrade
 changes the source binding. Original dispatch activity keeps the existing
 recovery path.
 
+For an existing-file edit by one worker, send one patch assignment to
+`authorize_pool` and run its returned `cwo delegate-pool` command. This uses
+the same configured single-worker login. [Patch approval and acceptance](native-supervision-pools.md#start-an-approved-cohort).
+
 The approval server is a child of the local Codex foreground process and uses
 that process's private stdio pipes. The registered worker runs in separate
 mount and process namespaces with only the registered finite tool surface.

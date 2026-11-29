@@ -3308,6 +3308,7 @@ _PATCH_REFUSAL_REASONS = {
     "hunk counts differ from its body": "hunk-count",
     "hunk counts or changes differ from its body": "hunk-count",
     "hunk context or removed bytes differ from the preimage": "hunk-context",
+    "whole-file output failed screening": "output-screening",
 }
 
 
@@ -3457,6 +3458,33 @@ class _WorkerWire(RegisteredAppServer):
             return copy.deepcopy(result), {"request_id": request_id, "request_sha256": request_digest,
                                       "response_sha256": response_digest}
 
+    def _classify_ingress(self, message: object) -> object:
+        """Keep generic frame limits except the exact whole-file writer argument."""
+        from .registered_tool_observations import FINITE_TOOL_NAMESPACE, finite_tool_json_bytes
+
+        protocol = _registered_protocol()
+        if not self.factory.whole_file:
+            return protocol.classify_message(message)
+        match message:
+            case {"method": "item/tool/call", "params": dict() as params}:
+                item = params
+            case {"method": "item/started" | "item/completed",
+                  "params": {"item": {"type": "dynamicToolCall"} as item} as params}:
+                pass
+            case _:
+                return protocol.classify_message(message)
+        arguments = item.get("arguments")
+        if ((item.get("namespace"), item.get("tool")) != (FINITE_TOOL_NAMESPACE, WRITER_TOOL)
+                or type(arguments) is not dict or arguments.keys() != {"content"}):
+            return protocol.classify_message(message)
+        _require_pool_qualification(writer_arguments_match(arguments, patch_mode=True, whole_file=True), "writer-policy")
+        projected = dict(item, arguments={"content": ""})
+        projected_params = projected if item is params else dict(params, item=projected)
+        frame = protocol.classify_message(dict(message, params=projected_params))
+        if type(frame) is protocol.ServerRequest:
+            return protocol.ServerRequest(frame.request_id, frame.method, finite_tool_json_bytes(params).decode())
+        return protocol.Notification(frame.method, finite_tool_json_bytes(message).decode())
+
     def _protocol_lines(self):
         protocol = _registered_protocol()
         total = 0
@@ -3466,7 +3494,7 @@ class _WorkerWire(RegisteredAppServer):
                 total += len(raw)
                 _require_pool_qualification(total <= 8_388_608, "protocol-byte-limit")
                 message = protocol.decode_protocol_frame(raw)
-                self._ingress = protocol.classify_message(message), sha256_bytes(raw)
+                self._ingress = self._classify_ingress(message), sha256_bytes(raw)
                 if type(self._ingress[0]) is protocol.Response:
                     with self._condition:
                         self._observe_response(message, self._ingress[1])
@@ -3519,8 +3547,9 @@ class _WorkerWire(RegisteredAppServer):
     def _take_writer(self, message):
         from .registered_tool_observations import FINITE_TOOL_NAMESPACE, parse_finite_tool_request
         request, params = parse_finite_tool_request(
-            message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,))
-        _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode), "writer-policy")
+            message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,), classify=self._classify_ingress)
+        _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode,
+                                                           whole_file=self.factory.whole_file), "writer-policy")
         classified, digest = self._ingress
         _require_pool_qualification(request == classified, "callback-without-original-frame")
         identity = self._identity(params)

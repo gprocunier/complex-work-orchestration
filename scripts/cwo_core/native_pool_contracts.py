@@ -2889,57 +2889,23 @@ def validate_pool_artifact(value: Any, **kwargs: Any) -> list[str]:
         validate_reservation_receipt,
     )
 
-    if artifact_type == RESERVATION_TYPE:
-        return validate_reservation_receipt(value)
-    if artifact_type == DISPATCH_TYPE:
-        return validate_dispatch_receipt(
-            value,
-            reservation_receipt=kwargs.get("admission_reservation"),
-        )
-    if artifact_type == POOL_CONTRACT_TYPE:
-        return validate_pool_contract(
-            value,
-            seen_hashes=kwargs.get("seen_hashes"),
-            admission_reservation=kwargs.get("admission_reservation"),
-        )
-    if artifact_type == POOL_STATE_TYPE:
-        return validate_pool_state(
-            value,
-            contract=kwargs.get("contract"),
-            seen_hashes=kwargs.get("seen_hashes"),
-        )
-    if artifact_type == POOL_DECISION_TYPE:
-        return validate_pool_decision(
-            value,
-            contract=kwargs.get("contract"),
-            state=kwargs.get("state"),
-            seen_hashes=kwargs.get("seen_hashes"),
-        )
-    if artifact_type == POOL_CONTROL_REQUEST_TYPE:
-        return validate_pool_control_request(
-            value,
-            contract=kwargs.get("contract"),
-            state=kwargs.get("state"),
-            seen_hashes=kwargs.get("seen_hashes"),
-        )
-    if artifact_type == CAPABILITY_RECEIPT_TYPE:
-        return validate_capability_receipt(
-            value,
-            expected_contract=kwargs.get("contract"),
-            now=kwargs.get("now"),
-            seen_hashes=kwargs.get("seen_hashes"),
-        )
-    if artifact_type == LEASE_TYPE:
-        return validate_lease(
-            value,
-            contract=kwargs.get("contract"),
-            seen_hashes=kwargs.get("seen_hashes"),
-        )
-    if artifact_type == POOL_RECEIPT_TYPE:
-        return validate_pool_receipt(
-            value,
-            contract=kwargs.get("contract"),
-            terminal_state=kwargs.get("state"),
-            seen_hashes=kwargs.get("seen_hashes"),
-        )
+    aliases = {
+        "reservation_receipt": "admission_reservation",
+        "expected_contract": "contract",
+        "terminal_state": "state",
+    }
+    validators = (
+        (RESERVATION_TYPE, validate_reservation_receipt, ()),
+        (DISPATCH_TYPE, validate_dispatch_receipt, ("reservation_receipt",)),
+        (POOL_CONTRACT_TYPE, validate_pool_contract, ("seen_hashes", "admission_reservation")),
+        (POOL_STATE_TYPE, validate_pool_state, ("contract", "seen_hashes")),
+        (POOL_DECISION_TYPE, validate_pool_decision, ("contract", "state", "seen_hashes")),
+        (POOL_CONTROL_REQUEST_TYPE, validate_pool_control_request, ("contract", "state", "seen_hashes")),
+        (CAPABILITY_RECEIPT_TYPE, validate_capability_receipt, ("expected_contract", "now", "seen_hashes")),
+        (LEASE_TYPE, validate_lease, ("contract", "seen_hashes")),
+        (POOL_RECEIPT_TYPE, validate_pool_receipt, ("contract", "terminal_state", "seen_hashes")),
+    )
+    for expected_type, validate, parameters in validators:
+        if artifact_type == expected_type:
+            return validate(value, **{name: kwargs.get(aliases.get(name, name)) for name in parameters})
     return ["unknown-artifact-type"]

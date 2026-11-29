@@ -504,7 +504,7 @@ def _pool_policy(policy_document: Mapping[str, Any] | None) -> Mapping[str, Any]
     return policy
 
 
-def _build_pool_contract(
+def build_pool_contract(
     request: Mapping[str, Any],
     *,
     capability_receipt: Mapping[str, Any] | None = None,
@@ -513,7 +513,7 @@ def _build_pool_contract(
     now: dt.datetime | None = None,
     policy_document: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Render a strict pool contract without carrying task or repository content."""
+    """Render an ordinary pool contract without task or repository content."""
     document = (
         dict(policy_document)
         if policy_document is not None
@@ -729,23 +729,3 @@ def _build_pool_contract(
         policy_document=policy_document,
     )
     return contract
-
-
-def build_pool_contract(
-    request: Mapping[str, Any],
-    *,
-    capability_receipt: Mapping[str, Any] | None = None,
-    enable_concurrency: bool = False,
-    owner_pid: int | None = None,
-    now: dt.datetime | None = None,
-    policy_document: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Render an ordinary pool contract under the operative release policy."""
-    return _build_pool_contract(
-        request,
-        capability_receipt=capability_receipt,
-        enable_concurrency=enable_concurrency,
-        owner_pid=owner_pid,
-        now=now,
-        policy_document=policy_document,
-    )

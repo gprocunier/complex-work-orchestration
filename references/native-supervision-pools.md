@@ -1,10 +1,12 @@
 # Native Supervision Pools
 
 A registered contained pool lets one trusted host supervise two or three
-workers on independent, approved assignments. Each app server has a read-only
-checkout, a dedicated worker login and provider-only connectivity. Only the
-registered writer may put the approved bytes in its assigned worker checkout.
-Assignment preparation, integration and publication remain separate steps.
+workers on independent, approved assignments. The same approval workflow
+also runs a single worker on one approved existing-file edit. Each app server
+has a read-only checkout, a dedicated worker login and provider-only
+connectivity. Only the registered writer may put the approved bytes in its
+assigned worker checkout. Assignment preparation, integration and publication
+remain separate steps.
 Start with [the delegation guide](../docs/native-supervision.html).
 
 The live containment record on CWO v1.45.0 used stock Codex CLI 0.172.0,
@@ -100,11 +102,16 @@ The public contract is deliberately small:
 
 ## Start an approved cohort
 
-Configure two or three existing dedicated login homes from the installed skill
-directory. For a new home, run `python3 scripts/setup_delegation.py --worker-home`
-with that path and complete the device sign-in. This also selects that home for
-single-worker delegation. Use a separate home for each pool slot. Existing homes
-must meet the same [worker login requirements](native-live-route-holds.md#registered-single-worker-production),
+For one patch assignment, use the existing single-worker login. To configure
+that login, run `python3 scripts/setup_delegation.py` from the installed skill
+directory and complete device sign-in. Add `--worker-home` with a path to use
+a custom directory.
+
+For two or three assignments, configure a separate existing dedicated login
+home for each pool slot. To create a new login home, run
+`python3 scripts/setup_delegation.py --worker-home` with that path and complete
+device sign-in. This also selects that home for single-worker delegation.
+All homes must meet the [worker login requirements](native-live-route-holds.md#registered-single-worker-production),
 including mode `0600` for any authentication lock.
 
 ```bash
@@ -129,49 +136,59 @@ Use the installed launcher to open the foreground approval tool.
 cwo-codex -C "$PWD"
 ```
 
-Ask the architect to prepare two or three independent assignments under one
-epic. Each assignment needs its own open Bead, recorded
-[requirement baseline](run-readiness.md#requirement-baselines) and distinct
-project-relative output path. The host derives work plans and the shared allowance from those
-assignments before showing the approval. The lead calls
+Ask the architect to prepare one existing-file edit or two or three
+independent assignments under one epic. Use a ready, unassigned Bead with a
+recorded [requirement baseline](run-readiness.md#requirement-baselines) and a
+distinct project-relative `output_path` for each assignment. The host derives
+work plans and the allowance before showing the approval. The lead calls
 `cwo-delegation.authorize_pool` with `epic_id` and the ordered `assignments`.
-Each assignment supplies `task`, the `baseline` JSON path, any `amendments`
-in the order applied, and its output scope. The host creates the worker
-checkouts.
+For one worker, pass one patch assignment in `assignments`. Each assignment
+supplies `task`, the `baseline` JSON path, any `amendments` in the order
+applied, and its output scope. The host creates the worker checkouts.
 
 Supply the exact configured `model` and `effort` from
 `policy/model-roles.yaml` and set `service_tier` to `default`. The shipped
 Luna and Terra settings both use `high` effort. Use one selection for the
-whole cohort, including calibration, and use that model in any explicit work
-plan. The host checks the app-server settings and rollout for the same
+whole cohort and any concurrency calibration. Use that model in any explicit
+work plan. The host checks the app-server settings and rollout for the same
 selection and records it in `worker_selection` in the final report.
 
-For a worker-authored change, set `output_mode` to `unified-diff` and set
-`output_path` to one existing UTF-8 file in the assigned checkout, using a
-relative path such as `src/check.py`. The path can be at most 240 characters.
-Each component can be at most 128 characters and starts with an ASCII letter
-or digit, followed by ASCII letters, digits, dots, underscores or hyphens.
-Supply the task and baseline as usual. Omit `output_text` in this mode.
-The host binds the starting file's digest into the approval and includes its
-screened source in the worker turn. The cohort approval covers disclosure of
-that source to the model provider. The host sends the full starting file up to
-8 KiB and refuses larger files. Each patch can use up to 8 KiB and the
-resulting file can use up to 64 KiB. For a fixed-text assignment, give the exact
-`output_text` and a fresh `output_path`.
-The patch turn labels each source line with its original line number,
-including blank lines. Use the labels to place each hunk and copy only the
-source after the label into context or removed lines. The diff string
-requires a final line feed. If the parser refuses the diff, the host captures
-the bounded reason before shutting down the app server. After cleanup, find
-it in the `transport-failed` entry in the worker's `host.observations` under
-`validation.worker_observations` in the pool report.
+For a worker-authored edit, set `output_path` to one existing UTF-8 file in
+the assigned checkout. Use a relative path such as `src/check.py`. The path
+can be at most 240 characters. Each component can be at most 128 characters
+and starts with an ASCII letter or digit, followed by ASCII letters, digits,
+dots, underscores or hyphens. Supply the task and baseline as usual.
+
+| Assignment output | Fields to supply | Worker result |
+| --- | --- | --- |
+| Whole-file edit (default) | Omit `output_text`. Omit `output_mode` or set it to `whole-file`. | Send the complete updated text in `content`, up to 64 KiB of UTF-8. The assigned path comes from the approval. |
+| Unified-diff edit | Set `output_mode` to `unified-diff` and omit `output_text`. | Send a patch in `diff`, up to 8 KiB, for a resulting file of up to 64 KiB. |
+| Fixed-text file creation | Supply the exact `output_text` and a fresh `output_path`. | Request creation of the file with the approved text. |
+
+For either edit mode, the host binds the starting file's digest into the
+approval and includes up to 8 KiB of screened source in the worker turn.
+The cohort approval covers disclosure of that source to the model provider.
+The host refuses a larger starting file or a file whose bytes have changed.
+For whole-file output, the host derives and checks the unified diff against
+the exact approved source. Complete updated text can be empty when the edit
+truncates a nonempty file. Returning the original bytes is refused.
+
+In explicit `unified-diff` mode, the turn labels every source line with its
+original line number, including blank lines. Use the labels to place each
+hunk and copy only the source after the label into context or removed lines.
+The diff string requires a final line feed. Existing signed `unified-diff`
+assignments retain that mode. For patch parser refusals and whole-file output
+screening refusals, the host captures the bounded reason before shutting down
+the app server.
+After cleanup, find the `transport-failed` entry in the worker's
+`host.observations` under `validation.worker_observations` in the pool report.
 
 Review the ordered tasks, file scope, OpenAI disclosure, model, effort,
-service tier, shared allowance and expiry in Codex's foreground approval form.
-One approval covers the whole cohort. After approval, the tool returns a private
-pool request path and a copyable command with the resolved interpreter and
-installed skill paths. Run it from the same project checkout. The equivalent
-command below uses `CWO` for the installed skill directory and
+service tier, allowance and expiry in Codex's foreground approval form.
+One approval covers all assignments in the request. After approval, the tool
+returns a private pool request path and a copyable command with the resolved
+interpreter and installed skill paths. Run it from the same project checkout.
+The equivalent command below uses `CWO` for the installed skill directory and
 `pool_request` for that private request path.
 
 ```bash
@@ -179,12 +196,13 @@ python3 "$CWO/scripts/cwo.py" delegate-pool --pool-request "$pool_request"
 ```
 
 Add `--validate-only` to check the request and retained project authority before
-execution. The controller checks the separate configured worker logins and
-calibrates its callbacks using the same approved shared allowance. Productive
-work starts after successful calibration and original cohort admission.
+execution. The controller checks the configured worker logins before admission.
+A signed one-worker patch request reserves one productive session and skips
+concurrency calibration. A two- or three-worker pool calibrates its callbacks
+under the approved shared allowance before productive work can start.
 If an upgrade changes the runtime factory or callback implementation, execution
 rejects an earlier signed approval before recording an execution intent or
-claiming any Bead. Use `authorize_pool` to approve the cohort against the
+claiming any Bead. Use `authorize_pool` to approve the assignment against the
 installed sources. The callback digest also changes when bound source is
 refactored with the same validation rules.
 
@@ -197,14 +215,15 @@ confirmed releases and the first unconfirmed Bead under `manual_review_handoff`.
 The lead integrates the changes and posts the delivered candidates for review
 after a successful handoff.
 
-For a unified diff, find each worker under the report's
+For a patch assignment in either mode, find each worker under the report's
 `validation.worker_observations`. Read its `host.worktree` and the
 `writer-output` entry in `host.observations`. The receipt's `path` identifies
-the assigned file and `content_sha256` identifies the resulting bytes. Compare
-the file's SHA-256 to the receipt, check the diff against the approved task,
-and apply only that change in the original project checkout. Check that the
-integrated file still matches the receipt's `content_sha256` before recording
-the candidate.
+the assigned file and `content_sha256` identifies the resulting bytes. In
+whole-file mode, `diff_sha256` identifies the patch derived by the host.
+Compare the file's SHA-256 to the receipt, check the diff against the approved
+task, and apply only that change in the original project checkout. Check that
+the integrated file still matches the receipt's `content_sha256` before
+recording the candidate.
 
 Once integration is complete, record each candidate from the final project
 checkout. Use that Bead's original `baseline`, the full `base_commit` the
@@ -298,12 +317,14 @@ provider-only connectivity. The named read-only tool profile denies network
 access and access to the login path. Later turns keep the same profile. Only
 the isolated registered writer may change the assigned output file.
 
-For a unified diff, the worker reads the source supplied in the turn. The host
-refuses a changed starting file or source that fails outbound screening. It
-checks the exact file name, hunk context and signed starting digest. The
-isolated writer rechecks the starting file and replaces it atomically while
-preserving its mode. Settlement uses the host's original callback and output
-digests and a reread of the resulting file.
+For a patch assignment, the worker reads the source supplied in the turn. The
+host refuses a changed starting file or source that fails outbound screening.
+For whole-file output it builds the unified diff from the approved source and
+the returned text. Both patch modes check the exact file name, hunk context
+and signed starting digest. The isolated writer rechecks the starting file
+and replaces it atomically while preserving its mode. Settlement uses the
+host's original callback and output digests and a reread of the resulting
+file.
 
 Before opening the writer gate, the host verifies the original thread start,
 acknowledged turn and owned rollout for each pending callback. It charges the

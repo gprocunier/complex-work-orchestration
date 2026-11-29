@@ -61,6 +61,8 @@
       "cwo_core.supervision.transport.app_server:_RegisteredServer.start_registered_thread:n1=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_WorkerWire.__init__:registered_pool=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_WorkerWire.__init__:registered_pool_containment=other:builtins.module",
+      "cwo_core.supervision.transport.app_server:_WorkerWire._classify_ingress:FINITE_TOOL_NAMESPACE=other:builtins.str",
+      "cwo_core.supervision.transport.app_server:_WorkerWire._classify_ingress:finite_tool_json_bytes=other:cwo_core.supervision.transport.registered_tool_observations.finite_tool_json_bytes",
       "cwo_core.supervision.transport.app_server:_WorkerWire._requested_home:LOGIN_MOUNT=other:pathlib.PosixPath",
       "cwo_core.supervision.transport.app_server:_WorkerWire._take_writer:FINITE_TOOL_NAMESPACE=other:builtins.str",
       "cwo_core.supervision.transport.app_server:_WorkerWire._take_writer:parse_finite_tool_request=other:cwo_core.supervision.transport.registered_tool_observations.parse_finite_tool_request",

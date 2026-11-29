@@ -95,7 +95,7 @@ ALLOWED_IMPORTS = {
     },
     "supervision.registered_pool_containment": {
         "host_records", "maintenance_authority", "native_live_availability",
-        "native_pool_qualification_patch", "native_tool_isolation", "supervision",
+        "native_pool_qualification_patch", "native_tool_isolation", "outbound_screen", "supervision",
         "supervision.offline_host_files", "supervision.registered_containment",
         "supervision.registered_host_roots", "supervision.registered_n1_qualification",
         "supervision.registered_pool", "supervision.registered_pool_configuration", "worker_patch",
@@ -110,7 +110,7 @@ ALLOWED_IMPORTS = {
         "native_pool_qualification_stage", "native_pool_qualification_tasks", "native_pool_workspace",
         "private_artifact", "supervision.registered_n1_qualification",
         "supervision.registered_pool_qualification_capability",
-        "supervision.registered_worker_login_config",
+        "supervision.registered_worker_login_config", "worker_patch",
     },
     "supervision.registered_pool": {
         "beads", "native_control", "native_live_availability", "native_pool_admission",
@@ -122,7 +122,7 @@ ALLOWED_IMPORTS = {
         "supervision.registered_host_roots", "supervision.registered_pool_configuration",
         "supervision.registered_pool_containment", "supervision.registered_pool_qualification_capability",
         "supervision.transport", "supervision.transport.app_server", "supervision.transport.private_io",
-        "supervision.transport.registered_requests", "supervision.transport.registered_tool_observations",
+        "supervision.transport.registered_requests", "supervision.transport.registered_tool_observations", "worker_patch",
     },
     "supervision.registered_n1_qualification": {
         "codex_protocol_capabilities", "host_records", "maintenance_authority", "model_identities",

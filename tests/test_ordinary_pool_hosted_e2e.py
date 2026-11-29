@@ -31,10 +31,12 @@ from cwo_core import beads, host_records, native_live_availability as availabili
 from cwo_core import native_pool_qualification_stage as stage
 from cwo_core.invocation_ledger import InvocationLedger
 from cwo_core.native_pool_qualification_patch import MAX_POOL_PATCH_SOURCE_BYTES
+from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.policy import load_policy
 from cwo_core.private_artifact import PrivateArtifactError
 from cwo_core.supervision import registered_pool_approval
+from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES
 from tests import test_registered_pool_containment as containment_fixture
 from tests.real_beads_fixture import configure_git_fixture
 from tests.test_beads_ready_set import ready_item
@@ -259,8 +261,11 @@ class _DisposableBeads:
 
 class _HostedPoolFixture:
     def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model="gpt-6-luna",
-                 sparse_admission=False, patch_drift=None, patch_source_size=None):
+                 sparse_admission=False, patch_drift=None, patch_source_size=None, patch_output_mode="unified-diff",
+                 replacement_arguments=None):
         self.patch_drift = patch_drift
+        self.patch_output_mode = patch_output_mode
+        self.replacement_arguments = replacement_arguments
         self.root = Path(root)
         self.calibration_behavior = calibration_behavior
         self.patches = {slot: _existing_file_patch(slot, source_size=patch_source_size) for slot in patch_slots}
@@ -288,7 +293,10 @@ class _HostedPoolFixture:
         self.database = _DisposableBeads(self.project, items)
         self.executable = self._inert_appserver()
         self._replace_host_boundaries(stack)
-        login_config.write_pool_worker_login_homes(self.homes)
+        if size == 1:
+            login_config.write_worker_login_home(self.homes[0])
+        else:
+            login_config.write_pool_worker_login_homes(self.homes)
         with prepare.prepare_pool(self.project, self.args) as pending:
             self.request_path = prepare.retain_approved_pool(pending, "ordinary-pool-test-adoption")
         self.request = json.loads(self.request_path.read_bytes())
@@ -329,7 +337,8 @@ class _HostedPoolFixture:
                 path.write_bytes(self.patches[slot][1])
                 self._git("add", "--", output)
                 self._git("commit", "--quiet", "-m", "Seed the existing file for the patch assignment")
-                assignment["output_mode"] = "unified-diff"
+                if self.patch_output_mode is not None:
+                    assignment["output_mode"] = self.patch_output_mode
             else:
                 assignment["output_text"] = f"Approved result for witness {slot}.\n"
             assignments.append(assignment)
@@ -350,14 +359,19 @@ class _HostedPoolFixture:
         replacements = {replacements!r}
         if slot in replacements:
             assert boundary and before.endswith('\\n') and 'untrusted source' in instructions
-            assert before.startswith('1 | ')
-            before = before.removeprefix('1 | ')
-            path = {outputs!r}[slot]
-            arguments['diff'] = f'--- a/{{path}}\\n+++ b/{{path}}\\n@@ -1 +1 @@\\n-{{before}}+{{replacements[slot]}}'
-            patch_drift = {self.patch_drift!r}
-            if patch_drift and not calibration and slot == 1:
-                old, new = patch_drift
-                arguments['diff'] = arguments['diff'].replace(old, new, 1)
+            if 'with a `content` string' in instructions:
+                assert not before.startswith('1 | ')
+                override = {self.replacement_arguments!r}
+                arguments.update(override if override is not None and not calibration else {{'content': replacements[slot]}})
+            else:
+                assert before.startswith('1 | ')
+                before = before.removeprefix('1 | ')
+                path = {outputs!r}[slot]
+                arguments['diff'] = f'--- a/{{path}}\\n+++ b/{{path}}\\n@@ -1 +1 @@\\n-{{before}}+{{replacements[slot]}}'
+                patch_drift = {self.patch_drift!r}
+                if patch_drift and not calibration and slot == 1:
+                    old, new = patch_drift
+                    arguments['diff'] = arguments['diff'].replace(old, new, 1)
         else:
             assert not boundary
 """
@@ -408,6 +422,55 @@ class _HostedPoolFixture:
 
 @unittest.skipUnless(_LAUNCHER.is_file(), "Bubblewrap is required for the registered hosted pool witness")
 class HostedOrdinaryPoolTests(unittest.TestCase):
+    def test_signed_single_worker_uses_one_productive_patch_session(self):
+        for output_mode in (None, "unified-diff"):
+            with self.subTest(output_mode=output_mode), _pool_test_directory() as scratch, ExitStack() as stack:
+                stack.enter_context(patch.object(runtime, "_calibrate",
+                    side_effect=AssertionError("single patch dispatched a calibration session")))
+                fixture = _HostedPoolFixture(scratch, 1, stack, patch_slots=(1,), patch_output_mode=output_mode,
+                                             sparse_admission=True)
+                child, = fixture.scope["children"]
+                self.assertEqual(child["output_mode"], output_mode or "whole-file")
+                self.assertEqual(fixture.scope["scope"], registered_pool_approval.SINGLE_PATCH_SCOPE)
+                self.assertEqual(fixture.scope["limits"], fixture.scope["productive_limits"])
+                self.assertEqual(fixture.scope["limits"]["sessions"], 1)
+                status, raw, errors = fixture.submit()
+                self.assertEqual((status, errors), (0, ""), (raw, errors))
+                report = json.loads(raw)
+                self.assertEqual((report["state"], report["accepted"]), ("ACCEPTED", True))
+                accounting = report["ordinary_pool_accounting"]
+                self.assertIsNone(accounting["calibration"])
+                self.assertEqual(accounting["aggregate"]["charged"]["sessions"], 1)
+                root = fixture.request_path.parent
+                self.assertEqual(json.loads((root / "admission.json").read_bytes())["candidate_mode"], "single")
+                self.assertFalse((root / "callback-calibration").exists())
+                self.assertEqual(fixture.database.commands.claim_order, [child["bead_id"]])
+                self.assertEqual(report["manual_review_handoff"], {"released": [child["bead_id"]]})
+                worker = report["validation"]["worker_observations"][child["worker_id"]]
+                path, before, after, _ = fixture.patches[1]
+                self.assertEqual((Path(child["worktree"]) / path).read_bytes(), after)
+                self.assertEqual((fixture.project / path).read_bytes(), before)
+                self.assertTrue(worker["host"]["cleanup_confirmed"])
+                self._assert_login_and_writer_receipts(child, "productive")
+
+    def test_single_patch_refuses_changed_worker_login_and_literal_request(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 1, stack, patch_slots=(1,), patch_output_mode=None)
+            launch = stack.enter_context(patch.object(containment._PoolLifetime, "launch",
+                side_effect=AssertionError("a refused single patch started a worker")))
+            other = fixture.root / "other-login"
+            other.mkdir(mode=0o700)
+            login_config.write_worker_login_home(other)
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, raw), (2, ""), errors)
+            self.assertIn("worker logins changed", errors)
+            request = fixture.args["assignments"][0] | {"output_text": "literal"}
+            with self.assertRaisesRegex(ValueError, "single contained assignment requires a patch"):
+                with prepare.prepare_pool(fixture.project, fixture.args | {"assignments": [request]}):
+                    self.fail("Single literal reached approval")
+            self._assert_no_effects(fixture)
+            launch.assert_not_called()
+
     def test_maximum_raw_patch_sources_fit_the_bounded_approval(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             launch = stack.enter_context(patch.object(containment._PoolLifetime, "launch",
@@ -597,6 +660,49 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self._assert_login_and_writer_receipts(patch_child, "productive")
             self._assert_patch_settlement_requires_observation_and_bytes(patch_child, workers, path)
 
+    def test_signed_whole_file_default_settles_at_byte_cap_and_binds_the_host_diff(self):
+        replacement = ("Chapter wording for the editor.\n" * 2114)[:MAX_WORKER_PATCH_BYTES - 1] + "\n"
+        self.assertEqual(len(replacement.encode()), MAX_WORKER_PATCH_BYTES)
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1,), patch_output_mode=None,
+                                         replacement_arguments={"content": replacement})
+            child = fixture.scope["children"][0]
+            expected_diff = (f"--- a/{_PATCH_PATH}\n+++ b/{_PATCH_PATH}\n@@ -1 +1,{replacement.count(chr(10))} @@\n"
+                             f"-{_PATCH_BEFORE.decode()}" + "".join("+" + line for line in replacement.splitlines(keepends=True)))
+            self.assertNotIn("output_mode", fixture.args["assignments"][0])
+            self.assertEqual((child["output_mode"], child["write_path"], child["patch_preimage_sha256"]),
+                             ("whole-file", _PATCH_PATH, sha256(_PATCH_BEFORE).hexdigest()))
+            report = self._submit_settling_cohort(fixture)
+            self.assertTrue(report["accepted"])
+            observations = report["validation"]["worker_observations"][child["worker_id"]]["host"]["observations"]
+            receipt, = [row["observation"] for row in observations if row["stage"] == "writer-output"]
+            self.assertEqual(receipt["diff_sha256"], sha256(expected_diff.encode()).hexdigest())
+            self.assertEqual(receipt["content_sha256"], sha256(replacement.encode()).hexdigest())
+            self.assertEqual(receipt["patch_preimage_sha256"], child["patch_preimage_sha256"])
+            self.assertEqual((fixture.project / _PATCH_PATH).read_bytes(), _PATCH_BEFORE)
+            self.assertEqual((Path(child["worktree"]) / _PATCH_PATH).read_bytes(), replacement.encode())
+            phase = fixture.request_path.parent / runtime._ORDINARY_MODE
+            candidate = json.loads((phase / "records" / "candidate_manifest.json").read_bytes())
+            self.assertEqual(candidate["ordinary_approval_sha256"], canonical_sha256(fixture.scope))
+            events = [json.loads(line) for line in (phase / "control" / "run.jsonl").read_text().splitlines()]
+            self.assertEqual(events[-1]["details"]["validation_sha256"], canonical_sha256(report["validation"]))
+
+    def test_signed_whole_file_refuses_another_path_and_oversize_bytes(self):
+        for invalid in ({"content": "Different approved wording.\n", "path": "different.txt"},
+                        {"content": "é" * (MAX_WORKER_PATCH_BYTES // 2 + 1)}):
+            with self.subTest(fields=sorted(invalid)), _pool_test_directory() as scratch, ExitStack() as stack:
+                fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1,), patch_output_mode="whole-file",
+                                             replacement_arguments=invalid)
+                child = fixture.scope["children"][0]
+                status, raw, errors = fixture.submit()
+                self.assertEqual((status, errors), (2, ""), (raw, errors))
+                report = json.loads(raw)
+                self.assertFalse(report["accepted"])
+                host = report["validation"]["worker_observations"][child["worker_id"]]["host"]
+                self.assertTrue({"tool-contained", "writer-output"}.isdisjoint(row["stage"] for row in host["observations"]))
+                self.assertEqual((Path(child["worktree"]) / _PATCH_PATH).read_bytes(), _PATCH_BEFORE)
+                self.assertFalse((Path(child["worktree"]) / "different.txt").exists())
+
     def _assert_patch_settlement_requires_observation_and_bytes(self, scope, workers, path):
         child = producer.OrdinaryPoolChild.from_scope(scope)
         with self.assertRaisesRegex(NativePoolTransactionError, "ordinary-patch-worker-custody-lost"):
@@ -613,7 +719,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
 
     def test_signed_patch_preimage_drift_refuses_before_admission(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
-            fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1,))
+            fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1,), patch_output_mode=None)
             child = fixture.scope["children"][0]
             path = Path(child["worktree"]) / child["write_path"]
             path.write_bytes(b"Different preimage bytes.\n")
