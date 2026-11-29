@@ -52,7 +52,9 @@ _SHA256 = re.compile(r'[0-9a-f]{64}')
 _MAX_WRITE_BYTES = 2048
 _CALIBRATION_CLOSE_PHASES = (
     'archive_us', 'monitor_exit_reap_us', 'namespace_exit_us', 'broker_close_us',
-    'termination_receipt_us', 'lease_release_us', 'protocol_close_us',
+    'termination_receipt_us', 'lease_release_us',
+    'lease_home_check_us', 'lease_projection_cleanup_us', 'lease_projection_receipt_us',
+    'lease_interlock_release_us', 'lease_release_receipt_us', 'protocol_close_us',
 )
 _CALIBRATION_CLOSE_MAX_US = 3_600_000_000
 _CALIBRATION_CLOSE_TIMES = ContextVar('calibration_close_times', default=None)
@@ -392,20 +394,22 @@ class _PoolLoginMount(qualification.ManagedLoginMount):
 
     def retire(self):
         with self._pins:
-            require(self._pending is None, 'An original pool login projection was not retained.')
-            if self._directory_fd is None:
-                return
-            self._check_home()
-            for name, fd in self._existing.items():
-                self._check_entry(name, fd)
-            for name in self._owned:
-                self._check_link(name)
-            evidence = self._mount_evidence()
-            for name in self._owned:
-                self._check_link(name)
-                os.unlink(name, dir_fd=self._directory_fd)
-            os.fsync(self._directory_fd)
-            self._record('login-projections-retired', evidence)
+            with measure_calibration_close_phase('lease_projection_cleanup_us'):
+                require(self._pending is None, 'An original pool login projection was not retained.')
+                if self._directory_fd is None:
+                    return
+                self._check_home()
+                for name, fd in self._existing.items():
+                    self._check_entry(name, fd)
+                for name in self._owned:
+                    self._check_link(name)
+                evidence = self._mount_evidence()
+                for name in self._owned:
+                    self._check_link(name)
+                    os.unlink(name, dir_fd=self._directory_fd)
+                os.fsync(self._directory_fd)
+            with measure_calibration_close_phase('lease_projection_receipt_us'):
+                self._record('login-projections-retired', evidence)
 
 
 class _PoolLifetime(n1.RetainedNamespace):
@@ -914,12 +918,17 @@ class PoolWorkerContainment:
         require(lifetime is None or not lifetime._managed_mount_started or lifetime.termination_recorded,
                 'The original managed-login namespace cleanup is unresolved.')
         with measure_calibration_close_phase('lease_release_us'):
-            self._worker_login._require_original_home()
+            with measure_calibration_close_phase('lease_home_check_us'):
+                self._worker_login._require_original_home()
             if self._managed_login is not None:
-                self._managed_login.retire()
-            self._worker_login.release(self._managed_lease)
+                phase = 'lease_projection_cleanup_us' if self._managed_login is self._worker_login else None
+                with measure_calibration_close_phase(phase):
+                    self._managed_login.retire()
+            with measure_calibration_close_phase('lease_interlock_release_us'):
+                self._worker_login.release(self._managed_lease)
             self._managed_lease = None
-            self.record('login-released', {'slot': self._slot})
+            with measure_calibration_close_phase('lease_release_receipt_us'):
+                self.record('login-released', {'slot': self._slot})
 
     def _close_preserving(self, primary: BaseException | None, cleanup: Callable[[], object] | None = None,
                           label: str = 'Contained worker cleanup') -> None:

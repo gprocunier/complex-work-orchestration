@@ -203,6 +203,9 @@ execution. The controller checks the configured worker logins before admission.
 A signed one-worker patch request reserves one productive session and skips
 concurrency calibration. A two- or three-worker pool calibrates its callbacks
 under the approved shared allowance before productive work can start.
+A calibration close overrun records the total close and lease release durations
+in the private containment receipt, with separate timings for login home validation,
+projection cleanup, the lease interlock, and the durable receipt writes.
 If an upgrade changes the runtime factory or callback implementation, execution
 rejects an earlier signed approval before recording an execution intent or
 claiming any Bead. Use `authorize_pool` to approve the assignment against the

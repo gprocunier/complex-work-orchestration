@@ -432,6 +432,50 @@ assert sys.stdin.read() == ''
             self.assertEqual(list(self.login_state.iterdir()), [])
         self.assertEqual(list(self.login_state.iterdir()), [])
 
+    def test_close_timings_distinguish_projection_interlock_and_receipt_syncs(self):
+        login = self._select_production_login()
+        worker = self._worker(1, self._paths(1))
+        worker._prepare_home()
+        retirement = worker._receipt_root / '0001.json'
+        release = worker._receipt_root / '0002.json'
+        targets = (login, retirement, worker._receipt_root, self.login_state, release, worker._receipt_root)
+        sync_delays = iter((251_000, 1_000, 2_000, 4_000, 8_000, 16_000))
+        actual_sync = os.fsync
+        actual_home_check = worker._worker_login._require_original_home
+        syncs = []
+        elapsed_us = 0
+
+        def sync(descriptor):
+            nonlocal elapsed_us
+            path = Path(os.readlink(f'/proc/self/fd/{descriptor}'))
+            syncs.append((path, bool(list(self.login_state.iterdir()))))
+            actual_sync(descriptor)
+            elapsed_us += next(sync_delays)
+
+        def check_home():
+            nonlocal elapsed_us
+            actual_home_check()
+            elapsed_us += 500
+
+        with (containment.collect_calibration_close_timings() as (_, phases),
+              patch.object(containment, 'monotonic_ns', side_effect=lambda: elapsed_us * 1000),
+              patch.object(worker._worker_login, '_require_original_home', side_effect=check_home),
+              patch.object(os, 'fsync', side_effect=sync)):
+            receipt = worker.close()
+
+        self.assertEqual(syncs, list(zip(targets, (True, True, True, False, False, False), strict=True)))
+        self.assertEqual({name: value for name, value in phases.items() if value is not None}, {
+            'lease_release_us': 283_000,
+            'lease_home_check_us': 500,
+            'lease_projection_cleanup_us': 251_000,
+            'lease_projection_receipt_us': 3_000,
+            'lease_interlock_release_us': 4_500,
+            'lease_release_receipt_us': 24_000,
+        })
+        self.assertEqual([json.loads(path.read_text()) for path in (retirement, release)], receipt['observations'][-2:])
+        self.assertEqual({path.name for path in login.iterdir()}, {'auth.json'})
+        self.assertEqual(list(self.login_state.iterdir()), [])
+
     def test_qualification_pool_interlocks_follow_containment_cleanup(self):
         self.slots = self.configured
         self.login_homes = tuple(self.slots.values())
@@ -484,7 +528,10 @@ assert sys.stdin.read() == ''
         self.assertEqual(mount.home, login)
         self.assertEqual(mount.work.parent, self.login_state)
         self.assertTrue(mount.work.is_dir())
-        worker.close()
+        with containment.collect_calibration_close_timings() as (_, phases):
+            worker.close()
+        self.assertIsNotNone(phases['lease_projection_cleanup_us'])
+        self.assertIsNone(phases['lease_projection_receipt_us'])
         self.assertFalse(mount.work.exists())
         self.assertEqual(conflict.read_text(), 'synthetic existing installation')
         self.assertEqual(list(self.login_state.iterdir()), [])

@@ -285,7 +285,8 @@ Each worker uses a separate configured login. A three-worker qualification can
 use the existing dedicated logins as a complete roster. The host accounts for
 execution and any concurrency calibration against the approved allowance. Renew
 worker and pool approvals after an upgrade changes their installed source
-bindings.
+bindings. The private pool calibration receipt breaks down lease release when
+close exceeds its certified limit. [Pool calibration](references/native-supervision-pools.md#start-an-approved-cohort)
 
 The native app-server integration supports Codex CLI 0.163.0 and later releases
 that provide the required protocol capabilities. CWO checks the installed CLI's
