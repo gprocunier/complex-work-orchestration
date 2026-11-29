@@ -4958,17 +4958,25 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                     process = self.fixture.spawned[0]
                     process._send_tool('EXAMPLE-third-poll', 'finite_poll',
                         {'commandCallId': 'EXAMPLE-command-call', 'chars': ''}, case.scenario)
-                    end = time.monotonic() + 3
+                    end = min(time.monotonic() + 3, refusal_deadline + 3)
                     release_refusal.set()
                     self.assertTrue(third_published.wait(max(0, end - time.monotonic())),
                                     'late refusal did not commit')
                     self.assertTrue(third_consumed.wait(max(0, end - time.monotonic())),
                                     'fake child did not consume the late refusal')
                     self.assertTrue(received('EXAMPLE-third-poll'))
-                    # The fake scenario supplies no successful terminal. Close
-                    # its original output after the three refusal replies.
+                    # Stop accepting input and drain the consumer before EOF.
+                    # Keep the driver parked until the original reader reports
+                    # the fault so another thread/read cannot race the close.
                     self.assertTrue(process.process.alive)
+                    process.stdin.close()
+                    process.stdin.stream.require_healthy()
                     process.stdout.close()
+                    with factory.server._condition:
+                        self.assertTrue(factory.server._condition.wait_for(
+                            lambda: factory.server.transport_failure is not None,
+                            timeout=max(0, end - time.monotonic())),
+                            'registered reader did not report fake stdout EOF')
             finally:
                 case.poll_release.set()
                 release_decision.set()
@@ -4978,9 +4986,6 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
                 if 'read_patcher' in locals():
                     read_patcher.stop()
         self.assertEqual(len(result), 1)
-        # The factory worker can finish before the fake child's reply consumer.
-        # Join that original consumer before inspecting its recorded replies.
-        self.fixture.spawned[0].stdin.stream.require_healthy()
         stages = [json.loads(path.read_bytes())['stage'] for path in
                   (factory.records / 'transport-observations').iterdir()]
         self.assertEqual(stages.count('finite-poll-intent'), 0)

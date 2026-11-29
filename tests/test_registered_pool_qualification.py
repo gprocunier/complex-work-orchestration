@@ -169,9 +169,12 @@ class _InertContainment:
 @contextmanager
 def _fixture_root():
     with _pool_test_directory() as temporary:
-        root = Path(temporary)
-        # Keep Git capture scratch separate from the workunit's temporary files.
-        scratch = root / "capture-scratch"
+        parent = Path(temporary)
+        root = parent / "case"
+        root.mkdir(mode=0o700)
+        # Git capture checks pairs of change times along the scratch ancestry.
+        # Keep the private parent stable even when the case and /tmp change.
+        scratch = parent / "capture-scratch"
         scratch.mkdir(mode=0o700)
         with patch.object(tempfile, "tempdir", str(scratch)):
             yield root

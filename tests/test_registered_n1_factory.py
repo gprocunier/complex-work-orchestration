@@ -121,7 +121,7 @@ class Lines:
             if self._eof:
                 return ''
         # A quiet pipe blocks until bytes or explicit EOF; idleness is not a
-        # transport exception. The owner closes this stream before bounded joins.
+        # transport exception.
         value = self.lines.get()
         if value is self._EOF or value == '':
             with self._lock:
@@ -321,11 +321,12 @@ class RpcProcess(children.FakeChild):
         self.stdin, self.stdout, self.stderr = Input(self), Lines(), Lines()
         self.bootstrap_released = threading.Event()
         self.stdout.lines.put(runtime._READY)
-        case.test.addCleanup(self.stdin.require_healthy)
         # Even a failed owner cleanup must release fake blocking readers before
         # the composed fixture finishes its bounded cleanup callbacks.
         case.test.addCleanup(self.stdout.close)
         case.test.addCleanup(self.stderr.close)
+        # Cleanup runs in reverse order. Drain input replies before closing outputs.
+        case.test.addCleanup(self.stdin.require_healthy)
         self.stdout.on_line = self.read_line
         self.methods, self.replies = [], []
         self.pending = None
