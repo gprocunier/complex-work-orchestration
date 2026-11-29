@@ -1811,7 +1811,7 @@ class FactoryTests(unittest.TestCase):
         self.assertEqual(self.attempt(case)['charge'], self.attempt(case)['amount'])
 
     def test_original_rpc_useful_capture_validation_and_no_redispatch(self):
-        case = self.case(archive_schedule='settled')
+        case = self.case(archive_schedule='settled', settle_reply=True)
         factory = self.factory(case)
         result = factory.run()
         self.assertEqual(result['attempt']['outcome'], 'completed')

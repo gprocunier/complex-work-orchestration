@@ -14,6 +14,7 @@
 
 - Report send-input and close phase timings when signed pool settlement tests fail.
 - Make the registered pool test fixtures drain fake transport replies before EOF and keep Git capture scratch under a stable parent.
+- Wait for reply publication before fake workers complete the useful-output and archive-rejection tests.
 
 ## 1.50.0 - 2026-11-28
 
