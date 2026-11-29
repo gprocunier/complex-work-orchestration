@@ -16,6 +16,7 @@ from tests.test_ordinary_pool_hosted_e2e import _HostedPoolFixture, _LAUNCHER
 import candidate_identity as candidate_cli
 import cwo
 from cwo_core import beads, manual_delivery
+from cwo_core.native_pool_admission import BeadsClaimAdapter, NativePoolAdmissionError
 
 
 _LEAD = "fixture-lead-process"
@@ -49,6 +50,8 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
             reason_flag, reason, separator, bead = arguments
             self.assertEqual((reason_flag, separator), ("--reason", "--"))
             self.assertEqual(issues[bead]["status"], "in_progress")
+            if issues[bead].get("assignee"):
+                return subprocess.CompletedProcess(command, 1, "", "Beads requires the current assignee to close")
             issues[bead].update(status="closed", close_reason=reason)
         else:
             verb, format_flag, type_flag, kind, direction_flag, direction, separator, bead = arguments
@@ -136,6 +139,8 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
             self.assertEqual(code, 0, (raw, errors))
             report = json.loads(raw)
             self.assertTrue(report["accepted"])
+            self.assertCountEqual(report["manual_review_handoff"]["released"],
+                                  [child["bead_id"] for child in fixture.scope["children"]])
             self.assertEqual(report["request_pool_id"], fixture.request["pool_id"])
             self.assertEqual(report["worker_selection"]["model"], "gpt-6-luna")
             self.assertEqual(report["validation"]["qualification_settlement"]["outcome"], "verified")
@@ -155,3 +160,26 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
                         baseline_path = fixture.project / fixture.args["assignments"][slot - 1]["baseline"]
                         record, arguments = self._deliver(fixture, child, base, baseline_path)
                         self._assert_review_and_close(fixture, child, record, arguments, path, expected)
+
+    def test_partial_handoff_preserves_output_and_reports_unconfirmed_bead(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 3, stack)
+            attempted = []
+            release = BeadsClaimAdapter.release_owned_for_review
+
+            def fail_second(adapter, bead_id, **kwargs):
+                attempted.append(bead_id)
+                if len(attempted) == 2:
+                    raise NativePoolAdmissionError("fixture handoff timed out")
+                release(adapter, bead_id, **kwargs)
+
+            with patch.object(BeadsClaimAdapter, "release_owned_for_review", fail_second):
+                code, raw, errors = fixture.submit()
+            self.assertEqual(code, 2, (raw, errors))
+            released, unconfirmed = attempted
+            report = json.loads(raw)
+            self.assertEqual(report["state"], "ACCEPTED")
+            self.assertFalse(report["accepted"])
+            self.assertEqual(report["validation"]["qualification_settlement"]["outcome"], "verified")
+            self.assertEqual(report["manual_review_handoff"], {"released": [released], "unconfirmed": unconfirmed,
+                                                              "error": "fixture handoff timed out"})

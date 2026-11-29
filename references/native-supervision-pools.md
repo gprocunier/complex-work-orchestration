@@ -182,9 +182,12 @@ refactored with the same validation rules.
 
 ## Review and accept the deliveries
 
-The report's `ACCEPTED` state confirms that the pool completed and the host
-validated its outputs. The lead still needs to integrate the changes and post
-the delivered candidates for independent review.
+A successful report has `accepted: true`. The host has validated the outputs
+and cleared its exact Beads assignments, leaving the Beads in progress for
+the independent reviewer. If the handoff is incomplete, the report lists the
+confirmed releases and the first unconfirmed Bead under `manual_review_handoff`.
+The lead integrates the changes and posts the delivered candidates for review
+after a successful handoff.
 
 For a unified diff, find each worker under the report's
 `validation.worker_observations`. Read its `host.worktree` and the

@@ -121,8 +121,22 @@ class _DisposableBeads:
             return subprocess.CompletedProcess(command, 0, json.dumps([self.commands.issues[options[-1]]]), "")
         if options[0] != "--actor" or options[2] not in {"show", "update", "close"}:
             raise AssertionError("Unexpected Beads operation for disposable pool")
+        if list(options[2:4]) == ["update", "--assignee="]:
+            return self._handoff(command, options[1], options[2:])
         result = self.commands(tuple(options[2:]), actor=options[1])
         return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
+
+    def _handoff(self, command, actor, options):
+        bead_id = options[-1]
+        if list(options) != ["update", "--assignee=", "--if-assignee", actor,
+                            "--if-status", "in_progress", "--json", "--", bead_id]:
+            raise AssertionError("Unexpected Beads handoff for disposable pool")
+        issue = self.commands.issues[bead_id]
+        if issue.get("assignee") != actor or issue["status"] != "in_progress":
+            return subprocess.CompletedProcess(command, 13, "", "Beads guard mismatch")
+        for field in ("assignee", "heartbeat_at", "lease_expires_at"):
+            issue.pop(field, None)
+        return subprocess.CompletedProcess(command, 0, json.dumps([issue]), "")
 
 
 class _HostedPoolFixture:

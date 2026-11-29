@@ -166,9 +166,11 @@ the returned path.
 python3 "$CWO/scripts/cwo.py" delegate-pool --pool-request "$pool_request"
 ```
 
-Have the lead check the worker outputs, integrate the scoped changes and record
-each candidate as `pending-acceptance`. From a separate foreground terminal,
-review the exact candidate and its acceptance checks before closing the Bead.
+After the pool reports success, its Beads are in progress and unassigned for
+review. Have the lead check the worker outputs, integrate the scoped changes and
+record each candidate as `pending-acceptance`. From a separate foreground
+terminal, review the exact candidate and its acceptance checks before closing
+the Bead.
 [Delivery and independent acceptance](references/native-supervision-pools.md#review-and-accept-the-deliveries)
 
 ## Example: one project across two fresh sessions

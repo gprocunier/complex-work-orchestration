@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import close_bead_with_summary as narrative  # noqa: E402
 from cwo_core import candidate_identity as ci, host_records  # noqa: E402
+from cwo_core.native_pool_admission import BeadsClaimAdapter  # noqa: E402
 from tests import test_candidate_identity as fixtures  # noqa: E402
 from tests.real_beads_fixture import initialize_real_beads, run_fixture_subprocess  # noqa: E402
 
@@ -239,7 +240,7 @@ class ManualAcceptanceTests(fixtures.WorkspaceTestCase):
                if not key.startswith(("BEADS_", "BD_", "DOLT_", "GIT_"))}
         env["CWO_BEADS_TIMEOUT_SECONDS"] = "20"
         initialize_real_beads(
-            ["bd", "init", "--non-interactive", "--skip-agents", "--skip-hooks", "-p", "proj"],
+            ["bd", "--sandbox", "init", "--non-interactive", "--skip-agents", "--skip-hooks", "-p", "proj"],
             cwd=self.repo, env=env, check=True, capture_output=True)
         candidate = self.capture()
         digest = ci.candidate_digest(candidate)
@@ -250,6 +251,14 @@ class ManualAcceptanceTests(fixtures.WorkspaceTestCase):
                 host_records.using_test_store(self.store):
             _identity, run_bd = manual.project_beads(self.repo)
             run_bd(["create", "fixture delivery", "--id", "proj-abc", "--silent"])
+            claimant = BeadsClaimAdapter(directory=self.repo, database=self.repo / ".beads", actor="fixture-pool-owner")
+            claim = claimant.claim("proj-abc")
+            self.assertTrue(claim.owned, claim.receipt)
+            claimant.release_owned_for_review("proj-abc", expected_pre_show_sha256=claim.receipt["post_show_sha256"])
+            handed_off = claimant.show_exact("proj-abc")
+            self.assertEqual(handed_off["status"], "in_progress")
+            self.assertFalse(handed_off.get("assignee"))
+            self.assertEqual(json.loads(run_bd(["ready", "--json", "--unassigned"])), [])
             for reference in (self.baseline_lines[0], ci.candidate_reference_line("proj-abc", digest)):
                 run_bd(["comment", "--", "proj-abc", reference])
             delivery_args = [*self.inputs, "--disposition", "pending-acceptance", "--why", "Ready for hand review"]

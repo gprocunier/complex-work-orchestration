@@ -5741,7 +5741,6 @@
     "scripts/cwo_core/supervision/registered_pool_approval.py::ApprovedOrdinaryPool._retain_admission_evidence::ANN001::estimates": 1,
     "scripts/cwo_core/supervision/registered_pool_approval.py::ApprovedOrdinaryPool._retain_admission_evidence::ANN001::evidence": 1,
     "scripts/cwo_core/supervision/registered_pool_approval.py::ApprovedOrdinaryPool._retain_admission_evidence::ANN202::<return>": 1,
-    "scripts/cwo_core/supervision/registered_pool_approval.py::ApprovedOrdinaryPool.require_current::ANN201::<return>": 1,
     "scripts/cwo_core/supervision/registered_pool_approval.py::ApprovedOrdinaryPool.validate::ANN001::request": 1,
     "scripts/cwo_core/supervision/registered_pool_approval.py::ApprovedOrdinaryPool.validate::ANN201::<return>": 1,
     "scripts/cwo_core/supervision/registered_pool_approval.py::OrdinaryPoolChild.from_scope::ANN001::row": 1,

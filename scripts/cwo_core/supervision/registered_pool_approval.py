@@ -170,7 +170,7 @@ class ApprovedOrdinaryPool:
     def login_homes(self) -> tuple[Path, ...]:
         return tuple(child.login_home for child in self.children.values())
 
-    def require_current(self):
+    def require_current(self, *, resolve_database: bool = False) -> None:
         availability.require_registered_contained_pool_live()
         with PrivateDirectory.open(self.root) as directory:
             require(directory.read(APPROVAL_FILE, max_bytes=APPROVAL_MAX_BYTES) == self._raw
@@ -180,7 +180,8 @@ class ApprovedOrdinaryPool:
                 "The original project checkout changed.")
         database = self._scope["database"]
         require(beads.database_identity(Path(database["storage"])) == database["sha256"]
-                and str(Path(database["selector"]).resolve(strict=True)) == database["selector"],
+                and str(Path(database["selector"]).resolve(strict=True)) == database["selector"]
+                and (not resolve_database or database_coordinates(self.project) == database),
                 "The original project Beads database changed.")
         homes = read_pool_worker_login_homes()
         selected = self.login_homes
@@ -188,10 +189,9 @@ class ApprovedOrdinaryPool:
         _verify(*self._approval, self.ledger.current_time())
 
     def _before_claim(self, _attempt_actor, bead_id):
-        self.require_current()
+        self.require_current(resolve_database=True)
         require_ordinary_runtime_source(self)
-        require(database_coordinates(self.project) == self._scope["database"]
-                and bead_id in {child.bead_id for child in self.children.values()},
+        require(bead_id in {child.bead_id for child in self.children.values()},
                 "The protected pool claim differs from its signed Beads target.")
         with PrivateDirectory.open(self.root) as directory:
             directory.write(f"claim-{bead_id}.json", encode({"actor": _attempt_actor, "bead_id": bead_id}))

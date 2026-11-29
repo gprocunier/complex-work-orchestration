@@ -288,6 +288,18 @@ class RegisteredContainedPoolHost:
             require(directory.contains("execution-intent.json") is False, "The original pool approval was already used.")
             admission, packets = _admit(approved, directory, build_registered_contained_pool_packet)
         result = run_registered_contained_pool(approved, admission, packets=packets)
+        if result.get("accepted") is True and result.get("state") == "ACCEPTED":
+            handoff = result["manual_review_handoff"] = {"released": []}
+            for claim in admission.receipt["claims"]:
+                bead_id = claim["bead_id"]
+                try:
+                    approved.require_current(resolve_database=True)
+                    admission.claim_adapter.release_owned_for_review(bead_id, expected_pre_show_sha256=claim["post_show_sha256"])
+                except (OSError, ValueError, SystemExit, native_live_availability.NativeLiveUnavailable) as exc:
+                    handoff.update(unconfirmed=bead_id, error=str(exc))
+                    result["accepted"] = False
+                    break
+                handoff["released"].append(bead_id)
         return {**result, "execution_route": CONTAINED_EXECUTION_ROUTE, "evidence_directory": str(approved.root)}
 
 
