@@ -24,7 +24,7 @@ import cwo
 import everyday_delegation
 import registered_delegation_foreground as foreground
 import registered_delegation_preparation as preparation
-from cwo_core import host_records, manual_delivery, requirement_baseline
+from cwo_core import host_records, manual_delivery, model_identities, requirement_baseline
 
 
 class DelegationPreparationTests(unittest.TestCase):
@@ -170,22 +170,47 @@ class DelegationPreparationTests(unittest.TestCase):
         self.assertEqual(delegation['approval']['scope']['codex_reasoning'], expected)
 
     def test_terra_assignment_binds_exact_model_and_effort_for_dispatch(self):
-        pending = self.prepare(model='gpt-6.1-terra')
+        pending = self.prepare(task='Write the scoped Python result.', output_path='result.py', output_text='value = 1\n')
         self.addCleanup(preparation.discard_unretained, pending)
         plan, native = json.loads(pending._plans)[0]
         spec = plan['registered_n1']
-        self.assertEqual((spec['model'], spec['effort']), ('gpt-6.1-terra', 'high'))
+        self.assertEqual((spec['model'], spec['effort']), ('gpt-6.1-terra', 'medium'))
         self.assertIn('model = "gpt-6.1-terra"', spec['configuration_files']['config.toml'])
         workflow = self.fixture_redeem(pending)
         task = json.loads(pending._receipt.selected_node_bytes)['prompt']
         publication = json.loads(pending._plans)[1][1]
         _, packet = preparation.workflow.D.authorize(workflow, task, native, publication, database=self.database)
         self.assertEqual((packet['execution']['executor'], packet['execution']['model'], packet['execution']['effort']),
-                         ('internal_worker_terra', 'gpt-6.1-terra', 'high'))
-        with patch.object(preparation.runtime, 'registered_worker_models',
-                          return_value={'gpt-6.1-terra': ('terra', 'medium')}):
+                         ('internal_worker_terra', 'gpt-6.1-terra', 'medium'))
+        with patch.object(model_identities, 'registered_worker_models', return_value={}):
             with self.assertRaisesRegex(ValueError, 'configured worker model and its exact effort'):
                 workflow._production_selected()
+
+    def test_single_code_escalation_signs_the_exact_reason_and_effort(self):
+        for model, effort in (('gpt-6.1-terra', 'high'), ('gpt-6.2-sol', 'medium'), ('gpt-6.2-sol', 'high')):
+            with self.subTest(model=model, effort=effort):
+                reason = 'The preceding worker effort did not settle the assignment.'
+                pending = self.prepare(work_kind='code', model=model, effort=effort, escalation_reason=reason)
+                self.addCleanup(preparation.discard_unretained, pending)
+                plan, native = json.loads(pending._plans)[0]
+                spec = plan['registered_n1']
+                self.assertEqual((spec['model'], spec['effort'], spec['escalation_reason']), (model, effort, reason))
+                workflow = self.fixture_redeem(pending)
+                task = json.loads(pending._receipt.selected_node_bytes)['prompt']
+                self.assertNotIn(reason.encode(), preparation.runtime._model_task(
+                    pending._receipt, workflow.config.native_bundle[0]['registered_n1'], workflow.config.policy.report))
+                publication = json.loads(pending._plans)[1][1]
+                _, packet = preparation.workflow.D.authorize(workflow, task, native, publication, database=self.database)
+                self.assertEqual((packet['execution']['model'], packet['execution']['effort']), (model, effort))
+
+    def test_unsupported_terra_effort_refuses_with_sol_guidance_before_custody(self):
+        with patch.object(preparation, '_worker_home') as login:
+            for effort in ('xhigh', 'max'):
+                with self.subTest(effort=effort), self.assertRaisesRegex(ValueError, 'Sol medium, then Sol high'):
+                    self.prepare(work_kind='code', effort=effort)
+            with self.assertRaisesRegex(ValueError, 'escalation reason'):
+                self.prepare(work_kind='code', effort='high')
+            login.assert_not_called()
 
     def test_foreground_cannot_reuse_current_approval_for_another_model(self):
         _, _, approved = self.foreground_offer(offline.OUTPUT.decode())
@@ -194,9 +219,22 @@ class DelegationPreparationTests(unittest.TestCase):
         self.assertTrue(refused['isError'])
         self.assertIn('selected model differs', refused['content'][0]['text'])
 
+    def test_foreground_reuses_exact_approved_effort_and_reason(self):
+        output = offline.OUTPUT.decode()
+        chosen = {'work_kind': 'code', 'effort': 'high', 'escalation_reason': 'Earlier worker did not settle the assignment.'}
+        _, _, approved = self.foreground_offer(output, **chosen)
+        self.assertFalse(approved['isError'], approved)
+        _, _, reused = self.foreground_offer(output, **chosen, expect_question=False)
+        self.assertFalse(reused['isError'], reused)
+        for change in ({'effort': 'medium'}, {'escalation_reason': 'A different reason.'}):
+            _, _, refused = self.foreground_offer(output, **(chosen | change), expect_question=False)
+            self.assertTrue(refused['isError'], refused)
+        _, _, refused = self.foreground_offer(output, **(chosen | {'effort': 'max'}), expect_question=False)
+        self.assertIn('Sol medium, then Sol high', refused['content'][0]['text'])
+
     def test_unknown_and_unconfigured_single_worker_models_refuse_before_custody(self):
         with patch.object(preparation, '_worker_home') as login:
-            for model in ('gpt-6.2-sol', 'gpt-5.6-luna', 'gpt-99-terra', 'unknown'):
+            for model in ('gpt-5.6-luna', 'gpt-99-terra', 'unknown'):
                 with self.subTest(model=model), self.assertRaisesRegex(ValueError, 'configured worker model'):
                     self.prepare(model=model)
             login.assert_not_called()
@@ -538,15 +576,13 @@ class DelegationPreparationTests(unittest.TestCase):
             parent_receipt_sha256=verifier._directive_hash)
         return pending.create_workflow(directive)
 
-    def foreground_offer(self, output, *, accept=True, expect_question=True, model=None):
+    def foreground_offer(self, output, *, accept=True, expect_question=True, **worker):
         task = 'Update the project documentation for the scoped result file.'
         baseline = self.project / 'EXAMPLE-baseline.json'
         baseline.write_text(json.dumps(self.chain['baseline']), encoding='utf-8')
         decision = {'action': 'accept', 'content': {'approve': True}} if accept else {'action': 'decline'}
         request_id = 'cwo-standing-EXAMPLE'
-        arguments = {'task': task, 'baseline': baseline.name, 'output_path': 'result.txt', 'output_text': output}
-        if model is not None:
-            arguments['model'] = model
+        arguments = {'task': task, 'baseline': baseline.name, 'output_path': 'result.txt', 'output_text': output, **worker}
         frames = [
             {'id': 1, 'method': 'initialize', 'params': {'capabilities': {'elicitation': {'form': {}}}}},
             {'method': 'notifications/initialized'},
@@ -586,9 +622,11 @@ class DelegationPreparationTests(unittest.TestCase):
                 self.assertTrue(declined['isError'], declined)
                 self.assertFalse(list(original.config.state.iterdir()))
 
-                _task, _baseline, renewed = self.foreground_offer(output)
+                _task, _baseline, renewed = self.foreground_offer(output, work_kind='code')
                 self.assertFalse(renewed['isError'], renewed)
                 current = preparation.entry.open_assignment(task, self.chain)
+                spec = current.config.native_bundle[0]['registered_n1']
+                self.assertEqual((spec['model'], spec['effort']), ('gpt-6.1-terra', 'medium'))
                 self.assertGreater(current.config.receipt.expires_at, now)
                 self.assertNotEqual(current.config.host.state, original.config.host.state)
                 now = original.config.receipt.issued_at

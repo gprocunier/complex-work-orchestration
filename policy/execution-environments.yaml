@@ -32,9 +32,9 @@
         },
         "worker": {
           "harness": "codex_cli",
-          "executor": "internal_worker_luna",
-          "model_role": "luna",
-          "variant": "luna"
+          "executor": "internal_worker_terra",
+          "model_role": "terra",
+          "variant": "terra"
         },
         "local_worker": {
           "harness": "manual_operator",
@@ -66,7 +66,7 @@
         "concurrent_bead_execution": "disabled-by-default"
       },
       "task_selected_executors": ["internal_worker_luna", "internal_worker_terra", "internal_worker_sol"],
-      "notes": "Sol owns architecture and integration and handles recorded coding escalation. Luna handles focused native work after sizing. Terra handles interface, visual and computer-use work. The operative_routing block describes historical v2 records. Current dispatch is governed by task_selected_routing in native-worker-execution."
+      "notes": "Sol owns architecture and integration and handles recorded coding escalation. Terra handles code, patches, whole-file output, interface, visual and computer-use work. Luna handles tool calls and parsing. The operative_routing block describes historical v2 records. Current dispatch is governed by task_selected_routing in native-worker-execution."
     },
     "connected-codex-glm-primary": {
       "display_name": "Connected Codex PM plus GLM-5.2 Primary Architect",

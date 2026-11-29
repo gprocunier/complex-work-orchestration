@@ -16,8 +16,13 @@ LUNA_MODEL = "gpt-5.6-luna"
 MODEL_ROLES = ("sol", "astra", "luna", "terra")
 WORKER_ROLES = ("luna", "terra")
 OPERATIVE_ROLES = (*WORKER_ROLES, "sol")
-_LAUNCH_FIELDS = {"sol": {"reasoning_effort", "escalation_reasoning_effort", "service_tier"},
-                  **dict.fromkeys(WORKER_ROLES, {"reasoning_effort"})}
+_WORKER_EFFORT_FIELDS = {
+    "luna": {"reasoning_effort": "high"},
+    "terra": {"reasoning_effort": "medium", "escalation_reasoning_effort": "high"},
+    "sol": {"worker_reasoning_effort": "medium", "worker_escalation_reasoning_effort": "high"},
+}
+_LAUNCH_FIELDS = {role: set(fields) for role, fields in _WORKER_EFFORT_FIELDS.items()}
+_LAUNCH_FIELDS["sol"].update({"reasoning_effort", "escalation_reasoning_effort", "service_tier"})
 CYBER_FALLBACK_ROLE = "cyber_fallback"
 # The optional role's model comes only from the installed policy entry (see references/native-supervision.md).
 CYBER_FALLBACK_ACCESS_PROGRAM = "daybreakBlue"
@@ -97,8 +102,9 @@ def validate_model_role_config(config: Any) -> None:
         raise ValueError("model-roles policy requires sol, astra, luna and terra")
     for role in MODEL_ROLES:
         _validate_role(role, roles[role])
-    if any(roles[role].get("reasoning_effort", "high") not in _EFFORT_ORDER for role in WORKER_ROLES):
-        raise ValueError("model-roles worker reasoning effort is invalid")
+        for field, expected in _WORKER_EFFORT_FIELDS.get(role, {}).items():
+            if roles[role].get(field, expected) != expected:
+                raise ValueError(f"model-roles {role} {field} must be {expected}")
     if roles["astra"]["reviewer_rank"] <= roles["sol"]["reviewer_rank"]:
         raise ValueError("model-roles reviewer_rank must place astra above sol")
     if CYBER_FALLBACK_ROLE in roles:
@@ -230,13 +236,67 @@ def operative_models() -> tuple[str, ...]:
     return tuple(resolve_model(role) for role in OPERATIVE_ROLES)
 
 
-def registered_worker_models() -> dict[str, tuple[str, str]]:
-    """Return exact registered product worker models mapped to role and effort."""
+def worker_efforts(role: str, *, config: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+    """Return the selectable worker efforts in order from the default."""
+    if role not in _WORKER_EFFORT_FIELDS:
+        raise ValueError(f"unknown Codex worker role: {role!r}")
+    entry = _role_entry(role, config)
+    return tuple(entry.get(field, default) for field, default in _WORKER_EFFORT_FIELDS[role].items())
+
+
+def select_worker_effort(role: str, effort: str | None = None, *, escalation_reason: str | None = None,
+                         config: Mapping[str, Any] | None = None) -> str:
+    """Select a current worker effort and require a reason for elevated steps."""
+    if config is None:
+        from .policy import load_policy
+
+        config = load_policy("model-roles", fresh=True)
+    allowed = worker_efforts(role, config=config)
+    selected = allowed[0] if effort is None else effort
+    if role == "terra" and selected in ("xhigh", "max"):
+        raise ValueError(f"Terra {selected} is unavailable for workers. "
+                         "Use Sol medium, then Sol high, with a recorded escalation reason.")
+    if selected not in allowed:
+        raise ValueError(f"Worker role {role!r} supports these efforts: {', '.join(allowed)}.")
+    if (role == "sol" or selected != allowed[0]) and (
+        not isinstance(escalation_reason, str) or not escalation_reason.strip()
+    ):
+        raise ValueError(f"Worker selection {role} {selected} requires a recorded escalation reason.")
+    return selected
+
+
+def next_worker_escalation(role: str, effort: str, *, escalation_reason: str) -> tuple[str, str]:
+    """Advance one step along the coding worker escalation sequence."""
+    ladder = tuple((role, effort) for role in ("terra", "sol") for effort in worker_efforts(role))
+    step = (role, effort)
+    if step not in ladder or step == ladder[-1]:
+        raise ValueError(f"No worker escalation follows {role} {effort}.")
+    next_role, next_effort = ladder[ladder.index(step) + 1]
+    return next_role, select_worker_effort(next_role, next_effort, escalation_reason=escalation_reason)
+
+
+def registered_worker_models(*, config: Mapping[str, Any] | None = None) -> dict[str, tuple[str, str]]:
+    """Return exact registered worker models mapped to role and default effort."""
     from .policy import load_policy
 
-    config = load_policy("model-roles", fresh=True)
-    return {resolve_model(role, config=config): (role, config["roles"][role].get("reasoning_effort", "high"))
-            for role in WORKER_ROLES}
+    if config is None:
+        config = load_policy("model-roles", fresh=True)
+    return {resolve_model(role, config=config): (role, worker_efforts(role, config=config)[0])
+            for role in OPERATIVE_ROLES}
+
+
+def registered_worker_role(model: str, effort: str, *, escalation_reason: str | None = None) -> str | None:
+    """Validate the exact worker selection bound to an approval."""
+    from .policy import load_policy
+
+    try:
+        config = load_policy("model-roles", fresh=True)
+        role, _ = registered_worker_models(config=config)[model]
+        if effort == select_worker_effort(role, effort, escalation_reason=escalation_reason, config=config):
+            return role
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 def cyber_fallback_availability(

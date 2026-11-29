@@ -1468,14 +1468,14 @@
     "selection": {
       "sizing": "neutral-before-exact-model-selection",
       "approved_roles": ["luna", "terra", "sol"],
-      "primary_role": "luna",
+      "luna_selection": "tool-calls-and-parsing",
       "sol_selection": "recorded-fit-risk-or-economics-escalation-only",
-      "terra_selection": "interface-visual-computer-use-only",
+      "terra_selection": "code-patch-whole-file-interface-visual-computer-use",
       "model_substitution": "forbidden"
     },
     "operative_roles": {
-      "luna": "luna-first-operative-worker",
-      "terra": "interface-visual-computer-use-worker",
+      "luna": "tool-and-parsing-operative-worker",
+      "terra": "code-interface-visual-computer-use-worker",
       "sol": "escalation-only-operative-worker"
     },
     "historical_versions": [2, 3],

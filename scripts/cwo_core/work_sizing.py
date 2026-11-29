@@ -38,6 +38,10 @@ DIMENSIONS = (
     "validation_breadth",
 )
 
+_TERRA_WORK_KINDS = ("code", "patch", "whole-file", "interface", "visual", "computer-use")
+_LUNA_WORK_KINDS = ("tool-call", "parsing")
+WORK_KINDS = _TERRA_WORK_KINDS + _LUNA_WORK_KINDS
+
 SEMANTIC_SURFACE_KEYS = (
     "contract_surfaces",
     "cli_surfaces",
@@ -864,13 +868,42 @@ def _validate_refinement_lineage_shape(payload: Mapping[str, Any]) -> None:
         )
 
 
+def worker_role_for_work_kind(kind: object) -> str | None:
+    if kind is None:
+        return None
+    if type(kind) is not str or kind not in WORK_KINDS:
+        raise ValueError("work_kind must be one of " + ", ".join(WORK_KINDS))
+    return "terra" if kind in _TERRA_WORK_KINDS else "luna"
+
+
+def _estimate_has_write_output(payload: Mapping[str, Any]) -> bool:
+    artifacts = payload.get("expected_artifacts")
+    return bool(payload.get("write_paths")) or (
+        isinstance(artifacts, list) and any(
+            type(item) is str and (
+                item in {"code", "patch", "whole-file"} or item.endswith((".patch", ".diff"))
+            )
+            for item in artifacts
+        )
+    )
+
+
+def estimate_worker_role(payload: Mapping[str, Any]) -> str | None:
+    """Identify the output lane of a validated work estimate."""
+    return worker_role_for_work_kind(payload.get("work_kind")) or (
+        "terra" if _estimate_has_write_output(payload) else None
+    )
+
+
 def validate_work_kind(payload: Mapping[str, Any]) -> None:
     if "work_kind" in payload:
         if payload.get("estimate_contract_version") != 2:
             raise ValueError("work_kind requires native work-estimate contract version 2")
         kind = payload["work_kind"]
-        if type(kind) is not str or kind not in ("interface", "visual", "computer-use"):
-            raise ValueError("work_kind must be interface, visual or computer-use when supplied")
+        if kind is None:
+            raise ValueError("work_kind must be supplied as a supported string")
+        if worker_role_for_work_kind(kind) == "luna" and _estimate_has_write_output(payload):
+            raise ValueError("work_kind tool-call or parsing conflicts with a declared write or code output")
 
 
 def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:

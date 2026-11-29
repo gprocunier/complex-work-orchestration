@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Route tool calls and parsing to Luna high and code, patches and whole-file output to Terra medium. Show role and effort in registered approvals. Coding escalation uses Terra high, then Sol medium or high, with a recorded reason. Terra xhigh and max are refused for worker assignments.
 - Default new registered single-worker and pool patch approvals to whole-file output. The worker returns up to 64 KiB of complete updated text for one assigned file. The host derives the patch from up to 8 KiB of approved source and uses the existing checked writer. Explicit unified-diff mode remains available.
 - Publish the [room-booking rerun with numbered source](references/evaluation-evidence.md#room-booking-rerun-with-numbered-source) with settled writer outputs, hunk-count refusals, independent review and reconstruction.
 - Number the approved source lines in contained pool patch turns and include the checked writer's refusal reason in the pool report.

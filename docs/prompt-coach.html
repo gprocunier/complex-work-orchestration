@@ -280,11 +280,11 @@
               <p>
                 The coach always asks whether to parallelize with subagents and
                 records the answer in <code>workerbee_parallelism</code>.
-                Native worker model selection follows the active routing
-                policy, the task-selected Luna-first route: Luna for focused
-                native work, Sol for recorded
-                escalation, and Terra for work classified as interface, visual
-                or computer-use. The coach is not admission authority;
+                Native worker selection follows the task. Luna high handles tool
+                calls and parsing. Terra medium handles code, patches, whole-file
+                output and interface, visual or computer-use work. Coding
+                escalation uses Terra high, then Sol medium or high, with a
+                recorded reason. The coach is not admission authority;
                 qualification and the approved budget still apply. Historical
                 Spark records remain readable but do not grant new dispatch. Do
                 not silently substitute another model. A separately selected local or contractor route

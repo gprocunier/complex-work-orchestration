@@ -18,7 +18,8 @@ import sys
 import registered_delegation_approval as approval
 import registered_delegation_entry as entry
 from cwo_core import host_records, manual_delivery, outbound_screen, requirement_baseline, workspace_capture
-from cwo_core.model_identities import registered_worker_models
+from cwo_core.work_sizing import worker_role_for_work_kind
+from registered_worker_selection import assignment_work_kind, select_assignment_worker
 from cwo_core.paths import BLOCKED_OUTPUT_PATH_PARTS, reject_secret_like_output_path
 from cwo_core.private_artifact import PrivateDirectory
 
@@ -283,8 +284,10 @@ def _estimate(task, bead, path, spec, diff_lines):
                              'commands': [{'argv': ['/usr/bin/sh', '-c', spec['command']]}], 'source_mutation_paths': [path]}}
 
 
-def _route(task, bead, path, identity, spec, policy, diff_lines, role: str):
+def _route(task, bead, path, identity, spec, policy, diff_lines, role: str, *, work_kind: str):
     source = _estimate(task, bead, path, spec, diff_lines)
+    if worker_role_for_work_kind(work_kind) == 'terra':
+        source['work_kind'] = work_kind
     sizing = planner.work_sizing
     unit = sizing.evaluate_work_estimate(source, policy=policy)
     _need(unit['route'] == 'spark' and unit['fit_mode'] == 'deterministic',
@@ -354,16 +357,17 @@ def _mission(host, directory, identity, route, chain, model, key):
     return verifier, directive
 
 
-def prepare(*, project, database, task, chain, output_path, output_text, model: str | None = None) -> approval.PendingDelegationApproval:
+def prepare(*, project, database, task, chain, output_path, output_text, model: str | None = None,
+            work_kind: str | None = None, effort: str | None = None,
+            escalation_reason: str | None = None) -> approval.PendingDelegationApproval:
     """Offer one literal replacement. A verified foreground decision redeems it separately."""
     encode_delegation_text(task)
     _need(bool(task.strip()), 'The original lead task is required.')
     command, validation, data = _known_output(output_path, output_text)
     require_clean_delegation_text(task, output_text)
-    models = registered_worker_models()
-    model = next(iter(models)) if model is None else model
-    _need(type(model) is str and model in models, 'Select an exact configured worker model for this assignment.')
-    role, effort = models[model]
+    work_kind = assignment_work_kind(path=output_path, kind=work_kind)
+    role, model, effort = select_assignment_worker(worker_role_for_work_kind(work_kind), model=model, effort=effort,
+                                                   escalation_reason=escalation_reason)
     protected_login = _worker_home()
     project = _project(project, database, chain)
     store = entry.protected_controller_store(project, *protected_login)
@@ -376,8 +380,12 @@ def prepare(*, project, database, task, chain, output_path, output_text, model: 
         policy_bytes = admission._read_policy_bytes()
         reasoning = {'reasoning_effort': effort, 'reasoning_effort_reason': 'default'}
         spec = _specification(host, ledger, command, validation, sha256(policy_bytes).hexdigest(), model, effort)
+        spec['work_kind'] = work_kind
+        if escalation_reason is not None:
+            spec['escalation_reason'] = escalation_reason
         identity = 'delegation-' + secrets.token_hex(16)
-        route = _route(task, chain['bead_id'], output_path, identity, spec, json.loads(policy_bytes), diff_lines, role)
+        route = _route(task, chain['bead_id'], output_path, identity, spec, json.loads(policy_bytes), diff_lines, role,
+                       work_kind=work_kind)
         workflow.D._route(route['nodes'][0], None)
         key = _project_key(store, project, database)
         verifier, mission = _mission(host, control / 'authority', identity, route, chain, spec['model'], key)

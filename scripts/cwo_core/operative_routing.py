@@ -8,10 +8,11 @@ from typing import Any, Mapping
 
 from .model_identities import (
     GPT55_MODEL, LUNA_MODEL, OPERATIVE_ROLES, SPARK_MODEL, TERRA_MODEL,
-    cyber_fallback_availability, model_family_role, operative_models,
+    cyber_fallback_availability, model_family_role, next_worker_escalation, operative_models, select_worker_effort,
+    worker_efforts,
 )
 from .policy import RISK_ORDER, load_policy, project_executor_model
-from .reasoning_effort import REASONING_EFFORTS, worker_effort_for_estimate
+from .reasoning_effort import REASONING_EFFORTS
 
 
 FALLBACK_MODELS = (GPT55_MODEL, TERRA_MODEL, LUNA_MODEL)
@@ -83,14 +84,19 @@ _HISTORICAL_TASK_SELECTED_PORTFOLIO = (LUNA_MODEL, TERRA_MODEL)
 _HISTORICAL_TASK_SELECTED_ROLES = ("luna", "terra")
 _HISTORICAL_TERRA_ROLE = "escalation-only-operative-worker"
 NONOPERATIVE_ROLE = "historical-nonoperative"
-TASK_SELECTED_ROLES = {
+_PRIOR_TASK_SELECTED_ROLES = {
     "luna": "luna-first-operative-worker",
     "terra": "interface-visual-computer-use-worker",
     "sol": "escalation-only-operative-worker",
 }
+TASK_SELECTED_ROLES = {
+    "luna": "tool-and-parsing-operative-worker",
+    "terra": "code-interface-visual-computer-use-worker",
+    "sol": "escalation-only-operative-worker",
+}
 TASK_SELECTED_EXECUTORS = {role: f"internal_worker_{role}" for role in OPERATIVE_ROLES}
 TASK_SELECTED_VERSION = 4
-_TASK_SELECTED_SELECTOR_VERSION = 2
+_TASK_SELECTED_SELECTOR_VERSION = 3
 _TASK_SELECTED_ESCALATION_KINDS = {"fit", "risk", "economics"}
 _HISTORICAL_ESCALATION_KINDS = _TASK_SELECTED_ESCALATION_KINDS | {"qualification"}
 
@@ -273,7 +279,7 @@ def _validate_task_selected_rules(source: Mapping[str, Any], historical: bool, h
             spark_dispatch="prohibited", gpt55_dispatch="prohibited",
         )
         roles = {
-            LUNA_MODEL: TASK_SELECTED_ROLES["luna"],
+            LUNA_MODEL: _PRIOR_TASK_SELECTED_ROLES["luna"],
             TERRA_MODEL: _HISTORICAL_TERRA_ROLE,
             SPARK_MODEL: NONOPERATIVE_ROLE,
         }
@@ -281,9 +287,9 @@ def _validate_task_selected_rules(source: Mapping[str, Any], historical: bool, h
         attempt["qualification_required"] = True
     else:
         selection.update(
-            approved_roles=list(OPERATIVE_ROLES), primary_role="luna",
+            approved_roles=list(OPERATIVE_ROLES), luna_selection="tool-calls-and-parsing",
             sol_selection="recorded-fit-risk-or-economics-escalation-only",
-            terra_selection="interface-visual-computer-use-only",
+            terra_selection="code-patch-whole-file-interface-visual-computer-use",
         )
         roles = TASK_SELECTED_ROLES
         history = [2, 3]
@@ -1051,11 +1057,17 @@ def _task_selected_budget_covers(
 def _task_selected_lane_fit(
     role: str, version: int, work_estimate: Mapping[str, Any], classifications: Mapping[str, Any],
 ) -> tuple[str, str, str | None]:
-    terra_work = version == TASK_SELECTED_VERSION and "work_kind" in work_estimate
-    if terra_work:
-        if role == "terra":
-            return "preferred", "explicit-interface-visual-or-computer-use", None
-        return "ineligible", "", "explicit-work-kind-requires-terra"
+    if version == TASK_SELECTED_VERSION:
+        from .work_sizing import estimate_worker_role
+
+        worker_role = estimate_worker_role(work_estimate)
+        if worker_role == "terra":
+            if role == "terra":
+                return "preferred", "terra-write-or-specialized-work", None
+            if role != "sol":
+                return "ineligible", "", "work-kind-requires-terra"
+        if worker_role == "luna" and role != "luna":
+            return "ineligible", "", "work-kind-requires-luna"
     if role == "luna":
         if classifications.get("luna_fit") is True:
             return "preferred", "luna-fit-work", None
@@ -1445,7 +1457,7 @@ def _validate_authorized_route_shape(route: Mapping[str, Any], version: int, err
                        "authorized route executor does not match model")
     _route_shape_error(errors, route.get("role") == role_label,
                        "authorized route role does not match model")
-    efforts = REASONING_EFFORTS if route.get("selector_version") == _TASK_SELECTED_SELECTOR_VERSION else ("high",)
+    efforts = _route_shape_worker_efforts(role, route.get("selector_version"))
     _route_shape_error(errors, route.get("reasoning_effort") in tuple(efforts), "authorized route reasoning_effort is invalid")
     required = {"work_estimate_sha256", "neutral_work_estimate_sha256", "fit_evidence", "fit_sha256",
                 "capability_evidence_sha256", "provenance", "attempt"}
@@ -1468,13 +1480,22 @@ def _validate_authorized_route_shape(route: Mapping[str, Any], version: int, err
 
 def _route_role_label(role: str | None, selector_version: Any) -> str | None:
     if selector_version == 1:
-        return {"luna": TASK_SELECTED_ROLES["luna"], "terra": _HISTORICAL_TERRA_ROLE}.get(role)
-    return TASK_SELECTED_ROLES.get(role)
+        return {"luna": _PRIOR_TASK_SELECTED_ROLES["luna"], "terra": _HISTORICAL_TERRA_ROLE}.get(role)
+    roles = _PRIOR_TASK_SELECTED_ROLES if selector_version == 2 else TASK_SELECTED_ROLES
+    return roles.get(role)
+
+
+def _route_shape_worker_efforts(role: str | None, selector_version: Any) -> tuple[str, ...]:
+    if selector_version == 1:
+        return ("high",)
+    if selector_version == 2:
+        return tuple(REASONING_EFFORTS)
+    return worker_efforts(role) if role in OPERATIVE_ROLES else ()
 
 
 def _valid_selector_version(selector: Any, route_version: int) -> bool:
     return type(selector) is int and (selector == 1 or (route_version == TASK_SELECTED_VERSION
-                                                       and selector == _TASK_SELECTED_SELECTOR_VERSION))
+                                                       and selector in (2, _TASK_SELECTED_SELECTOR_VERSION)))
 
 
 def validate_task_selected_route_shape(value: Any) -> list[str]:
@@ -1899,11 +1920,21 @@ def _validate_authority_qualifications(qualifications: Any) -> None:
 
 def _validate_authority_escalation(escalation: Any, attempt_id: str) -> None:
     if escalation is not None:
-        escalation = _exact_mapping(escalation, _CURRENT_AUTHORITY_ESCALATION_FIELDS, "current authority escalation")
+        optional = {"reasoning_effort", "previous_worker"}
+        fields = _CURRENT_AUTHORITY_ESCALATION_FIELDS | (optional.intersection(escalation)
+                 if isinstance(escalation, Mapping) else set())
+        escalation = _exact_mapping(escalation, fields, "current authority escalation")
         if type(escalation.get("kind")) is not str or escalation["kind"] not in _HISTORICAL_ESCALATION_KINDS:
             raise ValueError("current authority escalation kind is invalid")
         if not _string(escalation.get("reason")) or escalation.get("attempt_id") != attempt_id:
             raise ValueError("current authority escalation is invalid")
+        if "reasoning_effort" in escalation and not _string(escalation.get("reasoning_effort")):
+            raise ValueError("current authority escalation reasoning_effort is invalid")
+        if "previous_worker" in escalation:
+            previous = _exact_mapping(escalation["previous_worker"], {"role", "reasoning_effort"},
+                                      "current authority escalation previous_worker")
+            if not _string(previous["role"]) or not _string(previous["reasoning_effort"]):
+                raise ValueError("current authority escalation previous_worker is invalid")
         _sha256(escalation.get("evidence_sha256"), "current authority escalation evidence_sha256")
         _sha256(escalation.get("fit_sha256"), "current authority escalation fit_sha256")
 
@@ -1962,6 +1993,7 @@ def _current_authority_inputs(
     work_estimate: Mapping[str, Any] | None,
     context: Mapping[str, Any] | None,
     aggregate_budget: Mapping[str, Any] | None,
+    work_kind: str | None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Reject independently supplied inputs that disagree with the authority."""
     inputs = _mapping(authority.get("fit_inputs"))
@@ -1974,7 +2006,20 @@ def _current_authority_inputs(
     for field, value in supplied.items():
         if value is not None and _canonical_sha256(value) != _canonical_sha256(inputs[field]):
             return None, f"current-authority-{field.replace('_', '-')}-mismatch"
+    if work_kind is not None and not _work_kind_matches_authority(work_kind, inputs["work_estimate"], authority):
+        return None, "current-authority-work-kind-mismatch"
     return deepcopy(inputs), None
+
+
+def _work_kind_matches_authority(
+    work_kind: str, estimate: Mapping[str, Any], authority: Mapping[str, Any],
+) -> bool:
+    from .work_sizing import estimate_worker_role, worker_role_for_work_kind
+
+    if "work_kind" in estimate:
+        return work_kind == estimate["work_kind"]
+    estimate_role = estimate_worker_role(estimate) or model_family_role(authority.get("bound_model"))
+    return worker_role_for_work_kind(work_kind) == estimate_role
 
 
 def _current_route_qualification(
@@ -2001,22 +2046,42 @@ def _task_policy_active(task_policy: Mapping[str, Any]) -> bool:
             and task_policy["activation"]["dispatch_authority"] is True)
 
 
-def _sol_escalation_refusal(role: str, escalation: Any, fit_sha256: str) -> str | None:
-    if role != "sol":
+def _worker_escalation_refusal(role: str, escalation: Mapping[str, Any], fit_sha256: str) -> str | None:
+    if role != "sol" and "reasoning_effort" not in escalation and "previous_worker" not in escalation:
         return None
-    if not isinstance(escalation, Mapping) or escalation.get("kind") not in _TASK_SELECTED_ESCALATION_KINDS:
-        return "sol-selection-requires-recorded-escalation"
+    if escalation.get("kind") not in _TASK_SELECTED_ESCALATION_KINDS:
+        return f"{role}-selection-requires-recorded-escalation"
     if escalation.get("fit_sha256") != fit_sha256:
-        return "sol-escalation-fit-mismatch"
+        return f"{role}-escalation-fit-mismatch"
     return None
 
 
-def _operative_worker_reasoning(inputs: Mapping[str, Any], risk: str, qualification: Any) -> tuple[str, str]:
-    if qualification is not None:
-        return "high", ""
-    reasoning = worker_effort_for_estimate(_mapping(inputs.get("work_estimate")), risk)
-    reason = reasoning["reasoning_effort_reason"]
-    return reasoning["reasoning_effort"], "" if reason == "default" else f" Reasoning effort selection: {reason}."
+def _current_worker_effort(role: str, escalation: Mapping[str, Any]) -> tuple[str, str]:
+    request = escalation.get("reasoning_effort")
+    previous = escalation.get("previous_worker")
+    reason = escalation.get("reason") if request is not None or previous is not None or role == "sol" else None
+    effort = select_worker_effort(role, request, escalation_reason=reason)
+    if previous is not None:
+        next_role, next_effort = next_worker_escalation(
+            previous["role"], previous["reasoning_effort"], escalation_reason=reason,
+        )
+        if next_role != role or request not in (None, next_effort):
+            raise ValueError(f"Recorded worker escalation requires {next_role} {next_effort}.")
+        effort = next_effort
+    return effort, reason or ""
+
+
+def _fit_bound_worker_effort(
+    role: str, authority: Mapping[str, Any], fit_sha256: str,
+) -> tuple[str, str, str | None]:
+    escalation = _mapping(authority.get("escalation"))
+    if refusal := _worker_escalation_refusal(role, escalation, fit_sha256):
+        return "", "", refusal
+    try:
+        effort, reason = _current_worker_effort(role, escalation)
+    except ValueError as exc:
+        return "", "", str(exc)
+    return effort, f" Escalation reason: {reason}" if reason else "", None
 
 
 def _selected_task_route(
@@ -2053,7 +2118,8 @@ def _selected_task_route(
     candidate = next((item for item in fit["candidates"] if item.get("model") == model), None)
     if not isinstance(candidate, Mapping) or candidate.get("eligible") is not True:
         return None, "current-authority-bound-model-ineligible"
-    if refusal := _sol_escalation_refusal(role, authority.get("escalation"), fit["fit_sha256"]):
+    effort, effort_reason, refusal = _fit_bound_worker_effort(role, authority, fit["fit_sha256"])
+    if refusal:
         return None, refusal
     qualification = None
     if _mapping(inputs.get("aggregate_budget")).get("mode") == "maintenance-unbounded":
@@ -2066,7 +2132,6 @@ def _selected_task_route(
         or attempt.get("work_lineage_id") != fit_context.get("work_lineage_id")
     ):
         return None, "current-authority-attempt-context-mismatch"
-    effort, effort_reason = _operative_worker_reasoning(inputs, risk_level, qualification)
     route = {
         "route_type": "cwo-operative-route",
         "version": TASK_SELECTED_VERSION,
@@ -2098,8 +2163,8 @@ def _selected_task_route(
         "role": TASK_SELECTED_ROLES[role],
         "reasoning_effort": effort,
         "selection_reason": {
-            "luna": "Luna selection for focused work.",
-            "terra": "Terra selection for interface, visual or computer-use work.",
+            "luna": "Luna selection for tools or read-only work.",
+            "terra": "Terra selection for code, file output, or specialized work.",
             "sol": "Sol selection with recorded escalation.",
         }[role] + effort_reason,
         "candidate_exclusions": [
@@ -2125,6 +2190,7 @@ def resolve_operative_route(
     previous_route: Mapping[str, Any] | None = None,
     evaluated_at: str | None = None,
     current_authority: Any = _UNSET,
+    work_kind: str | None = None,
 ) -> dict[str, Any]:
     # An activated task-selected policy never falls back to historical dispatch merely
     # because a wrapper omitted its authority argument. Omission still differs
@@ -2165,6 +2231,7 @@ def resolve_operative_route(
                 work_estimate=work_estimate,
                 context=context,
                 aggregate_budget=aggregate_budget,
+                work_kind=work_kind,
             )
             if inputs is not None:
                 route, selection_error = _selected_task_route(
@@ -2192,9 +2259,7 @@ def resolve_operative_route(
                 and task_policy["activation"]["active"] is True
                 and task_policy["activation"]["dispatch_authority"] is True
             ),
-            stop_reason=(
-                authority_error
-            ),
+            stop_reason=authority_error,
         )
     _, routing_policy, _, environments = _policy_bundle()
     primary_model, primary_executor, _ = _environment_contract(execution_environment, environments)

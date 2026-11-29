@@ -30,12 +30,12 @@ _EXAMPLE_ROUTE = F.example_route
 def _route(*, tiny):
     route = _EXAMPLE_ROUTE(tiny=tiny)
     node = route['nodes'][0]
-    source = work_plan(requested_model=resolve_model('luna'), narrow=True)
+    source = work_plan(requested_model=resolve_model('terra'), narrow=True)
     source.update(work_unit_id=node['id'], bead_id=route['parent_id'], write_paths=['result.txt'],
                   expected_artifacts=['result.txt'], context_manifest=node['estimate_source']['context_manifest'])
     source['task_profile']['source_mutation_paths'] = ['result.txt']
     node['estimate_source'] = source
-    node['execution']['executor'] = 'internal_worker_luna'
+    node['execution']['executor'] = 'internal_worker_terra'
     return route
 
 
@@ -100,7 +100,7 @@ def make_workflow(test, *, baseline_sha256=BASELINE, task=TASK, configure_login=
     fixture.setUp()
     test.addCleanup(F.cleanup_helper, test, fixture)
     with patch.object(F, 'example_route', _route):
-        case = fixture.case(production=True, production_model=resolve_model('luna'), production_effort='high',
+        case = fixture.case(production=True, production_model=resolve_model('terra'), production_effort='medium',
                             task_prompt=task, no_fake_scheduler=True, archive_schedule='settled')
     project = fixture.repositories.clone('EXAMPLE-lead') if separate_project else None
     settings = _settings(fixture, case)
@@ -167,7 +167,7 @@ class EverydayDelegationTests(unittest.TestCase):
         factory = inputs.workflow.factory
         record = factory.host_records.require_dispatch(factory.dispatch_id)
         self.assertEqual(record['bead_id'], inputs.case.route['parent_id'])
-        self.assertEqual(record['executor'], 'internal_worker_luna')
+        self.assertEqual(record['executor'], 'internal_worker_terra')
         self.assertEqual(record['provider_key'], 'internal_codex')
         self.assertEqual(record['evaluation_metadata']['delivery_baseline_sha256'], BASELINE)
         self.assertEqual(record['evaluation_metadata']['delivery_database_sha256'], DATABASE)
@@ -246,7 +246,7 @@ class EverydayDelegationTests(unittest.TestCase):
     def test_missing_exact_model_evidence_refuses_before_adoption(self):
         capabilities = capability_evidence(operative_models=operative_models())
         capabilities['operative_models'] = [record for record in capabilities['operative_models']
-                                             if record['model'] != resolve_model('luna')]
+                                             if record['model'] != resolve_model('terra')]
         inputs = make_workflow(self, capabilities=capabilities)
         with self.assertRaisesRegex(ValueError, 'current-authority-bound-model-ineligible'):
             inputs.workflow.delegate(inputs.task, database=DATABASE)

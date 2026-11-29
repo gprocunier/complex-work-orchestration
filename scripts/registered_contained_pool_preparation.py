@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import everyday_delegation
 import registered_contained_pool_host as pool
-from cwo_core.supervision.registered_pool_approval import SINGLE_PATCH_SCOPE, configured_pool_selection
+from cwo_core.supervision.registered_pool_approval import SINGLE_PATCH_SCOPE
 from cwo_core.supervision.registered_n1_qualification import TIER
 from cwo_core import manual_delivery, native_live_availability, outbound_screen
 from cwo_core.native_authority import canonical_authority_sha256
@@ -23,6 +23,7 @@ from cwo_core.native_pool_transaction import execution_authoritative_bead_sha256
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER
 from cwo_core.private_artifact import PrivateDirectory
+from cwo_core.work_sizing import worker_role_for_work_kind
 from cwo_core.worker_patch import PATCH_OUTPUT_MODES, WHOLE_FILE_OUTPUT
 from registered_delegation_preparation import (
     PendingOrdinaryPool, clone_worker_checkout as _clone, new_custody_ticket as _custody_ticket,
@@ -35,6 +36,7 @@ from registered_pool_configuration import PoolContainmentError, trim_model_catal
 from registered_pool_containment import MAX_POOL_PATCH_SOURCE_BYTES, encode_pool_writer_text as _writer_bytes, pool_patch_path, read_pool_patch_file, render_pool_patch_prompt
 from registered_pool_qualification_capability import callback_implementation_sha256
 from registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
+from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind, select_assignment_worker
 
 
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -49,6 +51,7 @@ _ASSIGNMENT_PROPERTIES = {
     "output_text": {"type": "string"},
     "output_mode": {"type": "string", "enum": list(PATCH_OUTPUT_MODES),
                     "description": "Existing file patch format. Defaults to whole-file when output_text is omitted."},
+    "work_kind": WORK_KIND_FIELD,
 }
 _ASSIGNMENT_REQUIRED = {"task", "baseline", "output_path"}
 TOOL = {
@@ -58,8 +61,7 @@ TOOL = {
         "type": "object",
         "properties": {
             "epic_id": {"type": "string"},
-            "model": {"type": "string", "description": "Exact model ID for the configured Luna or Terra worker."},
-            "effort": {"type": "string", "description": "Reasoning effort configured for this worker model."},
+            **WORKER_FIELDS,
             "service_tier": {"type": "string", "enum": [TIER]},
             "assignments": {
                 "type": "array", "minItems": 1, "maxItems": 3,
@@ -68,25 +70,37 @@ TOOL = {
                           "not": {"required": ["output_text", "output_mode"]}},
             },
         },
-        "required": ["epic_id", "model", "effort", "service_tier", "assignments"],
+        "required": ["epic_id", "assignments"],
         "additionalProperties": False,
     },
 }
 
 
+def _proposed_work_kind(assignment: dict) -> str:
+    pool.require(type(assignment) is dict, "Supply each registered assignment as an object.")
+    pool.require(type(assignment.get("work_kind", "")) is str, "Supply work_kind as a string.")
+    mode = assignment.get("output_mode", WHOLE_FILE_OUTPUT if "output_text" not in assignment else None)
+    return assignment_work_kind(path=assignment.get("output_path"), kind=assignment.get("work_kind"), output_mode=mode)
+
+
 def _proposal(args):
     schema = TOOL["inputSchema"]
-    pool.require(type(args) is dict and set(args) == set(schema["required"]),
-                 "Supply the exact pool model, effort, tier, epic and assignments.")
-    selection = (args["model"], args["effort"], args["service_tier"])
-    pool.require(configured_pool_selection(selection), "The requested pool model, effort and tier are unavailable.")
+    pool.require(type(args) is dict and set(schema["required"]) <= args.keys() <= schema["properties"].keys(),
+                 "Supply the original epic and ordered assignments with optional worker selection.")
+    pool.require(all(type(args.get(key, "")) is str for key in WORKER_FIELDS), "Supply worker selection values as strings.")
     epic, assignments = args["epic_id"], args["assignments"]
     pool.require(type(epic) is str and _IDENTITY.fullmatch(epic) is not None, "Supply the original epic ID.")
     pool.require(type(assignments) is list and 1 <= len(assignments) <= 3, "Supply one to three ordered assignments.")
     if len(assignments) == 1:
         pool.require(type(assignments[0]) is dict and "output_text" not in assignments[0],
                      "A single contained assignment requires a patch to an existing file.")
-    return epic, selection, assignments
+    work_roles = {worker_role_for_work_kind(_proposed_work_kind(assignment)) for assignment in assignments}
+    pool.require(len(work_roles) == 1, "Use separate pools for Luna and Terra assignments.")
+    _, model, effort = select_assignment_worker(work_roles.pop(), model=args.get("model"), effort=args.get("effort"),
+                                                escalation_reason=args.get("escalation_reason"))
+    tier = args.get("service_tier", TIER)
+    pool.require(tier == TIER, "Use the default service tier for registered pools.")
+    return epic, (model, effort, tier), assignments
 
 
 def _assignment_output(proposal: dict[str, object], task: str) -> dict[str, str | None]:
@@ -122,6 +136,7 @@ def _assignment(project, proposal, run, claim):
     issue = dict(claim.show_exact(bead_id))
     return {
         "bead_id": bead_id, "baseline_sha256": chain["digest"], "task": task, **output,
+        "work_kind": _proposed_work_kind(proposal),
         "bead_projection_sha256": execution_authoritative_bead_sha256(issue),
     }
 
@@ -205,7 +220,8 @@ def _workspace(root, project, row, mount, index):
             "completion_marker": marker}
 
 
-def _manifest(root, project, database, epic, selection, assignments, claim: BeadsClaimAdapter, mounts):
+def _manifest(root, project, database, epic, selection, assignments, claim: BeadsClaimAdapter, mounts, *,
+              escalation_reason: str | None = None):
     single_patch = len(assignments) == 1
     calibration_seconds = 0 if single_patch else _CALIBRATION_SECONDS
     (root / "workspaces").mkdir(mode=0o700)
@@ -226,6 +242,8 @@ def _manifest(root, project, database, epic, selection, assignments, claim: Bead
             "calibration_seconds": calibration_seconds, "provider": "openai", "disclosure": "provider-only",
             "runtime_adapter_sha256": sha256(factory.read_bytes()).hexdigest(),
             "callback_implementation_sha256": callback_implementation_sha256(), "host_inputs": host}
+    if escalation_reason is not None:
+        manifest["escalation_reason"] = escalation_reason
     _, _, _, limits, binding = pool.prepare_cohort(manifest, claim)
     manifest["readiness"].update(binding)
     total = limits if single_patch else {"sessions": 2 * limits["sessions"], "tool_calls": limits["tool_calls"] + 1,
@@ -254,7 +272,8 @@ def prepare_pool(project, args):
         os.fsync(parent.descriptor)
         identity = pool.directory_identity(root)
         try:
-            manifest = _manifest(root, project, database, epic, selection, rows, claim, mounts)
+            manifest = _manifest(root, project, database, epic, selection, rows, claim, mounts,
+                                 escalation_reason=args.get("escalation_reason"))
             yield PendingOrdinaryPool(root, pool.encode(manifest))
         finally:
             with PrivateDirectory.open(root) as directory:

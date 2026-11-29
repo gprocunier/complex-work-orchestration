@@ -12,7 +12,6 @@ from cwo_core.beads_ready_set import (
     read_ready_set_admission_metadata as _admission_metadata,
 )
 from cwo_core.invocation_ledger import MAX_UNITS
-from cwo_core.model_identities import registered_worker_models
 from cwo_core.native_pool_admission import AdmissionCandidate, BeadsClaimAdapter, build_admission_child_binding, reserve_pool_cohort
 from cwo_core.native_pool_preflight import effective_child_packet_sha256
 from cwo_core.native_pool_proportionality import pool_proportionality_check
@@ -29,7 +28,7 @@ from cwo_core.supervision.registered_pool_approval import (
     database_coordinates as database_coordinates, directory_identity as directory_identity, encode as encode,
     pool_state as pool_state, require as require,
 )
-from cwo_core.work_sizing import DIMENSIONS, canonical_work_estimate_sha256, evaluate_work_estimate, validate_work_estimate
+from cwo_core.work_sizing import DIMENSIONS, canonical_work_estimate_sha256, evaluate_work_estimate, validate_work_estimate, worker_role_for_work_kind
 from registered_delegation_entry import IDENTITY_SOURCE as IDENTITY_SOURCE, protected_controller_store as _protected_store
 from registered_delegation_entry import bind_pool_signature
 from registered_native_pool_client import CONTAINED_EXECUTION_ROUTE, validate_structure
@@ -96,8 +95,12 @@ def _catalog_pin(scope: dict) -> str | None:
 
 def _scope_defaults(scope: dict, policy: dict) -> dict:
     model, effort, tier = scope["selection"]
-    role, configured_effort = registered_worker_models().get(model, (None, None))
-    require(role is not None and configured_effort == effort, "Use the configured worker model and reasoning effort.")
+    role = approval.configured_pool_role((model, effort, tier), escalation_reason=scope.get("escalation_reason"))
+    require(role is not None, "Use the configured worker model and reasoning effort.")
+    assigned_roles = {"terra" if child.get("output_mode") in PATCH_OUTPUT_MODES
+                      else worker_role_for_work_kind(child.get("work_kind")) for child in scope["children"]}
+    require(assigned_roles <= {None, "terra" if role == "sol" else role},
+            "Use the worker role selected for the original pool assignments.")
     tools, surface = contained_pool_tool_policy(), contained_pool_tool_surface()
     capability = {"receipt_type": "cwo-configured-pool-capability", "version": 1, "role": role,
                   "configured_model": model, "effort": effort, "service_tier": tier,

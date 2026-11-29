@@ -217,7 +217,6 @@ class NativeWorkerExecutionPolicySchemaTests(unittest.TestCase):
             ("version",): {"const"},
             (*active, "version"): {"const"},
             (*active, "historical_versions"): {"const"},
-            (*active, "selection", "primary_role"): {"const"},
             approved_roles: {"minItems", "uniqueItems"},
             (*approved_roles, "[]"): {"enum"},
         }
@@ -269,7 +268,7 @@ class NativeWorkerExecutionPolicySchemaTests(unittest.TestCase):
             (roles, ["luna", "sol"], False),
             (roles, ["luna", "terra", "astra"], False),
             (roles, ["luna", "terra", "luna"], False),
-            ((*active, "selection", "primary_role"), "terra", False),
+            ((*active, "selection", "luna_selection"), 1, False),
             ((*active, "operative_roles", "terra"), _DELETE, False),
             ((*active, "historical_versions"), [3, 2], False),
         )

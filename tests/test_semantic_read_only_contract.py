@@ -8,6 +8,7 @@ from prepare_native_worker import _read_only_work_plan
 
 def semantic_review():
     raw=_literal_command_payload()
+    raw['expected_artifacts']=['validation.report']
     raw['task_profile'].update(task_class='diagnosis',command_count=0,commands=[],read_context_count=9)
     raw['task_profile'].pop('execution_contract',None)
     raw['context_manifest']=[{'path':f'context/{i}.py','selector':'file','purpose':'review',

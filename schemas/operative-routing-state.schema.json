@@ -1035,7 +1035,7 @@
           "type": "integer"
         },
         "selector_version": {
-          "enum": [1, 2]
+          "enum": [1, 2, 3]
         },
         "binding_rule_version": {
           "const": 1

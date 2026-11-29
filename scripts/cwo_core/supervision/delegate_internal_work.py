@@ -8,7 +8,7 @@ from cwo_core import offline_admission as admission
 from . import registered_n1 as registered
 from cwo_core.native_worker_packet_builder import build_native_worker_packet, load_native_worker_policy
 from cwo_core import standing_delegation as _standing_values
-from cwo_core.model_identities import registered_worker_models
+from cwo_core.model_identities import registered_worker_role
 from cwo_core.native_authority import canonical_authority_sha256 as digest
 from cwo_core.routing import classify_work
 from cwo_core.util import packet_payload_hash
@@ -123,8 +123,8 @@ def _registered_packet(workflow, node, routing, scope, operation, amounts):
     spec = config.native_bundle[0]['registered_n1']
     execution = node['execution']
     selected = routing['selected_executor']
-    role, effort = registered_worker_models().get(spec['model'], (None, None))
-    _need(execution['executor'] == f'internal_worker_{role}' and execution['effort'] == effort
+    role = registered_worker_role(spec['model'], spec['effort'], escalation_reason=spec.get('escalation_reason'))
+    _need(role is not None and execution['executor'] == f'internal_worker_{role}' and execution['effort'] == spec['effort']
           and selected['provider_family'] == execution['provider'] == spec['provider'] == scope['provider']
           and selected['provider_key'] == 'internal_codex',
           'The internal route differs from the original registered delegation packet selection.')

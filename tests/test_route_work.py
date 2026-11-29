@@ -33,6 +33,39 @@ class RouteCase(NamedTuple):
 
 
 class RouteWorkTests(unittest.TestCase):
+    def test_cli_projects_worker_role_and_effort_for_declared_output(self) -> None:
+        for work_kind, role, effort, task in (
+            ("code", "terra", "medium", "Write a small Python function."),
+            ("patch", "terra", "medium", "Produce a unified diff."),
+            ("whole-file", "terra", "medium", "Return the complete file contents."),
+            ("tool-call", "luna", "high", "Run the command and capture its result."),
+            ("parsing", "luna", "high", "Parse the command output."),
+        ):
+            for arguments in (["--work-kind", work_kind], []):
+                with self.subTest(work_kind=work_kind, arguments=arguments):
+                    self._assert_cli_worker_projection(work_kind, role, effort, task, arguments)
+
+    def _assert_cli_worker_projection(
+        self, work_kind: str, role: str, effort: str, task: str, arguments: list[str],
+    ) -> None:
+        result = subprocess.run(
+            [sys.executable, "scripts/route_work.py", "--json", *arguments, task],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        route = json.loads(result.stdout)
+        self.assertEqual(route["work_kind"], work_kind)
+        self.assertEqual(route["worker_model_role"], role)
+        self.assertEqual(route["worker_reasoning_effort"], effort)
+        self.assertEqual(route["codex_reasoning"]["worker"]["reasoning_effort"], effort)
+        self.assertEqual(route["selected_executor"]["model_label"], resolve_model(role))
+        self.assertFalse(route["operative_route"]["dispatch_authorized"])
+
+    def test_ambiguous_task_keeps_its_specialized_planning_route(self) -> None:
+        route = classify_work("Review the architecture design. Do not write code.")
+        self.assertEqual(route["route"], "architect-review")
+        self.assertNotIn("worker_model_role", route)
+
     def test_route_cli_translates_typed_error_without_traceback(self) -> None:
         result = subprocess.run(
             [

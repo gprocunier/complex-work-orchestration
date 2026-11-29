@@ -682,7 +682,7 @@ required behaviours passed for the observed disposable two- and three-worker
 cohorts. The campaign used 45 of 45 permitted starts in total, including two
 calibration runs and four productive runs on the final roster. That historical
 campaign used `gpt-6.2-sol` at `xhigh` on the default service tier. Current
-registered pools use the approved Luna or Terra model and effort from role
+registered pools bind the approved worker role, exact model and effort from role
 policy. [Current selection and approval](native-supervision-pools.md#start-an-approved-cohort)
 
 | Area | Passing observations |

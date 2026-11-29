@@ -260,7 +260,7 @@ class _DisposableBeads:
 
 
 class _HostedPoolFixture:
-    def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model="gpt-6-luna",
+    def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model=None,
                  sparse_admission=False, patch_drift=None, patch_source_size=None, patch_output_mode="unified-diff",
                  replacement_arguments=None):
         self.patch_drift = patch_drift
@@ -282,7 +282,7 @@ class _HostedPoolFixture:
             auth = home / "auth.json"
             auth.write_text(f"synthetic pool login {slot}\n", encoding="utf-8")
             auth.chmod(0o600)
-        self.args, items = self._assignments(size, model)
+        self.args, items = self._assignments(size, model or ("gpt-6.1-terra" if self.patches else "gpt-6-luna"))
         if sparse_admission:
             for item in items:
                 admission = item["raw"]["metadata"]["cwo_ready_set_admission"]
@@ -310,7 +310,7 @@ class _HostedPoolFixture:
     def _assignments(self, size, model):
         assignments, items = [], []
         policy = load_policy("native-worker-execution")
-        effort, tier = "high", "default"
+        effort, tier = ("medium" if model == "gpt-6.1-terra" else "high"), "default"
         for slot in range(1, size + 1):
             bead_id = f"pool-task-{slot}"
             patch_mode = slot in self.patches
@@ -341,6 +341,8 @@ class _HostedPoolFixture:
                     assignment["output_mode"] = self.patch_output_mode
             else:
                 assignment["output_text"] = f"Approved result for witness {slot}.\n"
+                if model == "gpt-6.1-terra":
+                    assignment["work_kind"] = "code"
             assignments.append(assignment)
         return {"epic_id": _EPIC, "model": model, "effort": effort, "service_tier": tier,
                 "assignments": assignments}, items
@@ -431,13 +433,17 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                                              sparse_admission=True)
                 child, = fixture.scope["children"]
                 self.assertEqual(child["output_mode"], output_mode or "whole-file")
+                self.assertEqual(child["work_kind"], "patch" if output_mode else "whole-file")
                 self.assertEqual(fixture.scope["scope"], registered_pool_approval.SINGLE_PATCH_SCOPE)
+                self.assertEqual(fixture.scope["selection"], ["gpt-6.1-terra", "medium", "default"])
                 self.assertEqual(fixture.scope["limits"], fixture.scope["productive_limits"])
                 self.assertEqual(fixture.scope["limits"]["sessions"], 1)
                 status, raw, errors = fixture.submit()
                 self.assertEqual((status, errors), (0, ""), (raw, errors))
                 report = json.loads(raw)
                 self.assertEqual((report["state"], report["accepted"]), ("ACCEPTED", True))
+                self.assertEqual(report["worker_selection"], {"model": "gpt-6.1-terra", "effort": "medium",
+                                                              "service_tier": "default"})
                 accounting = report["ordinary_pool_accounting"]
                 self.assertIsNone(accounting["calibration"])
                 self.assertEqual(accounting["aggregate"]["charged"]["sessions"], 1)

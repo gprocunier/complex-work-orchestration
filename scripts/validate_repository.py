@@ -39,7 +39,7 @@ from cwo_core.harness import (
 )
 from cwo_core.model_identity_scope import lint_model_identities
 from cwo_core.policy import load_json_compatible_yaml, load_policy
-from cwo_core.policy_schema import POLICY_SCHEMAS, POLICY_VALIDATION_BOUNDARIES, policy_document_errors
+from cwo_core.policy_schema import POLICY_SCHEMAS, POLICY_VALIDATION_BOUNDARIES, policy_document_errors, strict_json_loads
 from cwo_core.workspace_capture import WorkspaceDiscoveryError, trusted_git_completed, trusted_git_ignored
 from cwo_core.public_copy import (
     validate_markdown_public_copy,
@@ -87,488 +87,6 @@ APPROVED_ACTION_PINS = {
     "actions/upload-pages-artifact": ("fc324d3547104276b827a68afc52ff2a11cc49c9", "v5"),
     "github/codeql-action": ("cdf488f595d80d6e07e03d4674febd5ab45fa938", "v4"),
     "ludeeus/action-shellcheck": ("00cae500b08a931fb5698e11e79bfbd38e612a38", "2.0.0"),
-}
-CWO_CORE_ALLOWED_IMPORTS = {
-    "local_http_admission": {
-        "host_records", "invocation_ledger", "local_invocation", "offline_admission",
-        "offline_admission_receipt", "packets", "return_advisory",
-    },
-    "local_http_dispatch": {
-        "access_profiles", "adjudication", "host_acceptance", "host_records", "local_http_admission",
-        "outbound_screen", "policy", "prepared_outbound", "private_artifact", "return_advisory",
-        "return_language", "supervision.registered_review", "util",
-    },
-    "native_worker_packet_builder": {
-        "checked_command_sequence", "model_identities", "native_containment", "native_precommit",
-        "native_tool_isolation", "native_worker_contracts", "native_worker_packet", "operative_routing",
-        "paths", "policy", "util", "work_sizing",
-    },
-    "supervision.completed_adjudication": {
-        "adjudication", "adjudication_binding", "adjudication_source", "host_acceptance", "host_records",
-        "host_return_intake", "peer_review", "peer_review_identity", "policy", "supervision",
-        "supervision.registered_review",
-    },
-    "supervision.delegate_internal_work": {
-        "model_identities", "native_authority", "native_worker_packet_builder", "offline_admission", "routing",
-        "standing_delegation", "supervision", "supervision.registered_n1", "util",
-    },
-    "supervision.guarded_artifact_target": {
-        "maintenance_authority", "native_authority", "offline_validation_snapshot", "supervision",
-        "supervision.offline_artifact_validation", "supervision.offline_host_files",
-    },
-    "supervision.offline_admitted_n1": {
-        "invocation_ledger", "offline_admission", "offline_admission_receipt", "supervision",
-        "supervision.offline_admitted_methods", "supervision.offline_n1_host",
-    },
-    "supervision.offline_artifact_validation": {
-        "maintenance_authority", "offline_validation_snapshot", "supervision", "supervision.offline_host_files",
-        "supervision.offline_n1_host", "supervision.registered_host_roots",
-    },
-    "supervision.offline_n1_host": {
-        "git_store", "native_control", "offline_validation_snapshot", "supervision", "supervision.live_thread",
-        "supervision.offline_host_files", "supervision.offline_profile_adapter",
-        "supervision.registered_host_roots", "supervision.registered_n1", "supervision.transport.errors",
-        "workspace_capture",
-    },
-    "supervision.registered_finite_input": {
-        "ownership_producer", "prepared_outbound", "protocol_frames", "supervision",
-        "supervision.registered_n1",
-    },
-    "supervision.registered_finite_tool_calls": {
-        "protocol_frames", "supervision", "supervision.registered_finite_input", "supervision.registered_n1",
-        "supervision.transport.registered_tool_observations",
-    },
-    "supervision.registered_n1": {
-        "host_records", "host_return_intake", "maintenance_authority", "model_identities", "native_control",
-        "native_live_availability", "native_pool_contracts", "peer_review_identity", "supervision",
-        "supervision.offline_admitted_methods", "supervision.offline_admitted_n1",
-        "supervision.offline_artifact_validation", "supervision.registered_containment",
-        "supervision.registered_containment_observations", "supervision.registered_finite_tool_calls",
-        "supervision.registered_host_roots", "supervision.registered_n1_qualification",
-        "supervision.registered_n1_workflow", "supervision.registered_provider_network",
-        "supervision.transport", "supervision.transport.app_server", "supervision.transport.errors",
-        "supervision.transport.registered", "supervision.transport.registered_requests",
-        "supervision.turn_observations",
-    },
-    "supervision.registered_n1_workflow": {
-        "adjudication_binding", "adjudication_source", "maintenance_authority", "native_authority",
-        "supervision", "supervision.completed_adjudication", "supervision.delegate_internal_work",
-        "supervision.guarded_artifact_target", "supervision.offline_artifact_validation",
-        "supervision.registered_host_roots", "supervision.registered_n1", "supervision.registered_review",
-        "supervision.offline_host_files", "supervision.registered_worker_login_config",
-    },
-    "supervision.registered_review": {
-        "invocation_ledger", "local_http_dispatch", "local_invocation", "offline_admission",
-        "offline_admission_receipt", "routing",
-    },
-    "supervision.transport.protocol_pipes": {"ownership_producer", "supervision.transport.errors"},
-    "supervision.registered_worker_login_config": {"host_records"},
-    "supervision.registered_schema_probe": set(),
-    "supervision.registered_pool_qualification_capability": {
-        "invocation_ledger", "native_pool_contracts", "native_pool_deferred_context", "native_pool_leases",
-        "native_pool_qualification_stage", "native_pool_scheduler", "supervision.callback_timing",
-        "supervision.registered_pool", "supervision.registered_pool_approval",
-        "supervision.registered_pool_containment", "workspace_capture",
-    },
-    "supervision.registered_pool_containment": {
-        "host_records", "maintenance_authority", "native_live_availability",
-        "native_pool_qualification_patch", "native_tool_isolation", "outbound_screen", "supervision",
-        "supervision.offline_host_files", "supervision.registered_containment",
-        "supervision.registered_host_roots", "supervision.registered_n1_qualification",
-        "supervision.registered_pool", "supervision.registered_pool_configuration", "worker_patch",
-    },
-    "supervision.registered_pool_configuration": {
-        "native_pool_qualification_errors", "native_tool_isolation", "policy_schema",
-        "supervision.registered_n1_qualification", "worker_patch",
-    },
-    "supervision.registered_pool_approval": {
-        "beads", "invocation_ledger", "model_identities", "native_authority", "native_live_availability",
-        "native_pool_admission", "native_pool_contracts", "native_pool_qualification_patch",
-        "native_pool_qualification_stage", "native_pool_qualification_tasks", "native_pool_workspace",
-        "private_artifact", "supervision.registered_n1_qualification",
-        "supervision.registered_pool_qualification_capability",
-        "supervision.registered_worker_login_config", "worker_patch",
-    },
-    "supervision.registered_pool": {
-        "beads", "native_control", "native_live_availability", "native_pool_admission",
-        "native_pool_config", "native_pool_contracts", "native_pool_deferred_attestation",
-        "native_pool_deferred_context", "native_pool_leases", "native_pool_preflight",
-        "native_pool_qualification_errors", "native_pool_qualification_evidence",
-        "native_pool_qualification_stage", "native_pool_qualification_tasks", "native_pool_transaction",
-        "native_pool_workspace", "native_session_boundary", "native_tool_isolation", "policy_schema",
-        "supervision.registered_host_roots", "supervision.registered_pool_configuration",
-        "supervision.registered_pool_containment", "supervision.registered_pool_qualification_capability",
-        "supervision.transport", "supervision.transport.app_server", "supervision.transport.private_io",
-        "supervision.transport.registered_requests", "supervision.transport.registered_tool_observations", "worker_patch",
-    },
-    "supervision.registered_n1_qualification": {
-        "codex_protocol_capabilities", "host_records", "maintenance_authority", "model_identities",
-        "native_session_boundary", "supervision", "supervision.registered_schema_probe",
-        "supervision.transport.registered_tool_observations",
-    },
-    "supervision.registered_containment": {
-        "invocation_ledger", "native_pool_contracts", "offline_admission_receipt",
-        "offline_validation_snapshot", "ownership_producer", "process_identity", "supervision",
-        "supervision.registered_containment_observations", "supervision.registered_host_roots",
-        "supervision.registered_n1_qualification", "supervision.registered_provider_network",
-        "supervision.transport.errors", "supervision.transport.protocol_pipes",
-    },
-    "supervision.offline_host_files": {
-        "supervision.registered_host_roots", "supervision.transport.errors", "workspace_capture",
-    },
-    "qualification_target": {"policy", "policy_schema"},
-    "release_effect_routes": set(),
-    "atomic_spawn": set(),
-    "ownership_producer": {"atomic_spawn", "process_identity"},
-    "server_request_preparation": {"protocol_frames"},
-    "protocol_frames": set(),
-    "native_pool_qualification_errors": set(),
-    "native_pool_qualification_patch": {"native_pool_qualification_errors",
-                                        "native_tool_isolation", "worker_patch", "workspace_capture"},
-    "native_pool_qualification_tasks": {"native_pool_transaction"},
-    "offline_admission": {"invocation_ledger", "offline_admission_receipt", "route_feasibility"},
-    "offline_admission_receipt": {"invocation_ledger"},
-    "offline_validation_snapshot": set(),
-    "standing_delegation": {"native_authority", "offline_admission_receipt", "reasoning_effort", "workspace_capture"},
-    "access_profiles": {"codex_hook_enforcement", "errors", "policy"},
-    "codex_hook_enforcement": {"errors"},
-    "paths": set(),
-    "util": set(),
-    "chatgpt_urls": set(),
-    "path_contract": set(),
-    "private_artifact": set(),
-    "browser_provenance": {
-        "audit", "candidate_identity", "chatgpt_urls", "outbound_screen",
-        "packet_provenance", "private_artifact",
-    },
-    "process_identity": set(),
-    "invocation_ledger": {"paths", "process_identity"},
-    "local_invocation": {"invocation_ledger", "policy", "prepared_outbound"},
-    "policy": {"errors", "model_identities", "paths", "policy_schema", "util"},
-    "policy_schema": {"paths"},
-    "model_identity_scope": {"model_identities", "policy", "policy_schema"},
-    "routing": {"access_profiles", "errors", "harness", "native_containment", "operative_routing", "policy", "reasoning_effort", "risk_features", "routing_signals", "synthesis", "types", "util"},
-    "reasoning_effort": {"policy", "return_advisory", "risk_features", "routing_signals", "util"},
-    "routing_signals": {"util"},
-    "adjudication": {"policy", "synthesis_inputs"},
-    "adjudication_binding": {"adjudication", "errors", "path_contract", "policy", "returns", "synthesis_inputs"},
-    "adjudication_source": {"adjudication", "adjudication_binding", "errors", "synthesis_inputs"},
-    "synthesis": {"adjudication", "model_identities", "policy", "synthesis_inputs", "util"},
-    "synthesis_inputs": {"policy"},
-    "coach": {"model_identities", "operative_routing", "routing", "synthesis", "types", "util"},
-    "frozen_protocol": set(),
-    "packets": {"errors", "paths", "policy", "return_language", "review_inputs", "util"},
-    "review_inputs": {"beads", "policy"},
-    "packet_provenance": {"audit", "outbound_approval", "packets"},
-    "outbound_approval": {"lead_authority", "workspace_capture"},
-    "lead_authority": {"errors", "policy_schema", "private_artifact"},
-    "model_identities": {"policy"},
-    "model_catalog_startup": set(),
-    "cyber_fallback": {"invocation_ledger", "lead_authority", "model_identities"},
-    "outbound_screen": {"policy"},
-    "prepared_outbound": {"outbound_screen"},
-    "return_common": {"errors", "policy"},
-    "return_language": {"errors", "policy", "return_common", "types"},
-    "return_sections": {"errors", "policy"},
-    "return_boundary": {"return_common", "return_sections"},
-    "return_evidence": {"policy_schema", "return_common", "return_sections", "types"},
-    "return_risk": {"errors", "peer_review", "policy", "return_common", "return_evidence", "return_language", "return_sections", "types"},
-    "peer_review": {"errors", "peer_review_identity"},
-    "peer_review_identity": {"adjudication", "errors", "host_records", "model_identities", "peer_review", "policy"},
-    "host_records": {"audit", "audit_segments", "errors", "host_record_inventory", "host_record_quarantine", "paths"},
-    "host_record_inventory": {"host_records"},
-    "host_record_quarantine": {"audit", "audit_segments", "host_record_inventory", "host_records"},
-    "host_acceptance": {"browser_provenance", "errors", "host_records", "peer_review", "peer_review_identity",
-                        "policy", "policy_schema", "return_advisory", "returns"},
-    "audit_segments": {"audit", "host_records"},
-    "host_return_intake": {"errors", "peer_review", "policy_schema"},
-    "dispatch_workload": {"paths", "policy_schema", "route_feasibility"},
-    "route_feasibility": {"native_authority", "work_sizing"},
-    "codex_critic_capture": {"dispatch_workload", "errors", "host_acceptance", "host_return_intake", "model_identities",
-                             "native_session_boundary", "peer_review", "peer_review_identity", "policy",
-                             "outbound_screen", "policy_schema", "reasoning_effort", "return_advisory", "returns"},
-    "manual_gemini_critic": {"errors", "host_records", "host_return_intake", "peer_review_identity", "policy", "policy_schema"},
-    "return_advisory": {"host_records", "packets", "policy_schema"},
-    "return_structure": {"return_sections"},
-    "return_tripwires": {"policy", "return_language", "return_structure"},
-    "risk_features": {"errors", "policy"},
-    "returns": {"peer_review", "policy", "return_boundary", "return_common", "return_evidence", "return_language", "return_risk", "return_sections", "return_tripwires", "types", "util"},
-    "workspace": {"path_contract", "paths", "util", "workspace_capture", "workspace_transition"},
-    "workspace_capture": {"git_store", "path_contract"},
-    "workspace_transition": set(),
-    "git_store": set(),
-    "workgraph_markdown": set(),
-    "telemetry": {"epic_convergence", "peer_review", "peer_review_identity", "util"},
-    "audit": {"audit_segments", "host_record_quarantine", "host_records", "paths", "policy", "telemetry", "util"},
-    "waivers": set(),
-    "beads": {"paths", "util"},
-    "beads_ready_set": {
-        "model_identities",
-        "native_authority",
-        "native_capability",
-        "native_pool_capacity",
-        "native_pool_schedulability",
-        "native_tool_isolation",
-        "policy",
-        "work_sizing",
-    },
-    "harness": {"access_profiles", "model_identities", "operative_routing", "policy", "util"},
-    "native_disposition": set(),
-    "execution_status_report": {"audit", "epic_convergence", "execution_enhancement_metrics", "model_identities", "paths"},
-    "execution_enhancement_metrics": set(),
-    "native_session": {"native_disposition"},
-    "native_session_boundary": {"native_session", "policy_schema"},
-    "native_live_availability": set(),
-    "native_worker_contracts": {"native_disposition"},
-    "native_worker_packet": {"checked_command_sequence", "model_identities", "native_containment", "native_disposition", "native_precommit", "native_release", "native_replanning", "native_tool_isolation", "native_worker_contracts", "operative_routing", "paths", "policy", "work_sizing"},
-    "native_authority": set(),
-    "native_activation_ledger": set(),
-    "native_activation_preview": {
-        "beads",
-        "beads_ready_set",
-        "model_identities",
-        "native_activation_ledger",
-        "native_authority",
-        "native_capability",
-        "native_pool_admission",
-        "native_pool_contracts",
-        "native_pool_preflight",
-        "native_pool_proportionality",
-        "native_pool_workspace",
-        "native_tool_activation",
-        "native_tool_isolation",
-        "policy",
-        "work_sizing",
-        "workspace",
-        "workspace_capture",
-    },
-    "native_capability": {"native_authority"},
-    "native_canary_contracts": set(),
-    "native_live_campaign_contracts": set(),
-    "native_live_allocation_ledger": {
-        "audit",
-        "native_canary_contracts",
-        "native_turn_dispatch",
-    },
-    "native_turn_dispatch": set(),
-    "native_containment": {"native_release", "policy"},
-    "native_precommit": {"maintenance_authority", "audit", "model_identities", "native_session", "native_session_boundary", "operative_routing", "paths", "policy", "util", "workspace"},
-    "native_release": {
-        "maintenance_release", "model_identities", "work_sizing", "native_precommit", "operative_routing", "paths", "policy", "util"},
-    "operative_routing": {"model_identities", "policy", "reasoning_effort", "work_sizing"},
-    "proportional_execution": {"native_capability", "native_containment"},
-    "native_recovery": set(),
-    "native_recovery_authority": {
-        "native_live_allocation_ledger",
-        "native_recovery_policy",
-        "native_retry",
-    },
-    "native_recovery_policy": set(),
-    "native_retry": {"native_authority"},
-    "native_control": set(),
-    "native_tool_isolation": {"native_pool_deferred_context"},
-    "native_tool_activation": {
-        "native_authority",
-        "native_pool_admission",
-        "native_recovery_authority",
-        "native_tool_isolation",
-    },
-    "native_stop_scope": {"native_authority"},
-    "native_pool_admission": {
-        "beads",
-        "beads_ready_set",
-        "native_pool_capacity",
-        "native_pool_proportionality",
-        "native_recovery_authority",
-        "policy",
-        "work_sizing",
-    },
-    "native_pool_capacity": {"paths", "policy"},
-    "native_pool_capacity_compat": set(),
-    "native_pool_schedulability": set(),
-    "native_pool_contracts": {
-        "native_authority",
-        "native_control",
-        "native_pool_admission",
-        "native_pool_capacity",
-        "native_pool_capacity_compat",
-        "native_recovery_authority",
-        "native_pool_schedulability",
-        "native_stop_scope",
-        "native_tool_isolation",
-    },
-    "native_pool_scheduler": {"native_pool_contracts"},
-    "maintenance_native_runtime": {'native_live_availability', 'maintenance_qualification', 'maintenance_image', 'native_precommit', 'native_pool_config', 'native_pool_contracts', 'native_pool_preflight', 'workspace', 'native_control', 'native_tool_isolation', 'native_pool_transaction', 'maintenance_runtime_support', 'native_pool_leases', 'paths', 'policy', 'native_pool_workspace', 'native_pool_admission', 'native_stop_scope', 'supervision.transport.app_server', 'supervision.transport.errors', 'supervision.turn_observations', 'supervision.callback_timing', 'supervision.containment', 'supervision.live_thread', 'supervision.session_evidence', 'native_worker_packet'},
-    "maintenance_runtime_support": {'maintenance_authority', 'native_pool_admission', 'native_pool_contracts'},
-    "maintenance_authority": {"native_authority", "native_pool_contracts"},
-    "maintenance_image": {"native_pool_contracts", "paths"},
-    "maintenance_readiness": {"model_identities", "maintenance_authority", "native_pool_contracts", "native_pool_transaction", "native_precommit", "work_sizing"},
-    'maintenance_qualification': {'native_live_availability', 'maintenance_image', 'native_tool_isolation', 'native_pool_contracts', 'maintenance_runtime_support', 'maintenance_authority', 'native_authority', 'native_canary_contracts', 'checked_command', 'native_turn_dispatch', 'codex_tool_surface', 'supervision.transport.app_server', 'supervision.transport.errors', 'supervision.containment'},
-    'maintenance_release': {'native_precommit', 'native_pool_contracts', 'maintenance_authority', 'maintenance_qualification', 'operative_routing', 'work_sizing', 'native_worker_packet'},
-    'private_authority_input': {'native_precommit', 'operative_routing'},
-
-    "requirement_baseline": set(),
-    "typed_artifact_requirement": {"requirement_baseline"},
-    "candidate_identity": {"git_store", "requirement_baseline", "workspace_capture"},
-    "closure_checks": {"requirement_baseline"},
-    "manual_delivery": {"audit", "beads", "candidate_identity", "closure_checks", "host_records",
-                        "process_identity", "requirement_baseline", "util"},
-    "stage_evidence": set(),
-    "stage_completion": {"stage_evidence", "checked_command", "native_pool_transaction"},
-    "native_pool_deferred_context": {"native_pool_deferred_attestation", "native_pool_qualification_stage"},
-    "native_pool_deferred_attestation": {"native_pool_deferred_context", "native_pool_transaction", "native_tool_isolation", "worker_patch"},
-    "worker_patch": {"path_contract"},
-    "native_pool_qualification_evidence": {
-        "native_pool_deferred_context", "native_session_boundary",
-    },
-    "native_pool_qualification_stage": {
-        "invocation_ledger",
-        "native_live_availability",
-        "native_pool_admission",
-        "native_pool_contracts",
-        "native_pool_deferred_attestation",
-        "native_pool_deferred_context",
-        "native_pool_leases",
-        "native_pool_transaction",
-        "native_tool_isolation",
-        "policy_schema", "supervision.registered_pool_approval",
-        "workspace_capture",
-    },
-    "native_pool_transaction": {
-        "maintenance_authority",
-        "native_live_availability",
-        "native_pool_admitted",
-        "native_pool_contracts",
-        "native_pool_deferred_context",
-        "policy_schema",
-        "util",
-    },
-    "native_pool_leases": {"native_pool_contracts", "policy_schema"},
-    "native_pool_workspace": {"native_pool_contracts", "workspace", "workspace_capture"},
-    "native_pool": {
-        "native_authority",
-        "native_control",
-        "native_pool_admission",
-        "native_pool_capacity",
-        "native_pool_contracts",
-        "native_pool_deferred_context",
-        "native_pool_preflight",
-        "native_tool_activation",
-        "native_pool_leases",
-        "native_recovery_authority",
-        "native_pool_scheduler",
-        "native_pool_schedulability",
-        "native_stop_scope",
-        "policy_schema",
-    },
-    "native_pool_admitted": {"native_pool"},
-    "native_pool_config": {
-        "native_control",
-        "native_pool_capacity",
-        "native_pool_admission",
-        "native_pool_contracts",
-        "native_pool_schedulability",
-        "native_pool_leases",
-        "native_pool_workspace",
-        "native_tool_isolation",
-        "policy",
-    },
-    "native_pool_preflight": {
-        "native_authority",
-        "native_pool_admission",
-        "native_pool_capacity",
-        "native_pool_contracts",
-        "native_pool_schedulability",
-        "native_tool_activation",
-        "native_tool_isolation",
-    },
-    "native_pool_proportionality": {
-        "native_authority",
-        "native_pool_capacity",
-        "native_pool_schedulability",
-        "policy",
-        "work_sizing",
-    },
-    "native_pool_reporting": {"audit", "native_pool_contracts"},
-    "native_replanning": {"native_authority", "policy"},
-    "native_progress": {"native_authority", "native_stop_scope", "policy"},
-    "checked_command": {"path_contract"},
-    "checked_command_sequence": {"checked_command"},
-    "codex_protocol_capabilities": set(),
-    "codex_protocol_pin": {"policy"},
-    "codex_tool_surface": {"native_tool_isolation"},
-    "supervision": set(),
-    "supervision.callback_timing": {
-        "native_canary_contracts",
-        "native_pool_capacity",
-        "native_pool_contracts",
-        "native_pool_schedulability",
-        "supervision.transport.app_server",
-        "supervision.transport.errors",
-    },
-    "supervision.containment": {
-        "native_turn_dispatch",
-        "supervision.transport.app_server",
-        "supervision.transport.errors",
-    },
-    "supervision.live_thread": {
-        "codex_tool_surface",
-        "native_live_availability",
-        "native_pool_contracts",
-        "native_session_boundary",
-        "native_tool_isolation",
-        "native_worker_contracts",
-        "supervision.callback_timing",
-        "supervision.containment",
-        "supervision.session_evidence",
-        "supervision.transport.app_server",
-        "supervision.transport.errors",
-        "workspace",
-    },
-    "supervision.session_evidence": {
-        "codex_tool_surface",
-        "native_canary_contracts",
-        "native_pool_contracts",
-        "native_session",
-        "native_session_boundary",
-        "native_tool_isolation",
-        "native_worker_contracts",
-        "supervision.transport.app_server",
-        "supervision.transport.errors",
-    },
-    "supervision.turn_observations": set(),
-    "supervision.registered_host_roots": {"supervision.transport.errors"},
-    "supervision.registered_provider_network": set(),
-    "supervision.registered_containment_observations": {"protocol_frames", "supervision.transport.errors"},
-    "supervision.offline_profile_adapter": {"offline_validation_snapshot", "supervision.live_thread"},
-    "supervision.offline_admitted_methods": {"supervision.transport.errors"},
-    "supervision.transport": set(),
-    "supervision.transport.registered_requests": {"invocation_ledger", "protocol_frames"},
-    "supervision.transport.registered_tool_observations": {"protocol_frames"},
-    "supervision.transport.errors": {"native_turn_dispatch"},
-    "supervision.transport.registered": {
-        "supervision.transport.app_server", "supervision.transport.protocol_pipes",
-    },
-    "supervision.transport.private_io": {"native_live_campaign_contracts", "supervision.transport.errors"},
-    "supervision.transport.app_server": {
-        "invocation_ledger", "supervision.registered_containment", "supervision.registered_finite_input",
-        "supervision.registered_finite_tool_calls", "supervision.registered_n1",
-        "codex_protocol_capabilities", "codex_tool_surface", "native_canary_contracts",
-        "native_live_allocation_ledger", "native_live_availability", "native_pool_contracts",
-        "native_pool_deferred_attestation", "native_pool_deferred_context",
-        "native_pool_qualification_errors", "native_pool_qualification_patch", "native_pool_transaction",
-        "native_session_boundary", "native_tool_isolation", "native_turn_dispatch", "outbound_screen",
-        "prepared_outbound", "protocol_frames", "supervision", "supervision.registered_n1_qualification",
-        "supervision.registered_pool", "supervision.registered_pool_containment",
-        "supervision.transport.errors", "supervision.transport.private_io",
-        "supervision.transport.protocol_pipes", "supervision.transport.registered_requests",
-        "supervision.transport.registered_tool_observations",
-    },
-    "work_sizing": {"model_identities", "checked_command", "native_authority", "native_containment", "native_precommit", "policy"},
-    "epic_convergence": set(),
-    "public_copy": set(),
-    "errors": set(),
-    "types": set(),
 }
 PUBLIC_DOC_FORBIDDEN_HARDWARE_TERMS = ["H200", "CerIO", "airgapped-rhoai-h200"]
 PUBLIC_COPY_DOC_PATHS = [
@@ -1335,8 +853,27 @@ def validate_sabotage_threshold_mirrors(
                               f"sabotage_policy.thresholds.{production_field} ({expected})")
 
 
+def _load_cwo_core_imports(errors: list[str]) -> dict[str, set[str]]:
+    path = REPO_ROOT / "tools" / "ci" / "cwo-core-imports.json"
+    try:
+        roster = strict_json_loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        errors.append(f"Could not read cwo_core import roster: {exc}")
+        return {}
+    if not isinstance(roster, dict) or not roster:
+        errors.append("cwo_core import roster must be a nonempty object")
+        return {}
+    for name, targets in roster.items():
+        if (not all(part.isidentifier() for part in name.split("."))
+                or not isinstance(targets, list)
+                or not all(isinstance(target, str) and target in roster for target in targets)
+                or len(targets) != len(set(targets))):
+            errors.append(f"Invalid cwo_core import roster entry for {name!r}")
+            return {}
+    return {name: set(targets) for name, targets in roster.items()}
+
+
 def validate_cwo_core_contract(errors: list[str]) -> None:
-    core_dir = REPO_ROOT / "scripts" / "cwo_core"
     legacy_name = "orchestration" + "_lib"
     old_module = REPO_ROOT / "scripts" / f"{legacy_name}.py"
     if old_module.exists():
@@ -1348,7 +885,14 @@ def validate_cwo_core_contract(errors: list[str]) -> None:
             if legacy_name in text:
                 errors.append(f"legacy monolith reference remains in {path.relative_to(REPO_ROOT)}")
 
-    for module_name in CWO_CORE_ALLOWED_IMPORTS:
+    _validate_cwo_core_import_graph(errors, REPO_ROOT / "scripts" / "cwo_core")
+
+
+def _validate_cwo_core_import_graph(errors: list[str], core_dir: Path) -> None:
+    import_roster = _load_cwo_core_imports(errors)
+    if not import_roster:
+        return
+    for module_name in import_roster:
         module_path = cwo_core_module_path(core_dir, module_name)
         if not module_path.is_file():
             errors.append(f"missing cwo_core module: {module_path.relative_to(REPO_ROOT)}")
@@ -1359,7 +903,7 @@ def validate_cwo_core_contract(errors: list[str]) -> None:
         if path == core_dir / "__init__.py":
             continue
         module_name = cwo_core_module_name(core_dir, path)
-        allowed = CWO_CORE_ALLOWED_IMPORTS.get(module_name)
+        allowed = import_roster.get(module_name)
         if allowed is None:
             errors.append(f"unexpected cwo_core module: {path.relative_to(REPO_ROOT)}")
             continue
@@ -1373,7 +917,7 @@ def validate_cwo_core_contract(errors: list[str]) -> None:
                 node,
                 module_name,
                 is_package=path.name == "__init__.py",
-                known=CWO_CORE_ALLOWED_IMPORTS,
+                known=import_roster,
             ):
                 if imported != module_name and imported not in allowed:
                     errors.append(f"cwo_core dependency violation: {module_name} imports {imported}")
@@ -1699,9 +1243,10 @@ def validate_native_supervision_tech_preview_copy(
         ('failure section anchor', 'id="failure-recovery"'),
         ('concurrency section anchor', 'id="concurrency-preview"'),
         ('mandatory supervision', 'no unsupervised opt-out'),
-        ('configured Luna role', 'configured Luna model'),
-        ('Sol escalation role', 'Sol handles recorded coding escalation'),
-        ('Terra assignment', 'Terra handles explicitly classified interface, visual and computer-use work'),
+        ('Luna tool assignment', 'Luna high handles tool calls, output parsing and structured extraction'),
+        ('Terra code assignment', 'Terra medium handles code, patches, whole-file output and interface, visual and computer-use work'),
+        ('recorded coding escalation', 'For coding escalation, record a reason and use Terra high, then Sol medium, then Sol high'),
+        ('Terra effort ceiling', 'Terra worker requests at xhigh or max are refused'),
         ('no model substitution', 'Do not silently substitute an available model'),
         ('persistence before triggering', 'Save the control state and register monitoring before sending the assignment'),
         ('enforced effect boundary', 'enforced filesystem/network boundaries'),

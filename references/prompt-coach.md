@@ -354,9 +354,10 @@ Pages copy.
 ## Current operative model choice
 
 The active `task_selected_routing` policy sizes work before selecting a model.
-Luna handles focused native work. Sol handles recorded escalation for fit,
-risk or cost. Terra handles work explicitly classified as `interface`, `visual`
-or `computer-use` in the native work estimate's `work_kind` field.
+Luna high handles tool calls and parsing. Terra medium handles code, patches,
+whole-file output and interface, visual or computer-use work. Use the native
+work estimate's `work_kind` field or `route_work.py --work-kind` to classify work.
+Record the reason to escalate coding work to Terra high, then Sol medium or high.
 Spark and GPT-5.5 version-2 routes remain readable but
 cannot authorize new dispatch. The coach/renderer is not admission authority;
 qualification, source/scope/attempt and unchanged budget bindings still apply.

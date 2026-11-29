@@ -26,6 +26,8 @@
             "reviewer_rank": {"type": "integer", "minimum": 1},
             "reasoning_effort": {"enum": ["low", "medium", "high", "xhigh"]},
             "escalation_reasoning_effort": {"enum": ["low", "medium", "high", "xhigh"]},
+            "worker_reasoning_effort": {"const": "medium"},
+            "worker_escalation_reasoning_effort": {"const": "high"},
             "service_tier": {"type": "string", "minLength": 1}
           }
         },
@@ -52,7 +54,7 @@
             "previous": {"type": ["string", "null"], "minLength": 1},
             "selection": {"enum": ["explicit", "latest-in-family"]},
             "pin": {"type": "string", "minLength": 1},
-            "reasoning_effort": {"enum": ["low", "medium", "high", "xhigh"]}
+            "reasoning_effort": {"const": "high"}
           }
         },
         "terra": {
@@ -65,7 +67,8 @@
             "previous": {"type": ["string", "null"], "minLength": 1},
             "selection": {"enum": ["explicit", "latest-in-family"]},
             "pin": {"type": "string", "minLength": 1},
-            "reasoning_effort": {"enum": ["low", "medium", "high", "xhigh"]}
+            "reasoning_effort": {"const": "medium"},
+            "escalation_reasoning_effort": {"const": "high"}
           }
         },
         "cyber_fallback": {

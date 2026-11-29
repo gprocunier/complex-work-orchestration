@@ -192,9 +192,10 @@ Production admission and authentication isolation have offline witnesses.
 In the local `cwo-codex` session, use `cwo-delegation`'s
 `authorize_assignment` tool for an open Bead with a requirement baseline.
 Supply the exact task, baseline path, applied amendments in order if any,
-and one project-relative output path with its exact UTF-8 text. Codex shows
-the assignment, output, provider and budget in its foreground form. An
-affirmative choice there allows the controller to retain that exact scope.
+and one project-relative output path with its exact UTF-8 text. The foreground
+form shows the assignment, output, worker role and effort, provider and budget.
+An affirmative choice allows the controller to retain that exact scope.
+See [worker selection](native-supervision.md#reasoning-effort-routing).
 A matching retained approval is reused while its admission is current. If it
 expires before any dispatch activity, use the same tool to approve a fresh
 admission. Renew the approval against the installed sources after an upgrade

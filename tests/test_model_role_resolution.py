@@ -48,6 +48,37 @@ class ModelRoleResolutionTests(unittest.TestCase):
         del sol["service_tier"]
         self.assertEqual(identities.resolve_model("sol", config=config), sol["current"])
 
+    def test_registered_worker_models_use_configured_defaults(self):
+        self.assertEqual(identities.registered_worker_models(), {
+            identities.resolve_model("luna"): ("luna", "high"),
+            identities.resolve_model("terra"): ("terra", "medium"),
+            identities.resolve_model("sol"): ("sol", "medium"),
+        })
+        self.assertEqual(identities.select_worker_effort("luna"), "high")
+        self.assertEqual(identities.select_worker_effort("terra"), "medium")
+
+    def test_code_worker_escalation_sequence_requires_a_reason(self):
+        steps = (("terra", "medium"), ("terra", "high"), ("sol", "medium"), ("sol", "high"))
+        for current, next_step in zip(steps, steps[1:]):
+            with self.subTest(current=current):
+                self.assertEqual(identities.next_worker_escalation(*current, escalation_reason="reviewed"), next_step)
+                with self.assertRaisesRegex(ValueError, "requires a recorded escalation reason"):
+                    identities.next_worker_escalation(*current, escalation_reason=" ")
+        with self.assertRaisesRegex(ValueError, "No worker escalation follows"):
+            identities.next_worker_escalation(*steps[-1], escalation_reason="reviewed")
+        with self.assertRaisesRegex(ValueError, "sol medium requires a recorded escalation reason"):
+            identities.select_worker_effort("sol")
+
+    def test_unsupported_worker_efforts_are_refused(self):
+        for effort in ("xhigh", "max"):
+            with self.subTest(effort=effort), self.assertRaisesRegex(ValueError, "Use Sol medium, then Sol high"):
+                identities.select_worker_effort("terra", effort, escalation_reason="reviewed")
+        for role, effort in (("luna", "medium"), ("sol", "xhigh")):
+            with self.subTest(role=role, effort=effort), self.assertRaisesRegex(ValueError, "supports these efforts"):
+                identities.select_worker_effort(role, effort, escalation_reason="reviewed")
+        sol = self.config()["roles"]["sol"]
+        self.assertEqual((sol["reasoning_effort"], sol["escalation_reasoning_effort"]), ("high", "xhigh"))
+
     def test_latest_uses_numeric_order_from_public_catalog(self):
         config = self.config()
         config["roles"]["luna"]["selection"] = "latest-in-family"

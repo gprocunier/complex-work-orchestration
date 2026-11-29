@@ -56,8 +56,8 @@ has no external anchor and says nothing about unrecorded actions.
 | Standing-approved delegation | The local `cwo-codex` foreground approval server retains an eligible assignment when the operator accepts the exact action. The installed `cwo delegate` selects it by project, Beads database, task and baseline, verifies the original admission and budget, and runs one registered worker. The signed custody can reference the full initial checkout snapshot by digest. The controller checks the protected reference and observes the current checkout again before dispatch. | The route writes one preapproved project-relative text output. It binds the exact candidate to the baseline and delivers it for independent hand acceptance. Installation alone supplies neither an approval nor evidence that a fresh host is qualified. [Delegation](https://github.com/gprocunier/complex-work-orchestration/pull/181) · [Checkout custody](https://github.com/gprocunier/complex-work-orchestration/pull/219) · [Hand acceptance](run-readiness.md#accepting-a-delivery-by-hand) |
 | Registered contained pool | The trusted host admits the exact approved group of two or three workers, checks each login and the shared allowance, and calibrates the original callbacks before productive work. The v1.45.0 qualification used disposable cohorts. | The claim applies to the registered contained route and its scoped writer. The fixed qualification campaign is retired. [Pool operation](native-supervision-pools.md#start-an-approved-cohort) · [Qualification evidence](evaluation-evidence.md#contained-worker-pool) |
 
-The host binds each registered product worker's configured Luna or Terra model
-and reasoning effort to the original approval. An actual thread with different
+The host binds each registered product worker's configured model, role and
+reasoning effort to the original approval. An actual thread with different
 settings fails before the worker receives the assignment. The pool also checks
 the selected model and effort in its owned rollout before releasing its writer.
 

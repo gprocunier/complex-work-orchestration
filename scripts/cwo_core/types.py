@@ -182,6 +182,9 @@ class CoachQuestion(TypedDict, total=False):
 class RouteResult(TypedDict, total=False):
     route: RouteName
     task_class: str
+    work_kind: str
+    worker_model_role: str
+    worker_reasoning_effort: str
     risk_level: RiskLevel
     risk_assessment: dict[str, Any]
     data_sensitivity: SensitivityLevel

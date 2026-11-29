@@ -11,7 +11,7 @@ their effect boundaries:
 - the route: the operative route printed by ``route_work`` (it has no other effect).
 
 Each refusal is paired with a positive control through the same entry point (the
-connected-codex Luna worker, the GLM-primary architect and project manager) that reaches
+connected-codex Terra worker, the GLM-primary architect and project manager) that reaches
 the caller's audit spy and writes one audit event, so a zero count there means the render
 was stopped, not that the spy was unwired. The ``cwo_core.audit`` spy is a guard only: the
 CLI imports ``record_audit_event`` by name, so no positive control reaches it.
@@ -45,6 +45,7 @@ GLM = "connected-codex-glm-primary"
 CONNECTED = "connected-codex"
 SPARK = "gpt-5.3-codex-spark"
 LUNA = resolve_model("luna")
+TERRA = resolve_model("terra")
 CURRENT_MODELS = tuple(resolve_model(role) for role in ("luna", "terra", "sol"))
 GENERAL_OUTCOME = (
     f"model {SPARK!r} is historical-nonoperative under task_selected_routing v4: historical records stay "
@@ -174,7 +175,7 @@ class HarnessRenderTests(unittest.TestCase):
 
     def test_positive_controls_reach_the_audit_spies(self) -> None:
         for argv, model in (
-            (["--environment", CONNECTED, "--role", "worker", "--json", "Implement it."], LUNA),
+            (["--environment", CONNECTED, "--role", "worker", "--json", "Implement it."], TERRA),
             (["--environment", GLM, "--role", "architect", "--json", "Review it."], "glm-5.2-bf16-128k"),
             (["--environment", GLM, "--role", "project_manager", "--json", "Coordinate it."], None),
         ):
@@ -230,7 +231,7 @@ class RouteAndCoachTests(unittest.TestCase):
         self.assertEqual(glm["worker"]["model_status"], "historical-nonoperative")
         self.assertNotIn("model_status", glm["architect"])
         connected = run_route(CONNECTED)["execution_environment_profile"]["role_bindings"]
-        self.assertEqual(connected["worker"]["model"], LUNA)
+        self.assertEqual(connected["worker"]["model"], TERRA)
         for binding in connected.values():
             self.assertNotIn("model_status", binding)
 

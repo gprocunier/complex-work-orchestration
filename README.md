@@ -156,11 +156,11 @@ ASCII DNS names and distinguish empty labels from labels over 63 characters.
 In a separate existing port parser, ask it to support inclusive port ranges
 while keeping decimal strings and rejecting reversed or out-of-range values.
 Ask it to record the checks in separate Beads under one epic
-and prepare a Luna pool with one existing file assigned to each worker. The
+and prepare a Terra pool with one existing file assigned to each worker. The
 architect uses `cwo-delegation.authorize_pool` to open the approval form.
 
-Check the tasks, file scope, provider disclosure and shared allowance in the
-form. If you approve it, run the command the tool returns from the same
+Check the tasks, file scope, worker role and effort, provider disclosure and
+shared allowance in the form. If you approve it, run the command the tool returns from the same
 project root. The command uses the installed skill and the private request
 path. Here, `CWO` is the installed skill directory and `pool_request` is
 the returned path.
@@ -209,16 +209,16 @@ contributions still need evidence checks and permitted access.
 The logos show model options, not endorsements or a qualification matrix.
 
 The next layer turns the plan into bounded assignments. The native delegation
-contract sizes the task before selecting a model. Luna handles focused native
-work, Sol handles recorded coding escalation, and Terra handles assignments
-explicitly classified as interface, visual or computer-use work.
+contract sizes the task before selecting a model. Luna high handles tool calls,
+command output parsing and structured extraction. Terra medium writes code,
+patches and whole-file replacements and handles interface, visual and computer-use
+work. The coding escalation path is Terra high, Sol medium, then Sol high.
+Record the reason when escalating.
 `policy/model-roles.yaml` defines the current and previous model for each role.
-Registered single-worker and contained pool approvals bind the exact configured
-Luna or Terra model and its reasoning effort. Both workers ship at `high` effort.
-The provider registry classifies host Codex as `host-internal`. Generated
-output still requires evidence checks.
-The Sol policy supplies `high` effort for the Codex lead and `xhigh` for
-recorded escalation. See [reasoning effort routing](references/native-supervision.md#reasoning-effort-routing).
+Registered single-worker and contained pool approvals show the selected role and
+effort and bind the exact configured model. The provider registry classifies host
+Codex as `host-internal`. Generated output still requires evidence checks.
+See [reasoning effort routing](references/native-supervision.md#reasoning-effort-routing).
 Users with Daybreak Blue access may add the optional `cyber_fallback` role and
 mark authorized security work in a private file outside the lead and worker
 write roots. A structured provider refusal can then make one fully charged
@@ -485,9 +485,9 @@ its mechanism and limit. [Understand these limits](https://gprocunier.github.io/
   requirements. `pending-acceptance` means delivered and not yet accepted.
 - **Operator continuation packet:** the handoff block every closeout includes,
   from `templates/operator-handoff-packet.md`.
-- **Model roles** include Sol for leadership, adjudication and recorded coding
-  escalation, Astra for unresolved architecture review, Luna for focused native
-  work, and Terra for interface, visual and computer-use work.
+- **Model roles** include Sol for leadership, adjudication and coding escalation,
+  Astra for unresolved architecture review, Luna for tool calls and parsing, and
+  Terra for code writing and interface, visual and computer-use work.
   Spark appears in historical records.
 
 ## More detail

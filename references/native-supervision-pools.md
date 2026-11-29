@@ -18,8 +18,8 @@ observations. The host checks its Codex CLI for the protocol capabilities
 required from version 0.163.0 onward. Confidential operation is unsupported.
 See the [protocol compatibility and qualification evidence](codex-protocol-capability-matrix.md).
 
-Current v3 routing selects a qualified exact Luna worker first. Historical Spark
-receipts apply only to their recorded contracts and cannot approve new dispatch.
+Current routing selects the exact qualified worker for the assignment. Historical
+Spark receipts apply only to their recorded contracts and cannot approve new dispatch.
 Here, **admission** means the trusted host has approved this exact group to run; a
 **receipt** records what a check or execution observed. A receipt alone is not
 permission to launch.
@@ -146,11 +146,14 @@ For one worker, pass one patch assignment in `assignments`. Each assignment
 supplies `task`, the `baseline` JSON path, any `amendments` in the order
 applied, and its output scope. The host creates the worker checkouts.
 
-Supply the exact configured `model` and `effort` from
-`policy/model-roles.yaml` and set `service_tier` to `default`. The shipped
-Luna and Terra settings both use `high` effort. Use one selection for the
-whole cohort and any concurrency calibration. Use that model in any explicit
-work plan. The host checks the app-server settings and rollout for the same
+The form chooses Terra medium for code-writing assignments and Luna high for
+tool and parsing assignments. The optional per-assignment `work_kind` clarifies
+the expected work. The pool uses one role, exact model and effort for the
+whole cohort and any concurrency calibration. Submit separate cohorts when assignments
+require different roles. Use the selected model in any explicit work plan.
+If you supply a `model`, use the exact configured ID. Set `effort` and
+`escalation_reason` for coding escalation. The service tier defaults to
+`default`. The host checks the app-server settings and rollout for the same
 selection and records it in `worker_selection` in the final report.
 
 For a worker-authored edit, set `output_path` to one existing UTF-8 file in
