@@ -1,9 +1,10 @@
 """Exercise the original foreground approval over a disposable MCP connection."""
 from __future__ import annotations
 
-from contextlib import chdir
+from contextlib import chdir, nullcontext
 import json
 import os
+import shlex
 import socket
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from tests.test_registered_delegation_approval import fixture_preparation
 
 import registered_delegation_approval as approval
 import registered_delegation_foreground as foreground
+import registered_contained_pool_preparation as pool_preparation
 import launch_architect
 
 
@@ -158,6 +160,60 @@ class ForegroundTests(unittest.TestCase):
         foreground.entry.retain_approved_assignment.assert_not_called()
         self.assert_unstarted()
 
+    def test_guided_pool_approval_binds_scope_and_returns_installed_command(self):
+        self.connect()
+        digest = "a" * 64
+        scope = {
+            "project": str(self.project), "epic_id": "example-epic", "selection": ["gpt-6-luna", "high", "default"],
+            "productive_limits": {"tool_calls": 10, "runtime_seconds": 300},
+            "limits": {"sessions": 4, "tool_calls": 11, "runtime_seconds": 480}, "calibration_seconds": 180,
+            "expires_at": 1795914000,
+            "children": [
+                {"bead_id": "example-epic.1", "task": "Revise the existing module.",
+                 "write_path": "src/first.py", "patch_preimage_sha256": digest},
+                {"bead_id": "example-epic.2", "task": "Create a new note.",
+                 "write_path": "notes.txt", "expected_utf8": "Exact note.\n"},
+            ],
+        }
+        assignment = {"epic_id": "example-epic", "assignments": [
+            {"task": "Revise the existing module.", "baseline": "first.json",
+             "output_path": "src/first.py", "output_mode": "unified-diff"},
+            {"task": "Create a new note.", "baseline": "notes.json",
+             "output_path": "notes.txt", "output_text": "Exact note.\n"},
+        ]}
+        pending = pool_preparation.PendingOrdinaryPool(self.project, json.dumps(scope).encode())
+        request_path = self.project / "pool's private request.json"
+        with (patch.object(pool_preparation, "prepare_pool", return_value=nullcontext(pending)) as prepare,
+              patch.object(pool_preparation, "retain_approved_pool", return_value=request_path) as retain):
+            self.send(id=2, method="tools/call", params={"name": "authorize_pool", "arguments": assignment})
+            question = self.receive()
+            self.assertEqual(question["method"], "elicitation/create")
+            self.assertIs(question["params"]["_meta"]["codex_requires_user_input"], True)
+            schema = question["params"]["requestedSchema"]
+            self.assertEqual(schema["required"], ["approve"])
+            self.assertIs(schema["properties"]["approve"]["default"], False)
+            prepare.assert_called_once_with(self.project, assignment)
+            retain.assert_not_called()
+            self.send(id=question["id"], result={"action": "accept", "content": {"approve": True}})
+            result = self.receive()["result"]
+            retain.assert_called_once_with(pending, question["id"])
+        self.assertFalse(result["isError"])
+        directions, command = result["content"][0]["text"].split("\n", 1)
+        self.assertEqual(directions, "Pool approval retained. Run this command from the original project.")
+        installed = Path(foreground.__file__).resolve().with_name("cwo.py")
+        self.assertTrue(installed.is_file())
+        self.assertEqual(shlex.split(command), [sys.executable, str(installed), "delegate-pool",
+                                               "--pool-request", str(request_path)])
+        prompt = question["params"]["message"]
+        for text in ('Epic "example-epic"', "gpt-6-luna", "OpenAI", "provider-only",
+                     "Independent review is required before acceptance.",
+                     "Expires 2026-11-29 01:00:00 UTC",
+                     "10 tool calls", "300 seconds", "4 sessions", "11 tool calls", "480 seconds", "180 seconds",
+                     'Edit "src/first.py"', digest, 'Fresh file "notes.txt"', json.dumps("Exact note.\n")):
+            self.assertIn(text, prompt)
+        self.assertLess(prompt.index('Bead "example-epic.1"'), prompt.index('Bead "example-epic.2"'))
+        self.assert_unstarted()
+
 
 class LauncherTests(unittest.TestCase):
     def launch(self, *arguments, terminal=True):
@@ -211,7 +267,7 @@ class LauncherTests(unittest.TestCase):
                                 capture_output=True, text=True, check=False)
         self.assertNotEqual(direct.returncode, 0)
         self.assertFalse(direct.stdout)
-        self.assertIn('local cwo-codex foreground', direct.stderr)
+        self.assertIn('Run cwo-codex from the project in a local terminal', direct.stderr)
 
     def test_registered_parent_keeps_both_transport_pipes(self):
         with TemporaryDirectory() as directory:

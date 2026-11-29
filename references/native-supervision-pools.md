@@ -101,7 +101,9 @@ The public contract is deliberately small:
 ## Start an approved cohort
 
 Configure two or three existing dedicated login homes from the installed skill
-directory. Use a separate home for each work slot.
+directory. For a new home, run `python3 scripts/setup_delegation.py --worker-home`
+with that path and complete the device sign-in. This also selects that home for
+single-worker delegation. Use a separate home for each pool slot.
 
 ```bash
 python3 scripts/setup_delegation.py \
@@ -117,16 +119,30 @@ The controller holds each historical slot lease alongside its ordinary login
 inode lease until it confirms cleanup. Keep the primary and ambient Codex
 homes separate from all three.
 
-From the original project checkout, use `authorize_pool` in the foreground
-`cwo-delegation` tool to approve the ordered group and its shared allowance.
-Each assignment needs its own Bead, worktree and output scope. Supply the exact
-configured `model` and `effort` from `policy/model-roles.yaml` and set
-`service_tier` to `default`. The shipped worker settings are `gpt-6-luna` and
-`gpt-6.1-terra`, both at `high` effort. Use one selection for the whole cohort,
-including calibration, and use that model in each Bead's work plan. The operator
-approves the whole selection and provider disclosure together. The host checks
-the app-server settings and rollout for the same selection and records it in
-`worker_selection` in the final report.
+Open an ordinary local interactive terminal at the root of the original
+project checkout, with Beads initialized and the starting files committed.
+Use the installed launcher to open the foreground approval tool.
+
+```bash
+cwo-codex -C "$PWD"
+```
+
+Ask the architect to prepare two or three independent assignments under one
+epic. Each assignment needs its own open Bead, recorded
+[requirement baseline](run-readiness.md#requirement-baselines) and distinct
+project-relative output path. Prepare the work plans and shared allowance on
+the Beads before requesting approval. The lead calls
+`cwo-delegation.authorize_pool` with `epic_id` and the ordered `assignments`.
+Each assignment supplies `task`, the `baseline` JSON path, any `amendments`
+in the order applied, and its output scope. The host creates the worker
+checkouts.
+
+Supply the exact configured `model` and `effort` from
+`policy/model-roles.yaml` and set `service_tier` to `default`. The shipped
+Luna and Terra settings both use `high` effort. Use one selection for the
+whole cohort, including calibration, and use that model in each Bead's work
+plan. The host checks the app-server settings and rollout for the same
+selection and records it in `worker_selection` in the final report.
 
 For a worker-authored change, set `output_mode` to `unified-diff` and set
 `output_path` to one existing UTF-8 file in the assigned checkout, using a
@@ -141,8 +157,18 @@ that source to the model provider. The host sends the full starting file up to
 resulting file can use up to 64 KiB. For a fixed-text assignment, give the exact
 `output_text` and a fresh `output_path`.
 
-The approval tool returns a private pool request path. Run
-`cwo delegate-pool --pool-request <request-path>` from the same project checkout.
+Review the ordered tasks, file scope, OpenAI disclosure, model, effort,
+service tier, shared allowance and expiry in Codex's foreground approval form.
+One approval covers the whole cohort. After approval, the tool returns a private
+pool request path and a copyable command with the resolved interpreter and
+installed skill paths. Run it from the same project checkout. The equivalent
+command below uses `CWO` for the installed skill directory and
+`pool_request` for that private request path.
+
+```bash
+python3 "$CWO/scripts/cwo.py" delegate-pool --pool-request "$pool_request"
+```
+
 Add `--validate-only` to check the request and retained project authority before
 execution. The controller checks the separate configured worker logins and
 calibrates its callbacks using the same approved shared allowance. Productive
@@ -152,6 +178,59 @@ rejects an earlier signed approval before recording an execution intent or
 claiming any Bead. Use `authorize_pool` to approve the cohort against the
 installed sources. The callback digest also changes when bound source is
 refactored with the same validation rules.
+
+## Review and accept the deliveries
+
+The report's `ACCEPTED` state confirms that the pool completed and the host
+validated its outputs. The lead still needs to integrate the changes and post
+the delivered candidates for independent review.
+
+For a unified diff, find each worker under the report's
+`validation.worker_observations`. Read its `host.worktree` and the
+`writer-output` entry in `host.observations`. The receipt's `path` identifies
+the assigned file and `content_sha256` identifies the resulting bytes. Compare
+the file's SHA-256 to the receipt, check the diff against the approved task,
+and apply only that change in the original project checkout. Check that the
+integrated file still matches the receipt's `content_sha256` before recording
+the candidate.
+
+Once integration is complete, record each candidate from the final project
+checkout. Use that Bead's original `baseline`, the full `base_commit` the
+assignment started from, the project-relative `output_path`, and a new
+`candidate` JSON path outside the checkout. Run from the original project
+root.
+
+```bash
+python3 "$CWO/scripts/candidate_identity.py" record --baseline "$baseline" \
+  --base-commit "$base_commit" --scope "$output_path" --output "$candidate"
+```
+
+Set `candidate_reference` to the full reference line the command prints.
+Post it as its own comment on the `bead`, then record the bound delivery.
+
+```bash
+bd comment -- "$bead" "$candidate_reference"
+python3 "$CWO/scripts/cwo.py" close-bead --bead "$bead" \
+  --disposition pending-acceptance --why "Ready for hand review" \
+  --baseline "$baseline" --candidate "$candidate"
+```
+
+A reviewer checks the actual changes and runs the checks required by the
+baseline. Keep the project checkout and candidate stable until review is
+complete. In a separate foreground terminal, the reviewer sets `project`
+to the original project root and `reviewed_candidate_digest` to the exact
+digest they reviewed, including the `sha256:` prefix.
+
+```bash
+python3 "$CWO/scripts/cwo.py" accept-delivery --bead "$bead" --repo "$project" \
+  --baseline "$baseline" --candidate "$candidate" \
+  --reviewed-candidate "$reviewed_candidate_digest" \
+  --note "Reviewed the scoped change and checked the baseline criteria."
+```
+
+Pass any `--amendment` arguments in their original order in each CWO command,
+and use the same `BEADS_DIR` setting if the project uses one.
+[Accept a delivery by hand](run-readiness.md#accepting-a-delivery-by-hand)
 
 ## Readiness-first transaction launcher
 
