@@ -62,7 +62,11 @@
       "cwo_core.supervision.transport.app_server:_WorkerWire.__init__:registered_pool=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_WorkerWire.__init__:registered_pool_containment=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_WorkerWire._requested_home:LOGIN_MOUNT=other:pathlib.PosixPath",
+      "cwo_core.supervision.transport.app_server:_WorkerWire._take_writer:FINITE_TOOL_NAMESPACE=other:builtins.str",
+      "cwo_core.supervision.transport.app_server:_WorkerWire._take_writer:parse_finite_tool_request=other:cwo_core.supervision.transport.registered_tool_observations.parse_finite_tool_request",
       "cwo_core.supervision.transport.app_server:_WorkerWire.close:measure_calibration_close_phase=other:cwo_core.supervision.registered_pool_containment.measure_calibration_close_phase",
+      "cwo_core.supervision.transport.app_server:_WorkerWire.take_transport_failure_observation:FiniteToolError=other:registered_finite_tool_calls.FiniteToolError",
+      "cwo_core.supervision.transport.app_server:_registered_protocol:protocol=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_require_registered_n1:registered_containment=other:builtins.module",
       "registered_pool_qualification:build_pool_qualification_runtime:require_ordinary_custody=other:cwo_core.supervision.registered_pool_approval.require_ordinary_custody"
     ],

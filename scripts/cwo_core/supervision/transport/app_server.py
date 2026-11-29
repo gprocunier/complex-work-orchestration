@@ -27,10 +27,10 @@ import stat
 import subprocess
 import threading
 import time
+from types import ModuleType
 from typing import Any, Callable, Mapping
 import uuid
 from cwo_core import invocation_ledger
-from cwo_core import protocol_frames as protocol
 from cwo_core import native_live_availability as live_availability
 
 from cwo_core.codex_protocol_capabilities import CapabilityError, check_codex_capabilities
@@ -66,7 +66,6 @@ from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.native_session_boundary import NativeSessionBoundaryError, NativeSessionPartialRecordError
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_TOOL
 from .protocol_pipes import DeadlineProtocolInput
-from .registered_tool_observations import FINITE_TOOL_NAMESPACE, FiniteToolError, parse_finite_tool_request
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.prepared_outbound import PreparedSource, prepare_json_frame
 from cwo_core.native_turn_dispatch import (
@@ -3291,18 +3290,20 @@ class RegisteredAppServer(AppServer):
             ledger._discard_turn_negative_response_observer_capability(observed_capability)
 
 
+def _registered_protocol() -> ModuleType:
+    import cwo_core.protocol_frames as protocol
+    return protocol
+
+
 _POOL_CONTROL_RPCS = frozenset({"turn/interrupt", "thread/archive"})
 _CALLBACK_REPLY_BYTES = 4096
 POOL_CALIBRATION_REFUSAL = b"The registered writer is closed during callback calibration."
 _TRANSPORT_FAILURE_TYPES = {kind: kind.__name__ for kind in (
-    AppServerError, DeferredAttestationError, FiniteToolError, NativePoolTransactionError,
-    NativeSessionBoundaryError, PoolContainmentError, PoolPatchRefused, PoolQualificationAdapterError,
-    protocol.PreparationError, TimeoutError,
+    AppServerError, DeferredAttestationError, NativePoolTransactionError, NativeSessionBoundaryError,
+    PoolContainmentError, PoolPatchRefused, PoolQualificationAdapterError, TimeoutError,
 )} | {NativeSessionPartialRecordError: NativeSessionBoundaryError.__name__}
-_TRANSPORT_FAILURE_SOURCES = frozenset({
-    "effect-write", "protocol-read", "registered-reply", "request-ingress", "writer-callback",
-})
-
+_TRANSPORT_FAILURE_SOURCES = frozenset(("effect-write", "protocol-read", "registered-reply",
+                                        "request-ingress", "writer-callback"))
 _PATCH_REFUSAL_REASONS = {
     "hunk counts differ from its body": "hunk-count",
     "hunk counts or changes differ from its body": "hunk-count",
@@ -3344,17 +3345,12 @@ class _WorkerWire(RegisteredAppServer):
         _require_pool_qualification(type(self) is _WorkerWire and type(worker) is registered_pool._PoolWorker and type(worker.parent) is registered_pool._PoolParent
                  and type(worker.containment) is registered_pool_containment.PoolWorkerContainment, "original-wire-owner-required")
         self.factory = worker
-        self.transport_failure = None
+        self.transport_failure = self._transport_failure_observation = None
         self._transport_failure_lock = threading.Lock()
-        self._transport_failure_observation = None
         self.thread_id = self._wire_turn = self._pending = None
-        self._items = {}
-        self._sent = {}
-        self._replies = {}
-        self._request_ids = set()
-        self._response_ids = set()
-        self.marker = self.terminal = None
-        self._callback_thread = None
+        self._items, self._sent, self._replies = {}, {}, {}
+        self._request_ids, self._response_ids = set(), set()
+        self.marker = self.terminal = self._callback_thread = None
         self._retiring = threading.Event()
         self.requests = registered_pool.RegisteredServerRequests(self)
         self.qualified_tool_evidence = registered_pool.QualifiedToolEvidence(self)
@@ -3394,8 +3390,7 @@ class _WorkerWire(RegisteredAppServer):
 
     def verify_profile_guard(self):
         """Check the bound pre-write guard with a widened selector kept on the host."""
-        method = "turn/start"
-        params = self.factory.turn_parameters()
+        method, params = "turn/start", self.factory.turn_parameters()
         frame = {"id": self._request_id + 1, "method": method, "params": params}
         AppServer._qualification_wire_guard(self, method, frame)
         widened = {**frame, "params": {**params, "permissions": ":workspace-write"}}
@@ -3437,7 +3432,7 @@ class _WorkerWire(RegisteredAppServer):
         finally:
             writer._lock.release()
         if method in _REGISTERED_EFFECT_RPCS | _POOL_CONTROL_RPCS:
-            message = protocol.decode_protocol_frame(frame)
+            message = _registered_protocol().decode_protocol_frame(frame)
             _require_pool_qualification(method not in self._sent, "observed-effect-rpc-repeated")
             self._sent[method] = (message["id"], sha256_bytes(frame))
 
@@ -3463,6 +3458,7 @@ class _WorkerWire(RegisteredAppServer):
                                       "response_sha256": response_digest}
 
     def _protocol_lines(self):
+        protocol = _registered_protocol()
         total = 0
         try:
             for line in self._bounded_protocol_lines():
@@ -3494,8 +3490,9 @@ class _WorkerWire(RegisteredAppServer):
             self._replies[request_id] = copy.deepcopy(result), digest
         if request_id == self._sent.get("turn/start", (None,))[0] and "error" not in message:
             turn = result.get("turn") if type(result) is dict else None
-            _require_pool_qualification(type(turn) is dict and protocol.is_protocol_text(turn.get("id")) and turn.get("status") == "inProgress"
-                     and turn.get("items") == [] and self._wire_turn is None, "turn-acknowledgement")
+            _require_pool_qualification(type(turn) is dict and _registered_protocol().is_protocol_text(turn.get("id"))
+                     and turn.get("status") == "inProgress" and turn.get("items") == [] and self._wire_turn is None,
+                     "turn-acknowledgement")
             self._wire_turn = self.thread_id, turn["id"], request_id
 
     def _receive_method(self, message):
@@ -3508,7 +3505,7 @@ class _WorkerWire(RegisteredAppServer):
             self._fail_transport(failure, source="request-ingress")
 
     def _receive_request(self, message):
-        key = protocol.request_id_key(message["id"])
+        key = _registered_protocol().request_id_key(message["id"])
         _require_pool_qualification(key not in self._request_ids and len(self._request_ids) < 64, "server-request-replay")
         self._request_ids.add(key)
         if message["method"] != "item/tool/call":
@@ -3520,6 +3517,7 @@ class _WorkerWire(RegisteredAppServer):
         self._callback_thread = thread
 
     def _take_writer(self, message):
+        from .registered_tool_observations import FINITE_TOOL_NAMESPACE, parse_finite_tool_request
         request, params = parse_finite_tool_request(
             message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,))
         _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode), "writer-policy")
@@ -3557,7 +3555,7 @@ class _WorkerWire(RegisteredAppServer):
         return (self.factory.parent.calibration_only and self._pending is pending
                 and wire is not None and wire[:2] == identity[:2] == self.requests.cancelled_turn
                 and call is not None and call.epoch == self.connection_epoch_sha256
-                and call.request_key == protocol.request_id_key(pending.request_id)
+                and call.request_key == _registered_protocol().request_id_key(pending.request_id)
                 and not self.requests.closed and not self.requests.refusal_only and not self._retiring.is_set()
                 and self.transport_failure is None and self.process.poll() is None)
 
@@ -3681,9 +3679,11 @@ class _WorkerWire(RegisteredAppServer):
             self._transport_failure_observation = None
         if observation is None:
             return None
+        from .registered_tool_observations import FiniteToolError
         source, kind, observed_at = observation
+        protocol_errors = (FiniteToolError, _registered_protocol().PreparationError)
         receipt = {"source": source if source in _TRANSPORT_FAILURE_SOURCES else "unknown",
-                   "error_type": _TRANSPORT_FAILURE_TYPES.get(kind, "unknown"),
+                   "error_type": kind.__name__ if kind in protocol_errors else _TRANSPORT_FAILURE_TYPES.get(kind, "unknown"),
                    "observed_at": observed_at.isoformat(timespec="milliseconds")}
         if kind is PoolPatchRefused:
             receipt["reason"] = _PATCH_REFUSAL_REASONS.get(str(self.transport_failure), "invalid-patch")
@@ -3692,7 +3692,6 @@ class _WorkerWire(RegisteredAppServer):
     def close(self, cutoff=None):
         """Close the original containment and check every local reader has stopped."""
         from ..registered_pool_containment import measure_calibration_close_phase
-
         if cutoff is None:
             cutoff = time.monotonic() + 1
         with self._close_lock:
@@ -3841,6 +3840,7 @@ class _RegisteredServer(RegisteredAppServer):
             self.factory._managed_login.confirm_archived(self.factory.home, thread_id)
 
     def _protocol_lines(self):
+        protocol = _registered_protocol()
         try:
             for line in self._bounded_lines():
                 message = protocol.decode_protocol_frame(line.encode('utf-8'))
@@ -4158,7 +4158,7 @@ class _RegisteredServer(RegisteredAppServer):
         super()._receive_method(message)
 
     def _reply(self, message):
-        key = protocol.request_id_key(message['id'])
+        key = _registered_protocol().request_id_key(message['id'])
         _require_registered_n1(key not in self._request_ids and len(self._request_ids) < 64,
               "A repeated or unbounded inbound server request ID is refused across methods.")
         self._request_ids.add(key)
@@ -4187,7 +4187,7 @@ class _RegisteredServer(RegisteredAppServer):
         if approval is not None:
             _require_registered_n1(approval not in self._approval_ids, "Repeated approval identity is refused.")
             self._approval_ids.add(approval)
-        if method != protocol.COMMAND:
+        if method != _registered_protocol().COMMAND:
             return 'decline'
         blocked = ('additionalPermissions', 'environmentId', 'networkApprovalContext',
                    'proposedExecpolicyAmendment', 'proposedNetworkPolicyAmendments')
@@ -4259,7 +4259,7 @@ class _RegisteredServer(RegisteredAppServer):
         if success and tool == 'finite_command':
             self._command_reply_committed = item
         return self.finite_input.lifecycle.reply(
-            protocol.request_id_key(message['id']), tool,
+            _registered_protocol().request_id_key(message['id']), tool,
             message.get('params', {}).get('callId'), success)
 
     def _tool_reply_frame(self, message, response, deadline):
