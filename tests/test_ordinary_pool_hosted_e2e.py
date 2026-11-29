@@ -997,9 +997,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
 
                 stack.enter_context(patch.object(adapter._PoolWorker, "_capture_active_rollout", capture_before_context))
                 stack.enter_context(patch.object(callbacks.ConnectedCallbackCalibration, "observe_callback", observe_interrupt))
-                code, raw, errors = fixture.submit()
-                self.assertEqual((code, errors), (0, ""), (raw, errors))
-                self._assert_settled(fixture, 2, json.loads(raw))
+                self._assert_settled(fixture, 2, self._submit_settling_cohort(fixture))
                 self.assertEqual(interrupt_counts, [2, 2])
 
     @staticmethod
