@@ -73,8 +73,8 @@ assignment with one known text output, the local architect session can ask
 for standing approval for `cwo delegate`.
 
 Use the same pool approval for bounded repository inspection by Luna. Choose
-`findings-report` and approve a command count for each worker. The lead
-reviews the findings against the retained command transcript.
+`findings-report` and approve a command count for each worker. After claim
+release, the lead reviews the findings against the retained command transcript.
 [Read-only findings](references/native-supervision-pools.md#review-read-only-findings)
 
 Set the architect launcher's model, reasoning effort and service tier under the

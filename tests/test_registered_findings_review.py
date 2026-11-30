@@ -163,6 +163,22 @@ class FindingsReviewTests(unittest.TestCase):
         self.assertEqual(resumed["pending_event"], pending["event_hash"])
         self.assertFalse(self.close_calls)
 
+    def test_release_readback_accepts_stock_comment_projection(self):
+        self.task.update(assignee=None, comment_count=1)
+        count_only = {"id": _BEAD, "status": "in_progress", "comment_count": 1, "comments_omitted": True}
+        retained = review._Review({"bead_id": _BEAD, "baseline_sha256": _BASELINE,
+                                   "release_projection_sha256": canonical_admission_sha256(count_only)}, "unused")
+        run = Mock(side_effect=self._run_beads)
+        review._require_release_readback(retained, run)
+        run.assert_called_once_with(["show", "--json", "--include-comments", "--", _BEAD])
+        self.task["description"] = "Changed after release."
+        with self.assertRaisesRegex(ValueError, "release could not be confirmed"):
+            review._require_release_readback(retained, run)
+        del self.task["description"]
+        self.task["comments"][0]["text"] = requirement_baseline.reference_line(_BEAD, 1, "sha256:" + "9" * 64)
+        with self.assertRaisesRegex(ValueError, "baseline changed"):
+            review._require_release_readback(retained, run)
+
     def test_substituted_receipt_is_refused_even_if_hash_is_recomputed(self):
         path, _ = self._delivery()
         artifact = json.loads(path.read_bytes())

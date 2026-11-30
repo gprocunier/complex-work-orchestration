@@ -78,9 +78,14 @@ def _release_projection(task: Mapping[str, Any]) -> str:
 def _require_release_readback(review: _Review, run: _RunBeads) -> None:
     bead_id = review.artifact["bead_id"]
     task = manual_delivery.exact_task(run, bead_id)
+    expected = review.artifact["release_projection_sha256"]
+    matches = _release_projection(task) == expected
+    if (not matches and "comments_omitted" not in task and task["comments"]
+            and task.get("comment_count") == len(task["comments"])):
+        # Beads adds this display marker to the count-only claim view.
+        matches = _release_projection({**task, "comments_omitted": True}) == expected
     approval.require(task.get("status") == "in_progress" and all(task.get(key) in (None, "") for key in _RELEASE_CLEARED)
-                     and _release_projection(task) == review.artifact["release_projection_sha256"],
-                     "The original findings claim release could not be confirmed.")
+                     and matches, "The original findings claim release could not be confirmed.")
     _require_baseline(task, review.artifact["baseline_sha256"])
 
 
