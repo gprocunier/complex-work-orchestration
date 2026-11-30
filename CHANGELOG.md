@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.52.0 - 2026-11-29
+
 - Select second-opinion panels by consequence and add Astra on request or escalation. Qualified Neon findings now count as primary under the shared evidence rules, reflecting current critic capability. Approved ChatGPT Pro reviews can run unattended from Codex CLI or the ChatGPT desktop app through the Chrome plugin.
 - Break down login lease release timing in contained pool close diagnostics.
 - Route tool calls and parsing to Luna high and code, patches and whole-file output to Terra medium. Show role and effort in registered approvals. Coding escalation uses Terra high, then Sol medium or high, with a recorded reason. Terra xhigh and max are refused for worker assignments.
