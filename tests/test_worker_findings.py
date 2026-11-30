@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from cwo_core.worker_findings import (
     MAX_COMMAND_COUNT,
     MAX_EVIDENCE_EXCERPT_BYTES,
+    MAX_OUTPUT_BYTES,
     MAX_REPORT_BYTES,
     FindingsReportError,
     validate_findings_report,
@@ -30,11 +31,138 @@ def _finding(*rows, claim="The readme contains an example report."):
     return {"claim": claim, "confidence": "high", "evidence": evidence}
 
 
-def _report(*findings):
-    return json.dumps({"version": 1, "findings": findings}, ensure_ascii=False)
+def _report(*findings, version=1):
+    return json.dumps({"version": version, "findings": findings}, ensure_ascii=False)
+
+
+def _observation(output="The host observed a result.\n", **arguments):
+    excerpt = output.encode("utf-8")[:MAX_EVIDENCE_EXCERPT_BYTES].decode("utf-8", "ignore")
+    return _command(output=output, **arguments) | {"output": output, "excerpt": excerpt}
+
+
+def _referenced_finding(*references):
+    return _finding() | {"evidence": list(references)}
 
 
 class WorkerFindingsTests(unittest.TestCase):
+    def test_host_attaches_original_evidence_by_call_id_and_command_sequence(self):
+        first = _observation()
+        second = _observation("Another result.\n", call_id="call-second")
+        worker_findings = (
+            _referenced_finding({"call_id": "call-first", "quote": "The host observed a result."}),
+            _referenced_finding({"sequence": 2, "quote": "Another result."}),
+        )
+        text = _report(*worker_findings, version=2)
+        receipt = validate_findings_report(text, [first, second], command_budget=2)
+        self.assertEqual(receipt["version"], 2)
+        self.assertEqual(receipt["report"]["version"], 2)
+        self.assertEqual(receipt["finding_statuses"], ["backed", "backed"])
+        self.assertEqual(receipt["transcript"], [first, second])
+        for finding, original in zip(receipt["report"]["findings"], [first, second], strict=True):
+            self.assertEqual(finding["evidence"],
+                             [{key: original[key] for key in ("call_id", "command", "output_sha256", "excerpt")}])
+        raw_report = json.dumps(json.loads(text), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        self.assertEqual(receipt["report_sha256"], sha256(raw_report.encode()).hexdigest())
+        self.assertEqual(receipt["report_text"], text)
+        self.assertEqual(receipt["report_bytes_sha256"], sha256(text.encode()).hexdigest())
+        verify_findings_receipt(json.loads(json.dumps(receipt)), command_budget=2)
+
+    def test_missing_or_mismatched_references_leave_the_finding_unbacked(self):
+        observed = _observation()
+        valid = {"call_id": "call-first", "quote": "observed a result"}
+        miss = {"call_id": "call-first", "quote": "The host observed a RESULT."}
+        text = _report(
+            _referenced_finding({"call_id": "missing", "quote": "observed a result"}),
+            _referenced_finding({"sequence": 2, "quote": "observed a result"}),
+            _referenced_finding(miss),
+            _referenced_finding(valid, miss),
+            _referenced_finding(),
+            _referenced_finding(valid),
+            version=2,
+        )
+        receipt = validate_findings_report(text, [observed], command_budget=2)
+        self.assertEqual(receipt["finding_statuses"], ["unbacked"] * 5 + ["backed"])
+        self.assertEqual([row["evidence"] for row in receipt["report"]["findings"][:5]], [[]] * 5)
+        verify_findings_receipt(receipt, command_budget=2)
+
+    def test_host_excerpt_is_bounded_even_when_the_quote_is_longer(self):
+        quote = "résumé " * 65 + "last entry"
+        output = "prefix line\n" * 30 + quote + "\n"
+        observed = _observation(output)
+        text = _report(_referenced_finding({"sequence": 1, "quote": quote}), version=2)
+        receipt = validate_findings_report(text, [observed], command_budget=1)
+        self.assertEqual(receipt["finding_statuses"], ["backed"])
+        evidence, = receipt["report"]["findings"][0]["evidence"]
+        self.assertEqual(evidence["excerpt"],
+                         (quote + "\n").encode()[:MAX_EVIDENCE_EXCERPT_BYTES].decode("utf-8", "ignore"))
+        self.assertEqual(evidence["output_sha256"], sha256(output.encode()).hexdigest())
+        verify_findings_receipt(receipt, command_budget=1)
+
+    def test_version_two_refuses_invalid_reference_shapes(self):
+        row = _observation()
+        for reference in ({"sequence": True, "quote": "observed"},
+                          {"sequence": 1, "call_id": "call-first", "quote": "observed"},
+                          {"call_id": "call-first", "quote": 42}):
+            with self.subTest(reference=reference), self.assertRaisesRegex(FindingsReportError, "command sequence"):
+                validate_findings_report(_report(_referenced_finding(reference), version=2), [row], command_budget=1)
+
+    def test_blank_quotes_match_only_the_exact_complete_blank_output(self):
+        rows = [_observation(""), _observation("\n\t", call_id="call-second"),
+                _observation(" \nResult", call_id="call-third")]
+        for sequence, quote, expected in ((1, "", "backed"), (2, "\n\t", "backed"), (2, "", "unbacked"),
+                                          (3, "", "unbacked"), (3, " ", "unbacked")):
+            with self.subTest(sequence=sequence, quote=quote):
+                report = _report(_referenced_finding({"sequence": sequence, "quote": quote}), version=2)
+                receipt = validate_findings_report(report, rows, command_budget=3)
+                self.assertEqual(receipt["finding_statuses"], [expected])
+                if expected == "backed":
+                    evidence, = receipt["report"]["findings"][0]["evidence"]
+                    self.assertEqual(evidence["excerpt"], quote)
+                verify_findings_receipt(receipt, command_budget=3)
+
+    def test_normalized_whitespace_matches_the_original_bytes_beyond_the_prefix(self):
+        value = "The observed\n\t value is 42."
+        row = _observation("Unrelated line.\n" * 34 + value + "\n")
+        text = _report(_referenced_finding({"call_id": row["call_id"], "quote": "The observed value is 42."}), version=2)
+        receipt = validate_findings_report(text, [row], command_budget=1)
+        self.assertEqual(receipt["finding_statuses"], ["backed"])
+        evidence, = receipt["report"]["findings"][0]["evidence"]
+        self.assertEqual(evidence["excerpt"], value + "\n")
+        self.assertNotIn(value, row["excerpt"])
+
+    def test_version_one_still_emits_the_exact_legacy_receipt_with_full_wire_rows(self):
+        full = _observation()
+        legacy = {key: value for key, value in full.items() if key != "output"}
+        text = _report(_finding(legacy))
+        historical = validate_findings_report(text, [legacy], command_budget=1)
+        self.assertEqual(validate_findings_report(text, [full], command_budget=1), historical)
+        self.assertEqual(historical["version"], 1)
+        verify_findings_receipt(historical, command_budget=1)
+
+    def test_version_two_validates_and_binds_original_full_output(self):
+        row = _observation()
+        text = _report(_referenced_finding({"sequence": 1, "quote": "observed"}), version=2)
+        invalid_rows = ({key: value for key, value in row.items() if key != "output"},
+                        row | {"output": "Changed output"},
+                        row | {"excerpt": "Changed excerpt"},
+                        _observation("é" * (MAX_OUTPUT_BYTES // 2 + 1)))
+        for invalid in invalid_rows:
+            with self.assertRaisesRegex(FindingsReportError, "transcript row is invalid"):
+                validate_findings_report(text, [invalid], command_budget=1)
+        receipt = validate_findings_report(text, [row], command_budget=1)
+        change = deepcopy(receipt)
+        change["report"]["findings"][0]["evidence"][0]["excerpt"] = "Changed host excerpt."
+        with self.assertRaisesRegex(FindingsReportError, "differs from its report or transcript"):
+            verify_findings_receipt(change, command_budget=1)
+
+    def test_version_two_screens_uncited_full_output_and_unattached_worker_quotes(self):
+        marker = "-----BEGIN PRIVATE KEY-----"
+        text = _report(_referenced_finding({"call_id": "missing", "quote": marker}), version=2)
+        for report, transcript in ((text, []), (_report(version=2), [_observation("Preface line.\n" * 41 + marker)])):
+            with self.assertRaisesRegex(FindingsReportError, "failed screening") as failure:
+                validate_findings_report(report, transcript, command_budget=1)
+            self.assertNotIn(marker, str(failure.exception))
+
     def test_backed_and_unbacked_retained_with_exact_transcript(self):
         first = _command()
         second = _command("call-second", "rg -n guide README.md", "") | {"exit_code": 1}

@@ -10,7 +10,6 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, fields as dataclass_fields
 import hashlib
-import json
 from threading import Lock
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
@@ -22,6 +21,8 @@ from .native_authority import (
     VerifiedOperatorApproval,
     assess_operator_required_changes,
     canonical_authority_sha256,
+    canonical_json_text,
+    is_sha256_string as _is_sha256,
     protected_change_identity,
     require_exact_operator_approval_results,
     validate_operator_approval_audit,
@@ -123,13 +124,7 @@ def canonical_proportionality_sha256(value: Any) -> str:
     """Return the canonical JSON hash used by proportionality artifacts."""
 
     try:
-        encoded = json.dumps(
-            value,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8")
+        encoded = canonical_json_text(value).encode("utf-8")
     except (TypeError, ValueError) as error:
         raise PoolProportionalityError(
             "proportionality-input-must-be-canonical-json"
@@ -143,14 +138,6 @@ def _unsigned_artifact(
     unsigned = dict(record)
     unsigned.pop(digest_field, None)
     return unsigned
-
-
-def _is_sha256(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _is_int(value: object, *, minimum: int = 0) -> bool:

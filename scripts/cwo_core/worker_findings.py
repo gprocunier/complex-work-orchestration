@@ -25,6 +25,7 @@ _CALL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _CONFIDENCE = ("low", "medium", "high")
 _CITATION_FIELDS = frozenset({"call_id", "command", "output_sha256", "excerpt"})
+_TRANSCRIPT_FIELDS = _CITATION_FIELDS | {"exit_code"}
 _WIRE_DIGESTS = ("request_sha256", "reply_sha256", "completion_sha256")
 _WIRE_FIELDS = frozenset({"call_id", "tool", "request_id", *_WIRE_DIGESTS})
 
@@ -56,7 +57,7 @@ def _checked_report_text(raw: str | bytes) -> str:
         raise FindingsReportError("Findings report must be UTF-8 text.") from None
 
 
-def _checked_transcript(transcript: object, command_budget: int) -> dict[str, dict[str, Any]]:
+def _checked_transcript(transcript: object, command_budget: int, *, version: int) -> dict[str, dict[str, Any]]:
     if type(command_budget) is not int or not 1 <= command_budget <= MAX_COMMAND_COUNT:
         raise FindingsReportError("Findings command budget is invalid.")
     if type(transcript) not in (list, tuple):
@@ -65,29 +66,38 @@ def _checked_transcript(transcript: object, command_budget: int) -> dict[str, di
         raise FindingsReportError("Findings command transcript exceeds the approved command budget.")
     observed: dict[str, dict[str, Any]] = {}
     for row in transcript:
-        _check_transcript_row(row)
+        _check_transcript_row(row, require_output=version == 2)
         call_id = row["call_id"]
         if call_id in observed:
             raise FindingsReportError("Findings command transcript repeats a call ID.")
-        observed[call_id] = dict(row)
+        observed[call_id] = {key: value for key, value in row.items() if version == 2 or key != "output"}
     return observed
 
 
-def _check_transcript_row(row: Any) -> None:
-    if type(row) is not dict or row.keys() != _CITATION_FIELDS | {"exit_code"}:
+def _check_transcript_row(row: Any, *, require_output: bool) -> None:
+    if type(row) is not dict or row.keys() - {"output"} != _TRANSCRIPT_FIELDS:
         raise FindingsReportError("Findings command transcript row is invalid.")
     call_id, exit_code = row["call_id"], row["exit_code"]
-    if (type(call_id) is not str or len(call_id) > 128 or _CALL_ID.fullmatch(call_id) is None
+    if (type(call_id) is not str or _CALL_ID.fullmatch(call_id) is None
             or type(exit_code) is not int or not -(2**31) <= exit_code < 2**31
             or not _bounded_text(row["command"], MAX_COMMAND_BYTES)
             or not _bounded_text(row["excerpt"], MAX_EVIDENCE_EXCERPT_BYTES, allow_empty=True)
             or not is_sha256(row["output_sha256"])):
         raise FindingsReportError("Findings command transcript row is invalid.")
+    if require_output or "output" in row:
+        output = row.get("output")
+        if not _bounded_text(output, MAX_OUTPUT_BYTES, allow_empty=True):
+            raise FindingsReportError("Findings command transcript row is invalid.")
+        data = output.encode("utf-8")
+        if sha256(data).hexdigest() != row["output_sha256"] or _excerpt(data) != row["excerpt"]:
+            raise FindingsReportError("Findings command transcript row is invalid.")
 
 
-def _check_citations(citations: object, observed: dict[str, dict[str, Any]], command_budget: int) -> str:
-    if type(citations) is not list or len(citations) > command_budget:
-        raise FindingsReportError("Finding evidence must be a list within the approved command budget.")
+def _excerpt(output: bytes) -> str:
+    return output[:MAX_EVIDENCE_EXCERPT_BYTES].decode("utf-8", "ignore")
+
+
+def _check_exact_citations(citations: list[Any], observed: dict[str, dict[str, Any]]) -> None:
     seen: set[str] = set()
     for citation in citations:
         if type(citation) is not dict or citation.keys() != _CITATION_FIELDS:
@@ -99,44 +109,91 @@ def _check_citations(citations: object, observed: dict[str, dict[str, Any]], com
         if call_id in seen:
             raise FindingsReportError("Finding evidence repeats a command citation.")
         seen.add(call_id)
-    return "backed" if seen else "unbacked"
 
 
-def _check_report(report: Any, observed: dict[str, dict[str, Any]], command_budget: int) -> list[str]:
-    if (type(report) is not dict or report.keys() != {"version", "findings"}
-            or type(report["version"]) is not int or report["version"] != 1):
-        raise FindingsReportError("Findings report requires the version 1 object.")
+def _check_report(
+    report: dict[str, Any], observed: dict[str, dict[str, Any]], command_budget: int
+) -> tuple[dict[str, Any], list[str]]:
     findings = report["findings"]
     if type(findings) is not list or len(findings) > MAX_FINDINGS:
         raise FindingsReportError("Findings report requires a bounded list of findings.")
-    statuses = []
+    normalized, statuses = [], []
+    references = {**observed, **dict(enumerate(observed.values(), 1))}
     for finding in findings:
         if (type(finding) is not dict or finding.keys() != {"claim", "confidence", "evidence"}
                 or not _bounded_text(finding["claim"], _MAX_CLAIM_BYTES)
                 or type(finding["confidence"]) is not str or finding["confidence"] not in _CONFIDENCE):
             raise FindingsReportError("Finding claim or confidence is invalid.")
-        statuses.append(_check_citations(finding["evidence"], observed, command_budget))
-    return statuses
+        citations = finding["evidence"]
+        if type(citations) is not list or len(citations) > command_budget:
+            raise FindingsReportError("Finding evidence must be a list within the approved command budget.")
+        if report["version"] == 1:
+            _check_exact_citations(citations, observed)
+        else:
+            citations = _attach_citations(citations, references)
+        normalized.append(dict(finding, evidence=citations))
+        statuses.append("backed" if citations else "unbacked")
+    return dict(report, findings=normalized), statuses
+
+
+def _attach_citations(references: list[Any], commands: dict[str | int, dict[str, Any]]) -> list[dict[str, Any]]:
+    invalid = "Finding evidence must name a call ID or command sequence and include a quote."
+    evidence = []
+    for reference in references:
+        if type(reference) is not dict or not _bounded_text(reference.get("quote"), MAX_REPORT_BYTES, allow_empty=True):
+            raise FindingsReportError(invalid)
+        if reference.keys() == {"call_id", "quote"} and _bounded_text(reference["call_id"], 128):
+            row = commands.get(reference["call_id"])
+        elif reference.keys() == {"sequence", "quote"} and type(reference["sequence"]) is int:
+            row = commands.get(reference["sequence"])
+        else:
+            raise FindingsReportError(invalid)
+        if row is None:
+            continue
+        excerpt = _matched_excerpt(row["output"], reference["quote"])
+        if excerpt is not None:
+            citation = {key: row[key] for key in _CITATION_FIELDS}
+            evidence.append(citation | {"excerpt": excerpt})
+    return evidence if len(evidence) == len(references) else []
+
+
+def _matched_excerpt(output: str, quote: str) -> str | None:
+    if not quote.strip() and quote != output:
+        return None
+    start = output.find(quote)
+    if start == -1:
+        pattern = r"\s+".join(re.escape(word) for word in quote.split())
+        match = re.search(pattern, output)
+        if match is None:
+            return None
+        start = match.start()
+    return _excerpt(output[start:].encode("utf-8"))
 
 
 def validate_findings_report(report: str | bytes, transcript: object, *, command_budget: int) -> dict[str, Any]:
-    """Bind worker citations to supplied host observations and classify each finding."""
+    """Bind the worker report and attach verified host evidence for each finding."""
     text = _checked_report_text(report)
     try:
         parsed = strict_json_loads(text)
     except (ValueError, RecursionError):
         raise FindingsReportError("Findings report requires one strict JSON object.") from None
-    observed = _checked_transcript(transcript, command_budget)
-    statuses = _check_report(parsed, observed, command_budget)
+    version = parsed.get("version") if type(parsed) is dict else None
+    if type(version) is not int or version not in (1, 2) or parsed.keys() != {"version", "findings"}:
+        raise FindingsReportError("Findings report requires a version 1 or 2 object.")
+    observed = _checked_transcript(transcript, command_budget, version=version)
+    normalized, statuses = _check_report(parsed, observed, command_budget)
+    # Bind the canonical worker report independently of the host's attached evidence.
     report_bytes = canonical_json_bytes(parsed)
     if len(report_bytes) > MAX_REPORT_BYTES:
         raise FindingsReportError("Findings report exceeds its byte limit.")
     rows = list(observed.values())
-    receipt = {"type": "cwo-findings-report-receipt", "version": 1, "command_budget": command_budget,
-               "report": parsed, "transcript": rows, "finding_statuses": statuses,
+    receipt = {"type": "cwo-findings-report-receipt", "version": version, "command_budget": command_budget,
+               "report": normalized, "transcript": rows, "finding_statuses": statuses,
                "report_sha256": sha256(report_bytes).hexdigest(), "report_bytes_sha256": sha256(text.encode("utf-8")).hexdigest(),
                "transcript_sha256": canonical_authority_sha256(rows)}
     try:
+        if version == 2:
+            require_clean(report_bytes, surface="original findings report", content_type="application/json")
         require_clean(canonical_json_bytes(receipt), surface="findings report and transcript", content_type="application/json")
     except OutboundRefused:
         raise FindingsReportError("Findings report or transcript failed screening.") from None

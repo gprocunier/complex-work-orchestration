@@ -21,6 +21,7 @@ from .audit import (
     audit_event_payload_hash,
     record_audit_event,
 )
+from .native_authority import is_sha256_string as _is_hash
 from .native_canary_contracts import canonical_sha256
 from .native_turn_dispatch import (
     validate_turn_absence_proof,
@@ -54,7 +55,7 @@ LEDGER_FIELDS = {
     "head_entry_sha256",
     "state_sha256",
 }
-BINDING_FIELDS = {
+_COMMON_BINDING_FIELDS = {
     "bead_id",
     "authorization_id",
     "authorization_raw_sha256",
@@ -62,7 +63,6 @@ BINDING_FIELDS = {
     "campaign_nonce",
     "live_generation",
     "predecessor_generation",
-    "checkpoint_commit",
     "guarded_primary_diff_sha256",
     "predecessor_containment_sha256",
     "pre_mutation_steering_receipt_sha256",
@@ -73,30 +73,15 @@ BINDING_FIELDS = {
     "retention_class",
     "expected_roles",
 }
-BINDING_FIELDS_V2 = {
-    "bead_id",
+BINDING_FIELDS = _COMMON_BINDING_FIELDS | {"checkpoint_commit"}
+BINDING_FIELDS_V2 = _COMMON_BINDING_FIELDS | {
     "work_unit_id",
-    "authorization_id",
-    "authorization_raw_sha256",
-    "authorization_canonical_sha256",
     "campaign_manifest_sha256",
-    "campaign_nonce",
-    "live_generation",
-    "predecessor_generation",
     "candidate_commit",
     "candidate_tree",
     "origin_main_commit",
-    "guarded_primary_diff_sha256",
-    "predecessor_containment_sha256",
     "frozen_release_patch_sha256",
-    "pre_mutation_steering_receipt_sha256",
-    "pre_live_steering_receipt_sha256",
     "opus_review_sha256",
-    "certification_policy_sha256",
-    "controller_identity",
-    "connection_epoch_sha256",
-    "retention_class",
-    "expected_roles",
 }
 OWNER_FIELDS = {"pid", "start_ticks", "boot_id_sha256"}
 ENTRY_FIELDS = {
@@ -130,8 +115,8 @@ class NativeLiveAllocationLedgerError(ValueError):
     """Raised when durable allocation authority cannot be proven."""
 
 
-@dataclass
-class _LedgerSemanticIndex:
+@dataclass(kw_only=True)
+class _LedgerSemanticEntries:
     allocation_intents: dict[str, dict[str, Any]] = dataclass_field(
         default_factory=dict
     )
@@ -144,6 +129,51 @@ class _LedgerSemanticIndex:
     turn_ids_by_thread: dict[str, list[str]] = dataclass_field(default_factory=dict)
     lifecycle_events: set[tuple[str, str, str]] = dataclass_field(default_factory=set)
     lifecycle_kinds: set[tuple[str, str]] = dataclass_field(default_factory=set)
+
+    def add_allocation_intent(
+        self, allocation_id: str, role: str, entry: Mapping[str, Any]
+    ) -> None:
+        self.allocation_intents[allocation_id] = dict(entry)
+        self.roles_seen.add(role)
+
+    def add_thread_binding(self, thread_id: str, entry: Mapping[str, Any]) -> None:
+        self.bound_threads[thread_id] = dict(entry)
+
+    def add_turn_intent(
+        self,
+        turn_intent_id: str,
+        thread_id: str,
+        entry: Mapping[str, Any],
+    ) -> None:
+        self.turn_intents[turn_intent_id] = dict(entry)
+        self.turn_intents_by_thread.setdefault(thread_id, []).append(turn_intent_id)
+
+    def resolve_turn_intent(self, turn_intent_id: str) -> None:
+        self.resolved_turn_intents.add(turn_intent_id)
+
+    def add_bound_turn(
+        self, turn_intent_id: str, turn_id: str, thread_id: str
+    ) -> None:
+        self.resolve_turn_intent(turn_intent_id)
+        self.bound_turns.add(turn_id)
+        self.turn_ids_by_thread.setdefault(thread_id, []).append(turn_id)
+
+    def add_lifecycle(self, event: str, thread_id: str, outcome: str) -> None:
+        self.lifecycle_events.add((event, thread_id, outcome))
+        self.lifecycle_kinds.add((event, thread_id))
+
+    def lifecycle_seen(self, event: str, thread_id: str, outcome: str) -> bool:
+        return (event, thread_id, outcome) in self.lifecycle_events
+
+    def successful_containment_seen(self, thread_id: str) -> bool:
+        return any(
+            self.lifecycle_seen("containment-audited", thread_id, outcome)
+            for outcome in ("contained", "already-contained")
+        )
+
+
+@dataclass
+class _LedgerSemanticIndex(_LedgerSemanticEntries):
     certification_count: int = 0
 
     def clone(self) -> _LedgerSemanticCandidate:
@@ -157,29 +187,11 @@ class _LedgerSemanticIndex:
     def role_seen(self, role: str) -> bool:
         return role in self.roles_seen
 
-    def add_allocation_intent(
-        self, allocation_id: str, role: str, entry: Mapping[str, Any]
-    ) -> None:
-        self.allocation_intents[allocation_id] = dict(entry)
-        self.roles_seen.add(role)
-
     def thread_binding(self, thread_id: str) -> dict[str, Any] | None:
         return self.bound_threads.get(thread_id)
 
-    def add_thread_binding(self, thread_id: str, entry: Mapping[str, Any]) -> None:
-        self.bound_threads[thread_id] = dict(entry)
-
     def turn_intent(self, turn_intent_id: str) -> dict[str, Any] | None:
         return self.turn_intents.get(turn_intent_id)
-
-    def add_turn_intent(
-        self,
-        turn_intent_id: str,
-        thread_id: str,
-        entry: Mapping[str, Any],
-    ) -> None:
-        self.turn_intents[turn_intent_id] = dict(entry)
-        self.turn_intents_by_thread.setdefault(thread_id, []).append(turn_intent_id)
 
     def latest_turn_intent_id(self, thread_id: str) -> str | None:
         values = self.turn_intents_by_thread.get(thread_id, [])
@@ -191,57 +203,22 @@ class _LedgerSemanticIndex:
     def turn_intent_resolved(self, turn_intent_id: str) -> bool:
         return turn_intent_id in self.resolved_turn_intents
 
-    def resolve_turn_intent(self, turn_intent_id: str) -> None:
-        self.resolved_turn_intents.add(turn_intent_id)
-
-    def add_bound_turn(
-        self, turn_intent_id: str, turn_id: str, thread_id: str
-    ) -> None:
-        self.resolve_turn_intent(turn_intent_id)
-        self.bound_turns.add(turn_id)
-        self.turn_ids_by_thread.setdefault(thread_id, []).append(turn_id)
-
     def latest_turn_id(self, thread_id: str) -> str | None:
         values = self.turn_ids_by_thread.get(thread_id, [])
         return values[-1] if values else None
 
-    def add_lifecycle(self, event: str, thread_id: str, outcome: str) -> None:
-        self.lifecycle_events.add((event, thread_id, outcome))
-        self.lifecycle_kinds.add((event, thread_id))
-
-    def lifecycle_seen(self, event: str, thread_id: str, outcome: str) -> bool:
-        return (event, thread_id, outcome) in self.lifecycle_events
-
     def lifecycle_kind_seen(self, event: str, thread_id: str) -> bool:
         return (event, thread_id) in self.lifecycle_kinds
-
-    def successful_containment_seen(self, thread_id: str) -> bool:
-        return any(
-            self.lifecycle_seen("containment-audited", thread_id, outcome)
-            for outcome in ("contained", "already-contained")
-        )
 
     def increment_certification(self) -> None:
         self.certification_count += 1
 
 
 @dataclass
-class _LedgerSemanticCandidate:
+class _LedgerSemanticCandidate(_LedgerSemanticEntries):
     """Copy-on-write semantic clone used until one append is durable."""
 
     base: _LedgerSemanticIndex
-    allocation_intents: dict[str, dict[str, Any]] = dataclass_field(
-        default_factory=dict
-    )
-    bound_threads: dict[str, dict[str, Any]] = dataclass_field(default_factory=dict)
-    turn_intents: dict[str, dict[str, Any]] = dataclass_field(default_factory=dict)
-    bound_turns: set[str] = dataclass_field(default_factory=set)
-    resolved_turn_intents: set[str] = dataclass_field(default_factory=set)
-    roles_seen: set[str] = dataclass_field(default_factory=set)
-    turn_intents_by_thread: dict[str, list[str]] = dataclass_field(default_factory=dict)
-    turn_ids_by_thread: dict[str, list[str]] = dataclass_field(default_factory=dict)
-    lifecycle_events: set[tuple[str, str, str]] = dataclass_field(default_factory=set)
-    lifecycle_kinds: set[tuple[str, str]] = dataclass_field(default_factory=set)
     certification_increment: int = 0
 
     @property
@@ -256,31 +233,13 @@ class _LedgerSemanticCandidate:
     def role_seen(self, role: str) -> bool:
         return role in self.roles_seen or self.base.role_seen(role)
 
-    def add_allocation_intent(
-        self, allocation_id: str, role: str, entry: Mapping[str, Any]
-    ) -> None:
-        self.allocation_intents[allocation_id] = dict(entry)
-        self.roles_seen.add(role)
-
     def thread_binding(self, thread_id: str) -> dict[str, Any] | None:
         return self.bound_threads.get(thread_id, self.base.thread_binding(thread_id))
-
-    def add_thread_binding(self, thread_id: str, entry: Mapping[str, Any]) -> None:
-        self.bound_threads[thread_id] = dict(entry)
 
     def turn_intent(self, turn_intent_id: str) -> dict[str, Any] | None:
         return self.turn_intents.get(
             turn_intent_id, self.base.turn_intent(turn_intent_id)
         )
-
-    def add_turn_intent(
-        self,
-        turn_intent_id: str,
-        thread_id: str,
-        entry: Mapping[str, Any],
-    ) -> None:
-        self.turn_intents[turn_intent_id] = dict(entry)
-        self.turn_intents_by_thread.setdefault(thread_id, []).append(turn_intent_id)
 
     def latest_turn_intent_id(self, thread_id: str) -> str | None:
         values = self.turn_intents_by_thread.get(thread_id, [])
@@ -295,23 +254,9 @@ class _LedgerSemanticCandidate:
             or self.base.turn_intent_resolved(turn_intent_id)
         )
 
-    def resolve_turn_intent(self, turn_intent_id: str) -> None:
-        self.resolved_turn_intents.add(turn_intent_id)
-
-    def add_bound_turn(
-        self, turn_intent_id: str, turn_id: str, thread_id: str
-    ) -> None:
-        self.resolve_turn_intent(turn_intent_id)
-        self.bound_turns.add(turn_id)
-        self.turn_ids_by_thread.setdefault(thread_id, []).append(turn_id)
-
     def latest_turn_id(self, thread_id: str) -> str | None:
         values = self.turn_ids_by_thread.get(thread_id, [])
         return values[-1] if values else self.base.latest_turn_id(thread_id)
-
-    def add_lifecycle(self, event: str, thread_id: str, outcome: str) -> None:
-        self.lifecycle_events.add((event, thread_id, outcome))
-        self.lifecycle_kinds.add((event, thread_id))
 
     def lifecycle_seen(self, event: str, thread_id: str, outcome: str) -> bool:
         return (event, thread_id, outcome) in self.lifecycle_events or (
@@ -321,12 +266,6 @@ class _LedgerSemanticCandidate:
     def lifecycle_kind_seen(self, event: str, thread_id: str) -> bool:
         return (event, thread_id) in self.lifecycle_kinds or (
             self.base.lifecycle_kind_seen(event, thread_id)
-        )
-
-    def successful_containment_seen(self, thread_id: str) -> bool:
-        return any(
-            self.lifecycle_seen("containment-audited", thread_id, outcome)
-            for outcome in ("contained", "already-contained")
         )
 
     def increment_certification(self) -> None:
@@ -501,14 +440,6 @@ class _TrustedLedgerCoordinates:
 
 def _hash(value: Any, *, domain: str) -> str:
     return canonical_sha256(value, domain=domain)
-
-
-def _is_hash(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _is_uuid(value: Any) -> bool:
@@ -1072,6 +1003,17 @@ def _audit_anchor_matches(
         and audit.get("phase") == entry.get("event")
         and audit.get("validation_lineage_attempt") == index_number
     )
+
+
+def _turn_resolution_entries(
+    entries: list[dict[str, Any]], turn_intent_id: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    bound = [entry for entry in entries if entry.get("event") == "turn-bound"
+             and entry.get("turn_intent_id") == turn_intent_id]
+    absent = [entry for entry in entries if entry.get("event") == "containment-audited"
+              and entry.get("outcome") == "turn-intent-verified-absent"
+              and entry.get("turn_intent_id") == turn_intent_id]
+    return bound, absent
 
 
 def _validate_entry_transition(
@@ -2009,19 +1951,7 @@ class NativeLiveAllocationLedgerStore:
                 intent = semantic_index.turn_intent(turn_intent_id)
                 if intent is None:
                     raise NativeLiveAllocationLedgerError("turn-intent-missing")
-                bound = [
-                    entry
-                    for entry in state["entries"]
-                    if entry.get("event") == "turn-bound"
-                    and entry.get("turn_intent_id") == turn_intent_id
-                ]
-                absent = [
-                    entry
-                    for entry in state["entries"]
-                    if entry.get("event") == "containment-audited"
-                    and entry.get("outcome") == "turn-intent-verified-absent"
-                    and entry.get("turn_intent_id") == turn_intent_id
-                ]
+                bound, absent = _turn_resolution_entries(state["entries"], turn_intent_id)
                 if len(bound) + len(absent) > 1:
                     raise NativeLiveAllocationLedgerError(
                         "turn-intent-resolution-ambiguous"
@@ -2442,19 +2372,7 @@ class NativeLiveAllocationLedgerStore:
                     != state.get("bindings", {}).get("connection_epoch_sha256")
                 ):
                     return False
-                bound = [
-                    entry
-                    for entry in entries
-                    if entry.get("event") == "turn-bound"
-                    and entry.get("turn_intent_id") == turn_intent_id
-                ]
-                absent = [
-                    entry
-                    for entry in entries
-                    if entry.get("event") == "containment-audited"
-                    and entry.get("outcome") == "turn-intent-verified-absent"
-                    and entry.get("turn_intent_id") == turn_intent_id
-                ]
+                bound, absent = _turn_resolution_entries(entries, turn_intent_id)
                 if dispatch.get("ledger_resolution") == "turn-bound":
                     if len(bound) != 1 or absent:
                         return False

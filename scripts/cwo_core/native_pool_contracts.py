@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import json
 import math
 import os
@@ -13,7 +12,8 @@ import tempfile
 from typing import Any, Callable, Iterable, Mapping
 
 from .native_control import validate_control_turn_receipt
-from .native_authority import validate_authority_provenance
+from .native_authority import canonical_ascii_json_sha256 as canonical_sha256
+from .native_authority import is_sha256_string as _is_sha256, validate_authority_provenance
 from .native_pool_capacity import PoolCapacityLimits, load_pool_capacity
 from .native_pool_capacity_compat import (
     LEGACY_CONCURRENT_CAPACITY,
@@ -306,13 +306,6 @@ POOL_RECEIPT_EXCLUSIVE_TIMING_FIELDS = POOL_RECEIPT_LEGACY_TIMING_FIELDS | {
 }
 
 
-def canonical_sha256(value: Any) -> str:
-    payload = json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
 def artifact_sha256(value: Mapping[str, Any], hash_field: str) -> str:
     return canonical_sha256(
         {key: item for key, item in value.items() if key != hash_field}
@@ -389,14 +382,6 @@ def _is_number(value: Any, minimum: float = 0.0) -> bool:
         and not isinstance(value, bool)
         and math.isfinite(float(value))
         and value >= minimum
-    )
-
-
-def _is_sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
     )
 
 

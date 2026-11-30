@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-import json
 import re
 import uuid
 from typing import Any, Mapping
 
+from .native_authority import canonical_ascii_json_sha256 as canonical_sha256, is_sha256_string as _sha256
 from .policy_schema import packaged_schema_fields
 
 
@@ -192,12 +192,6 @@ def contained_pool_child_binding_errors(child: Mapping[str, Any], phase: str, pr
     return scoped_errors(child, phase, prefix)
 
 
-def canonical_sha256(value: Any) -> str:
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-
-
 def _strict_fields(
     value: Any,
     expected: set[str],
@@ -231,14 +225,6 @@ def _validate_tool_names(value: Any, prefix: str, errors: list[str]) -> list[str
     if len(normalized) != len(set(normalized)):
         errors.append(f"{prefix}-contains-duplicate-tool")
     return normalized
-
-
-def _sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _git_object(value: Any) -> bool:

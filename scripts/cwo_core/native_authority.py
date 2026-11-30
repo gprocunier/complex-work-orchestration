@@ -351,20 +351,37 @@ def canonical_json_object(value: Any, *, label: str = "json-object") -> dict[str
     return result
 
 
+def canonical_json_text(value: Any) -> str:
+    """Encode compact, sorted JSON with Unicode text and finite numbers."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def canonical_ascii_json(value: Any) -> str:
+    """Encode compact, sorted JSON in the native receipt ASCII format."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def canonical_ascii_json_bytes(value: Any) -> bytes:
+    return canonical_ascii_json(value).encode("utf-8")
+
+
+def canonical_ascii_json_sha256(value: Any) -> str:
+    return hashlib.sha256(canonical_ascii_json_bytes(value)).hexdigest()
+
+
 def canonical_authority_sha256(value: Any) -> str:
     canonical = _ordinary_json(value, label="canonical-json")
-    encoded = json.dumps(
-        canonical,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
+    encoded = canonical_json_text(canonical).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 
 def is_sha256(value: Any) -> bool:
     return type(value) is str and _SHA256_RE.fullmatch(value) is not None
+
+
+def is_sha256_string(value: object) -> bool:
+    """Check lowercase hexadecimal SHA-256 text, including string subclasses."""
+    return isinstance(value, str) and len(value) == 64 and all(character in "0123456789abcdef" for character in value)
 
 
 def _nonempty(value: Any) -> bool:
@@ -533,39 +550,9 @@ class ProtectedChangeAssessment:
             if identity is not None
             else None
         )
-        object.__setattr__(
-            self,
-            "_before_subject_json",
-            json.dumps(
-                canonical_before,
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-                allow_nan=False,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "_after_subject_json",
-            json.dumps(
-                canonical_after,
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-                allow_nan=False,
-            ),
-        )
-        object.__setattr__(
-            self,
-            "_identity_json",
-            json.dumps(
-                canonical_identity,
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-                allow_nan=False,
-            ),
-        )
+        object.__setattr__(self, "_before_subject_json", canonical_json_text(canonical_before))
+        object.__setattr__(self, "_after_subject_json", canonical_json_text(canonical_after))
+        object.__setattr__(self, "_identity_json", canonical_json_text(canonical_identity))
         object.__setattr__(
             self, "_changed_json_pointers", tuple(changed_json_pointers)
         )
@@ -637,18 +624,12 @@ def _current_time(
     return _parse_utc_timestamp(resolved, label="operator-approval-now")
 
 
-def _operator_approval_signature(
+def _operator_signature(
     body: Mapping[str, Any], verification_key: bytes
 ) -> str:
     return hmac.new(
         verification_key,
-        json.dumps(
-            body,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8"),
+        canonical_json_text(body).encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
 
@@ -756,7 +737,7 @@ def sign_operator_approval_receipt(
         raise AuthorityProvenanceError(
             "operator-approval-signer-identifier-invalid"
         )
-    receipt["signature"] = _operator_approval_signature(
+    receipt["signature"] = _operator_signature(
         receipt,
         signing_key,
     )
@@ -1150,7 +1131,7 @@ def _verify_operator_approval(
     }
     signature = receipt_payload.get("signature")
     try:
-        expected_signature = _operator_approval_signature(body, verification_key)
+        expected_signature = _operator_signature(body, verification_key)
     except (TypeError, ValueError) as exc:
         raise AuthorityProvenanceError("operator-approval-body-invalid") from exc
     if type(signature) is not str or not hmac.compare_digest(
@@ -1289,13 +1270,8 @@ def _derive_replay_store_key(verification_key: bytes) -> bytes:
 
 
 def _replay_store_hmac(body: Mapping[str, Any], replay_key: bytes) -> str:
-    encoded = json.dumps(
-        _ordinary_json(body, label="operator-approval-replay-store-body"),
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
+    canonical = _ordinary_json(body, label="operator-approval-replay-store-body")
+    encoded = canonical_json_text(canonical).encode("utf-8")
     return hmac.new(replay_key, encoded, hashlib.sha256).hexdigest()
 
 
@@ -1489,16 +1465,7 @@ def _write_replay_store(
     ):
         raise AuthorityProvenanceError("operator-approval-replay-store-inode-changed")
     sealed = _validate_replay_store(payload, replay_key)
-    encoded = (
-        json.dumps(
-            sealed,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-        + "\n"
-    ).encode("utf-8")
+    encoded = (canonical_json_text(sealed) + "\n").encode("utf-8")
     descriptor = -1
     temporary_name = ""
     try:
@@ -2028,17 +1995,7 @@ def verify_operator_directive(
         key: deepcopy(value) for key, value in receipt.items() if key != "signature"
     }
     signature = receipt.get("signature")
-    expected_signature = hmac.new(
-        verification_key,
-        json.dumps(
-            body,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+    expected_signature = _operator_signature(body, verification_key)
     if not isinstance(signature, str) or not hmac.compare_digest(
         signature, expected_signature
     ):

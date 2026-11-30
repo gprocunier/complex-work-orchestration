@@ -22,6 +22,7 @@ from threading import Lock
 from types import MappingProxyType
 from typing import Any, Iterator
 
+from cwo_core.native_authority import is_sha256 as _is_sha256
 from cwo_core.native_recovery_policy import (
     PROVISIONAL_ADMISSION_GRADE,
     canonical_recovery_json,
@@ -489,14 +490,6 @@ class _FixedCohortActionBinding:
 @dataclass(frozen=True)
 class _RecoveryEvidenceBinding:
     projection: tuple[tuple[str, str | int | bool], ...]
-
-
-def _is_sha256(value: Any) -> bool:
-    return (
-        type(value) is str
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _normalize_fixed_cohort(value: Any) -> list[dict[str, str]]:

@@ -15,6 +15,8 @@ from typing import Any, Iterator, Mapping
 
 from .audit import record_audit_event
 from .model_identities import OPERATIVE_ROLES, SPARK_MODEL, model_family_role
+from .native_authority import canonical_ascii_json
+from .native_authority import canonical_ascii_json_sha256 as canonical_sha256
 from .native_session import (
     COMPACTION_EVENT,
     SEGMENT_END_EVENT,
@@ -129,14 +131,6 @@ OWNER_IDENTITY_FIELDS = _state_fields("$defs", "ownerIdentity")
 FIRST_FORBIDDEN_FIELDS = _state_fields("$defs", "observed", "properties", "first_forbidden_event", "oneOf", 0)
 FIT_RESULT_FIELDS = _state_fields("$defs", "fitResult")
 ESTIMATE_FIELDS = set(FIT_ESTIMATE_FIELDS)
-
-
-def _canonical_bytes(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
-
-
-def canonical_sha256(value: Any) -> str:
-    return hashlib.sha256(_canonical_bytes(value)).hexdigest()
 
 
 def _text_sha256(value: str) -> str:
@@ -331,7 +325,7 @@ def render_fit_prompt(work_plan: Mapping[str, Any]) -> str:
         "tool_policy": "do-not-use-tools",
         "response_policy": "return-exactly-one-json-object-with-no-commentary",
     }
-    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+    return canonical_ascii_json(payload) + "\n"
 
 
 def _secure_input_file(path_value: str | Path, label: str) -> Path:
@@ -551,7 +545,7 @@ def _load_json_default(path: Path, default: Any) -> Any:
 
 
 def _registry_write(path: Path, value: Any) -> None:
-    atomic_write_text(path, json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n")
+    atomic_write_text(path, canonical_ascii_json(value) + "\n")
     path.chmod(0o600)
 
 

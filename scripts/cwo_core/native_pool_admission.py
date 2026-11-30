@@ -21,6 +21,7 @@ import uuid
 
 from .beads import BdCommandResult, run_bd_structured
 from .beads_ready_set import READY_SET_AUTHORITY, SNAPSHOT_TYPE, SNAPSHOT_VERSION
+from .native_authority import canonical_json_text, is_sha256 as _sha256
 from .native_pool_proportionality import (
     ASSESSMENT_TYPE,
     ASSESSMENT_VERSION,
@@ -127,24 +128,10 @@ def canonical_admission_sha256(value: Any) -> str:
     """Hash exact canonical JSON and reject projections that cannot round-trip."""
 
     try:
-        encoded = json.dumps(
-            value,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8")
+        encoded = canonical_json_text(value).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise NativePoolAdmissionError("admission-value-not-canonical-json") from exc
     return hashlib.sha256(encoded).hexdigest()
-
-
-def _sha256(value: Any) -> bool:
-    return (
-        type(value) is str
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _nonempty(value: Any) -> bool:

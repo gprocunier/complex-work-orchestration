@@ -66,7 +66,8 @@ class FindingsReviewTests(unittest.TestCase):
             return ""
         self.fail(f"Unexpected Beads call: {args}")
 
-    def _delivery(self, *, mode="lead", pool_id="approved-pool", release=True, interrupt_after_release=False):
+    def _delivery(self, *, mode="lead", pool_id="approved-pool", release=True, interrupt_after_release=False,
+                  receipt=None):
         self.task.update(status="in_progress", assignee="original-claim")
         root = self.pool_state / pool_id
         root.mkdir(mode=0o700)
@@ -74,8 +75,9 @@ class FindingsReviewTests(unittest.TestCase):
         approval_file = root / approval.APPROVAL_FILE
         approval_file.write_bytes(raw)
         approval_file.chmod(0o600)
+        receipt = _receipt() if receipt is None else receipt
         child = SimpleNamespace(findings_report=True, bead_id=_BEAD, worker_id="worker-1",
-                                baseline_sha256=_BASELINE, review_mode=mode, command_count_cap=1)
+                                baseline_sha256=_BASELINE, review_mode=mode, command_count_cap=receipt["command_budget"])
         approved = SimpleNamespace(root=root, project=self.project, pool_id=pool_id, _raw=raw,
                                    children={child.worker_id: child}, binding_sha256="e" * 64, require_current=Mock())
         post = canonical_admission_sha256(self.task)
@@ -97,9 +99,11 @@ class FindingsReviewTests(unittest.TestCase):
                                     "claims": [{"bead_id": _BEAD, "post_show_sha256": post}]})
         origin = {"thread_id": "thread-sample", "turn_id": "turn-sample", "connection_epoch_sha256": "1" * 64,
                   "terminal_boundary_sha256": "2" * 64, "rollout_source_identity_sha256": "3" * 64,
-                  "archive_sha256": canonical_sha256(_ARCHIVE), "wire_proofs": [_WIRE_PROOF]}
+                  "archive_sha256": canonical_sha256(_ARCHIVE), "wire_proofs": [
+                      dict(_WIRE_PROOF, call_id=row["call_id"], request_id=_WIRE_PROOF["request_id"] + index)
+                      for index, row in enumerate(receipt["transcript"])]}
         worker = {"task_completed": True, "wire_settled": True, "archive": _ARCHIVE,
-                  "findings_origin": origin, "findings_receipt": _receipt()}
+                  "findings_origin": origin, "findings_receipt": receipt}
         result = {"transaction_id": "transaction-sample", "plan_sha256": "4" * 64, "journal_last_event_sha256": "5" * 64,
                   "launch_result": {"dispatch_receipt": {"dispatch_sha256": "6" * 64}},
                   "qualification_accounting": {"effect_journal_last_event_sha256": "7" * 64},
@@ -140,6 +144,21 @@ class FindingsReviewTests(unittest.TestCase):
         self.assertEqual([row["event_type"] for row in self.store.audit_events()], ["findings_review_prepared"])
         with self.assertRaisesRegex(ValueError, "release could not be confirmed"):
             review.review_findings(self.project, "approved-pool", _BEAD)
+
+    def test_host_attached_report_can_expand_past_the_legacy_artifact_bound(self):
+        output = "example report line.\n" * 35
+        rows = [{"call_id": f"call-{index}", "command": f"cat report-{index}.txt", "exit_code": 0,
+                 "output": output, "excerpt": output[:512], "output_sha256": sha256(output.encode()).hexdigest()}
+                for index in range(1, 13)]
+        references = [{"sequence": index, "quote": "example"} for index in range(1, 13)]
+        report = {"version": 2, "findings": [
+            {"claim": "Found value.", "confidence": "medium", "evidence": references} for _ in range(32)]}
+        receipt = validate_findings_report(approval.encode(report), rows, command_budget=12)
+        path, handoff = self._delivery(receipt=receipt)
+        self.assertGreater(path.stat().st_size, 128 * 1024)
+        self.assertEqual(handoff["released"], [_BEAD])
+        loaded = review.review_findings(self.project, "approved-pool", _BEAD)
+        self.assertEqual(loaded["review"]["receipt"], receipt)
 
     def test_exact_pending_recovers_once_after_interrupted_release(self):
         with self.assertRaisesRegex(InterruptedError, "after exact claim release"):

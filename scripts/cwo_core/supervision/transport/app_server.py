@@ -3568,10 +3568,10 @@ class _WorkerWire(RegisteredAppServer):
         return sum(call.findings_charged for call in self.qualified_tool_evidence.calls.values())
 
     def findings_transcript(self) -> list[dict[str, str | int]]:
-        """Project complete command evidence from this original acknowledged turn."""
+        """Project the screened full output of commands acknowledged in the original turn."""
         with self.requests.lock:
             self._require_complete_findings()
-            return [call.findings_result.transcript_row() for call in self.qualified_tool_evidence.calls.values()
+            return [call.findings_result.observation() for call in self.qualified_tool_evidence.calls.values()
                     if call.findings_result is not None]
 
     def findings_wire_proofs(self) -> list[dict[str, str | int]]:

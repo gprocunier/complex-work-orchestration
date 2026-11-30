@@ -22,6 +22,8 @@ import tempfile
 from typing import Any
 import uuid
 
+from .native_authority import canonical_json_text
+
 
 LEDGER_TYPE = "cwo-native-tool-activation-ledger"
 LEDGER_VERSION = 1
@@ -87,13 +89,7 @@ class NativeActivationLedgerError(ValueError):
 
 def canonical_activation_sha256(value: Any) -> str:
     try:
-        encoded = json.dumps(
-            value,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8")
+        encoded = canonical_json_text(value).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise NativeActivationLedgerError(
             "activation-value-not-canonical-json"
@@ -299,13 +295,8 @@ def write_exclusive_private_bytes(
     fsync_private_directory(path.parent)
 
 
-def write_exclusive_private_json(
-    path: Path,
-    value: Mapping[str, Any],
-    *,
-    label: str,
-) -> None:
-    raw = (
+def _private_json_bytes(value: Mapping[str, Any]) -> bytes:
+    return (
         json.dumps(
             deepcopy(dict(value)),
             indent=2,
@@ -315,7 +306,15 @@ def write_exclusive_private_json(
         )
         + "\n"
     ).encode("utf-8")
-    write_exclusive_private_bytes(path, raw, label=label)
+
+
+def write_exclusive_private_json(
+    path: Path,
+    value: Mapping[str, Any],
+    *,
+    label: str,
+) -> None:
+    write_exclusive_private_bytes(path, _private_json_bytes(value), label=label)
 
 
 def read_private_bytes(
@@ -386,16 +385,7 @@ def replace_private_json(
             _validate_open_private_file(descriptor, path, label=label)
         finally:
             os.close(descriptor)
-    encoded = (
-        json.dumps(
-            deepcopy(dict(value)),
-            indent=2,
-            sort_keys=True,
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-        + "\n"
-    ).encode("utf-8")
+    encoded = _private_json_bytes(value)
     descriptor = -1
     temporary_name = ""
     try:
@@ -881,16 +871,7 @@ class NativeActivationLedgerStore:
                     self.audit_path,
                     label="activation-ledger-audit",
                 )
-                line = (
-                    json.dumps(
-                        entry,
-                        sort_keys=True,
-                        separators=(",", ":"),
-                        ensure_ascii=False,
-                        allow_nan=False,
-                    )
-                    + "\n"
-                ).encode("utf-8")
+                line = (canonical_json_text(entry) + "\n").encode("utf-8")
                 offset = 0
                 while offset < len(line):
                     offset += os.write(audit_descriptor, line[offset:])

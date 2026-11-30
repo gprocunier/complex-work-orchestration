@@ -14,7 +14,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from .native_authority import validate_authority_provenance
+from .native_authority import canonical_ascii_json as _canonical, validate_authority_provenance
 
 
 RETRY_EVIDENCE_TYPE = "cwo-native-retry-evidence"
@@ -111,10 +111,6 @@ def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-
-
 def _sha256_value(value: Any) -> str:
     return hashlib.sha256(_canonical(value).encode("ascii")).hexdigest()
 
@@ -175,7 +171,7 @@ def canonical_work_payload(packet: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def canonical_work_sha256(packet: Mapping[str, Any]) -> str:
-    return hashlib.sha256(_canonical(canonical_work_payload(packet)).encode("ascii")).hexdigest()
+    return _sha256_value(canonical_work_payload(packet))
 
 
 def _usage(source: Mapping[str, Any], label: str) -> dict[str, int]:
@@ -415,7 +411,7 @@ def build_retry_authorization(
         "required_dispatch_authority": RETRY_REQUIRED_DISPATCH_AUTHORITY,
         "next_action": RETRY_ELIGIBLE_NEXT_ACTION,
     }
-    body["receipt_sha256"] = hashlib.sha256(_canonical(body).encode("ascii")).hexdigest()
+    body["receipt_sha256"] = _sha256_value(body)
     errors = validate_retry_authorization(body)
     if errors:
         raise ValueError("retry evidence validation failed: " + ", ".join(errors))
@@ -478,7 +474,7 @@ def _validate_v1_retry_authorization(receipt: Any) -> list[str]:
     if not errors:
         body = dict(receipt)
         actual = body.pop("receipt_sha256")
-        expected = hashlib.sha256(_canonical(body).encode("ascii")).hexdigest()
+        expected = _sha256_value(body)
         if actual != expected:
             errors.append("receipt_sha256 mismatch")
     return errors

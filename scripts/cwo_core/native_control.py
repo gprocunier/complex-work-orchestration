@@ -8,10 +8,10 @@ contract.  Only ``run`` invokes the policy sleep callback.
 from __future__ import annotations
 
 import hashlib
-import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .native_authority import canonical_ascii_json_sha256 as _canonical_sha256, is_sha256_string as _is_sha256
 from .policy_schema import packaged_schema_fields
 
 
@@ -93,21 +93,8 @@ def normalize_control_acknowledgement(value: Any) -> str | None:
     raise ValueError("control callback acknowledgement must be text, mapping, or null")
 
 
-def _canonical_sha256(value: Mapping[str, Any]) -> str:
-    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
 def _contract_payload(contract: Mapping[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in contract.items() if key != "contract_sha256"}
-
-
-def _is_sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _nonempty(value: Any) -> bool:

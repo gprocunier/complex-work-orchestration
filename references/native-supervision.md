@@ -229,8 +229,9 @@ Generic precommit and qualification turns use their no-tools profile.
 
 Registered `findings-report` assignments use the two read-only callbacks in
 the retained contained worker. The host counts commands before launch,
-screens their output, and binds each citation to the original reply in the
-worker's turn. The same request format handles one worker or a pool.
+screens their output, and attaches evidence from the original reply in the
+worker's turn. Workers cite the call ID or sequence and quote a value from
+the output. The same request format handles one worker or a pool.
 Pool calibration refuses the registered command before it runs.
 [Read-only findings](native-supervision-pools.md#review-read-only-findings)
 

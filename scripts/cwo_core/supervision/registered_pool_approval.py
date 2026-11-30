@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
-import json
 import os
 from pathlib import Path
 import re
@@ -17,7 +16,7 @@ from cwo_core import native_pool_qualification_stage as stage
 from cwo_core.beads_ready_set import contained_work_budget
 from cwo_core.invocation_ledger import InvocationLedger
 from cwo_core.model_identities import registered_worker_role
-from cwo_core.native_authority import canonical_authority_sha256
+from cwo_core.native_authority import canonical_authority_sha256, canonical_json_text
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core.native_pool_qualification_patch import pool_patch_path, require_patch_preimage
@@ -87,7 +86,7 @@ def pool_state(store):
 
 
 def encode(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    return canonical_json_text(value).encode("utf-8")
 
 
 def require_findings_scope(row: dict) -> None:

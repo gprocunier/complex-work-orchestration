@@ -16,6 +16,7 @@ from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import Any, Mapping, Sequence
 
+from .frozen_protocol import canonical_json_bytes
 from .native_authority import (
     OPERATOR_REQUIRED_CHANGE_TYPES,
     AuthorityProvenanceError,
@@ -147,13 +148,7 @@ class ReadySetError(ValueError):
 
 
 def canonical_json_sha256(value: Any) -> str:
-    encoded = json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-    return sha256(encoded).hexdigest()
+    return sha256(canonical_json_bytes(value)).hexdigest()
 
 
 def _json_mapping(value: Any) -> Mapping[str, Any] | None:
