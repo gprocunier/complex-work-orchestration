@@ -5,6 +5,9 @@ writes code, patches and whole files. Luna handles tool calls, command output
 parsing and structured extraction. Sol reviews Terra and Luna output as part
 of routine delegation.
 
+See the [model-choice flow](https://gprocunier.github.io/complex-work-orchestration/explanation.html#why-model-choice)
+for how the roles work together from planning through acceptance.
+
 | Work | Selection |
 | --- | --- |
 | Architecture, finding dispositions and acceptance | Sol high |

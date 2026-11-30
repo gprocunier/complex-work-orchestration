@@ -222,20 +222,23 @@ contributions still need evidence checks and permitted access.
 [Explore the interactive architecture and zero-trust Review note](https://gprocunier.github.io/complex-work-orchestration/#ecosystem).
 The logos show model options, not endorsements or a qualification matrix.
 
-The next layer turns the plan into bounded assignments. The native delegation
-contract sizes the task before selecting a model. Luna high handles tool calls,
-command output parsing and structured extraction. Terra medium writes code,
-patches and whole-file replacements and handles interface, visual and computer-use
-work. The coding escalation path is Terra high, Sol medium, then Sol high.
-Record the reason when escalating.
-`policy/model-roles.yaml` defines the current and previous model for each role.
-Registered single-worker and contained pool approvals show the selected role and
-effort and bind the exact configured model. The provider registry classifies host
-Codex as `host-internal`. Generated output still requires evidence checks.
-See [reasoning effort routing](references/native-supervision.md#reasoning-effort-routing).
-See [model roles and second opinions](references/model-roles-and-second-opinions.md)
-for the dated capability measurements, trial results and when to ask for
-independent review.
+CWO sizes the assignment before choosing a model. The architect model plans and
+reviews, the coding model builds, and the tool model runs approved commands and
+extracts facts. The host handles exact work such as building diffs and attaching
+evidence. For a repeatable procedure, the coding model can build a checked tool
+and hand it over for future runs. A person can review the exact delivery against
+the requirements and record their acceptance.
+[Model-choice flow](docs/explanation.html#why-model-choice)
+
+Registered single-worker and contained pool approvals show the selected role
+and effort and bind the exact configured model. The provider registry classifies
+host Codex as `host-internal`. See the [current assignments and escalation
+path](docs/reference.html#model-choice), the [model-role
+policy](policy/model-roles.yaml) and the [evidence behind these
+choices](references/model-roles-and-second-opinions.md#why-cwo-chooses-models-by-task).
+For consequential decisions, [ask for a second opinion from another model
+family](docs/reference.html#second-opinions).
+
 Users with Daybreak Blue access may add the optional `cyber_fallback` role and
 mark authorized security work in a private file outside the lead and worker
 write roots. A structured provider refusal can then make one fully charged
