@@ -69,6 +69,10 @@ record witnesses at commit `a559a0bb2b9fc4e83b8acbef7b13b48172a47983`
 (`v1.37.0`). The Generation 11 source digests are read from
 `e7f540654e0ed605e4720bd4d3b670a11cb8f701`.
 
+The archive also preserves the removed schema IDs and relative references.
+Use the schema tree before the removal for older transaction plans, manifests
+and authorization files. [Archived schemas](https://github.com/gprocunier/complex-work-orchestration/tree/4419d56695363df4be47de06c86211f981bca973/schemas).
+
 The v1.37.0 source also retains the authorization latch, campaign proof
 validators and `build_live_canary_pool_contract` for historical manifests.
 Recompute a historical validator-contract digest over the recorded Git tree

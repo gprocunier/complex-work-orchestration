@@ -851,24 +851,12 @@ class NativeReplanningTest(unittest.TestCase):
             all(record["detected_by"] == "native-replanning:needs-replan" for record in receipt["reason_records"])
         )
 
-    def test_version_one_state_is_readable_but_cannot_create_new_write(self) -> None:
-        legacy = copy.deepcopy(_state_with_overrides())
-        legacy["version"] = 1
-        legacy["authority"] = "operator"
-        del legacy["authority_provenance"]
-        legacy_receipt = legacy["cwo_native_replanning_receipt"]
-        legacy_receipt["version"] = 1
-        legacy_receipt["authority"] = "operator"
-        del legacy_receipt["authority_provenance"]
-        del legacy_receipt["reason_records"]
-        self.assertEqual(read_replanning_state(legacy), legacy)
-        with self.assertRaisesRegex(ValueError, "inspection-only"):
-            _transition_replanning_state(
-                legacy,
-                "completed",
-                {"completed": True},
-                caller_authority=_operator_authority("operator-trigger"),
-            )
+    def test_unsupported_versions_share_the_same_refusal(self) -> None:
+        state = _state_with_overrides().serialize()
+        for version in (1, 2, 99):
+            with self.subTest(version=version):
+                with self.assertRaisesRegex(ValueError, "unsupported replanning version"):
+                    read_replanning_state({**state, "version": version})
 
     def test_refinement_rejects_unknown_proposed_fields_before_source_mutation(self) -> None:
         pm_state = transition_replanning_state(

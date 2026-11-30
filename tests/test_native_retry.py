@@ -7,10 +7,7 @@ import unittest
 
 from scripts.cwo_core.native_retry import (
     RETRY_AUTHORIZATION_TYPE,
-    RETRY_AUTHORIZATION_TYPE_V2,
     RETRY_AUTHORIZATION_VERSION,
-    RETRY_AUTHORIZATION_VERSION_V1,
-    RETRY_AUTHORIZATION_VERSION_V2,
     RETRY_ELIGIBILITY_TYPE,
     RETRY_ELIGIBILITY_VERSION,
     RETRY_ELIGIBLE_NEXT_ACTION,
@@ -23,7 +20,6 @@ from scripts.cwo_core.native_retry import (
     read_retry_authorization,
     validate_retry_authorization,
 )
-from scripts.cwo_core.native_authority import policy_authority
 
 
 def _base_packet(packet_id: str = "parent-packet-id") -> dict:
@@ -151,13 +147,6 @@ def _reseal_v3_provenance(receipt: dict) -> dict:
     return _reseal_receipt(receipt)
 
 
-def _reseal_v2_authority(receipt: dict) -> dict:
-    authority = receipt["authority_provenance"]
-    authority.pop("authority_sha256", None)
-    authority["authority_sha256"] = _canonical_sha256(authority)
-    return _reseal_receipt(receipt)
-
-
 def _current_receipt() -> dict:
     parent = _base_packet()
     return build_retry_authorization(
@@ -169,43 +158,6 @@ def _current_receipt() -> dict:
         _base_policy(),
         _base_attestation(),
     )
-
-
-def _historical_v2_receipt(current: dict) -> dict:
-    historical = copy.deepcopy(current)
-    for field in (
-        "schema",
-        "evidence_provenance",
-        "receipt_authority",
-        "dispatch_authorized",
-        "required_dispatch_authority",
-        "next_action",
-        "receipt_sha256",
-    ):
-        historical.pop(field)
-    historical["receipt_type"] = RETRY_AUTHORIZATION_TYPE_V2
-    historical["version"] = RETRY_AUTHORIZATION_VERSION_V2
-    historical["authority_provenance"] = policy_authority(
-        "native-retry-supervisor-policy-v2",
-        authorized_scope="execution-path",
-        source_sha256=historical["retry_evidence_sha256"],
-        identity_source="native-retry-policy",
-    ).serialize()
-    historical["decision"] = "authorize-one-fresh-retry"
-    historical["receipt_sha256"] = _canonical_sha256(historical)
-    return historical
-
-
-def _historical_v1_receipt(v2_receipt: dict) -> dict:
-    historical = copy.deepcopy(v2_receipt)
-    historical.pop("evidence_bindings")
-    historical.pop("retry_evidence_sha256")
-    historical.pop("authority_provenance")
-    historical.pop("receipt_sha256")
-    historical["version"] = RETRY_AUTHORIZATION_VERSION_V1
-    historical["authority"] = "cwo-native-supervisor-evidence"
-    historical["receipt_sha256"] = _canonical_sha256(historical)
-    return historical
 
 
 class NativeRetryTests(unittest.TestCase):
@@ -577,83 +529,7 @@ class NativeRetryTests(unittest.TestCase):
                     "evidence_provenance version mismatch",
                 )
 
-    def test_v1_historical_integer_fields_require_exact_types(self) -> None:
-        baseline = _historical_v1_receipt(
-            _historical_v2_receipt(_current_receipt())
-        )
-        for value in (True, False, 1.0, 2.0):
-            with self.subTest(field="version", value=value):
-                receipt = copy.deepcopy(baseline)
-                receipt["version"] = value
-                _reseal_receipt(receipt)
-                self._assert_invalid_receipt(
-                    receipt,
-                    "version must be an exact integer",
-                )
-
-        vectors = (
-            ("attempt_from", False),
-            ("attempt_from", True),
-            ("attempt_from", 0.0),
-            ("attempt_from", 1.0),
-            ("attempt_to", True),
-            ("attempt_to", False),
-            ("attempt_to", 1.0),
-            ("attempt_to", 2.0),
-        )
-        for field, value in vectors:
-            with self.subTest(field=field, value=value):
-                receipt = copy.deepcopy(baseline)
-                receipt[field] = value
-                _reseal_receipt(receipt)
-                self._assert_invalid_receipt(
-                    receipt,
-                    "retry attempt lineage must be 0 to 1",
-                )
-
-    def test_v2_historical_integer_fields_require_exact_types(self) -> None:
-        baseline = _historical_v2_receipt(_current_receipt())
-        for value in (True, False, 1.0, 2.0):
-            with self.subTest(field="version", value=value):
-                receipt = copy.deepcopy(baseline)
-                receipt["version"] = value
-                _reseal_receipt(receipt)
-                self._assert_invalid_receipt(
-                    receipt,
-                    "version must be an exact integer",
-                )
-
-        vectors = (
-            ("attempt_from", False),
-            ("attempt_from", True),
-            ("attempt_from", 0.0),
-            ("attempt_from", 1.0),
-            ("attempt_to", True),
-            ("attempt_to", False),
-            ("attempt_to", 1.0),
-            ("attempt_to", 2.0),
-        )
-        for field, value in vectors:
-            with self.subTest(field=field, value=value):
-                receipt = copy.deepcopy(baseline)
-                receipt[field] = value
-                _reseal_receipt(receipt)
-                self._assert_invalid_receipt(
-                    receipt,
-                    "retry attempt lineage must be 0 to 1",
-                )
-
-        for value in (True, False, 1.0, 2.0):
-            with self.subTest(field="authority_provenance.version", value=value):
-                receipt = copy.deepcopy(baseline)
-                receipt["authority_provenance"]["version"] = value
-                _reseal_v2_authority(receipt)
-                self._assert_invalid_receipt(
-                    receipt,
-                    "authority_provenance version mismatch",
-                )
-
-    def test_v2_and_v3_schemas_reject_boolean_integer_aliases(self) -> None:
+    def test_v3_schema_rejects_boolean_integer_aliases(self) -> None:
         try:
             import jsonschema
         except ModuleNotFoundError:
@@ -661,8 +537,6 @@ class NativeRetryTests(unittest.TestCase):
 
         with open("schemas/native-retry-evidence.schema.json", encoding="utf-8") as stream:
             v3_schema = json.load(stream)
-        with open("schemas/native-retry-authorization.schema.json", encoding="utf-8") as stream:
-            v2_schema = json.load(stream)
 
         v3_cases: list[tuple[str, dict, str]] = []
         for field, value, expected in (
@@ -683,62 +557,20 @@ class NativeRetryTests(unittest.TestCase):
             )
         )
 
-        v2_cases: list[tuple[str, dict, str]] = []
-        for field, value, expected in (
-            ("version", True, "version must be an exact integer"),
-            ("attempt_from", False, "retry attempt lineage must be 0 to 1"),
-            ("attempt_to", True, "retry attempt lineage must be 0 to 1"),
-        ):
-            receipt = _historical_v2_receipt(_current_receipt())
-            receipt[field] = value
-            v2_cases.append((field, _reseal_receipt(receipt), expected))
-        receipt = _historical_v2_receipt(_current_receipt())
-        receipt["authority_provenance"]["version"] = True
-        v2_cases.append(
-            (
-                "authority_provenance.version",
-                _reseal_v2_authority(receipt),
-                "authority_provenance version mismatch",
-            )
-        )
+        for field, receipt, expected in v3_cases:
+            with self.subTest(field=field):
+                self._assert_invalid_receipt(receipt, expected)
+                with self.assertRaises(jsonschema.ValidationError):
+                    jsonschema.validate(receipt, v3_schema)
 
-        for schema, cases in ((v3_schema, v3_cases), (v2_schema, v2_cases)):
-            for field, receipt, expected in cases:
-                with self.subTest(field=field, schema=receipt["version"]):
-                    self._assert_invalid_receipt(receipt, expected)
-                    with self.assertRaises(jsonschema.ValidationError):
-                        jsonschema.validate(receipt, schema)
-
-    def test_v1_and_v2_retry_authorizations_are_historical_read_only(self) -> None:
-        current = build_retry_authorization(
-            _base_packet(),
-            _retry_packet(_base_packet(), "retry-1"),
-            _base_state(),
-            _base_workspace(),
-            _base_semantic(),
-            _base_policy(),
-            _base_attestation(),
-        )
-        v2_receipt = _historical_v2_receipt(current)
-        self.assertEqual(read_retry_authorization(v2_receipt), v2_receipt)
-        self.assertEqual(
-            validate_retry_authorization(v2_receipt),
-            ["retry authorization version 2 is historical-only"],
-        )
-
-        v1_receipt = _historical_v1_receipt(v2_receipt)
-        self.assertEqual(read_retry_authorization(v1_receipt), v1_receipt)
-        self.assertEqual(
-            validate_retry_authorization(v1_receipt),
-            ["retry authorization version 1 is historical-only"],
-        )
-
-        malformed_v2 = copy.deepcopy(v2_receipt)
-        malformed_v2["decision"] = "tampered"
-        self.assertIn(
-            "decision mismatch",
-            validate_retry_authorization(malformed_v2),
-        )
+    def test_unsupported_versions_share_the_same_refusal(self) -> None:
+        for version in (1, 2, 99):
+            with self.subTest(version=version):
+                receipt = _current_receipt()
+                receipt["version"] = version
+                self._assert_invalid_receipt(
+                    _reseal_receipt(receipt), "unsupported retry evidence version"
+                )
 
     def test_schema_contract(self) -> None:
         with open("schemas/native-retry-evidence.schema.json", encoding="utf-8") as stream:
@@ -806,17 +638,6 @@ class NativeRetryTests(unittest.TestCase):
         self.assertEqual(schema["definitions"]["sha256"]["pattern"], "^[0-9a-f]{64}$")
         self.assertEqual(schema["definitions"]["usage"]["additionalProperties"], False)
         self.assertEqual(schema["definitions"]["usage"]["required"], ["tool_calls", "runtime_seconds"])
-
-        with open("schemas/native-retry-authorization.schema.json", encoding="utf-8") as stream:
-            historical_v2_schema = json.load(stream)
-        self.assertEqual(
-            historical_v2_schema["properties"]["receipt_type"]["const"],
-            RETRY_AUTHORIZATION_TYPE_V2,
-        )
-        self.assertEqual(
-            historical_v2_schema["properties"]["version"]["const"],
-            RETRY_AUTHORIZATION_VERSION_V2,
-        )
 
 
 if __name__ == "__main__":

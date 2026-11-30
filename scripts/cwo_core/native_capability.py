@@ -21,7 +21,6 @@ from .native_authority import (
 
 CAPABILITY_RECEIPT_TYPE = "cwo-native-model-capability-receipt"
 CAPABILITY_RECEIPT_VERSION = 2
-CAPABILITY_RECEIPT_VERSION_V1 = 1
 CAPABILITY_EVIDENCE_FIELDS = (
     "requested_model",
     "configured_model",
@@ -256,160 +255,13 @@ class ReceiptValidationResult:
     errors: List[str]
 
 
-def _validate_v1_capability_receipt(receipt: dict[str, Any]) -> List[str]:
-    """
-    Validate a native capability receipt and return a deterministic list of failures.
-    The list is empty only for fully valid receipts.
-    """
-    if not isinstance(receipt, dict):
-        return ["invalid-receipt-type"]
-
-    expected_keys = {
-        "receipt_type",
-        "version",
-        "requested_model",
-        "configured_model",
-        "advertised",
-        "advertised_models",
-        "spawn_accepted",
-        "canary_session_id",
-        "attestation_source",
-        "attested_model",
-        "tool_calls",
-        "context_compactions",
-        "runtime_seconds",
-        "closure_receipt",
-        "tool_surface_id",
-        "decision",
-        "authority",
-        "issued_at",
-        "expires_at",
-        "receipt_sha256",
-    }
-    errors: list[str] = []
-
-    key_set = set(receipt.keys())
-    missing = sorted(expected_keys - key_set)
-    unexpected = sorted(key_set - expected_keys)
-    for key in missing:
-        errors.append(f"missing-{key}")
-    for key in unexpected:
-        errors.append(f"unexpected-{key}")
-    if errors:
-        return errors
-
-    if receipt.get("receipt_type") != CAPABILITY_RECEIPT_TYPE:
-        errors.append("receipt-type-mismatch")
-    if receipt.get("version") != CAPABILITY_RECEIPT_VERSION_V1:
-        errors.append("receipt-version-mismatch")
-
-    requested_model = receipt.get("requested_model")
-    configured_model = receipt.get("configured_model")
-    if not _nonempty_string(requested_model):
-        errors.append("invalid-requested-model")
-    if not _nonempty_string(configured_model):
-        errors.append("invalid-configured-model")
-    if requested_model != configured_model:
-        errors.append("configured-model-mismatch")
-
-    advertised = receipt.get("advertised")
-    if not _is_bool(advertised):
-        errors.append("invalid-advertised")
-
-    advertised_models = receipt.get("advertised_models")
-    if not isinstance(advertised_models, list):
-        errors.append("invalid-advertised-models")
-    else:
-        for index, item in enumerate(advertised_models):
-            if not _nonempty_string(item):
-                errors.append(f"invalid-advertised-models[{index}]")
-
-    spawn_accepted = receipt.get("spawn_accepted")
-    if not _is_bool(spawn_accepted):
-        errors.append("invalid-spawn-accepted")
-    elif spawn_accepted is not True:
-        errors.append("spawn-accepted-not-true")
-
-    canary_session_id = receipt.get("canary_session_id")
-    if not _nonempty_string(canary_session_id):
-        errors.append("invalid-canary-session-id")
-
-    attestation_source = receipt.get("attestation_source")
-    if not _nonempty_string(attestation_source):
-        errors.append("invalid-attestation-source")
-    elif attestation_source != "trusted-session-jsonl":
-        errors.append("untrusted-attestation-source")
-
-    attested_model = receipt.get("attested_model")
-    if not _nonempty_string(attested_model):
-        errors.append("invalid-attested-model")
-    elif attested_model != requested_model:
-        errors.append("attested-model-mismatch")
-
-    tool_calls = receipt.get("tool_calls")
-    if not _is_int(tool_calls):
-        errors.append("invalid-tool-calls")
-    elif tool_calls != 0:
-        errors.append("tool-calls-nonzero")
-
-    context_compactions = receipt.get("context_compactions")
-    if not _is_int(context_compactions):
-        errors.append("invalid-context-compactions")
-    elif context_compactions != 0:
-        errors.append("context-compactions-nonzero")
-
-    runtime_seconds = receipt.get("runtime_seconds")
-    if not _is_number(runtime_seconds):
-        errors.append("invalid-runtime-seconds")
-    elif runtime_seconds < 0:
-        errors.append("negative-runtime-seconds")
-
-    if not _is_bool(receipt.get("closure_receipt")):
-        errors.append("invalid-closure-receipt")
-    elif receipt.get("closure_receipt") is not True:
-        errors.append("closure-receipt-false")
-
-    tool_surface_id = receipt.get("tool_surface_id")
-    if not _nonempty_string(tool_surface_id):
-        errors.append("invalid-tool-surface-id")
-
-    if receipt.get("decision") != "native-capability-confirmed":
-        errors.append("invalid-decision")
-    if receipt.get("authority") != "trusted-session-jsonl":
-        errors.append("invalid-authority")
-
-    issued_at = receipt.get("issued_at")
-    expires_at = receipt.get("expires_at")
-    issued_dt = _to_rfc3339_datetime(issued_at)
-    expires_dt = _to_rfc3339_datetime(expires_at)
-    if issued_dt is None:
-        errors.append("invalid-issued-at")
-    if expires_dt is None:
-        errors.append("invalid-expires-at")
-    elif issued_dt is not None and expires_dt <= issued_dt:
-        errors.append("invalid-expiry-order")
-
-    sha = receipt.get("receipt_sha256")
-    if not _nonempty_string(sha):
-        errors.append("invalid-receipt-sha256")
-    else:
-        if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
-            errors.append("invalid-receipt-sha256-format")
-        else:
-            payload = {k: receipt[k] for k in receipt.keys() if k != "receipt_sha256"}
-            if sha != _compute_receipt_sha256(payload):
-                errors.append("invalid-receipt-sha256")
-
-    return errors
-
-
 def validate_native_capability_receipt(receipt: dict[str, Any]) -> List[str]:
     """Validate the operative provenance-bearing capability receipt."""
 
     if not isinstance(receipt, dict):
         return ["invalid-receipt-type"]
-    if receipt.get("version") == CAPABILITY_RECEIPT_VERSION_V1:
-        return ["receipt-version-1-historical-only"]
+    if "version" in receipt and receipt.get("version") != CAPABILITY_RECEIPT_VERSION:
+        return ["receipt-version-unsupported"]
     expected_keys = {
         "receipt_type",
         "version",
@@ -431,8 +283,6 @@ def validate_native_capability_receipt(receipt: dict[str, Any]) -> List[str]:
         return errors
     if receipt.get("receipt_type") != CAPABILITY_RECEIPT_TYPE:
         errors.append("receipt-type-mismatch")
-    if receipt.get("version") != CAPABILITY_RECEIPT_VERSION:
-        errors.append("receipt-version-mismatch")
 
     requested_model = receipt.get("requested_model")
     configured_model = receipt.get("configured_model")
@@ -530,15 +380,11 @@ def validate_native_capability_receipt(receipt: dict[str, Any]) -> List[str]:
 
 
 def read_native_capability_receipt(receipt: Any) -> dict[str, Any]:
-    """Read v2 or a historical-only v1 receipt without making it operative."""
+    """Read and validate a serialized capability receipt."""
 
     if not isinstance(receipt, dict):
         raise ValueError("invalid-receipt-type")
-    errors = (
-        _validate_v1_capability_receipt(receipt)
-        if receipt.get("version") == CAPABILITY_RECEIPT_VERSION_V1
-        else validate_native_capability_receipt(receipt)
-    )
+    errors = validate_native_capability_receipt(receipt)
     if errors:
         raise ValueError("invalid capability receipt: " + "; ".join(errors))
     return deepcopy(receipt)

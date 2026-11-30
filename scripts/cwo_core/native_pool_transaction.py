@@ -17,7 +17,6 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
 from typing import Any, Callable, Mapping, Sequence
 
 from .native_pool_admitted import run_admitted_native_pool
@@ -33,32 +32,11 @@ PLAN_VERSION = 1
 MAINTENANCE_PLAN_VERSION = 8
 MAINTENANCE_PLAN_SCHEMA = "schemas/native-pool-transaction-plan-v8.schema.json"
 PLAN_SCHEMA = "schemas/native-pool-transaction-plan.schema.json"
-RECOVERY_PLAN_VERSION = 2
-RECOVERY_PLAN_SCHEMA = "schemas/native-pool-transaction-plan-v2.schema.json"
-CAMPAIGN_RECOVERY_PLAN_VERSION = 3
-CAMPAIGN_RECOVERY_PLAN_SCHEMA = "schemas/native-pool-transaction-plan-v3.schema.json"
-FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION = 4
-FINAL_CAMPAIGN_RECOVERY_PLAN_SCHEMA = "schemas/native-pool-transaction-plan-v4.schema.json"
-SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION = 5
-SEVENTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA = "schemas/native-pool-transaction-plan-v5.schema.json"
-SEVENTH_CAMPAIGN_RECOVERY_BEAD = "complex-work-orchestration-bpm4.14"
-EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION = 6
-EIGHTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA = "schemas/native-pool-transaction-plan-v6.schema.json"
-EIGHTH_CAMPAIGN_RECOVERY_BEAD = "complex-work-orchestration-bpm4.15"
-NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION = 7
-NINTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA = "schemas/native-pool-transaction-plan-v7.schema.json"
-NINTH_CAMPAIGN_RECOVERY_BEAD = "complex-work-orchestration-bpm4.16"
-CAMPAIGN_OPPORTUNITY_RECOVERY_TYPE = "cwo-native-pool-campaign-opportunity-recovery"
-CAMPAIGN_RECOVERY_ID = "spark-retirement-task-selected-p1a"
-CAMPAIGN_RECOVERY_PHASE = "task-selected-route-private-full-git-jit"
-CAMPAIGN_RECOVERY_BEAD = "complex-work-orchestration-bpm4"
-RECOVERY_TYPE = "cwo-native-pool-campaign-infrastructure-recovery"
 READINESS_TYPE = "cwo-native-pool-transaction-readiness"
 READINESS_VERSION = 1
 READINESS_SCHEMA = "schemas/native-pool-transaction-readiness.schema.json"
 
 _PLAN_SCHEMA_SHA256 = "02f0c48e953ee9cdb6ffa85549f56e8a5bf707d323a8167ad1beb95189bb7ea4"
-_RECOVERY_PLAN_SCHEMA_SHA256 = "b120f2dd2cc035390837151c1be1e8968f6ddbfee5fd99b561bfede6fdf9a618"
 _READINESS_SCHEMA_SHA256 = "a9d37d5ca1524125bd6d17208ff3a2ae89c2226d2bd676a11c222243ae7f358f"
 
 JOURNAL_TYPE = "cwo-native-pool-transaction-journal-event"
@@ -84,14 +62,6 @@ TRANSACTION_CALL_GRAPH_SHA256 = canonical_sha256(
 )
 
 _HASH = re.compile(r"^[0-9a-f]{64}$")
-_RECOVERY_PLAN_SCHEMAS = {
-    RECOVERY_PLAN_VERSION: RECOVERY_PLAN_SCHEMA,
-    CAMPAIGN_RECOVERY_PLAN_VERSION: CAMPAIGN_RECOVERY_PLAN_SCHEMA,
-    FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION: FINAL_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
-    SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION: SEVENTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
-    EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION: EIGHTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
-    NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION: NINTH_CAMPAIGN_RECOVERY_PLAN_SCHEMA,
-}
 _STATE_TRANSITIONS = {
     None: frozenset({"PREPARED"}),
     "PREPARED": frozenset({"RESERVED", "CONTAINED", "DEFERRED"}),
@@ -335,54 +305,23 @@ def execution_authoritative_bead_sha256(issue: Mapping[str, Any]) -> str:
     return canonical_sha256(execution_authoritative_bead_projection(issue))
 
 
-_CAMPAIGN_BUDGET_FIELDS = frozenset({
-    "cumulative_before", "cumulative_ceiling", "reserved_sessions",
-    "prior_campaign_opportunities", "prior_infrastructure_failures", "prior_item_failures",
-    "maximum_campaign_opportunities",
-})
-
-
-def _recovery_record(plan: Mapping[str, Any]) -> Mapping[str, Any]:
-    return plan["campaign_recovery" if plan.get("version") == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION else "infrastructure_recovery"]
-
-
-def _recovery_fields() -> frozenset[str]:
-    return packaged_schema_fields(
-        RECOVERY_PLAN_SCHEMA, _RECOVERY_PLAN_SCHEMA_SHA256, "properties", "infrastructure_recovery",
-    )
-
-
-def _prior_recovery_counts(plan: Mapping[str, Any]) -> dict[str, int]:
-    budget = plan["budget"]
-    if plan.get("version") == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION:
-        return {key: budget[key] for key in ("prior_campaign_opportunities", "prior_infrastructure_failures", "prior_item_failures", "maximum_campaign_opportunities")}
-    return {"prior_infrastructure_failures": budget["infrastructure_failures_before"]}
+def _transaction_plan_version(plan: Mapping[str, Any]) -> int:
+    version = plan.get("version")
+    if type(version) is not int:
+        raise NativePoolTransactionError("transaction-plan-version-must-be-integer")
+    if version not in (PLAN_VERSION, MAINTENANCE_PLAN_VERSION):
+        raise NativePoolTransactionError("transaction-plan-version-unsupported")
+    return version
 
 
 def validate_transaction_plan(value: Any) -> list[str]:
     try:
         if type(value) is not dict:
             raise NativePoolTransactionError("transaction-plan-must-be-object")
-        if type(value.get("version")) is not int:
-            raise NativePoolTransactionError("transaction-plan-version-must-be-integer")
-        version = value["version"]
-        maintenance_version = version == MAINTENANCE_PLAN_VERSION
-        recovery_version = version in _RECOVERY_PLAN_SCHEMAS
-        campaign_recovery_version = recovery_version and version != RECOVERY_PLAN_VERSION
-        final_campaign_recovery_version = version == FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION
-        seventh_campaign_recovery_version = version == SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION
-        eighth_campaign_recovery_version = version == EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION
-        ninth_campaign_recovery_version = version == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION
-        plan = _strict(
-            value,
-            _PLAN_FIELDS | ({"campaign_recovery"} if ninth_campaign_recovery_version else ({"infrastructure_recovery"} if recovery_version else set())),
-            "transaction-plan",
-        )
+        maintenance_version = _transaction_plan_version(value) == MAINTENANCE_PLAN_VERSION
+        plan = _strict(value, _PLAN_FIELDS, "transaction-plan")
         if plan.get("plan_type") != PLAN_TYPE or (
-            not maintenance_version and (
-                (not recovery_version and version != PLAN_VERSION)
-                or plan.get("schema") != _RECOVERY_PLAN_SCHEMAS.get(version, PLAN_SCHEMA)
-            )
+            not maintenance_version and plan.get("schema") != PLAN_SCHEMA
         ):
             raise NativePoolTransactionError("transaction-plan-header-invalid")
         if maintenance_version and plan.get("schema") != MAINTENANCE_PLAN_SCHEMA:
@@ -403,32 +342,17 @@ def validate_transaction_plan(value: Any) -> list[str]:
             "transaction-plan.required_session_count",
             minimum=1,
         )
-        budget_fields = ({"mode", "cumulative_before", "reserved_sessions"} if maintenance_version else (_CAMPAIGN_BUDGET_FIELDS if ninth_campaign_recovery_version else _BUDGET_FIELDS))
+        budget_fields = ({"mode", "cumulative_before", "reserved_sessions"} if maintenance_version else _BUDGET_FIELDS)
         budget = _strict(plan.get("budget"), budget_fields, "transaction-plan.budget")
         for field in budget_fields - {"mode"}:
             _integer(budget.get(field), f"transaction-plan.budget.{field}")
         if maintenance_version and budget["mode"] != "maintenance-unbounded":
             raise NativePoolTransactionError("transaction-maintenance-budget-mode-invalid")
-        if not recovery_version and not maintenance_version and budget["maximum_infrastructure_failures"] != 3:
+        if not maintenance_version and budget["maximum_infrastructure_failures"] != 3:
             raise NativePoolTransactionError(
                 "transaction-plan-maximum-infrastructure-failures-must-equal-3"
             )
-        if ninth_campaign_recovery_version:
-            if (budget["prior_campaign_opportunities"] != 8 or budget["prior_infrastructure_failures"] != 7
-                or budget["prior_item_failures"] != 1 or budget["maximum_campaign_opportunities"] != 9
-                or budget["prior_campaign_opportunities"] != budget["prior_infrastructure_failures"] + budget["prior_item_failures"]
-                or prelude_count != 1 or required_count != 2):
-                raise NativePoolTransactionError("transaction-plan-campaign-split-budget-invalid")
-        elif recovery_version:
-            expected_prior, expected_maximum = (7, 8) if eighth_campaign_recovery_version else ((6, 7) if seventh_campaign_recovery_version else ((5, 6) if final_campaign_recovery_version else ((4, 5) if campaign_recovery_version else (3, 4))))
-            if (
-                budget["maximum_infrastructure_failures"] != expected_maximum
-                or budget["infrastructure_failures_before"] != expected_prior
-                or prelude_count != 1
-                or required_count != 2
-            ):
-                raise NativePoolTransactionError("transaction-plan-recovery-budget-or-shape-invalid")
-        if not maintenance_version and not ninth_campaign_recovery_version and budget["infrastructure_failures_before"] >= budget["maximum_infrastructure_failures"]:
+        if not maintenance_version and budget["infrastructure_failures_before"] >= budget["maximum_infrastructure_failures"]:
             raise NativePoolTransactionError("transaction-plan-infrastructure-fuse-open")
         if budget["reserved_sessions"] < required_count:
             raise NativePoolTransactionError("transaction-plan-session-reservation-insufficient")
@@ -446,42 +370,6 @@ def validate_transaction_plan(value: Any) -> list[str]:
         children = plan.get("children")
         if not isinstance(children, list) or not 1 <= len(children) <= 3:
             raise NativePoolTransactionError("transaction-plan-children-must-have-one-to-three-items")
-        if recovery_version:
-            if len(children) != 1:
-                raise NativePoolTransactionError("transaction-plan-recovery-requires-one-child")
-            recovery = _strict(
-                _recovery_record(plan), _recovery_fields(),
-                "transaction-plan.infrastructure-recovery",
-            )
-            expected_grant_version = 1 if ninth_campaign_recovery_version else 5 if eighth_campaign_recovery_version else (4 if seventh_campaign_recovery_version else (3 if final_campaign_recovery_version else (2 if campaign_recovery_version else 1)))
-            if recovery.get("recovery_type") != (CAMPAIGN_OPPORTUNITY_RECOVERY_TYPE if ninth_campaign_recovery_version else RECOVERY_TYPE) or type(recovery.get("version")) is not int or recovery["version"] != expected_grant_version:
-                raise NativePoolTransactionError("transaction-plan-recovery-header-invalid")
-            if type(recovery.get("additional_opportunities")) is not int or recovery["additional_opportunities"] != 1:
-                raise NativePoolTransactionError("transaction-plan-recovery-additional-opportunity-invalid")
-            if type(children[0]) is not dict:
-                raise NativePoolTransactionError("transaction-plan-recovery-child-must-be-object")
-            for field in ("campaign_id", "phase_id", "bead_id", "selected_model", "opportunity_ledger_path"):
-                _nonempty(recovery.get(field), "transaction-plan.infrastructure-recovery." + field)
-            for field in ("authority_sha256", "prior_failure_evidence_sha256", "grant_sha256"):
-                _hash(recovery.get(field), "transaction-plan.infrastructure-recovery." + field)
-            if recovery["grant_sha256"] != artifact_sha256(recovery, "grant_sha256"):
-                raise NativePoolTransactionError("transaction-plan-recovery-grant-hash-mismatch")
-            ledger_path = Path(recovery["opportunity_ledger_path"])
-            if not ledger_path.is_absolute() or ".." in ledger_path.parts:
-                raise NativePoolTransactionError("transaction-plan-recovery-ledger-path-invalid")
-            if (
-                recovery["phase_id"] != plan["phase_id"]
-                or recovery["bead_id"] != children[0].get("bead_id")
-                or recovery["selected_model"] != plan["selected_model"]
-                or recovery["authority_sha256"] != plan["authority_sha256"]
-            ):
-                raise NativePoolTransactionError("transaction-plan-recovery-binding-mismatch")
-            if campaign_recovery_version and (
-                recovery["campaign_id"] != CAMPAIGN_RECOVERY_ID
-                or recovery["phase_id"] != CAMPAIGN_RECOVERY_PHASE
-                or recovery["bead_id"] != (NINTH_CAMPAIGN_RECOVERY_BEAD if ninth_campaign_recovery_version else EIGHTH_CAMPAIGN_RECOVERY_BEAD if eighth_campaign_recovery_version else (SEVENTH_CAMPAIGN_RECOVERY_BEAD if seventh_campaign_recovery_version else CAMPAIGN_RECOVERY_BEAD))
-            ):
-                raise NativePoolTransactionError("transaction-plan-recovery-campaign-invalid")
         if required_count != prelude_count + len(children):
             raise NativePoolTransactionError("transaction-plan-required-session-count-mismatch")
         child_ids: set[str] = set()
@@ -1008,13 +896,6 @@ class TransactionRuntime:
     validate: Callable[
         [Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]
     ]
-    # Recovery versions only: controller-authoritative verification of the
-    # exact prospective campaign grant. V1 runtimes need no such callback.
-    authorize_recovery: Callable[[Mapping[str, Any]], bool] | None = None
-    # Recovery versions only: fsync the controller's first allocation intent before the
-    # irreversible campaign claim. The first starter must verify this intent
-    # rather than append it again. V1 runtimes retain their original behavior.
-    persist_first_allocation_intent: Callable[[Mapping[str, Any]], None] | None = None
     # V8 only: opaque authority minted by a trusted parent BEFORE adapter import.
     maintenance_operation: object | None = None
     maintenance_verifier: object | None = None
@@ -1023,122 +904,16 @@ class TransactionRuntime:
 def require_recovery_authority(
     plan: Mapping[str, Any], runtime: TransactionRuntime
 ) -> None:
-    """Reject recovery/maintenance unless its controller verifies current authority."""
+    """Check the supported plan version and any claimed maintenance authority."""
 
-    if plan.get("version") == MAINTENANCE_PLAN_VERSION:
+    try:
+        version = _transaction_plan_version(plan)
+    except NativePoolTransactionError as exc:
+        raise NativePoolProtectedError(str(exc)) from exc
+    if version == MAINTENANCE_PLAN_VERSION:
         from .maintenance_authority import require_maintenance_operation
         require_maintenance_operation(runtime.maintenance_operation, plan=plan,
             verifier=runtime.maintenance_verifier, require_claimed=True)
-        return
-    if plan.get("version") not in (RECOVERY_PLAN_VERSION, CAMPAIGN_RECOVERY_PLAN_VERSION, FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION, SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION, EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION, NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION):
-        return
-    verifier = runtime.authorize_recovery
-    if not callable(verifier):
-        raise NativePoolProtectedError("transaction-recovery-authority-missing")
-    if not callable(runtime.persist_first_allocation_intent):
-        raise NativePoolProtectedError("transaction-recovery-intent-persistence-missing")
-    try:
-        accepted = verifier(plan)
-    except BaseException as exc:
-        raise NativePoolProtectedError(
-            "transaction-recovery-authority-check-failed"
-        ) from exc
-    if accepted is not True:
-        raise NativePoolProtectedError("transaction-recovery-authority-rejected")
-
-
-def _open_recovery_parent(target: Path) -> int:
-    """Pin a private ledger directory without following an ancestor symlink."""
-
-    if not target.is_absolute() or ".." in target.parts or not target.name:
-        raise NativePoolProtectedError("transaction-recovery-ledger-boundary-invalid")
-    directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open("/", directory_flags)
-    try:
-        components = target.parent.parts[1:]
-        for component in components:
-            next_descriptor = os.open(component, directory_flags, dir_fd=descriptor)
-            os.close(descriptor)
-            descriptor = next_descriptor
-            details = os.fstat(descriptor)
-            # A root-owned sticky /tmp is a trusted traversal anchor, but the
-            # final campaign directory must be private to this user.
-            sticky_root = (
-                details.st_uid == 0
-                and stat.S_ISDIR(details.st_mode)
-                and bool(details.st_mode & stat.S_ISVTX)
-                and bool(details.st_mode & stat.S_IWOTH)
-            )
-            if (
-                not stat.S_ISDIR(details.st_mode)
-                or details.st_uid not in (0, os.getuid())
-                or (details.st_mode & 0o022 and not sticky_root)
-            ):
-                raise NativePoolProtectedError("transaction-recovery-ledger-ancestor-untrusted")
-        parent_details = os.fstat(descriptor)
-        if parent_details.st_uid != os.getuid() or stat.S_IMODE(parent_details.st_mode) & 0o077:
-            raise NativePoolProtectedError("transaction-recovery-ledger-parent-not-private")
-        current = os.stat(target.parent, follow_symlinks=False)
-        if (current.st_dev, current.st_ino) != (parent_details.st_dev, parent_details.st_ino):
-            raise NativePoolProtectedError("transaction-recovery-ledger-parent-replaced")
-        return descriptor
-    except BaseException:
-        os.close(descriptor)
-        raise
-
-
-def _consume_recovery_opportunity(plan: Mapping[str, Any]) -> str:
-    """Spend the sole campaign opportunity across transaction IDs.
-
-    The ledger is created atomically and fsynced before the first session
-    allocation callback. A different transaction ID cannot erase this record.
-    """
-
-    recovery = _recovery_record(plan)
-    target = Path(recovery["opportunity_ledger_path"])
-    event = {
-        "event_type": "cwo-campaign-recovery-opportunity-consumed",
-        "version": 1,
-        "campaign_id": recovery["campaign_id"],
-        "grant_sha256": recovery["grant_sha256"],
-        "prior_failure_evidence_sha256": recovery["prior_failure_evidence_sha256"],
-        "transaction_id": plan["transaction_id"],
-        "plan_sha256": plan["plan_sha256"],
-        **_prior_recovery_counts(plan),
-        "additional_opportunities": 1,
-    }
-    event_sha256 = canonical_sha256(event)
-    event["event_sha256"] = event_sha256
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    if hasattr(os, "O_NOFOLLOW"):
-        flags |= os.O_NOFOLLOW
-    try:
-        parent_descriptor = _open_recovery_parent(target)
-    except OSError as exc:
-        raise NativePoolProtectedError("transaction-recovery-ledger-boundary-invalid") from exc
-    try:
-        try:
-            descriptor = os.open(target.name, flags, 0o600, dir_fd=parent_descriptor)
-        except FileExistsError as exc:
-            raise NativePoolProtectedError(
-                "transaction-recovery-opportunity-already-consumed"
-            ) from exc
-        except OSError as exc:
-            raise NativePoolProtectedError(
-                "transaction-recovery-opportunity-ledger-create-failed"
-            ) from exc
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(json.dumps(event, sort_keys=True, separators=(",", ":")) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.fsync(parent_descriptor)
-        pinned = os.fstat(parent_descriptor)
-        current = os.stat(target.parent, follow_symlinks=False)
-        if (current.st_dev, current.st_ino) != (pinned.st_dev, pinned.st_ino):
-            raise NativePoolProtectedError("transaction-recovery-ledger-parent-replaced")
-    finally:
-        os.close(parent_descriptor)
-    return event_sha256
 
 
 def _validate_allocation(
@@ -1210,7 +985,6 @@ def _launch_session(
     context: Mapping[str, Any],
     start_attempts: list[dict[str, Any]],
     now_utc: Callable[[], dt.datetime],
-    before_first_start: Callable[[Mapping[str, Any]], str] | None = None,
     contained_admission: ContainedPoolAdmission | None = None,
 ) -> dict[str, Any]:
     allocation_id = canonical_sha256(
@@ -1242,10 +1016,6 @@ def _launch_session(
         "ordinal": ordinal,
         "child_id": child.get("child_id") if child else None,
     }
-    # The controller's durable allocation intent and every deterministic
-    # journal write precede the irreversible campaign claim. A failure in
-    # either pre-claim writer consumes no recovery opportunity.
-    opportunity_sha256 = before_first_start(call_context) if before_first_start is not None else None
     attempt = {
         "allocation_id": allocation_id,
         "allocation_class": allocation_class,
@@ -1271,17 +1041,6 @@ def _launch_session(
     if allocation["allocation_id"] != allocation_id:
         raise NativePoolInfrastructureError("runtime-allocation-id-mismatch")
     start_attempts[-1] = allocation
-    if opportunity_sha256 is not None:
-        journal.append(
-            event_type="recovery-opportunity-consumed",
-            state=journal.current_state or "RESERVED",
-            details={
-                "grant_sha256": _recovery_record(plan)["grant_sha256"],
-                "opportunity_sha256": opportunity_sha256,
-                **_prior_recovery_counts(plan),
-            },
-            now=now_utc(),
-        )
     journal.append(
         event_type=event_type,
         state=journal.current_state or "RESERVED",
@@ -1574,10 +1333,7 @@ def execute_native_pool_transaction(
             now=clock(),
         )
         budget = plan["budget"]
-        if plan["version"] == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION:
-            if budget["prior_campaign_opportunities"] >= budget["maximum_campaign_opportunities"]:
-                raise NativePoolTransactionError("transaction-campaign-opportunity-fuse-open")
-        elif plan["version"] != MAINTENANCE_PLAN_VERSION and journal.infrastructure_failure_count + budget["infrastructure_failures_before"] >= budget["maximum_infrastructure_failures"]:
+        if plan["version"] != MAINTENANCE_PLAN_VERSION and journal.infrastructure_failure_count + budget["infrastructure_failures_before"] >= budget["maximum_infrastructure_failures"]:
             raise NativePoolTransactionError("transaction-infrastructure-fuse-open")
         state = _transition(
             journal,
@@ -1625,13 +1381,6 @@ def execute_native_pool_transaction(
             attempts=started,
             phase="prepare",
         )
-        def first_recovery_claim(call_context: Mapping[str, Any]) -> str:
-            persister = runtime.persist_first_allocation_intent
-            if not callable(persister):
-                raise NativePoolProtectedError("transaction-recovery-intent-persistence-missing")
-            persister(call_context)
-            return _consume_recovery_opportunity(plan)
-
         for ordinal in range(plan["prelude_session_count"]):
             require_recovery_authority(plan, runtime)
             allocation = _launch_session(
@@ -1644,11 +1393,6 @@ def execute_native_pool_transaction(
                 context=context,
                 start_attempts=started,
                 now_utc=clock,
-                before_first_start=(
-                    first_recovery_claim
-                    if plan["version"] in (RECOVERY_PLAN_VERSION, CAMPAIGN_RECOVERY_PLAN_VERSION, FINAL_CAMPAIGN_RECOVERY_PLAN_VERSION, SEVENTH_CAMPAIGN_RECOVERY_PLAN_VERSION, EIGHTH_CAMPAIGN_RECOVERY_PLAN_VERSION, NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION) and ordinal == 0
-                    else None
-                ),
             )
             _assert_trusted_session_count(
                 runtime,

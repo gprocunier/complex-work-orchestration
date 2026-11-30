@@ -305,12 +305,12 @@ class NativeCanaryContractTests(unittest.TestCase):
         import jsonschema
 
         schema_paths = (
-            "schemas/full-auto-run-authorization.schema.json",
+            "schemas/full-auto-run-authorization-v12.schema.json",
             "schemas/native-canary-authorization-state-v2.schema.json",
             "schemas/native-live-allocation-ledger.schema.json",
             "schemas/native-live-allocation-ledger-v2.schema.json",
             "schemas/native-live-campaign-cause-evidence.schema.json",
-            "schemas/native-live-campaign-manifest.schema.json",
+            "schemas/native-live-campaign-manifest-v8.schema.json",
             "schemas/native-session-materialization-evidence.schema.json",
             "schemas/native-steering-receipt.schema.json",
             "schemas/native-steering-receipt-v2.schema.json",
