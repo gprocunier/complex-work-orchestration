@@ -75,7 +75,7 @@ for standing approval for `cwo delegate`.
 Use the same pool approval for bounded repository inspection by Luna. Choose
 `findings-report` and approve a command count for each worker. After claim
 release, the lead reviews the findings against the retained command transcript.
-[Read-only findings](references/native-supervision-pools.md#review-read-only-findings)
+[Read-only findings](references/native-supervision-pools.md#review-read-only-findings) · [Nine-run findings evaluation](references/evaluation-evidence.md#registered-luna-findings-trial)
 
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
