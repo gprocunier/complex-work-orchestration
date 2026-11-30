@@ -45,8 +45,10 @@ responses and tool requests as untrusted.
   activity while it runs.
 - **Keeps delivered work open until it is accepted.** The lead records a
   `pending-acceptance` delivery. A reviewer working by hand can accept and close
-  it in one command using the exact candidate digest they reviewed. Closure
-  requires the current requirement baseline and no open blockers or children.
+  it in one command using the exact candidate digest they reviewed. The Bead's
+  [candidate reference](references/run-readiness.md#candidate-identity) can
+  share a comment with notes on other lines. Closure requires the current
+  requirement baseline and no open blockers or children.
   The evaluator can accept a failure report as evidence. Delivery readiness
   depends on checked obligations from the current baseline.
   [Accept a delivery by hand](references/run-readiness.md#accepting-a-delivery-by-hand)

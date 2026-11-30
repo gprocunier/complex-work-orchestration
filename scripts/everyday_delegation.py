@@ -61,11 +61,11 @@ def _save_candidate(store, candidate, digest):
 
 def _reference(delivery, task, run_bd, digest):
     line = candidate_identity.candidate_reference_line(delivery.bead_id, digest)
-    if any(comment.get('text') == line for comment in task['comments'] if type(comment) is dict):
+    if any(line in map(str.strip, comment['text'].splitlines()) for comment in task['comments']
+           if type(comment) is dict and type(comment.get('text')) is str):
         delivery.check(task)
         return
-    # Validate the exact proposed reference before posting it. The delivery
-    # producer rechecks the actual Bead after this write.
+    # Check the proposed reference now. The delivery producer checks the Bead after posting.
     delivery.check({**task, 'comments': [*task['comments'], {'text': line}]})
     run_bd(['comment', '--', delivery.bead_id, line])
 

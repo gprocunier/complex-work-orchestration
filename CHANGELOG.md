@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read a candidate reference on its own line anywhere in a Beads comment. Refuse malformed, inline, foreign or multiple candidate references in a comment.
 - Record evidence coverage in [findings reviews](references/native-supervision-pools.md#review-read-only-findings), refuse material false claims, link follow-up approvals to the original report and plan complete answers as checked tools.
 - Publish the [findings and tool-build rerun](references/evaluation-evidence.md#findings-and-tool-build-rerun-after-the-native-repair) with matched fact coverage, report disposition, offline checks and usage estimates.
 - Attach evidence to findings from the retained command output, support common read-only inspection commands and bounded wrappers, and recognize ordinary Python source in fresh tool screening.

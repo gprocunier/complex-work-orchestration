@@ -465,6 +465,16 @@ class BaselineAndBeadTests(WorkspaceTestCase):
         self.assertEqual(result["digest"], independent_digest(record))
         self.assertEqual(result["reference_line"], self.line(record))
 
+    def test_a_candidate_reference_on_its_own_line_in_a_multiline_comment_is_accepted(self) -> None:
+        record = self.capture()
+        line = self.line(record)
+        for comment in (f"{line}\nReady for review.", f"Verified locally.\n{line}",
+                        f"Verified locally.\n{line}\nReady for review."):
+            with self.subTest(comment=comment):
+                result = self.check(record, bead("proj-abc", self.baseline_lines[0], comment))
+                self.assertEqual(result["errors"], [])
+                self.assertTrue(result["valid"])
+
     def test_a_candidate_for_an_older_baseline_version_is_stale(self) -> None:
         record = self.capture()
         projection = bead("proj-abc", self.baseline_lines[0], self.line(record), self.baseline_lines[1])
@@ -498,7 +508,7 @@ class BaselineAndBeadTests(WorkspaceTestCase):
 
     def test_a_superseded_candidate_is_refused(self) -> None:
         record = self.capture()
-        later = ci.candidate_reference_line("proj-abc", "sha256:" + "2" * 64)
+        later = "Verified again.\n" + ci.candidate_reference_line("proj-abc", "sha256:" + "2" * 64)
         errors = self.errors(record, bead("proj-abc", self.baseline_lines[0], self.line(record), later))
         self.assertIn("records a later candidate sha256:" + "2" * 64, errors)
         self.assertIn("is not the current one", errors)
@@ -510,13 +520,13 @@ class BaselineAndBeadTests(WorkspaceTestCase):
         record = self.capture()
         line = self.line(record)
         cases = {
-            "malformed": ("cwo-candidate-identity bead=proj-abc digest=sha256:00", "starts like a candidate reference"),
-            "after a note": ("Verified locally.\n" + ci.candidate_reference_line("proj-abc", "sha256:" + "5" * 64),
-                             "starts like a candidate reference"),
+            "malformed": (f"{line}\ncwo-candidate-identity bead=proj-abc digest=sha256:00",
+                          "starts like a candidate reference"),
             "inside text": ("superseded by " + ci.candidate_reference_line("proj-abc", "sha256:" + "3" * 64),
                             "contains a candidate reference inside other text"),
+            "inside text after a reference": (f"{line}\nSee {line}", "contains a candidate reference inside other text"),
             "other case": (line.upper(), "starts like a candidate reference"),
-            "foreign bead": (ci.candidate_reference_line("proj-xyz", independent_digest(record)),
+            "foreign bead": ("Verified locally.\n" + ci.candidate_reference_line("proj-xyz", independent_digest(record)),
                              "records a candidate for Bead proj-xyz on proj-abc"),
         }
         for name, (text, expected) in cases.items():
@@ -524,6 +534,15 @@ class BaselineAndBeadTests(WorkspaceTestCase):
                 self.assertIn(expected, self.errors(record, bead("proj-abc", self.baseline_lines[0], line, text)))
         prose = "the cwo-candidate-identity record is attached to the review"
         self.assertEqual(self.check(record, bead("proj-abc", self.baseline_lines[0], line, prose))["errors"], [])
+
+    def test_multiple_candidate_references_in_one_comment_are_refused(self) -> None:
+        record = self.capture()
+        line = self.line(record)
+        other = ci.candidate_reference_line("proj-abc", "sha256:" + "5" * 64)
+        for second in (line, other):
+            with self.subTest(second=second):
+                projection = bead("proj-abc", self.baseline_lines[0], line, f"{line}\nVerified locally.\n{second}")
+                self.assertIn("contains more than one candidate reference line", self.errors(record, projection))
 
     def test_a_candidate_for_another_baseline_or_bead_is_refused(self) -> None:
         record = self.capture()
