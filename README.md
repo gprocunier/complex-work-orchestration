@@ -94,6 +94,9 @@ direct answer or ask Luna to interpret the output.
 In a repeat on the same fixtures, both fresh builds passed offline checks
 and both direct reports were withheld. [Results before and after the Native repair](references/evaluation-evidence.md#findings-and-tool-build-rerun-after-the-native-repair)
 
+The matched Sol baseline reports per-case coverage, commands, time and usage.
+[Luna and Sol comparison](references/evaluation-evidence.md#sol-high-baseline-on-read-only-findings)
+
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
 same settings in plain Codex for a like-for-like comparison. Cyber fallback is opt-in.

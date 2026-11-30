@@ -74,6 +74,11 @@ recorded separately in the trial. Observed usage at the trial’s list rates
 was $0.5019 including $0.0222 for workers and $0.4797 for lead approval.
 [Registered read-only findings trial](evaluation-evidence.md#registered-luna-findings-trial)
 
+A later comparison repeated 11 of the read-only cases with Sol high. Luna
+returned 57 of 64 required facts with 46 supported. Sol returned 38 with
+all 38 supported. The recorded workflows differ by model and source
+revision. [Luna and Sol comparison](evaluation-evidence.md#sol-high-baseline-on-read-only-findings)
+
 On November 30, 2026 UTC, a paired trial used the same saved CI and deployed
 dependency-pin fixtures for direct Luna findings and fresh Terra builds. The
 direct CI run had zero launched commands and returned none of the six

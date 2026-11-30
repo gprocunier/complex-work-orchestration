@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Compare Luna high and Sol high on 11 matched read-only findings cases, including fact coverage, commands, timing and usage. [Comparison](references/evaluation-evidence.md#sol-high-baseline-on-read-only-findings)
 - Read a candidate reference on its own line anywhere in a Beads comment. Refuse malformed, inline, foreign or multiple candidate references in a comment.
 - Record evidence coverage in [findings reviews](references/native-supervision-pools.md#review-read-only-findings), refuse material false claims, link follow-up approvals to the original report and plan complete answers as checked tools.
 - Allow an explicit Sol high selection with a recorded reason for one direct registered read-only findings assignment.

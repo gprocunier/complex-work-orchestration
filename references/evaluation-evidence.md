@@ -161,6 +161,65 @@ first-stage estimate was **$0.2024**, compared with **$0.2349** originally.
 It includes four worker turns and their foreground approvals. End-to-end
 built-tool accuracy, cost and protected replay remain unmeasured.
 
+## Sol high baseline on read-only findings
+
+Eleven Sol high runs repeated the nine Luna findings cases and the two
+direct CI and pins cases. Each pair used the same frozen synthetic
+checkout, question, rubric, command cap, read-only profile and host evidence
+path. Both arms used Codex CLI 0.172.0 and the default tier, with
+`gpt-6-luna` and `gpt-6.2-sol` respectively. The Sol source included a
+later worker instruction to report one fact per finding. The
+results compare these two model and runtime configurations. A difference of
+a few facts is within the run-to-run variation of this small sample.
+[Luna source](https://github.com/gprocunier/complex-work-orchestration/tree/01a785becdac5849c5653fb3908aa28280c767b8) ·
+[Sol source](https://github.com/gprocunier/complex-work-orchestration/tree/a14e66eb499dffee22525ede63e821c232598b7e)
+
+Luna returned more required facts overall. Sol supported all 24 saved-CI
+facts across the four CI runs and used three calls in each. All three Sol
+settings requests were refused before launch. Two Sol pins runs ended
+without a retained final report and with one callback reply unobserved in
+each. Both cases remain in the totals. All 11 Sol worker cleanups were
+confirmed. Estimates use the same list rates as the Luna rerun. Sol's first
+approval estimate includes the refused setup turn and successful foreground
+retry.
+
+The score columns show facts right, facts supported by retained citations, and material false claims. The dispatch columns show commands attempted/launched/refused, seconds through host settlement, and estimated worker plus foreground approval usage in USD. Launches count confirmed host containment events.
+
+| Case | Luna score | Sol score | Luna missed | Sol missed | Luna dispatch | Sol dispatch |
+| --- | ---: | ---: | --- | --- | ---: | ---: |
+| Settings 1 | 4/4 · 4/4 · 0 | 0/4 · 0/4 · 0 | None | All four | 1/1/0 · 34.331 · $0.0550964 | 1/0/1 · 24.333 · $0.0656652 |
+| Settings 2 | 0/4 · 0/4 · 0 | 0/4 · 0/4 · 0 | All four | All four | 2/0/2 · 24.977 · $0.0240912 | 1/0/1 · 21.181 · $0.0461660 |
+| Settings 3 | 4/4 · 4/4 · 0 | 0/4 · 0/4 · 0 | None | All four | 1/1/0 · 33.144 · $0.0608543 | 1/0/1 · 20.907 · $0.0959708 |
+| Saved CI 1 | 6/6 · 4/6 · 0 | 6/6 · 6/6 · 0 | None | None | 5/5/0 · 52.043 · $0.0451803 | 3/3/0 · 51.181 · $0.0661312 |
+| Saved CI 2 | 6/6 · 4/6 · 0 | 6/6 · 6/6 · 0 | None | None | 7/6/1 · 56.100 · $0.0390525 | 3/3/0 · 50.713 · $0.0657292 |
+| Saved CI 3 | 6/6 · 5/6 · 0 | 6/6 · 6/6 · 0 | None | None | 6/5/1 · 55.049 · $0.0284122 | 3/3/0 · 51.490 · $0.0540240 |
+| Deployed pins 1 | 6/7 · 4/7 · 0 | 7/7 · 7/7 · 0 | To align production relay to workbench, change the `canvas-math` pin in `fixtures/pins/locks/relay-stable.txt` from 2.4.0 to 2.6.1. Both manifest ranges `>=2.0,<3.0` allow that pin. | None | 6/5/1 · 69.041 · $0.0393342 | 5/5/0 · 107.786 · $0.0991556 |
+| Deployed pins 2 | 7/7 · 7/7 · 0 | 7/7 · 7/7 · 0 | None | None | 5/5/0 · 57.846 · $0.0277207 | 6/6/0 · 106.456 · $0.1109568 |
+| Deployed pins 3 | 6/7 · 4/7 · 0 | 0/7 · 0/7 · Unavailable | To align production relay to workbench, change the `canvas-math` pin in `fixtures/pins/locks/relay-stable.txt` from 2.4.0 to 2.6.1. Both manifest ranges `>=2.0,<3.0` allow that pin. | All seven | 5/5/0 · 63.665 · $0.0332989 | 4/3/1 · 29.231 · $0.0775348<br>1 command reply unobserved · 4 charged |
+| Saved CI direct | 5/6 · 3/6 · 0 | 6/6 · 6/6 · 0 | `bundle` finished successfully after the cache-unavailable fetch was recovered on its second attempt. | None | 8/6/2 · 52.046 · $0.0355755 | 3/3/0 · 50.550 · $0.0544836 |
+| Deployed pins direct | 7/7 · 7/7 · 0 | 0/7 · 0/7 · Unavailable | None | All seven | 5/4/1 · 58.047 · $0.0139322 | 4/3/1 · 24.799 · $0.0298284<br>1 command reply unobserved · 4 charged |
+
+Settings required both dashboard runtime reads at lines 2 and 5, the default at line 1, and the dashboard comment at line 6. Deployed pins required four environment/component lock selections with their pins, the preview match and production mismatch, the production relay pin change and both manifest ranges, and the roles of selected locks, ranges, and the example lock.
+
+| Measure | Luna high | Sol high |
+| --- | ---: | ---: |
+| Required facts right | 57/64 | 38/64 |
+| Facts supported | 46/64 | 38/64 |
+| Nine findings cases, facts right | 45/51 | 32/51 |
+| Nine findings cases, facts supported | 36/51 | 32/51 |
+| Two direct cases, facts right | 12/13 | 6/13 |
+| Two direct cases, facts supported | 10/13 | 6/13 |
+| Material false claims in observed reports | 0 | 0 |
+| Worker reports observed | 11/11 | 9/11 |
+| Commands attempted/launched/refused | 51/43/8 | 34/29/5 |
+| Total dispatch seconds | 556.289 | 538.627 |
+| Estimated worker + approval USD | $0.4025484 | $0.7656456 |
+| Supported facts in verified host receipts | 23/64 | 38/64 |
+| Host-verified reports | 5/11 | 6/11 |
+| Lead-review readbacks at settlement | 5/11 | 6/11 |
+
+Fact scores use retained worker responses and callbacks, including cases where the host withheld delivery. A missing worker report contributes zero returned fact coverage and has unavailable claim accuracy. The material false-claim total covers observed reports. Dispatch time and usage include cases with missing reports.
+
 ## Room-booking comparison with Luna whole-file output
 
 Three fresh CWO cells repeated the frozen room-booking task with Sol leads and
