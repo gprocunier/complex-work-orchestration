@@ -1,5 +1,6 @@
 """Execution witnesses for accepted read-only tools."""
 
+from base64 import b64decode
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -11,8 +12,10 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
+from cwo_core import ownership_producer
 from cwo_core.supervision import registered_findings_commands as findings
 from cwo_core.supervision import registered_pool_containment as containment
+from cwo_core.supervision.registered_containment_observations import _launcher_argv
 from cwo_core.worker_findings import validate_findings_report
 
 
@@ -24,6 +27,26 @@ _SCOPE = {'purpose': 'count labels', 'path': 'count.py', 'argv': ['labels.tsv'],
 
 
 class ToolHandoffExecutionTests(unittest.TestCase):
+    def test_maximum_accepted_script_fits_owned_launcher_scope(self):
+        source = _SOURCE + b'#' + b' ' * (findings.MAX_TOOL_BYTES - len(_SOURCE) - 1)
+        digest = sha256(source).hexdigest()
+        scope = {**_SCOPE, 'script_sha256': digest, 'argv': ['labels with spaces.tsv', '', '日本語']}
+        tool = findings.PinnedTool(scope, source)
+        launcher = _RUNTIME['launcher']
+        workspace = '/assigned/worktree'
+        for phase, approved in (('check', scope['self_check']['argv']), ('run', scope['argv'])):
+            command = tool.command(tool.arguments(phase), _RUNTIME['validator'])
+            bootstrap = findings.bootstrap_command(_RUNTIME['validator'], list(command.argv), scripted=command.scripted)
+            argv = _launcher_argv(launcher, 3, bootstrap)
+            self.assertEqual(ownership_producer._freeze('worker-1-tool', argv, workspace, launcher),
+                             ('worker-1-tool', tuple(argv), workspace))
+            source_parts = command.argv[7:-1 - len(approved)]
+            self.assertEqual(command.argv[6], str(len(source_parts)))
+            self.assertEqual(sha256(b64decode(''.join(source_parts), validate=True)).hexdigest(), digest)
+            self.assertEqual(argv[-1 - len(approved):], [scope['path'], *approved])
+            tool.observe(findings.screened_result(phase, command, 0, b'2\n'))
+        self.assertEqual(tool.receipt()['script_sha256'], digest)
+
     def test_accepts_only_the_pinned_bytes_and_exact_ordered_commands(self):
         with self.assertRaisesRegex(findings.FindingsCommandRefused, 'digest'):
             findings.PinnedTool(_SCOPE, _SOURCE + b' ')
@@ -116,6 +139,7 @@ except OSError:
 else:
     raise AssertionError("checkout was writable")
 '''
+        source += b'#' + b' ' * (findings.MAX_TOOL_BYTES - len(source) - 1)
         with TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             worktree, private = root / 'input', root / 'controller'
@@ -131,6 +155,7 @@ else:
                 operation_id='host-tool-witness', deadline=monotonic() + 12, protected_roots=(private,),
                 require_current=Mock(), release_gate=lambda _phase, gate: gate(), record=record,
             )
+            self.assertEqual(receipt['script_sha256'], scope['script_sha256'])
             self.assertEqual([row['output'] for row in receipt['observations']], ['2\n', '3\n'])
             self.assertFalse((worktree / 'unexpected-write.txt').exists())
             self.assertEqual([call.args[0] for call in record.call_args_list],

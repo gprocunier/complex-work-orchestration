@@ -119,7 +119,7 @@ ALLOWED_IMPORTS = {
         "supervision.registered_worker_login_config", "worker_patch", "beads_ready_set", "native_tool_isolation", "worker_findings",
     },
     "supervision.registered_findings_commands": {
-        "outbound_screen", "supervision.registered_containment_observations",
+        "outbound_screen", "ownership_producer", "supervision.registered_containment_observations",
         "supervision.transport.protocol_pipes", "worker_findings",
     },
     "supervision.registered_pool": {

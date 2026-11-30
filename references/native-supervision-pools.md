@@ -309,7 +309,9 @@ Make the run depend on the accepted build. One-off lookups stay with Luna.
 For open-ended diagnosis, start with a Luna findings report and plan the
 tool once the steps become repeatable. Record the reason in the plan and
 approval if the lead overrides the split.
-The script can contain up to 8 KiB of UTF-8 text.
+The 8 KiB limit applies to the complete UTF-8 source for both the self-check
+and the productive run. The host runs the accepted bytes with the literal
+arguments approved for each phase.
 
 Pass the procedure facts to `route_work.py` or `scaffold_workgraph.py` with
 `--tool-procedure procedure.json`. For example, a three-step inventory count
