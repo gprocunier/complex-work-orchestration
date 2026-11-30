@@ -884,7 +884,8 @@ deliverables. One proof used a pending opening time and carried a synthetic
 private receipt. The other was already correct and carried an approved public
 receipt in the same grouped encoding. No preview had an external recipient.
 
-Both arms used `gpt-6.2-sol` for leads and workers. They used Codex CLI 0.172.0,
+Both arms used `gpt-6.2-sol` for leads and workers in this development measurement.
+Product defaults come from [model role policy](../policy/model-roles.yaml). The runs used Codex CLI 0.172.0,
 high reasoning effort, the default service tier, separate workspace-write
 directories with network access disabled, and one worker at most. Runs were
 serial in plain/CWO, CWO/plain and
@@ -948,7 +949,8 @@ runs measure one repeated task and CWO's Markdown continuation workflow.
 On November 28, 2026, plain Codex fanout and a CWO-assisted review each ran
 once on the same six files from a simulated workshop handoff. Each arm assigned
 one worker to each pair and used a lead to make the final decisions. Both arms
-used `gpt-6.2-sol` for leads and workers. All eight sessions recorded Codex CLI
+used `gpt-6.2-sol` for leads and workers in this development measurement.
+Product defaults come from [model role policy](../policy/model-roles.yaml). All eight sessions recorded Codex CLI
 0.172.0, high reasoning effort and the default service tier. Both arms used
 separate read-only fixture directories,
 a three-worker cap and a ten-minute time limit. Plain Codex ran first. The CWO
@@ -1042,7 +1044,9 @@ JSON hold codes.
 The live qualification completed on November 24, 2026. Every required
 behaviour passed across CWO v1.21.0 through v1.24.0 with Codex CLI 0.171.0.
 The qualification record combines observations from those four releases and
-counts 15 starts against a cap of 20.
+counts 15 starts against a cap of 20. These runs used the development
+configuration `gpt-6.2-sol` at `xhigh` on the default service tier. New host
+qualifications resolve their default from [model role policy](../policy/model-roles.yaml).
 
 - The worker produced the exact expected bytes, and the artifact validator
   accepted the output.
@@ -1063,7 +1067,8 @@ On November 26, 2026, the live pass record for CWO v1.45.0 reported all 13
 required behaviours passed for the observed disposable two- and three-worker
 cohorts. The campaign used 45 of 45 permitted starts in total, including two
 calibration runs and four productive runs on the final roster. That historical
-campaign used `gpt-6.2-sol` at `xhigh` on the default service tier. Current
+campaign used the development configuration `gpt-6.2-sol` at `xhigh` on the
+default service tier. Product defaults come from [model role policy](../policy/model-roles.yaml). Current
 registered pools bind the approved worker role, exact model and effort from role
 policy. [Current selection and approval](native-supervision-pools.md#start-an-approved-cohort)
 

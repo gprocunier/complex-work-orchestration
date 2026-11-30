@@ -297,7 +297,7 @@ replay found it in six of seven passing candidates. [Three-way comparison](refer
 Operator acceptance closed five Luna whole-file deliveries after the measured
 cutoff. Four remain held due to the empty-booking defect. [Luna whole-file operator acceptance](references/evaluation-evidence.md#luna-whole-file-operator-acceptance)
 
-Two earlier comparisons used Sol for leads and workers in both workflows.
+Two earlier development comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long
 it took to verify a corrected proof. [Workshop handoff](references/evaluation-evidence.md#workshop-handoff-comparison) · [Interrupted handoff](references/evaluation-evidence.md#interrupted-print-preview-comparison)
@@ -313,6 +313,8 @@ the approval, run `cwo delegate` from the project checkout to send the exact
 eligible assignment and post a bound delivery for hand acceptance. The host
 fences pending server-request replies before reporting a transport failure. See the
 [configured host and single-worker requirements](references/native-live-route-holds.md#standing-approved-delegation).
+The [single-worker host qualification](references/native-live-route-holds.md#registered-single-worker-host-qualification)
+selects its model and effort from the configured worker role.
 
 The [registered contained pool](references/native-supervision-pools.md)
 runs two or three preapproved, independent assignments on one trusted host.

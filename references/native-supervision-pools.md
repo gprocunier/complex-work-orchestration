@@ -10,7 +10,9 @@ remain separate steps.
 Start with [the delegation guide](../docs/native-supervision.html).
 
 The live containment record on CWO v1.45.0 used stock Codex CLI 0.172.0,
-`gpt-6.2-sol`, xhigh effort and the default tier. It passed both cohort widths,
+`gpt-6.2-sol`, xhigh effort and the default tier for that development
+measurement. Product defaults come from [model role policy](../policy/model-roles.yaml).
+It passed both cohort widths,
 shared accounting, cleanup and isolation of an individual writer failure after
 the cohort had proved and charged its pending calls. Earlier cohort-wide
 refusals contain every affected worker. Tool declarations are recorded as

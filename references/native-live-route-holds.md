@@ -256,9 +256,17 @@ unfinished worker attempt requires reconciliation.
 ## Registered single-worker host qualification
 
 A trusted embedding controller prepares and signs one finite single-worker
-operation for a disposable workspace. The qualification model selection binds
-all roles in that operation to the same model, effort and service tier. The
-factory verifies the exact thread identity before opening the turn and records
+operation for a disposable workspace. Qualification uses the configured
+worker role, Luna high by default. The policy can select Terra for a coding
+qualification. The signed operation binds the exact model, reasoning effort
+and service tier. A controller may explicitly override the selection for a
+development or evidence run. Pass `model_override` to `bind_model_selection`
+with an exact configured model, permitted effort, and reason. The signed
+operation retains the reason with the selected runtime.
+Historical qualification evidence describes its original selected runtime.
+[Model role policy](../policy/model-roles.yaml)
+
+The factory verifies the exact thread identity before opening the turn and records
 actual finite-input observations from the original app-server exchange and owned
 tool pipe. The campaign allows 20 total starts. Each exact operation can start
 once, and failed or uncertain starts consume the same allowance. Any signed
