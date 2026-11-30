@@ -95,7 +95,7 @@ def run_render(argv: list[str]) -> tuple[dict[str, int], str, BaseException | No
 
 def run_route(environment: str) -> dict[str, Any]:
     argv = ["route_work.py", "Implement the bounded operative packet for the parser module.",
-            "--execution-environment", environment, "--json"]
+            "--execution-environment", environment, "--json", "--detail"]
     stdout = io.StringIO()
     with isolated_audit(), mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(stdout):
         route_work.main()

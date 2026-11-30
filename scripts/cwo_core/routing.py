@@ -1372,6 +1372,7 @@ def classify_work(
     work_kind: str | None = None,
     tool_procedure: object = None,
     tool_project: Path | None = None,
+    include_selected_expert: bool = False,
 ) -> RouteResult:
     """Classify work for routing.
 
@@ -1629,28 +1630,15 @@ def classify_work(
 
     evaluator_required = route in ["external-contract", "local-worker"]
     architect_adjudication_required = evaluator_required or route == "architect-review" or risk in ["high", "critical"]
-    external_experts = [
-        str(expert.get("name"))
+    expert_venues = [
+        (str(expert.get("name")), expert_uses_external_contract(expert, recommended_executor),
+         expert_uses_local_worker(expert, recommended_executor))
         for expert in experts
-        if expert_uses_external_contract(expert, recommended_executor)
     ]
-    local_worker_experts = [
-        str(expert.get("name"))
-        for expert in experts
-        if expert_uses_local_worker(expert, recommended_executor)
-    ]
-    internal_experts = [
-        str(expert.get("name"))
-        for expert in experts
-        if not expert_uses_external_contract(expert, recommended_executor)
-        and not expert_uses_local_worker(expert, recommended_executor)
-    ]
-    acceptance_required_experts = [
-        str(expert.get("name"))
-        for expert in experts
-        if expert_uses_external_contract(expert, recommended_executor)
-        or expert_uses_local_worker(expert, recommended_executor)
-    ]
+    external_experts = [name for name, external, _ in expert_venues if external]
+    local_worker_experts = [name for name, _, local in expert_venues if local]
+    internal_experts = [name for name, external, local in expert_venues if not (external or local)]
+    acceptance_required_experts = [name for name, external, local in expert_venues if external or local]
     sabotage_review_required = bool(
         any(str(expert.get("name")) == "sabotage_review" for expert in experts)
         and (
@@ -1826,6 +1814,8 @@ def classify_work(
             "ranked executors: " + ", ".join(f"{item['key']}={item['score']}" for item in ranked_executors[:5]),
         ],
     }
+    if include_selected_expert:
+        result["selected_expert"] = route_primary or None
     _complete_route_plan(result, text, synthesis=model_synthesis, context_depth=beads_context_depth, stage=stage,
                          procedure=tool_procedure, project=tool_project, current_authority=current_authority)
     return finish_registered_assessment(risk_use, result)

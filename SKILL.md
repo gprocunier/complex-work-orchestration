@@ -45,7 +45,7 @@ protected approvals and review evidence. [Threat model](references/security-thre
 python3 scripts/coach_prompt.py "<task text>"
 ```
 
-3. [Classify work](references/prompt-coach.md#routing-risk). Appends cannot lower risk. JSON uses `ranked_experts`. Catalogs require `--include-catalog`.
+3. [Classify work](references/prompt-coach.md#routing-risk). Appends cannot lower risk. Details use `--detail`. Catalogs use `--include-catalog`.
 
 ```bash
 python3 scripts/route_work.py "<task text>"

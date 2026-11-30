@@ -110,7 +110,7 @@ consequence of the decision.
 | Release-blocking decision or disputed high-severity finding | Astra, Neon, Opus and ChatGPT Pro. Run one second pass with a named job. |
 
 Astra is available on escalation or when the user asks for a second opinion.
-Use `route_work.py --json` to see the proposed panel, its triggers, the
+Use `route_work.py --json --detail` to see the proposed panel, its triggers, the
 outside providers that need approval and any named second pass. For an
 eligible Astra selection, use `dispatch_work.py --second-opinion-critic astra`
 with the original sized workload. The existing Codex critic host binds the

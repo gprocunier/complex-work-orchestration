@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 import json
 from typing import Any
 
@@ -26,7 +27,50 @@ from routing_cli_options import (
 )
 
 
-def json_route(route: RouteResult, *, include_catalog: bool) -> dict[str, Any]:
+def _fields(record: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {key: record[key] for key in keys if key in record}
+
+
+def _ranking_row(record: Mapping[str, Any], identity: str) -> dict[str, Any]:
+    reasons = record.get("policy_violations") or record.get("reasons") or ["Ranked by routing policy"]
+    reason = " ".join(". ".join(reasons).split())
+    if len(reason) > 160:
+        reason = reason[:157].rstrip() + "..."
+    return {"id": record[identity], "score": record["score"], "reason": reason}
+
+
+def _compact_route(route: RouteResult) -> dict[str, Any]:
+    record = dict(route)
+    result = _fields(record, (
+        "route", "task_class", "work_kind", "worker_model_role", "worker_reasoning_effort", "risk_level",
+        "data_sensitivity", "data_sensitivity_source", "dispatch_sensitivity", "share_boundary", "recommended_executor",
+        "codex_reasoning", "hard_stops", "peer_review_required", "editor_gate_required", "evaluator_required",
+        "architect_adjudication_required", "blocking_review_required", "zero_trust_consensus_required",
+    ))
+    selected = route["selected_executor"]
+    experts = route["ranked_experts"]
+    expert = route["selected_expert"]
+    operative = record["operative_route"]
+    return {
+        **result,
+        "selected_executor": {**_ranking_row(selected, "key"), **_fields(selected, (
+            "model_label", "model_role", "dispatch_mode", "provider_key", "external",
+        ))},
+        "selected_expert": _ranking_row(expert, "name") if expert is not None else None,
+        "ranked_executors": [_ranking_row(item, "key") for item in route["ranked_executors"][:3]],
+        "ranked_experts": [_ranking_row(item, "name") for item in experts[:3]],
+        "risk_assessment": _fields(route["risk_assessment"], ("floor", "required_experts", "unmet_required_experts")),
+        "operative_route": {
+            **_fields(operative, ("selected_model", "selected_executor", "dispatch_authorized", "protected_stop",
+                                  "stop_reason", "reasoning_effort")),
+            **{key: value for key, value in operative.items() if key.endswith("_sha256") and value is not None},
+        },
+    }
+
+
+def json_route(route: RouteResult, *, include_catalog: bool, detail: bool = False) -> dict[str, Any]:
+    if not (detail or include_catalog):
+        return _compact_route(route)
     result: dict[str, Any] = dict(route)
     result.pop("required_experts", None)
     if include_catalog:
@@ -41,14 +85,12 @@ def json_route(route: RouteResult, *, include_catalog: bool) -> dict[str, Any]:
         {key: value for key, value in expert.items() if key != "executor_candidates"}
         for expert in route["ranked_experts"]
     ]
-    result["ranked_executors"] = [
-        {key: executor[key] for key in executor_fields if key in executor}
-        for executor in route["ranked_executors"]
-    ]
+    result["ranked_executors"] = [_fields(executor, executor_fields) for executor in route["ranked_executors"]]
     return result
 
 
-def _print_task(route: dict[str, object]) -> None:
+def print_human(route: dict[str, Any], top_n: int) -> None:
+    print(f"Route: {route['route']}")
     print(f"Task class: {route['task_class']}")
     if route.get("work_kind"):
         print(f"Work kind: {route['work_kind']}")
@@ -56,11 +98,6 @@ def _print_task(route: dict[str, object]) -> None:
         print("Tool procedure: " + json.dumps(plan, ensure_ascii=False))
     elif route.get("worker_model_role"):
         print(f"Worker: {route['worker_model_role']} at {route['worker_reasoning_effort']} effort")
-
-
-def print_human(route: dict[str, object], top_n: int) -> None:
-    print(f"Route: {route['route']}")
-    _print_task(route)
     print(f"Risk: {route['risk_level']}")
     print(f"Data sensitivity: {route['data_sensitivity']}")
     print(f"Data sensitivity source: {route.get('data_sensitivity_source')}")
@@ -68,16 +105,16 @@ def print_human(route: dict[str, object], top_n: int) -> None:
     print(f"Dispatch sensitivity: {route['dispatch_sensitivity']}")
     print(f"Share boundary: {route['share_boundary']}")
     print(f"Execution environment: {route.get('execution_environment')}")
-    if route.get("project_manager_executor"):
-        print(f"Project manager executor: {route.get('project_manager_executor')}")
-    if route.get("primary_architect_executor"):
-        print(f"Primary architect executor: {route.get('primary_architect_executor')}")
-    if route.get("architecture_counter_review_executor"):
-        print(f"Architecture counter-review executor: {route.get('architecture_counter_review_executor')}")
+    for key, title in {
+        "project_manager_executor": "Project manager executor",
+        "primary_architect_executor": "Primary architect executor",
+        "architecture_counter_review_executor": "Architecture counter-review executor",
+    }.items():
+        if value := route.get(key):
+            print(f"{title}: {value}")
     print(f"Recommended executor: {route['recommended_executor']}")
     print(f"Provider conflict detected: {route.get('provider_conflict_detected')}")
-    conflicts = route.get("provider_conflict_domains") or []
-    if conflicts:
+    if conflicts := route.get("provider_conflict_domains"):
         print(f"Provider conflict domains: {', '.join(str(item) for item in conflicts)}")
     print(f"Peer review required: {route.get('peer_review_required')}")
     print(f"Peer review count: {route.get('peer_review_count')}")
@@ -89,27 +126,24 @@ def print_human(route: dict[str, object], top_n: int) -> None:
     print(f"Zero-trust consensus required: {route.get('zero_trust_consensus_required')}")
     if route.get("zero_trust_consensus_required"):
         print(f"Zero-trust minimum domains: {route.get('zero_trust_minimum_independent_domains')}")
-        for reason in route.get("zero_trust_consensus_trigger_reasons", []):  # type: ignore[assignment]
+        for reason in route.get("zero_trust_consensus_trigger_reasons", []):
             print(f"- zero-trust trigger: {reason}")
     print(f"Beads context depth: {route.get('beads_context_depth')}")
     print(f"Beads context source: {route.get('beads_context_depth_source')}")
     print(f"External contract allowed: {route['external_contract_allowed']}")
     print(f"Local worker allowed: {route['local_worker_allowed']}")
     print(f"Prefer local worker: {route['prefer_local_worker']}")
-    if route.get("local_profile"):
-        print(f"Local profile: {route['local_profile']}")
-    if route.get("requested_architecture_critic_executors"):
-        print(
-            "Requested architecture critics: "
-            + ", ".join(str(item) for item in route.get("requested_architecture_critic_executors", []))
-        )
+    if profile := route.get("local_profile"):
+        print(f"Local profile: {profile}")
+    if critics := route.get("requested_architecture_critic_executors"):
+        print("Requested architecture critics: " + ", ".join(str(item) for item in critics))
         print(f"Architecture review complexity: {route.get('architecture_review_complexity')}")
         print(f"Claude architecture effort: {route.get('claude_architecture_effort')}")
     print(f"Has external expert contracts: {route.get('has_external_expert_contracts')}")
     print(f"Has local worker contracts: {route.get('has_local_worker_contracts')}")
     print(f"Editor gate required: {route.get('editor_gate_required')}")
-    if route.get("editor_gate_experts"):
-        print(f"Editor gate experts: {', '.join(str(item) for item in route.get('editor_gate_experts', []))}")
+    if editors := route.get("editor_gate_experts"):
+        print(f"Editor gate experts: {', '.join(str(item) for item in editors)}")
     print(f"Evaluator required: {route['evaluator_required']}")
     print(f"Architect adjudication required: {route['architect_adjudication_required']}")
 
@@ -123,34 +157,28 @@ def print_human(route: dict[str, object], top_n: int) -> None:
     if peer:
         print(f"Peer-review route is evidence-only: {peer.get('evidence_only')}")
 
-    mixed_summary = [
-        ("External experts", route.get("external_experts") or []),
-        ("Local worker experts", route.get("local_worker_experts") or []),
-        ("Internal experts", route.get("internal_experts") or []),
-        ("Acceptance required experts", route.get("acceptance_required_experts") or []),
-    ]
-    for title, experts in mixed_summary:
-        if experts:
+    for key, title in {
+        "external_experts": "External experts", "local_worker_experts": "Local worker experts",
+        "internal_experts": "Internal experts", "acceptance_required_experts": "Acceptance required experts",
+    }.items():
+        if experts := route.get(key):
             print(f"{title}: {', '.join(str(item) for item in experts)}")
 
-    hard_stops = route.get("hard_stops") or []
-    if hard_stops:
+    if hard_stops := route.get("hard_stops"):
         print("\nHard stops:")
-        for stop in hard_stops:  # type: ignore[assignment]
+        for stop in hard_stops:
             print(f"- {stop}")
 
-    critic_contracts = route.get("architecture_critic_contracts") or []
-    if critic_contracts:
+    if critic_contracts := route.get("architecture_critic_contracts"):
         print("\nArchitecture critic contracts:")
-        for contract in critic_contracts:  # type: ignore[assignment]
+        for contract in critic_contracts:
             print(
                 f"- {contract.get('executor')} provider={contract.get('provider_key')} "
                 f"command={contract.get('manual_command', 'manual dispatch')}"
             )
 
     print("\nRanked experts:")
-    shown = experts_with_required(route, top_n)  # risk-required experts are listed even past --top-n
-    for expert in shown:
+    for expert in experts_with_required(route, top_n):
         selected = expert.get("selected_executor", {})
         executor = expert.get("recommended_executor") or selected.get("key") or "unknown"
         external = selected.get("external")
@@ -160,21 +188,20 @@ def print_human(route: dict[str, object], top_n: int) -> None:
             f"executor={executor} external={external} provider={selected.get('provider_key')} violations={violations}"
         )
 
-    for item in unmet_required_experts(route, list(route.get("ranked_experts") or [])):  # type: ignore[arg-type]
+    for item in unmet_required_experts(route, list(route.get("ranked_experts") or [])):
         print(f"- UNMET required expert {item['expert']}: {item['reason']}")
 
     print("\nRanked executors:")
-    for executor in route.get("ranked_executors", [])[:top_n]:  # type: ignore[index]
+    for executor in route.get("ranked_executors", [])[:top_n]:
         violations = "; ".join(executor.get("policy_violations", [])) or "none"
         print(
             f"- {executor['key']} score={executor['score']} mode={executor['dispatch_mode']} "
             f"provider={executor.get('provider_key')} violations={violations}"
         )
 
-    labels = route.get("guard_labels", [])
-    if labels:
+    if labels := route.get("guard_labels"):
         print("\nContract labels:")
-        print(",".join(labels))  # type: ignore[arg-type]
+        print(",".join(labels))
 
 
 def main() -> None:
@@ -188,7 +215,8 @@ def main() -> None:
     add_beads_context_depth_argument(parser)
     parser.add_argument("--top-n", type=int, default=5)
     add_operative_route_arguments(parser)
-    parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
+    parser.add_argument("--json", action="store_true", help="Print the machine-readable routing summary.")
+    parser.add_argument("--detail", action="store_true", help="Restore full routing and synthesis details in JSON.")
     parser.add_argument("--include-catalog", action="store_true", help="Include full expert and executor details in JSON.")
     add_waiver_reason_argument(parser)
     add_routing_authority_arguments(parser)
@@ -206,13 +234,15 @@ def main() -> None:
             file_paths=args.file_path,
             stage=args.stage,
             unattended=args.unattended,
+            include_selected_expert=args.json and not (args.detail or args.include_catalog),
             **tool_procedure_options(args),
             **routing_options(args),
         )
     except CWOError as exc:
         raise SystemExit(str(exc))
     if args.json:
-        print(json.dumps(json_route(route, include_catalog=args.include_catalog), indent=2, sort_keys=True))
+        print(json.dumps(json_route(route, include_catalog=args.include_catalog, detail=args.detail),
+                         indent=2, sort_keys=True))
     else:
         print_human(route, args.top_n)
 

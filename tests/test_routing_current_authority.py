@@ -63,7 +63,7 @@ class PublicCurrentAuthorityTests(unittest.TestCase):
             path = Path(workdir) / 'current-authority.json'
             path.write_text(json.dumps(authority), encoding='utf-8')
             result = subprocess.run(
-                [sys.executable, 'scripts/route_work.py', '--json', '--current-authority', str(path),
+                [sys.executable, 'scripts/route_work.py', '--json', '--detail', '--current-authority', str(path),
                  '--operative-evaluated-at', NOW, text], cwd=ROOT, capture_output=True, text=True, check=True,
             )
             self.assertEqual(json.loads(result.stdout)['operative_route'], route)

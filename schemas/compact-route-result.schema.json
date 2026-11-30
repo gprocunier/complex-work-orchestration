@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Complex Work Orchestration Compact Route Result",
+  "description": "Default JSON from route_work.py and cwo route.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "route", "task_class", "risk_level", "risk_assessment", "data_sensitivity", "data_sensitivity_source",
+    "dispatch_sensitivity", "share_boundary", "recommended_executor", "selected_executor", "selected_expert",
+    "ranked_executors", "ranked_experts", "codex_reasoning", "hard_stops", "peer_review_required",
+    "editor_gate_required", "evaluator_required", "architect_adjudication_required", "blocking_review_required",
+    "zero_trust_consensus_required", "operative_route"
+  ],
+  "properties": {
+    "route": {"type": "string"},
+    "task_class": {"type": "string"},
+    "work_kind": {"enum": ["code", "patch", "whole-file", "interface", "visual", "computer-use", "tool-call", "parsing"]},
+    "worker_model_role": {"enum": ["luna", "terra", "sol"]},
+    "worker_reasoning_effort": {"enum": ["medium", "high"]},
+    "risk_level": {"$ref": "#/$defs/risk_level"},
+    "risk_assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["floor", "required_experts", "unmet_required_experts"],
+      "properties": {
+        "floor": {"anyOf": [{"$ref": "#/$defs/risk_level"}, {"type": "null"}]},
+        "required_experts": {"$ref": "#/$defs/string_list"},
+        "unmet_required_experts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["expert", "reason"],
+            "properties": {"expert": {"type": "string"}, "reason": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "data_sensitivity": {"$ref": "#/$defs/sensitivity"},
+    "data_sensitivity_source": {"enum": ["heuristic", "operator-declared"]},
+    "dispatch_sensitivity": {"$ref": "#/$defs/sensitivity"},
+    "share_boundary": {"type": "string"},
+    "recommended_executor": {"type": "string"},
+    "selected_executor": {
+      "$ref": "#/$defs/ranked_row",
+      "unevaluatedProperties": false,
+      "properties": {
+        "model_label": {"type": ["string", "null"]},
+        "model_role": {"type": ["string", "null"]},
+        "dispatch_mode": {"type": ["string", "null"]},
+        "provider_key": {"type": ["string", "null"]},
+        "external": {"type": "boolean"}
+      }
+    },
+    "selected_expert": {"anyOf": [{"$ref": "#/$defs/ranked_match"}, {"type": "null"}]},
+    "ranked_executors": {"$ref": "#/$defs/ranking"},
+    "ranked_experts": {"$ref": "#/$defs/ranking"},
+    "codex_reasoning": {
+      "type": "object",
+      "required": ["lead", "worker", "reviewer", "adjudicator"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(lead|worker|reviewer|adjudicator)$": {
+          "type": "object",
+          "required": ["reasoning_effort", "reasoning_effort_reason"],
+          "additionalProperties": false,
+          "properties": {
+            "reasoning_effort": {"enum": ["low", "medium", "high", "xhigh"]},
+            "reasoning_effort_reason": {"type": "string"}
+          }
+        }
+      }
+    },
+    "hard_stops": {"$ref": "#/$defs/string_list"},
+    "peer_review_required": {"type": "boolean"},
+    "editor_gate_required": {"type": "boolean"},
+    "evaluator_required": {"type": "boolean"},
+    "architect_adjudication_required": {"type": "boolean"},
+    "blocking_review_required": {"type": "boolean"},
+    "zero_trust_consensus_required": {"type": "boolean"},
+    "operative_route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["selected_model", "selected_executor", "dispatch_authorized", "protected_stop", "stop_reason", "policy_sha256"],
+      "properties": {
+        "selected_model": {"type": ["string", "null"]},
+        "selected_executor": {"type": ["string", "null"]},
+        "dispatch_authorized": {"type": "boolean"},
+        "protected_stop": {"type": "boolean"},
+        "stop_reason": {"type": ["string", "null"]},
+        "reasoning_effort": {"type": ["string", "null"]}
+      },
+      "patternProperties": {"_sha256$": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    }
+  },
+  "$defs": {
+    "risk_level": {"enum": ["low", "medium", "high", "critical"]},
+    "sensitivity": {"enum": ["public", "redacted", "internal", "restricted"]},
+    "string_list": {"type": "array", "items": {"type": "string"}},
+    "ranked_row": {
+      "type": "object",
+      "required": ["id", "score", "reason"],
+      "properties": {
+        "id": {"type": "string"},
+        "score": {"type": "integer"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[^\\r\\n]+$"}
+      }
+    },
+    "ranked_match": {"$ref": "#/$defs/ranked_row", "unevaluatedProperties": false},
+    "ranking": {"type": "array", "maxItems": 3, "items": {"$ref": "#/$defs/ranked_match"}}
+  }
+}

@@ -174,7 +174,8 @@ class ToolProcedurePlanningTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             procedure = Path(directory) / "procedure.json"
             procedure.write_text(json.dumps({"known": True, "dependent_steps": 3, "handoff": HANDOFF}))
-            commands = (("route_work.py", "--json", TASK), ("scaffold_workgraph.py", "--dry-run", "--title", TASK))
+            commands = (("route_work.py", "--json", "--detail", TASK),
+                        ("scaffold_workgraph.py", "--dry-run", "--title", TASK))
             results = [subprocess.run([sys.executable, "-B", f"scripts/{entry}", "--tool-procedure",
                                        str(procedure), *args], cwd=ROOT, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
                                       text=True, capture_output=True) for entry, *args in commands]

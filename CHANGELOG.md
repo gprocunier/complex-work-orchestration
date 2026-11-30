@@ -14,6 +14,7 @@
 - Publish the [findings and tool-build rerun](references/evaluation-evidence.md#findings-and-tool-build-rerun-after-the-native-repair) with matched fact coverage, report disposition, offline checks and usage estimates.
 - Attach evidence to findings from the retained command output, support common read-only inspection commands and bounded wrappers, and recognize ordinary Python source in fresh tool screening.
 - Explain [how CWO matches model roles to work](docs/explanation.html#why-model-choice) with a responsive workflow diagram and text alternative, plus [current assignments and second-opinion steps](docs/reference.html#model-choice).
+- Breaking change for `route_work.py --json` and `cwo route --json` consumers. The default is a routing summary with up to three rows per ranking. Use `--detail` to restore the previous JSON shape and `--include-catalog` for complete catalog records.
 
 ### Tests
 
