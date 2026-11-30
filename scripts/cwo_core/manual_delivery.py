@@ -117,13 +117,7 @@ class Delivery:
                     candidate_sha256=candidate_identity.candidate_digest(self.candidate))
 
     def task(self, run_bd: Callable[[list[str]], str]) -> dict[str, Any]:
-        raw = run_bd(beads.show_bead_args(self.bead_id, include_comments=True))
-        task = projection(raw, "Bead")
-        if type(task) is list and len(task) == 1:
-            task = task[0]
-        _need(type(task) is dict and task.get("id") == self.bead_id
-              and type(task.get("comments")) is list, "the exact Bead with comments is required")
-        return task
+        return exact_task(run_bd, self.bead_id)
 
     def check(self, task: dict[str, Any]) -> None:
         checked = candidate_identity.check_candidate(self.candidate, root=self.root, chain=self.chain, bead=task)
@@ -134,6 +128,15 @@ def project_beads(root: Path) -> tuple[str, Callable[[list[str]], str]]:
     """Pin Beads' normal project database selection without workspace enrollment."""
     project = beads.bind_project_beads(root)
     return project.identity, project.run
+
+
+def exact_task(run_bd: Callable[[list[str]], str], bead_id: str, *, include_comments: bool = True) -> dict[str, Any]:
+    task = projection(run_bd(beads.show_bead_args(bead_id, include_comments=include_comments)), "Bead")
+    if type(task) is list and len(task) == 1:
+        task = task[0]
+    _need(type(task) is dict and task.get("id") == bead_id and (not include_comments or type(task.get("comments")) is list),
+          "the exact Bead with comments is required" if include_comments else "the exact Bead is required")
+    return task
 
 
 def _store(delivery: Delivery) -> host_records.HostRecordStore:
@@ -323,6 +326,12 @@ def _close(run_bd: Callable[[list[str]], str], bead_id: str, reason: str) -> Non
         pass
 
 
+def require_closed_readback(run_bd: Callable[[list[str]], str], bead_id: str, reason: str) -> None:
+    current = exact_task(run_bd, bead_id)
+    _need(current.get("status") == "closed" and current.get("close_reason") == reason,
+          "acceptance was recorded, but closure is unconfirmed. A retry only checks for the original close")
+
+
 def accept_delivery(args: argparse.Namespace) -> dict[str, Any]:
     reviewer, ancestry = reviewer_session()
     note = " ".join(args.note.split())
@@ -352,9 +361,7 @@ def accept_delivery(args: argparse.Namespace) -> dict[str, Any]:
         require_closed_prerequisites(run_bd, delivery.bead_id)
         require_origin(store, delivery, origin, database=database)
         _close(run_bd, delivery.bead_id, reason)
-    current = delivery.task(run_bd)
-    _need(current.get("status") == "closed" and current.get("close_reason") == reason,
-          "acceptance was recorded, but closure is unconfirmed. A retry only checks for the original close")
+    require_closed_readback(run_bd, delivery.bead_id, reason)
     closure = _confirm_close(store, accepted, binding)
     return dict(closed=True, **binding, **origin, acceptance_event=accepted["event_hash"],
                 closure_event=closure["event_hash"])

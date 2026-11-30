@@ -11,87 +11,27 @@ import shlex
 from typing import Any, Mapping
 import uuid
 
+from .policy_schema import packaged_schema_fields
+
 
 MATERIALIZATION_EVIDENCE_TYPE = "cwo-native-session-materialization-evidence:v5"
 MATERIALIZATION_EVIDENCE_SCHEMA = (
     "schemas/native-session-materialization-evidence.schema.json"
 )
+_MATERIALIZATION_SCHEMA_SHA256 = "cabdd0ce366b072d60647d429c3841437ab0f55dae421fa5fe346dc0f90d3229"
+
+
+def _materialization_fields(*node: str) -> set[str]:
+    return set(packaged_schema_fields(MATERIALIZATION_EVIDENCE_SCHEMA, _MATERIALIZATION_SCHEMA_SHA256, *node))
+
 
 HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 ISO_MINIMUM = dt.datetime.min.replace(tzinfo=dt.timezone.utc)
-BOUNDARY_FIELDS = {
-    "record_count",
-    "byte_offset",
-    "boundary_sha256",
-    "invalid_record_count",
-    "trailing_partial",
-}
-OBSERVATION_FIELDS = {
-    "observed_at",
-    "boundary",
-    "session_source_identity_sha256",
-    "connection_epoch_sha256",
-    "notification_sequence",
-    "notification_received_monotonic_ns",
-    "notification_started_at_ms",
-    "turn_context_record_index",
-    "function_call_record_index",
-    "command_item_id_sha256",
-    "function_call_id_sha256",
-    "rendered_command_sha256",
-    "execution_correlation_sha256",
-    "correlation_mode",
-    "notification_command_semantic_match",
-    "notification_workspace_match",
-    "command_source",
-    "command_status",
-    "started_event_count",
-    "function_call_count",
-    "completed_event_count",
-    "paired_result_count",
-    "competing_call_count",
-    "terminal_event_count",
-    "failed_event_count",
-    "declined_event_count",
-    "ambiguous_event_count",
-}
-TERMINAL_EXECUTION_CORRELATION_FIELDS = {
-    "turn_context_record_index",
-    "function_call_record_index",
-    "function_call_id_sha256",
-    "command_item_id_sha256",
-    "notification_sequence",
-    "notification_received_monotonic_ns",
-    "notification_started_at_ms",
-    "rendered_command_sha256",
-    "execution_correlation_sha256",
-}
-NOTIFICATION_SHAPE_EVENT_FIELDS = {
-    "sequence",
-    "received_monotonic_ns",
-    "method",
-    "params_keys",
-    "item_keys",
-    "thread_id_matches",
-    "turn_id_matches",
-    "item_type",
-    "item_status",
-    "item_namespace",
-    "item_tool",
-    "item_id_sha256",
-    "payload_digest_sha256",
-    "started_at_ms_type",
-}
-NOTIFICATION_SHAPE_FIELDS = {
-    "evidence_type",
-    "version",
-    "connection_epoch_sha256",
-    "thread_id_sha256",
-    "turn_id_sha256",
-    "event_count",
-    "events",
-    "evidence_sha256",
-}
+BOUNDARY_FIELDS = _materialization_fields("$defs", "boundary")
+OBSERVATION_FIELDS = _materialization_fields("$defs", "observation")
+TERMINAL_EXECUTION_CORRELATION_FIELDS = _materialization_fields("$defs", "terminalExecutionCorrelation")
+NOTIFICATION_SHAPE_EVENT_FIELDS = _materialization_fields("$defs", "notificationShapeEvent")
+NOTIFICATION_SHAPE_FIELDS = _materialization_fields("$defs", "notificationShape")
 CONTROL_OBSERVATION_MAX = 192
 CONTROL_OBSERVATION_MAX_GAP_MS = 1000
 CONTROL_OBSERVATION_PHASES = (
@@ -100,59 +40,10 @@ CONTROL_OBSERVATION_PHASES = (
     "interrupt-confirmation",
     "terminal",
 )
-CONTROL_OBSERVATION_FIELDS = {
-    "ordinal",
-    "elapsed_monotonic_ms",
-    "phase",
-    "projected_status",
-    "durable_status",
-    "source_identity_sha256",
-    "previous_boundary_sha256",
-    "boundary",
-    "decision",
-}
-TERMINAL_EVENT_FIELDS = {"record_index", "event_type", "status", "count"}
-INTERRUPT_FIELDS = {
-    "requested_at",
-    "request_accepted_at",
-    "confirmed_at",
-    "session_id",
-    "thread_id",
-    "turn_id",
-    "request_outcome",
-    "outcome",
-}
-MATERIALIZATION_FIELDS = {
-    "evidence_type",
-    "version",
-    "schema",
-    "evidence_id",
-    "run_nonce",
-    "attempt_nonce",
-    "phase_nonce",
-    "session_id",
-    "thread_id",
-    "turn_id",
-    "requested_model",
-    "attested_model",
-    "attested_effort",
-    "attestation_source",
-    "connection_epoch_sha256",
-    "command_sha256",
-    "session_source_identity_sha256",
-    "baseline",
-    "control_observations",
-    "liveness_observations",
-    "pre_interrupt_observation",
-    "notification_shape",
-    "terminal_execution_correlation",
-    "interrupt",
-    "terminal",
-    "terminal_event",
-    "status",
-    "disposition",
-    "evidence_sha256",
-}
+CONTROL_OBSERVATION_FIELDS = _materialization_fields("$defs", "controlObservation")
+TERMINAL_EVENT_FIELDS = _materialization_fields("$defs", "terminalEvent")
+INTERRUPT_FIELDS = _materialization_fields("properties", "interrupt")
+MATERIALIZATION_FIELDS = _materialization_fields()
 PRIVACY_KEY_RE = re.compile(
     r"(^|_)(raw|prompt|command_text|arguments|output|response|reasoning|content|path|path_hash|path_sha256)($|_)",
     re.I,

@@ -13,6 +13,7 @@ from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_
 from cwo_core.policy_schema import strict_json_loads
 from cwo_core.worker_patch import MAX_WORKER_DIFF_BYTES, MAX_WORKER_PATCH_BYTES
 from cwo_core.supervision.registered_n1_qualification import APPROVAL_POLICY, FINITE_TOOL_NAMESPACE, HISTORY_MODE, LOGIN_MOUNT, PROVIDER
+from .registered_findings_commands import registrations as findings_registrations
 
 PROFILE = 'cwo-pool-contained'
 CATALOG_NAME = 'model-catalog.json'
@@ -135,12 +136,16 @@ def _writer_registration(*, patch_mode: bool, whole_file: bool) -> list[dict[str
 
 
 def thread_start_selectors(worktree: str | Path, selection: tuple[str, str, str], *, patch_mode: bool = False,
-                           whole_file: bool = False) -> dict[str, object]:
+                           whole_file: bool = False, findings_mode: bool = False) -> dict[str, object]:
     require(type(patch_mode) is type(whole_file) is bool and (patch_mode or not whole_file), 'The original writer mode is required.')
+    require(type(findings_mode) is bool and not (findings_mode and patch_mode), 'The original findings mode is required.')
+    tools = ([{'type': 'namespace', 'name': FINITE_TOOL_NAMESPACE, 'description': 'Read-only findings tools.',
+               'tools': findings_registrations()}] if findings_mode
+             else _writer_registration(patch_mode=patch_mode, whole_file=whole_file))
     return {'cwd': str(worktree), 'runtimeWorkspaceRoots': [str(worktree)], 'permissions': PROFILE,
             'approvalPolicy': APPROVAL_POLICY, 'approvalsReviewer': 'user', 'ephemeral': False,
             'model': selection[0], 'modelProvider': PROVIDER, 'serviceTier': selection[2], 'historyMode': HISTORY_MODE,
-            'allowProviderModelFallback': False, 'dynamicTools': _writer_registration(patch_mode=patch_mode, whole_file=whole_file)}
+            'allowProviderModelFallback': False, 'dynamicTools': tools}
 
 
 def require_thread_readback(worktree: str | Path, response: object, selection: tuple[str, str, str]) -> None:

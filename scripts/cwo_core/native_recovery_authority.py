@@ -34,6 +34,7 @@ from cwo_core.native_live_allocation_ledger import (
     VerifiedContainedTurnDispatch,
 )
 from cwo_core.native_retry import validate_retry_authorization
+from cwo_core.policy_schema import packaged_schema_fields
 
 
 _ACTION_MINT = object()
@@ -393,35 +394,10 @@ _FIXED_ACTION_BINDING_FIELDS = frozenset(
         "execution_binding_sha256",
     }
 )
-FIXED_COHORT_CONSUMPTION_PROJECTION_FIELDS = frozenset(
-    {
-        "decision_sha256",
-        "evidence_sha256",
-        "classification_evidence_sha256",
-        "recovery_evidence_binding_sha256",
-        "evidence_kind",
-        "ledger_result_sha256",
-        "execution_binding_sha256",
-        "fixed_cohort_sha256",
-        "recovery_class",
-        "bead_id",
-        "admitted_work_unit_id",
-        "work_unit_id",
-        "admitted_child_sha256",
-        "action",
-        "required_authority",
-        "stop_scope",
-        "replacement_count",
-        "construction_attempt_count",
-        "terminal",
-        "consumed_revision",
-        "persisted_revision",
-        "prior_state_sha256",
-        "persisted_state_sha256",
-        "admission_grade",
-        "dispatch_authorized",
-        "audit_projection_sha256",
-    }
+FIXED_COHORT_CONSUMPTION_PROJECTION_FIELDS = packaged_schema_fields(
+    "schemas/native-supervision-pool-receipt-v2.schema.json",
+    "e470f9a58d19e8c8ebf70da8fe9f9d011067a8d9c6787b8a9ffe2221c2f32995",
+    "$defs", "recovery_projection",
 )
 _FIXED_EVIDENCE_BINDING_FIELDS = frozenset(
     {

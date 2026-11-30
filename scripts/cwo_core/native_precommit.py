@@ -31,6 +31,7 @@ from .native_session_boundary import (
 )
 from .paths import cwo_temp_path, is_cwo_temp_path
 from .policy import load_policy
+from .policy_schema import packaged_schema_fields
 from .util import atomic_write_text
 from .workspace import capture_workspace_baseline, compare_workspace_baseline
 
@@ -39,6 +40,8 @@ STATE_TYPE = "cwo-native-precommit-state"
 RECEIPT_TYPE = "cwo-native-precommit-receipt"
 STATE_SCHEMA = "schemas/native-precommit-state.schema.json"
 RECEIPT_SCHEMA = "schemas/native-precommit-receipt.schema.json"
+_STATE_SCHEMA_SHA256 = "57c5a90ac5d447b86c32823e3fb1a76bdaf25097026b1a69b082b8b9127b863e"
+_RECEIPT_SCHEMA_SHA256 = "d3fbf55665db69a52c73cd8e7a301d031bdbb711c15b1fdcc0f7b32ac52e0b82"
 VALIDATION_RULE_VERSION = "native-precommit-receipt:v2"
 TRUSTED_ATTESTATION_SOURCE = "trusted-control-plane-session-metadata"
 FINAL_STATE = "closed"
@@ -102,105 +105,29 @@ _SESSION_IDENTITY_FIELDS = (
 _REQUIRED_IDENTITY_TEXT = (
     "state_id", "state_file", *_SESSION_IDENTITY_FIELDS, "control_execution_handle", "control_topology",
 )
-_PRECOMMIT_SHARED_FIELDS = {
-    *_REQUIRED_IDENTITY_TEXT,
-    "version",
-    "schema",
-    "validation_rule_version",
-    "work_plan_sha256",
-    "operative_routing_sha256",
-    "fit_prompt_sha256",
-    "workspace_baseline",
-    "baseline",
-    "terminal",
-    "owner_identity",
-    "control_turn_id",
-    "submission_id",
-    "closure_outcome",
-    "polling",
-    "observed",
-    "final_response_sha256",
-    "semantic_status",
-    "fit_result",
-    "control_receipts",
-    "audit_event_hashes",
-}
 
-STATE_FIELDS = {
-    *_PRECOMMIT_SHARED_FIELDS,
-    "state_type",
-    "fit_prompt",
-    "workdir",
-    "owner_pid",
-    "status",
-    "decision",
-    "reasons",
-    "interrupt_requested",
-    "poll_config",
-    "audit_file",
-    "created_at",
-    "updated_at",
-    "closed_at",
-}
 
-RECEIPT_FIELDS = {
-    *_PRECOMMIT_SHARED_FIELDS,
-    "receipt_type",
-    "receipt_id",
-    "state_sha256",
-    "token_telemetry",
-    "disposition",
-    "provenance",
-    "accepting",
-    "receipt_sha256",
-}
+def _state_fields(*node: str | int) -> set[str]:
+    return set(packaged_schema_fields(STATE_SCHEMA, _STATE_SCHEMA_SHA256, *node, required=True))
 
-BOUNDARY_FIELDS = {"record_count", "byte_offset", "boundary_sha256", "token_snapshot"}
-TOKEN_FIELDS = {"availability", "baseline", "terminal", "delta"}
-OBSERVED_FIELDS = {
-    "function_calls",
-    "custom_tool_calls",
-    "context_compactions",
-    "workspace_mutations",
-    "workspace_evidence_sha256",
-    "first_forbidden_event",
-    "forbidden_events",
-    "task_boundary_observed",
-    "task_complete_observed",
-}
-POLLING_FIELDS = {
-    "interval_ms",
-    "lag_tolerance_ms",
-    "armed_at",
-    "dispatched_at",
-    "first_successful_poll_at",
-    "last_successful_poll_at",
-    "poll_count",
-    "max_gap_ms",
-    "late_poll_count",
-    "uninterrupted",
-}
+
+def _receipt_fields(*node: str) -> set[str]:
+    return set(packaged_schema_fields(RECEIPT_SCHEMA, _RECEIPT_SCHEMA_SHA256, *node, required=True))
+
+
+STATE_FIELDS = _state_fields()
+RECEIPT_FIELDS = _receipt_fields()
+BOUNDARY_FIELDS = _state_fields("$defs", "boundary")
+TOKEN_FIELDS = _receipt_fields("$defs", "tokenTelemetry")
+OBSERVED_FIELDS = _state_fields("$defs", "observed")
+POLLING_FIELDS = _state_fields("$defs", "polling")
 POLL_CONFIG_FIELDS = {"interval_ms", "lag_tolerance_ms", "arm_to_dispatch_max_ms"}
-WORKSPACE_BASELINE_FIELDS = {"path", "sha256", "workdir"}
-CONTROL_RECEIPT_FIELDS = {
-    "action",
-    "control_turn_id",
-    "control_execution_handle",
-    "submission_id",
-    "at",
-    "receipt_id",
-}
-PROVENANCE_FIELDS = {"issuer", "threat_model", "integrity"}
-OWNER_IDENTITY_FIELDS = {
-    "pid",
-    "start_time_ticks",
-    "process_group_id",
-    "session_id",
-    "boot_id_sha256",
-    "execution_handle",
-}
-FIRST_FORBIDDEN_FIELDS = {"kind", "record_index"}
-FIT_RESULT_FIELDS = {"decision", "estimates"}
+WORKSPACE_BASELINE_FIELDS = _state_fields("$defs", "workspaceBaseline")
+CONTROL_RECEIPT_FIELDS = _state_fields("$defs", "controlReceipt")
+PROVENANCE_FIELDS = _receipt_fields("$defs", "provenance")
+OWNER_IDENTITY_FIELDS = _state_fields("$defs", "ownerIdentity")
+FIRST_FORBIDDEN_FIELDS = _state_fields("$defs", "observed", "properties", "first_forbidden_event", "oneOf", 0)
+FIT_RESULT_FIELDS = _state_fields("$defs", "fitResult")
 ESTIMATE_FIELDS = set(FIT_ESTIMATE_FIELDS)
 
 

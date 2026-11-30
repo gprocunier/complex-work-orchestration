@@ -155,6 +155,7 @@ __all__ = [
     "waivers",
     "work_sizing",
     "workgraph_markdown",
+    "worker_findings",
     "worker_patch",
     "workspace",
     "workspace_capture",

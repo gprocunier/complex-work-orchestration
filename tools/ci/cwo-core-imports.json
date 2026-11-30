@@ -195,21 +195,26 @@
     "supervision",
     "supervision.offline_host_files",
     "supervision.registered_containment",
+    "supervision.registered_findings_commands",
     "supervision.registered_host_roots",
     "supervision.registered_n1_qualification",
     "supervision.registered_pool",
     "supervision.registered_pool_configuration",
+    "supervision.transport.app_server",
+    "worker_findings",
     "worker_patch"
   ],
   "supervision.registered_pool_configuration": [
     "native_pool_qualification_errors",
     "native_tool_isolation",
     "policy_schema",
+    "supervision.registered_findings_commands",
     "supervision.registered_n1_qualification",
     "worker_patch"
   ],
   "supervision.registered_pool_approval": [
     "beads",
+    "beads_ready_set",
     "invocation_ledger",
     "model_identities",
     "native_authority",
@@ -220,10 +225,12 @@
     "native_pool_qualification_stage",
     "native_pool_qualification_tasks",
     "native_pool_workspace",
+    "native_tool_isolation",
     "private_artifact",
     "supervision.registered_n1_qualification",
     "supervision.registered_pool_qualification_capability",
     "supervision.registered_worker_login_config",
+    "worker_findings",
     "worker_patch"
   ],
   "supervision.registered_pool": [
@@ -255,6 +262,7 @@
     "supervision.transport.private_io",
     "supervision.transport.registered_requests",
     "supervision.transport.registered_tool_observations",
+    "worker_findings",
     "worker_patch"
   ],
   "supervision.registered_n1_qualification": [
@@ -365,7 +373,8 @@
     "util"
   ],
   "policy_schema": [
-    "paths"
+    "paths",
+    "release_effect_routes"
   ],
   "model_identity_scope": [
     "model_identities",
@@ -691,7 +700,8 @@
   ],
   "native_live_availability": [],
   "native_worker_contracts": [
-    "native_disposition"
+    "native_disposition",
+    "policy_schema"
   ],
   "native_worker_packet": [
     "checked_command_sequence",
@@ -732,7 +742,9 @@
   "native_capability": [
     "native_authority"
   ],
-  "native_canary_contracts": [],
+  "native_canary_contracts": [
+    "policy_schema"
+  ],
   "native_live_campaign_contracts": [],
   "native_live_allocation_ledger": [
     "audit",
@@ -753,6 +765,7 @@
     "operative_routing",
     "paths",
     "policy",
+    "policy_schema",
     "util",
     "workspace"
   ],
@@ -780,15 +793,19 @@
   "native_recovery_authority": [
     "native_live_allocation_ledger",
     "native_recovery_policy",
-    "native_retry"
+    "native_retry",
+    "policy_schema"
   ],
   "native_recovery_policy": [],
   "native_retry": [
     "native_authority"
   ],
-  "native_control": [],
+  "native_control": [
+    "policy_schema"
+  ],
   "native_tool_isolation": [
-    "native_pool_deferred_context"
+    "native_pool_deferred_context",
+    "policy_schema"
   ],
   "native_tool_activation": [
     "native_authority",
@@ -806,6 +823,7 @@
     "native_pool_proportionality",
     "native_recovery_authority",
     "policy",
+    "policy_schema",
     "work_sizing"
   ],
   "native_pool_capacity": [
@@ -823,7 +841,8 @@
     "native_pool_schedulability",
     "native_recovery_authority",
     "native_stop_scope",
-    "native_tool_isolation"
+    "native_tool_isolation",
+    "policy_schema"
   ],
   "native_pool_scheduler": [
     "native_pool_contracts"
@@ -953,6 +972,7 @@
   ],
   "native_pool_qualification_stage": [
     "invocation_ledger",
+    "native_authority",
     "native_live_availability",
     "native_pool_admission",
     "native_pool_contracts",
@@ -1011,7 +1031,8 @@
     "native_pool_schedulability",
     "native_pool_workspace",
     "native_tool_isolation",
-    "policy"
+    "policy",
+    "policy_schema"
   ],
   "native_pool_preflight": [
     "native_authority",
@@ -1020,13 +1041,15 @@
     "native_pool_contracts",
     "native_pool_schedulability",
     "native_tool_activation",
-    "native_tool_isolation"
+    "native_tool_isolation",
+    "policy_schema"
   ],
   "native_pool_proportionality": [
     "native_authority",
     "native_pool_capacity",
     "native_pool_schedulability",
     "policy",
+    "policy_schema",
     "work_sizing"
   ],
   "native_pool_reporting": [
@@ -1116,7 +1139,8 @@
     "protocol_frames"
   ],
   "supervision.transport.registered_tool_observations": [
-    "protocol_frames"
+    "protocol_frames",
+    "supervision.registered_findings_commands"
   ],
   "supervision.transport.errors": [
     "native_turn_dispatch"
@@ -1150,6 +1174,7 @@
     "protocol_frames",
     "supervision",
     "supervision.registered_containment",
+    "supervision.registered_findings_commands",
     "supervision.registered_finite_input",
     "supervision.registered_finite_tool_calls",
     "supervision.registered_n1",
@@ -1160,7 +1185,8 @@
     "supervision.transport.private_io",
     "supervision.transport.protocol_pipes",
     "supervision.transport.registered_requests",
-    "supervision.transport.registered_tool_observations"
+    "supervision.transport.registered_tool_observations",
+    "worker_findings"
   ],
   "work_sizing": [
     "checked_command",
@@ -1173,5 +1199,17 @@
   "epic_convergence": [],
   "public_copy": [],
   "errors": [],
-  "types": []
+  "types": [],
+  "supervision.registered_findings_commands": [
+    "outbound_screen",
+    "supervision.transport.protocol_pipes",
+    "worker_findings"
+  ],
+  "worker_findings": [
+    "frozen_protocol",
+    "native_authority",
+    "outbound_screen",
+    "policy_schema",
+    "protocol_frames"
+  ]
 }

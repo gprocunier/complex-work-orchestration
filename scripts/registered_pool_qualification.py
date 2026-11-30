@@ -20,7 +20,7 @@ def build_pool_qualification_runtime(plan, *, authority_path, admission, capabil
     from cwo_core.supervision.registered_pool_approval import require_ordinary_custody
 
     require_ordinary_custody(ordinary)
-    widths = (1,) if ordinary.single_patch else (2, 3)
+    widths = (1,) if ordinary.single_worker else (2, 3)
     _require(plan["selected_model"] == ordinary.model and len(plan["children"]) in widths,
              "contained-disposable-plan-required")
     parent = _PoolParent(plan, authority_path, admission, capability, ordinary)

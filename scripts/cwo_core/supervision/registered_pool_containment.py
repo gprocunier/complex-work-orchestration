@@ -18,6 +18,7 @@ import stat
 from threading import Lock, RLock, get_ident
 from time import monotonic, monotonic_ns
 from types import MappingProxyType, SimpleNamespace, TracebackType
+from typing import TYPE_CHECKING
 
 from cwo_core import native_live_availability as availability
 from cwo_core.host_records import configured_store, open_owner_private_directory
@@ -38,12 +39,17 @@ from cwo_core.native_pool_qualification_patch import (
 )
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER as CONTAINED_POOL_WRITER
 from cwo_core.outbound_screen import OutboundRefused, require_clean
+from cwo_core.worker_findings import MAX_COMMAND_COUNT
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch, build_host_worker_diff
 from . import offline_host_files as native, registered_containment as n1
 from . import registered_n1_qualification as qualification
 from . import registered_pool_configuration as config
+from . import registered_findings_commands as findings
 from .registered_pool_configuration import PoolPatchRefused
 from .registered_pool import original_worker_login as _require_original_worker, require_original_writer as _require_original_writer
+
+if TYPE_CHECKING:
+    from .transport.app_server import PoolWriterRequest
 
 require = config.require
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,95}')
@@ -415,9 +421,12 @@ class _PoolLoginMount(qualification.ManagedLoginMount):
 class _PoolLifetime(n1.RetainedNamespace):
     """Use the original retained process, namespace gate and provider relay."""
 
-    def __init__(self, worker, role, command):
+    def __init__(self, worker, role, command, *, findings_pending: PoolWriterRequest | None = None,
+                 startup_deadline: float | None = None):
         super().__init__(worker, role=role)
         self._selected_command = tuple(command)
+        self._findings_pending = findings_pending
+        self._startup_deadline = startup_deadline
         self.gate_released = False
 
     def _terminate_monitor(self):
@@ -450,7 +459,15 @@ class _PoolLifetime(n1.RetainedNamespace):
 
     def _preflight_tool_launch(self, tool_call, deadline, tool_decision):
         if self.role == 'tool':
-            self.factory.require_writer(tool_call, deadline)
+            if self._findings_pending is None:
+                self.factory.require_writer(tool_call, deadline)
+            else:
+                self.require_current_findings()
+
+    def require_current_findings(self) -> None:
+        if monotonic() >= self._startup_deadline:
+            raise findings.FindingsCommandRefused('Read-only command deadline exceeded.')
+        self.factory._authorize_effect.__self__.wire.require_current_findings(self._findings_pending)
 
     def _publish_pending_lifetime(self):
         # The worker retains the lifetime before spawning the original child.
@@ -459,7 +476,7 @@ class _PoolLifetime(n1.RetainedNamespace):
     def _confirm_login_mount(self, root):
         super()._confirm_login_mount(root)
         worker = self.factory
-        _confirm_view(root, worker.host.worker, readonly=self.role == 'appserver')
+        _confirm_view(root, worker.host.worker, readonly=self.role == 'appserver' or self._findings_pending is not None)
         _confirm_view(root, worker.host.worker / '.git', readonly=True)
         if self.role == 'appserver':
             _confirm_view(root, worker.home, readonly=False)
@@ -470,25 +487,36 @@ class _PoolLifetime(n1.RetainedNamespace):
 
     def _release_command(self, descriptor, observation, tool_call, deadline):
         self._managed_mount_started = self._managed_mount() is not None
-        os.write(descriptor, b'1')
+        require(os.write(descriptor, b'1') == 1, 'The original namespace setup was not released.')
         self._confirm_mounts()
         self.factory.require_effect()
         appserver = self.role == 'appserver'
         require((self.provider_network is not None) is appserver, 'The original provider relay selection differs.')
+        findings_pending = self._findings_pending
+        if findings_pending is not None:
+            self._require_readonly_mounts()
         facts = {
-            **observation, 'filesystem_ready': True, 'worktree_readonly': appserver,
+            **observation, 'filesystem_ready': True, 'worktree_readonly': appserver or findings_pending is not None,
             'network': 'registered-provider-tunnel' if appserver else 'isolated',
             'managed_login_projection': appserver,
             'peer_worktrees_hidden': len(self.factory._peer_worktrees),
         }
         if appserver:
             facts['owner_identity_sha256'] = self.factory._owner_identity(observation, self._namespace_birth)
-        self.factory.record(self.role + '-contained', facts)
+        self.factory.record(self.role + '-contained' if findings_pending is None else 'findings-command-contained', facts)
         if appserver:
             self.factory.require_effect()
             self._open_gate()
+        elif findings_pending is not None:
+            wire = self.factory._authorize_effect.__self__.wire
+            wire.release_findings_gate(findings_pending, self._startup_deadline, self._open_gate)
         else:
             self._release_writer_gate(tool_call, deadline)
+
+    def _require_readonly_mounts(self) -> None:
+        rows = (Path('/proc') / str(self._namespace_pid) / 'mountinfo').read_text().splitlines()
+        require(bool(rows) and all('ro' in row.split()[5].split(',') for row in rows),
+                'The original findings command mounts differ.')
 
     def _open_gate(self):
         require(not self.gate_released, 'The original command gate was already released.')
@@ -519,13 +547,26 @@ class _WriterCall:
         self.authorize = authorize
 
 
+class _FindingsLifetime(_PoolLifetime):
+    """Prepare the credential-free command mount and replace the input gate with EOF."""
+
+    def _command(self, command: list[str], home: Path, block: int, info: int) -> list[str]:
+        spec = self.factory.spec
+        return findings.readonly_launch_args(spec['launcher'], spec['validator'], str(self.factory.host.worker),
+                                             n1._RUNTIME, block, info)
+
+    def _bootstrap_command(self, command: list[str]) -> list[str]:
+        return findings.bootstrap_command(self.factory.spec['validator'], command)
+
+
 class PoolWorkerContainment:
     """One original worker. A protected parent supplies the effect and callback checks."""
 
     def __init__(self, *, worker_id, worktree, spool, login_slot, executable, executable_sha256,
                  launcher, launcher_sha256, validator, validator_sha256, protected_roots,
                  write_path, expected_utf8, require_effect, peer_worktrees=(), model_catalog=None,
-                 patch_preimage_sha256: str | None = None, whole_file: bool = False):
+                 patch_preimage_sha256: str | None = None, whole_file: bool = False,
+                 findings_command_cap: int | None = None):
         require(type(worker_id) is str and _ID.fullmatch(worker_id) is not None,
                 'The original protected worker and effect check are required.')
         login_home, login_homes, self._selection = _require_original_worker(require_effect, worker_id, worktree, spool, login_slot)
@@ -551,15 +592,20 @@ class PoolWorkerContainment:
         self._executables = self._pin_executables(((executable, executable_sha256),
                                                     (launcher, launcher_sha256), (validator, validator_sha256)))
         self._catalog = self._select_catalog(model_catalog)
+        self.findings_command_cap = findings_command_cap
+        if findings_command_cap is not None:
+            require(type(findings_command_cap) is int and 1 <= findings_command_cap <= MAX_COMMAND_COUNT
+                    and write_path is expected_utf8 is patch_preimage_sha256 is None and whole_file is False
+                    and self._catalog is not None, 'Findings require their bounded read-only configuration and catalog.')
         self._configure_spec()
         self._output_path = write_path
         self._patch_preimage_sha256 = patch_preimage_sha256
         self._whole_file = whole_file
-        self._output = self._select_output(expected_utf8)
+        self._output = None if findings_command_cap is not None else self._select_output(expected_utf8)
         self._workspace_capture_guard = Lock()
         self._patch_staging_retired = True
         self.server = self._managed_login = self._managed_lease = self._managed_lifetime = None
-        self._appserver = self._writer = self._call = None
+        self._appserver = self._writer = self._call = self._findings_lifetime = None
         self._closed = self._failed = False
         self._lock, self._record_lock = RLock(), Lock()
         self._records = []
@@ -706,7 +752,8 @@ class PoolWorkerContainment:
 
     def thread_start_selectors(self):
         return config.thread_start_selectors(self.host.worker, self._selection,
-                                             patch_mode=self._patch_preimage_sha256 is not None, whole_file=self._whole_file)
+                                             patch_mode=self._patch_preimage_sha256 is not None, whole_file=self._whole_file,
+                                             findings_mode=self.findings_command_cap is not None)
 
     def require_thread_start(self, params):
         require(type(params) is dict and n1._snapshot(self.thread_start_selectors()) == n1._snapshot(params),
@@ -740,8 +787,37 @@ class PoolWorkerContainment:
     def require_writer(self, call, deadline):
         self.require_effect()
         self._remaining(deadline)
-        require(self._call is call and self._appserver.gate_released and self._appserver.process.poll() is None,
+        require(self.findings_command_cap is None and self._call is call and self._appserver.gate_released
+                and self._appserver.process.poll() is None,
                 'The original writer callback or app-server lifetime changed.')
+
+    def run_findings_command(self, pending: PoolWriterRequest) -> findings.FindingsCommandResult:
+        """Run one admitted literal command and settle its namespace before reporting."""
+        with self._lock:
+            self.require_effect()
+            require(self.findings_command_cap is not None and self._findings_lifetime is None
+                    and self._writer is None, 'The original findings command is unavailable.')
+            worker = self._authorize_effect.__self__
+            wire = worker.wire
+            require(wire is not None and wire.factory is worker, 'The original findings wire is unavailable.')
+            wire.claim_findings_launch(pending)
+            params = pending.params
+            command = findings.command_arguments(params['arguments'], self.host.worker)
+            call_id = findings.canonical_call_id(params['callId'])
+            deadline = min(worker.limits.deadline, monotonic() + findings.COMMAND_SECONDS)
+            lifetime = _FindingsLifetime(self, 'tool', command.argv, findings_pending=pending, startup_deadline=deadline)
+            self._findings_lifetime = lifetime
+            try:
+                process = lifetime.launch(list(command.argv), self.home, deadline=deadline)
+                code, data = findings.read_command_output(process, deadline, lifetime.require_current_findings)
+            finally:
+                self._settle_findings_command()
+            return findings.screened_result(call_id, command, code, data)
+
+    def _settle_findings_command(self) -> None:
+        lifetime = self._findings_lifetime
+        self._settle(lifetime)
+        self._findings_lifetime = None
 
     @staticmethod
     def _remaining(deadline):
@@ -948,7 +1024,7 @@ class PoolWorkerContainment:
                 return self.receipt()
             self._closed = True
             failures = []
-            for cleanup in (lambda: self._settle(self._writer), lambda: self._settle(self._appserver),
+            for cleanup in (self._settle_findings_command, lambda: self._settle(self._writer), lambda: self._settle(self._appserver),
                             self._release_login):
                 try:
                     cleanup()
@@ -977,4 +1053,4 @@ class PoolWorkerContainment:
         required = {'appserver-terminated', 'login-released'}
         if self._writer is not None:
             required.add('tool-terminated')
-        return self._closed and self._patch_staging_retired and required <= observed
+        return self._closed and self._patch_staging_retired and self._findings_lifetime is None and required <= observed

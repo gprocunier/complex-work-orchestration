@@ -18,6 +18,7 @@ import registered_delegation_entry as entry
 from cwo_core import manual_delivery, workspace_capture
 from cwo_core import native_live_availability
 from cwo_core.model_identities import registered_worker_models, select_worker_effort
+from cwo_core.worker_findings import FINDINGS_REPORT
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind
 
@@ -241,13 +242,26 @@ def _authorize(source, sink, project, message, elicitation):
         return _text(str(failure), error=True)
 
 
+def _findings_approval_rows(child: dict) -> tuple[str, ...]:
+    review = ("Foreground hand acceptance is required after the Sol lead checks the report against the command transcript."
+              if child["review_mode"] == "hand"
+              else "The Sol lead reviews the report against the command transcript. Hand acceptance is optional.")
+    return (f"Deliver a findings report of up to {child['report_max_bytes']:,} UTF-8 bytes. No project files change.",
+            f"Tool profile {child['tool_profile']}. Launch at most {child['command_count_cap']} read-only commands.",
+            review)
+
+
 def _pool_prompt(pending):
     scope = json.loads(pending.manifest)
     limits = scope["productive_limits"]
     model, effort, tier = scope["selection"]
     expiry = datetime.fromtimestamp(scope["expires_at"], timezone.utc)
     width = len(scope["children"])
-    subject = "this registered single-worker patch" if width == 1 else f"this contained pool of {width} registered Codex workers"
+    findings = scope["children"][0].get("output_mode") == FINDINGS_REPORT
+    if width == 1:
+        subject = "this registered single-worker findings assignment" if findings else "this registered single-worker patch"
+    else:
+        subject = f"this contained pool of {width} registered Codex workers"
     rows = [
         f"Approve {subject}?",
         f"Project {json.dumps(scope['project'])}\nEpic {json.dumps(scope['epic_id'])}",
@@ -265,14 +279,18 @@ def _pool_prompt(pending):
     rows.append(f"Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.")
     for child in scope["children"]:
         rows.extend((f"Bead {json.dumps(child['bead_id'])}", f"Task {json.dumps(child['task'])}"))
-        if preimage := child.get("patch_preimage_sha256"):
+        if findings:
+            rows.extend(_findings_approval_rows(child))
+        elif preimage := child.get("patch_preimage_sha256"):
             mode = "whole-file output and a host-generated diff" if child.get("output_mode") == WHOLE_FILE_OUTPUT else "one unified diff"
             rows.extend((f"Edit {json.dumps(child['write_path'])} with {mode} and send its bounded, screened source to OpenAI.",
                          f"Signed preimage SHA-256 {preimage}"))
         else:
             rows.extend((f"Fresh file {json.dumps(child['write_path'])}",
                          f"Exact contents {json.dumps(child['expected_utf8'])}"))
-    return "\n".join((*rows, "Check each output before integration. Independent review is required before acceptance."))
+    if not findings:
+        rows.append("Check each output before integration. Independent review is required before acceptance.")
+    return "\n".join(rows)
 
 
 def _authorize_pool(source, sink, project, message, elicitation):

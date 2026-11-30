@@ -675,7 +675,16 @@ def sanitize_audit_event(event: dict[str, Any]) -> dict[str, Any]:
             sanitized["total_tokens"] = input_tokens + output_tokens
     sanitized.update(_audit_peer_review_fields(event))
     sanitized.update(_audit_database_identity_fields(event.get("database_identity")))
+    sanitized.update(_audit_findings_review_fields(event))
     return sanitized
+
+
+def _audit_findings_review_fields(event: dict[str, Any]) -> dict[str, str]:
+    if event.get("event_type") not in ("findings_review_prepared", "findings_review_pending", "findings_review_accepted", "findings_review_closed"):
+        return {}
+    fields = ("findings_pool_id", "findings_review_sha256", "findings_prepared_event", "findings_pending_event",
+              "findings_acceptance_event")
+    return {key: text for key in fields if (text := normalize_short_text(event.get(key))) is not None}
 
 
 def sanitize_native_pool_summary(value: Any) -> dict[str, Any] | None:

@@ -15,7 +15,6 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from cwo_core import native_live_availability as availability
 from cwo_core import native_pool_qualification_stage as stage
-from cwo_core.beads_ready_set import contained_work_budget
 from cwo_core.invocation_ledger import MAX_UNITS
 from cwo_core.native_pool_admission import BeadsClaimAdapter, PoolAdmissionReservation, canonical_admission_sha256
 from cwo_core.native_pool_config import ADMITTED_RENDER_REQUEST_SCHEMA, RENDER_REQUEST_TYPE
@@ -47,15 +46,18 @@ from cwo_core.native_pool_transaction import (
     execution_authoritative_bead_sha256,
     seal_transaction_plan,
 )
-from cwo_core.native_pool_workspace import capture_workspace_snapshot
+from cwo_core.native_pool_workspace import PoolWorkspaceError, capture_workspace_snapshot
 from cwo_core.native_stop_scope import build_stop_metadata, policy_scope_authority
 from cwo_core.native_tool_isolation import (
     ContainedPoolChildBinding,
     scan_prompt_against_policy,
+    contained_findings_tool_policy,
+    contained_findings_tool_surface,
     contained_pool_tool_policy,
     contained_pool_tool_surface,
 )
 from cwo_core.outbound_screen import OutboundRefused
+from cwo_core.worker_findings import FindingsReportError, verify_findings_receipt
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
@@ -103,29 +105,38 @@ _PATCH_DIGEST_FIELDS = ("patch_preimage_sha256", "request_sha256", "diff_sha256"
 _PATCH_OBSERVATION_FIELDS = {*_PATCH_DIGEST_FIELDS, "path", "call_id"}
 
 
+def _packet_scope(child: OrdinaryPoolChild, estimate: dict) -> dict:
+    findings = child.findings_report
+    isolation = "read-only-shared" if findings else "mutable-isolated"
+    return {"isolation_class": isolation, "completion_evidence_policy": default_completion_evidence_policy(isolation),
+            "tool_policy": contained_findings_tool_policy() if findings else contained_pool_tool_policy(),
+            "tool_surface": contained_findings_tool_surface() if findings else contained_pool_tool_surface(),
+            "hard_budget": approval.ordinary_assignment_budget(estimate, command_count_cap=child.command_count_cap),
+            "declared_write_paths": child.write_paths, "integration_target_paths": child.write_paths}
+
+
 def build_registered_contained_pool_packet(child_id, child, work_estimate, selection: tuple[str, str, str]):
-    """Bind the original ordinary task and one-file scope before claiming the cohort."""
+    """Bind the original ordinary task and effect scope before claiming the cohort."""
     prospective = f"{child_id}-prospective"
-    policy = contained_pool_tool_policy()
-    prompt_preflight = scan_prompt_against_policy(child.prompt, policy)
+    scope = _packet_scope(child, work_estimate)
+    prompt_preflight = scan_prompt_against_policy(child.prompt, scope["tool_policy"])
     _require(prompt_preflight["accepted"], "ordinary-prompt-refused")
     _screen_worker_start(child.worktree, selection, patch_mode=child.patch_preimage_sha256 is not None,
-                         whole_file=child.output_mode == WHOLE_FILE_OUTPUT)
+                         whole_file=child.output_mode == WHOLE_FILE_OUTPUT, findings_mode=child.findings_report)
     packet = {
         "child_id": child_id, "packet_id": str(uuid4()), "lease_id": str(uuid4()),
         "attempt_nonce": str(uuid4()), "session_id": prospective, "agent_id": prospective,
-        "worktree": str(child.worktree), "isolation_class": "mutable-isolated",
-        "completion_evidence_policy": default_completion_evidence_policy("mutable-isolated"),
-        "tool_policy": policy, "prompt": child.prompt, "prompt_preflight": prompt_preflight,
-        "tool_surface": contained_pool_tool_surface(), "hard_budget": contained_work_budget(work_estimate),
-        "declared_write_paths": [child.write_path], "integration_target_paths": [child.write_path],
+        "worktree": str(child.worktree), "prompt": child.prompt, "prompt_preflight": prompt_preflight,
+        **scope,
     }
     return {**packet, "packet_sha256": effective_child_packet_sha256(packet)}
 
 
-def _screen_worker_start(worktree, selection: tuple[str, str, str], *, patch_mode: bool = False, whole_file: bool = False):
+def _screen_worker_start(worktree, selection: tuple[str, str, str], *, patch_mode: bool = False, whole_file: bool = False,
+                         findings_mode: bool = False):
     try:
-        params = thread_start_selectors(worktree, selection, patch_mode=patch_mode, whole_file=whole_file)
+        params = thread_start_selectors(worktree, selection, patch_mode=patch_mode, whole_file=whole_file,
+                                        findings_mode=findings_mode)
         _prepare_native_frame({"id": 1, "method": "thread/start", "params": params}, "thread/start")
     except OutboundRefused as error:
         raise NativePoolTransactionError("registered-contained-pool-worker-start-screening-refused") from error
@@ -154,12 +165,10 @@ def _original_packets(approved, admission, packets):
 def _original_packet(approved, packet, binding, claims):
     child = approved.children[binding["child_id"]]
     estimate = approved.work_estimates[child.bead_id]
-    expected = (child.bead_id, child.worktree_identity_sha256, child.prompt, str(child.worktree), [child.write_path],
-                [child.write_path], contained_work_budget(estimate), contained_pool_tool_policy(), contained_pool_tool_surface())
-    observed = (binding["bead_id"], binding["worktree_identity_sha256"], packet["prompt"], packet["worktree"],
-                packet["declared_write_paths"], packet["integration_target_paths"], packet["hard_budget"],
-                packet["tool_policy"], packet["tool_surface"])
-    _require(observed == expected and binding["requested_model"] == approved.model
+    expected = (child.bead_id, child.worktree_identity_sha256, child.prompt, str(child.worktree))
+    observed = (binding["bead_id"], binding["worktree_identity_sha256"], packet["prompt"], packet["worktree"])
+    _require(observed == expected and all(packet[key] == value for key, value in _packet_scope(child, estimate).items())
+             and binding["requested_model"] == approved.model
              and binding["packet_sha256"] == packet["packet_sha256"] == effective_child_packet_sha256(packet),
              "ordinary-admitted-packet-drift")
     return {**deepcopy(packet), **{key: binding[key] for key in _BINDING_FIELDS}, "claim_sha256": claims[child.bead_id]}
@@ -210,6 +219,8 @@ def _child_release(approved, packet, bead, records, mode):
     child.update(segment_id=f"{child_id}-segment", packet_blueprint_sha256=packet["packet_sha256"],
                  bead_projection_sha256=execution_authoritative_bead_sha256(bead),
                  work_plan_sha256=packet["work_estimate_sha256"], write_paths=packet["declared_write_paths"])
+    if approved.children[child_id].findings_report:
+        child["read_only"] = True
     _, digest = _private_json(records, f"{child_id}.release.json", {
         "ordinary_approval_sha256": approved.binding_sha256, "phase": mode, "child": child,
         "claim_sha256": packet["claim_sha256"],
@@ -278,7 +289,7 @@ def _seal_phase(approved, admission, packets, mode, *, capability=None, opportun
     original = original_calibration_parent(selection.runtime)
     run = stage.make_pool_qualification_run(plan, selection, journal_path=original.journal.path, fixture_root=original.fixture_root)
     policy = {child_id: ContainedPoolChildBinding(
-        str(child.worktree), child.worktree_identity_sha256, child.write_path, child.prompt,
+        str(child.worktree), child.worktree_identity_sha256, child.write_path, child.prompt, child.command_count_cap,
     ) for child_id, child in approved.children.items()}
     return replace(run, ordinary_policy_children=policy)
 
@@ -306,7 +317,7 @@ def _fresh_baselines(approved):
     snapshots = {}
     for child in approved.children.values():
         _require_original_output(child)
-        snapshot = capture_workspace_snapshot(child.worktree, allowed_paths=[child.write_path])
+        snapshot = capture_workspace_snapshot(child.worktree, allowed_paths=child.write_paths)
         _require(canonical_sha256(snapshot["identity"]) == child.worktree_identity_sha256,
                  "ordinary-worktree-identity-drift")
         snapshots[child.worker_id] = snapshot
@@ -314,6 +325,9 @@ def _fresh_baselines(approved):
 
 
 def _require_original_output(child: OrdinaryPoolChild) -> None:
+    if child.findings_report:
+        return
+    assert child.write_path is not None
     if child.patch_preimage_sha256 is None:
         _require(not os.path.lexists(child.worktree / child.write_path), "ordinary-writer-target-already-present")
         return
@@ -373,13 +387,31 @@ def _original_patch_observation(child: OrdinaryPoolChild, worker: object) -> dic
 
 
 def _read_productive_output(child: OrdinaryPoolChild, workers: object) -> bool:
+    if child.findings_report:
+        return _verify_productive_findings(child, workers)
     if child.patch_preimage_sha256 is None:
         return _read_output(child)
     _require(type(workers) is dict, "ordinary-patch-worker-custody-lost")
     receipt = _original_patch_observation(child, workers.get(child.worker_id, {}))
     _require(receipt["content_sha256"] != child.patch_preimage_sha256, "ordinary-patch-output-unchanged")
+    assert child.write_path is not None
     data = read_pool_patch_file(child.worktree, child.write_path)
     _require(sha256(data).hexdigest() == receipt["content_sha256"], "ordinary-patch-output-digest-drift")
+    return True
+
+
+def _verify_productive_findings(child: OrdinaryPoolChild, workers: object) -> bool:
+    worker = workers.get(child.worker_id) if type(workers) is dict else None
+    host = worker.get("host") if type(worker) is dict else None
+    _require(type(host) is dict and (host.get("worker_id"), host.get("worktree"), host.get("spool"))
+             == (child.worker_id, str(child.worktree), str(child.productive_spool))
+             and worker.get("task_completed") is True and worker.get("wire_settled") is True,
+             "ordinary-findings-worker-custody-lost")
+    assert child.command_count_cap is not None
+    verify_findings_receipt(worker.get("findings_receipt"), command_budget=child.command_count_cap)
+    snapshot = capture_workspace_snapshot(child.worktree, allowed_paths=[])
+    _require(canonical_sha256(snapshot["identity"]) == child.worktree_identity_sha256,
+             "ordinary-findings-worktree-changed")
     return True
 
 
@@ -416,7 +448,7 @@ def _settle_productive_validation(approved, settlement, launched, validation):
         if validation.get("accepted") is True:
             workers = validation.get("worker_observations", {})
             validation["accepted"] = all(_read_productive_output(child, workers) for child in approved.children.values())
-    except (OSError, NativePoolTransactionError, PoolContainmentError) as error:
+    except (OSError, FindingsReportError, NativePoolTransactionError, PoolContainmentError, PoolWorkspaceError) as error:
         validation.update(accepted=False, qualification_settlement={"outcome": "refused", "reason": str(error)})
 
 
@@ -458,11 +490,11 @@ def run_registered_contained_pool(approved, admission, *, packets):
     packets = _original_packets(approved, admission, packets)
     baseline = _fresh_baselines(approved)
     limits = _productive_limits(packets)
-    mode = _ORDINARY_MODE if approved.single_patch else _CALIBRATION_MODE
+    mode = _ORDINARY_MODE if approved.single_worker else _CALIBRATION_MODE
     first = _seal_phase(approved, admission, packets, mode)
     allowance = _allowance(approved, first, limits)
     productive, calibration = first, None
-    if not approved.single_patch:
+    if not approved.single_worker:
         capability, opportunity, calibration = _calibrate(approved, first, allowance, baseline)
         productive = _seal_phase(approved, admission, packets, _ORDINARY_MODE, capability=capability, opportunity=opportunity)
     runtime = _bound_productive_runtime(approved, productive, limits)

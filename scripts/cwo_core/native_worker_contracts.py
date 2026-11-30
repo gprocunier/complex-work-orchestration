@@ -13,38 +13,21 @@ import shlex
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from .native_disposition import DISPOSITION_FIELDS
+from .native_disposition import DISPOSITION_FIELDS as DISPOSITION_FIELDS
+from .policy_schema import packaged_schema_fields
 
-ALLOWED_PACKET_FIELDS = {
-    "packet_type",
-    "version",
-    "packet_id",
-    "bead_id",
-    "lane",
-    "requested_model",
-    "operative_routing",
-    "session_policy",
-    "tool_policy",
-    "scope",
-    "acceptance_checks",
-    "budget",
-    "budget_provenance",
-    "supervision",
-    "validation_lineage",
-    "escalation_triggers",
-    "return_contract",
-    "work_plan",
-    "worker_commitment",
-    "command_contract",
-    "checked_command_sequence",
-    "stage",
-    "operative_dispatch_authorized",
-    "release_requires",
-    "precommit_receipt",
-    "precommit_receipt_sha256",
-    "release_evidence",
-    "release_evidence_sha256",
-}
+_PACKET_SCHEMA = "schemas/native-worker-packet.schema.json"
+_PACKET_SCHEMA_SHA256 = "6665e0b56a36f5d4032ee450843373d1cf6afa6dab47e79751ea8d324e786f42"
+_RETURN_SCHEMA = "schemas/native-worker-return.schema.json"
+_RETURN_SCHEMA_SHA256 = "31f51407f497c6c97e1180e10c7e9d7a27b28e976edca142675e37100da5c908"
+
+
+def _packet_fields(*objects: str) -> set[str]:
+    node = tuple(step for name in objects for step in ("properties", name))
+    return set(packaged_schema_fields(_PACKET_SCHEMA, _PACKET_SCHEMA_SHA256, *node))
+
+
+ALLOWED_PACKET_FIELDS = _packet_fields()
 STANDARD_TOOL_CALL_TYPES = frozenset(
     {
         "function_call",
@@ -110,128 +93,23 @@ _NAMESPACED_EXEC_PATCH_VERIFICATION_FAILED = re.compile(
     r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)? seconds\nOutput:\n"
     r"Script error:\napply_patch verification failed: [^\r\n]+\Z"
 )
-ALLOWED_CHECKED_COMMAND_SEQUENCE_FIELDS = {
-    "mode",
-    "spec",
-    "spec_path",
-    "spec_sha256",
-    "state_path",
-    "output_path",
-    "runner_argv",
-}
-ALLOWED_SESSION_POLICY_FIELDS = {
-    "fresh_session_required",
-    "resume_forbidden",
-    "attestation",
-    "source",
-}
-ALLOWED_ATTESTATION_FIELDS = {
-    "required",
-    "tool_mode",
-    "model_authority",
-    "self_report_authority",
-    "required_actual_model",
-}
-ALLOWED_SCOPE_FIELDS = {
-    "workdir",
-    "allowed_paths",
-    "allowed_actions",
-    "prohibited_actions",
-}
-ALLOWED_BUDGET_FIELDS = {
-    "tool_calls_soft",
-    "tool_calls_hard",
-    "runtime_seconds_soft",
-    "runtime_seconds_hard",
-    "max_compactions",
-    "max_full_suite_runs",
-}
-ALLOWED_BUDGET_PROVENANCE_FIELDS = {
-    "profile",
-    "policy_source",
-    "overrides_applied",
-    "overridden_fields",
-}
-ALLOWED_SUPERVISION_FIELDS = {
-    "required",
-    "mode",
-    "poll_interval_ms",
-    "poll_lag_tolerance_ms",
-    "arm_to_dispatch_max_ms",
-    "control_turn_required",
-    "segment_start_grace_seconds",
-    "control_adapter",
-    "required_capabilities",
-    "interrupt_thresholds",
-}
-ALLOWED_INTERRUPT_THRESHOLD_FIELDS = {"tool_calls", "runtime_seconds"}
-ALLOWED_VALIDATION_LINEAGE_FIELDS = {
-    "root_packet_id",
-    "parent_packet_id",
-    "attempt",
-}
-ALLOWED_ESCALATION_TRIGGER_FIELDS = {
-    "scope_ambiguity",
-    "architecture_ambiguity",
-    "security_ambiguity",
-    "policy_ambiguity",
-    "soft_limit",
-    "hard_limit",
-    "compaction",
-}
-ALLOWED_RETURN_CONTRACT_FIELDS = {
-    "allowed_statuses",
-    "required_fields",
-    "realignment_required_fields",
-}
-ALLOWED_COMMAND_CONTRACT_FIELDS = {
-    "required",
-    "wrapper",
-    "spec_schema",
-    "result_schema",
-    "modes",
-    "typed_source_required_for",
-    "complex_command_action",
-    "construction_failure",
-    "quarantine_failures",
-}
-ALLOWED_RETURN_FIELDS = {
-    "return_type",
-    "version",
-    "packet_id",
-    "bead_id",
-    "session_id",
-    "segment_id",
-    "status",
-    "requested_model",
-    "actual_model",
-    "attestation_source",
-    "attestation_status",
-    "completed_evidence",
-    "files_touched",
-    "mutation_state",
-    "commands_run",
-    "validation",
-    "decision_required",
-    "bounded_options",
-    "recommendation",
-    "remaining_scope",
-    "usage",
-    "residual_risks",
-    "replan",
-    *DISPOSITION_FIELDS,
-}
-ALLOWED_RETURN_USAGE_FIELDS = {
-    "tool_calls",
-    "elapsed_seconds",
-    "context_compactions",
-    "full_suite_runs",
-    "input_tokens",
-    "output_tokens",
-    "total_tokens",
-    "cached_input_tokens",
-    "reasoning_tokens",
-}
+ALLOWED_CHECKED_COMMAND_SEQUENCE_FIELDS = _packet_fields("checked_command_sequence")
+ALLOWED_SESSION_POLICY_FIELDS = _packet_fields("session_policy")
+ALLOWED_ATTESTATION_FIELDS = _packet_fields("session_policy", "attestation")
+ALLOWED_SCOPE_FIELDS = _packet_fields("scope")
+ALLOWED_BUDGET_FIELDS = _packet_fields("budget")
+ALLOWED_BUDGET_PROVENANCE_FIELDS = _packet_fields("budget_provenance")
+ALLOWED_SUPERVISION_FIELDS = _packet_fields("supervision")
+ALLOWED_INTERRUPT_THRESHOLD_FIELDS = _packet_fields("supervision", "interrupt_thresholds")
+ALLOWED_VALIDATION_LINEAGE_FIELDS = _packet_fields("validation_lineage")
+ALLOWED_ESCALATION_TRIGGER_FIELDS = _packet_fields("escalation_triggers")
+ALLOWED_ESCALATION_SOFT_LIMIT_FIELDS = _packet_fields("escalation_triggers", "soft_limit")
+ALLOWED_ESCALATION_HARD_LIMIT_FIELDS = _packet_fields("escalation_triggers", "hard_limit")
+ALLOWED_ESCALATION_COMPACTION_FIELDS = _packet_fields("escalation_triggers", "compaction")
+ALLOWED_RETURN_CONTRACT_FIELDS = _packet_fields("return_contract")
+ALLOWED_COMMAND_CONTRACT_FIELDS = _packet_fields("command_contract")
+ALLOWED_RETURN_FIELDS = set(packaged_schema_fields(_RETURN_SCHEMA, _RETURN_SCHEMA_SHA256))
+ALLOWED_RETURN_USAGE_FIELDS = set(packaged_schema_fields(_RETURN_SCHEMA, _RETURN_SCHEMA_SHA256, "properties", "usage"))
 
 ACTION_CLASSES = {
     "read",
@@ -1277,6 +1155,3 @@ ALLOWED_ATTESTATION_STATUSES = {
     "untrusted",
     "denied",
 }
-ALLOWED_ESCALATION_SOFT_LIMIT_FIELDS = {"distinct_soft_limits_required"}
-ALLOWED_ESCALATION_HARD_LIMIT_FIELDS = {"any_hard_limit", "status"}
-ALLOWED_ESCALATION_COMPACTION_FIELDS = {"any_compaction", "status"}

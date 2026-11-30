@@ -138,13 +138,13 @@ cwo-codex -C "$PWD"
 
 Ask the architect to prepare one existing-file edit or two or three
 independent assignments under one epic. Use a ready, unassigned Bead with a
-recorded [requirement baseline](run-readiness.md#requirement-baselines) and a
-distinct project-relative `output_path` for each assignment. The host derives
-work plans and the allowance before showing the approval. The lead calls
+recorded [requirement baseline](run-readiness.md#requirement-baselines) for each
+assignment and distinct project-relative output paths for file edits. The host
+derives work plans and the allowance before showing the approval. The lead calls
 `cwo-delegation.authorize_pool` with `epic_id` and the ordered `assignments`.
-For one worker, pass one patch assignment in `assignments`. Each assignment
-supplies `task`, the `baseline` JSON path, any `amendments` in the order
-applied, and its output scope. The host creates the worker checkouts.
+For one worker, pass one patch or findings assignment in `assignments`. Each
+assignment supplies `task`, the `baseline` JSON path, any `amendments` in the
+order applied, and its output scope. The host creates the worker checkouts.
 
 The form chooses Terra medium for code-writing assignments and Luna high for
 tool and parsing assignments. The optional per-assignment `work_kind` clarifies
@@ -167,6 +167,7 @@ dots, underscores or hyphens. Supply the task and baseline as usual.
 | Whole-file edit (default) | Omit `output_text`. Omit `output_mode` or set it to `whole-file`. | Send the complete updated text in `content`, up to 64 KiB of UTF-8. The assigned path comes from the approval. |
 | Unified-diff edit | Set `output_mode` to `unified-diff` and omit `output_text`. | Send a patch in `diff`, up to 8 KiB, for a resulting file of up to 64 KiB. |
 | Fixed-text file creation | Supply the exact `output_text` and a fresh `output_path`. | Request creation of the file with the approved text. |
+| Read-only findings | Set `output_mode` to `findings-report` and `command_count_cap` to an integer from 1 to 12. Choose `review_mode: lead` or `review_mode: hand`. Omit file output fields. | Submit a structured report of up to 16 KiB with claims, confidence and citations to observed command results. |
 
 For either edit mode, the host binds the starting file's digest into the
 approval and includes up to 8 KiB of screened source in the worker turn.
@@ -200,7 +201,7 @@ python3 "$CWO/scripts/cwo.py" delegate-pool --pool-request "$pool_request"
 
 Add `--validate-only` to check the request and retained project authority before
 execution. The controller checks the configured worker logins before admission.
-A signed one-worker patch request reserves one productive session and skips
+A signed one-worker patch or findings request reserves one productive session and skips
 concurrency calibration. A two- or three-worker pool calibrates its callbacks
 under the approved shared allowance before productive work can start.
 A calibration close overrun records the total close and lease release durations
@@ -211,6 +212,40 @@ rejects an earlier signed approval before recording an execution intent or
 claiming any Bead. Use `authorize_pool` to approve the assignment against the
 installed sources. The callback digest also changes when bound source is
 refactored with the same validation rules.
+
+## Review read-only findings
+
+Give the lead one or more independent inspection tasks with their original
+baselines. For example, ask a worker to find where a named setting is read and
+cite the matching lines. Approve a `findings-report` assignment for each task.
+The form shows Luna high, the read-only tool profile, the command cap, and
+the absence of file changes. Use the returned `cwo delegate-pool` command
+from the same project.
+
+The worker runs one command at a time, such as Git history lookup, search or
+file reads with literal arguments. The app server exposes `exec_command` and a
+single empty `write_stdin` readback per command. Commands have a five-second
+limit and return up to 1,024 bytes of UTF-8. The host screens the output before
+returning it and supplies its digest and an excerpt of up to 512 bytes.
+
+The host checks each cited command ID, command, output digest and excerpt
+against the original transcript. A claim's confidence is `low`, `medium` or
+`high`. Claims without citations are labeled unbacked. A citation that
+differs from the transcript refuses the report.
+The retained delivery has the exact report and command transcript, including
+exit codes, and is ready for independent review.
+
+From the same project, set `pool_id` and `bead` to the delivered assignment's
+IDs. Review the claims and transcript against the task. Set `review_sha256`
+to the `review_sha256` in the review response.
+
+```bash
+python3 "$CWO/scripts/cwo.py" review-findings --pool-id "$pool_id" --bead "$bead"
+python3 "$CWO/scripts/cwo.py" review-findings --pool-id "$pool_id" --bead "$bead" --accept-sha256 "$review_sha256"
+```
+
+`review_mode: lead` is the default and lets the independent lead record the
+review. For `review_mode: hand`, accept from a separate foreground terminal.
 
 ## Review and accept the deliveries
 
@@ -331,6 +366,12 @@ and signed starting digest. The isolated writer rechecks the starting file
 and replaces it atomically while preserving its mode. Settlement uses the
 host's original callback and output digests and a reread of the resulting
 file.
+
+For findings, the host grants no writer authority. It checks the exact
+read-only callback and reserves it against the approved command ceiling before
+launch. The command process receives the assigned checkout as read-only and
+has no provider relay or login mount. Its screened reply is recorded under
+the original worker turn and retained through cleanup.
 
 Before opening the writer gate, the host verifies the original thread start,
 acknowledged turn and owned rollout for each pending callback. It charges the

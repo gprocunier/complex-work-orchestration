@@ -399,9 +399,13 @@ class AffectedContractCompatibilityTests(unittest.TestCase):
         self.assertTrue((ROOT / unbound_path).is_file())
         self.assertNotIn(unbound_path, manifest["files"])
         unbound.__file__ = str(ROOT / unbound_path)
-        with patch.dict(sys.modules, {unbound.__name__: unbound}):
+        self.assertNotIn(unbound.__name__, sys.modules)
+        sys.modules[unbound.__name__] = unbound
+        try:
             with self.assertRaisesRegex(checkpoint.CompatibilityRefusal, "loaded dependency missing/drifted"):
                 checkpoint.verify_fixture_checkpoint()
+        finally:
+            sys.modules.pop(unbound.__name__, None)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = _copy_checkpoint(root)

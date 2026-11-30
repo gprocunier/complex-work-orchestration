@@ -36,6 +36,7 @@ from .native_pool_schedulability import (
     scheduling_budget_proof,
 )
 from .policy import load_policy
+from .policy_schema import packaged_schema_fields
 from .work_sizing import (
     canonical_work_estimate_sha256,
     validate_work_estimate,
@@ -45,6 +46,7 @@ from .work_sizing import (
 ASSESSMENT_TYPE = "cwo-native-pool-proportionality-assessment"
 ASSESSMENT_VERSION = 1
 ASSESSMENT_SCHEMA = "schemas/native-pool-proportionality-assessment.schema.json"
+_ASSESSMENT_SCHEMA_SHA256 = "cfbb753b7555ba7fc571c9bd27421a1603145ae935844074f3c12349a7d0597b"
 READINESS_SNAPSHOT_TYPE = "cwo-beads-ready-set-snapshot:v2"
 READY_COHORT_TYPE = "cwo-compatible-ready-set"
 READY_SET_AUTHORITY = "candidate-evidence-only"
@@ -92,71 +94,23 @@ _ASSESSMENT_POSITIVE_FIELDS = (
     "requested_workers", "candidate_capacity_ceiling", "released_capacity",
     "effective_fixed_overhead_ms",
 )
-ASSESSMENT_FIELDS = frozenset(
-    {
-        *_ASSESSMENT_DIGEST_FIELDS,
-        *_ASSESSMENT_POSITIVE_FIELDS,
-        "assessment_type",
-        "version",
-        "schema",
-        "authority",
-        "dispatch_authorized",
-        "measured_fixed_overhead_ms",
-        "fixed_overhead_source",
-        "cohort_evaluations",
-        "decision",
-        "accepted",
-        "selected_cohort",
-        "fallback_issue_id",
-        "candidate_mode",
-        "override_authorization",
-    }
-)
-COHORT_EVALUATION_FIELDS = frozenset(
-    {
-        "cohort_sha256",
-        "issue_ids",
-        "worker_count",
-        "within_released_capacity",
-        "ready_order",
-        "child_economics",
-        "economics",
-        "reasons",
-        "eligible_without_override",
-        "overridden",
-        "overridden_rule_ids",
-        "accepted",
-        "evaluation_sha256",
-    }
-)
-ECONOMICS_FIELDS = frozenset(
-    {
-        "serial_runtime_p90_ms",
-        "parallel_critical_path_p90_ms",
-        "overhead",
-        "total_orchestration_overhead_ms",
-        "modeled_parallel_elapsed_p90_ms",
-        "gross_parallel_savings_ms",
-        "net_parallel_savings_ms",
-        "minimum_required_gross_savings_ms_exclusive",
-        "savings_multiple_milli",
-    }
-)
-OVERHEAD_FIELDS = frozenset(
-    {
-        "fixed_ms",
-        "admission_ms",
-        "evidence_ms",
-        "topology_ms",
-        "mutation_ms",
-        "integration_ms",
-        "schedulability_ms",
-    }
-)
 _OVERRIDE_DIGEST_FIELDS = (
     "action_sha256", "baseline_assessment_sha256", "cohort_sha256", "reason_sha256",
 )
-OVERRIDE_RECORD_FIELDS = frozenset({*_OVERRIDE_DIGEST_FIELDS, "reason", "operator_approval_audit"})
+
+
+def _assessment_fields(*node: str) -> frozenset[str]:
+    return packaged_schema_fields(ASSESSMENT_SCHEMA, _ASSESSMENT_SCHEMA_SHA256, *node, required=True)
+
+
+ASSESSMENT_FIELDS = _assessment_fields()
+COHORT_EVALUATION_FIELDS = _assessment_fields("$defs", "cohort_evaluation")
+ECONOMICS_FIELDS = _assessment_fields("$defs", "economics")
+OVERHEAD_FIELDS = _assessment_fields("$defs", "overhead")
+OVERRIDE_RECORD_FIELDS = _assessment_fields("$defs", "override_authorization")
+_READY_ORDER_FIELDS = _assessment_fields("$defs", "ready_order_item")
+CHILD_ECONOMICS_FIELDS = _assessment_fields("$defs", "child_economics")
+REASON_FIELDS = _assessment_fields("$defs", "reason")
 
 _OVERRIDE_TOKEN = object()
 
@@ -820,8 +774,12 @@ def _cohort_evaluation(
         "overridden_rule_ids": [],
         "accepted": not reasons,
     }
-    body["evaluation_sha256"] = canonical_proportionality_sha256(body)
+    _seal_evaluation(body)
     return body
+
+
+def _seal_evaluation(evaluation: dict[str, Any]) -> None:
+    evaluation["evaluation_sha256"] = canonical_proportionality_sha256(_unsigned_artifact(evaluation, "evaluation_sha256"))
 
 
 def _selection_integer(value: Any, *, minimum: int | None = None) -> int:
@@ -865,6 +823,19 @@ def _released_candidate_mode(worker_count: int, released_capacity: int) -> str:
     if worker_count > released_capacity:
         return "offline-unreleased-candidate"
     return "released-capacity"
+
+
+def _first_accepted(evaluations: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return next((deepcopy(item) for item in evaluations if item.get("accepted") is True), None)
+
+
+def _selection_fields(selected: dict[str, Any] | None, released_capacity: int, fallback_issue_id: str | None) -> dict:
+    return {
+        "selected_cohort": selected,
+        "accepted": selected is not None,
+        "decision": "pool" if selected is not None else ("single" if fallback_issue_id is not None else "blocked"),
+        "candidate_mode": _released_candidate_mode(selected["worker_count"], released_capacity) if selected else "none",
+    }
 
 
 def _base_assessment(
@@ -929,17 +900,9 @@ def _base_assessment(
         for cohort in cohorts
     ]
     evaluations.sort(key=_selection_key)
-    accepted = [item for item in evaluations if item["accepted"] is True]
-    selected = deepcopy(accepted[0]) if accepted else None
     ranked_ids = list(snapshot["ranked_ready_issue_ids"])
-    decision = (
-        "pool" if selected is not None else ("single" if ranked_ids else "blocked")
-    )
-    selected_count = int(selected["worker_count"]) if selected is not None else 0
-    candidate_mode = (
-        _released_candidate_mode(selected_count, limits.released_max_active_workers)
-        if selected_count else "none"
-    )
+    fallback_issue_id = ranked_ids[0] if ranked_ids else None
+    selection = _selection_fields(_first_accepted(evaluations), limits.released_max_active_workers, fallback_issue_id)
     return _seal_assessment(
         {
             "assessment_type": ASSESSMENT_TYPE,
@@ -961,11 +924,11 @@ def _base_assessment(
             "effective_fixed_overhead_ms": effective_fixed_overhead_ms,
             "fixed_overhead_source": fixed_source,
             "cohort_evaluations": evaluations,
-            "decision": decision,
-            "accepted": selected is not None,
-            "selected_cohort": selected,
-            "fallback_issue_id": ranked_ids[0] if ranked_ids else None,
-            "candidate_mode": candidate_mode,
+            "decision": selection["decision"],
+            "accepted": selection["accepted"],
+            "selected_cohort": selection["selected_cohort"],
+            "fallback_issue_id": fallback_issue_id,
+            "candidate_mode": selection["candidate_mode"],
             "override_authorization": None,
         }
     )
@@ -1231,23 +1194,14 @@ def _apply_override(
         evaluation["overridden"] = True
         evaluation["overridden_rule_ids"] = overridden_rules
         evaluation["accepted"] = True
-        unsigned = _unsigned_artifact(evaluation, "evaluation_sha256")
-        evaluation["evaluation_sha256"] = canonical_proportionality_sha256(unsigned)
+        _seal_evaluation(evaluation)
     result["cohort_evaluations"].sort(key=_selection_key)
-    accepted = [
-        item for item in result["cohort_evaluations"] if item["accepted"] is True
-    ]
-    selected = deepcopy(accepted[0]) if accepted else None
+    selected = _first_accepted(result["cohort_evaluations"])
     if selected is None:
         raise PoolProportionalityError(
             "proportionality-override-did-not-authorize-cohort"
         )
-    result["selected_cohort"] = selected
-    result["decision"] = "pool"
-    result["accepted"] = True
-    result["candidate_mode"] = _released_candidate_mode(
-        selected["worker_count"], result["released_capacity"]
-    )
+    result.update(_selection_fields(selected, result["released_capacity"], result.get("fallback_issue_id")))
     result["override_authorization"] = {
         "action_sha256": authorization.action_sha256,
         "baseline_assessment_sha256": authorization.baseline_assessment_sha256,
@@ -1289,8 +1243,7 @@ def _reconstruct_unoverridden_baseline(
         evaluation["overridden"] = False
         evaluation["overridden_rule_ids"] = []
         evaluation["accepted"] = eligible
-        unsigned = _unsigned_artifact(evaluation, "evaluation_sha256")
-        evaluation["evaluation_sha256"] = canonical_proportionality_sha256(unsigned)
+        _seal_evaluation(evaluation)
     if matched != 1:
         raise PoolProportionalityError("serialized-override-target-cardinality-invalid")
     try:
@@ -1299,27 +1252,11 @@ def _reconstruct_unoverridden_baseline(
         raise PoolProportionalityError(
             "serialized-override-baseline-selection-invalid"
         ) from error
-    accepted = [item for item in evaluations if item.get("accepted") is True]
-    selected = deepcopy(accepted[0]) if accepted else None
-    result["selected_cohort"] = selected
-    result["accepted"] = selected is not None
-    result["decision"] = (
-        "pool"
-        if selected is not None
-        else ("single" if result.get("fallback_issue_id") is not None else "blocked")
-    )
-    if selected is None:
-        result["candidate_mode"] = "none"
-    else:
-        worker_count = selected.get("worker_count")
-        released_capacity = result.get("released_capacity")
-        if not _is_int(worker_count, minimum=1) or not _is_int(
-            released_capacity, minimum=1
-        ):
-            raise PoolProportionalityError(
-                "serialized-override-baseline-capacity-invalid"
-            )
-        result["candidate_mode"] = _released_candidate_mode(worker_count, released_capacity)
+    selected = _first_accepted(evaluations)
+    released_capacity = result.get("released_capacity")
+    if selected is not None and not all(_is_int(number, minimum=1) for number in (selected.get("worker_count"), released_capacity)):
+        raise PoolProportionalityError("serialized-override-baseline-capacity-invalid")
+    result.update(_selection_fields(selected, released_capacity, result.get("fallback_issue_id")))
     return _seal_assessment(result)
 
 
@@ -1483,15 +1420,6 @@ _REASON_RULES: _FieldRules = (
     (_is_nonempty_text, ("code", "detail")),
     (lambda value: isinstance(value, bool), ("waivable",)),
 )
-
-
-def _rule_fields(rules: _FieldRules) -> frozenset[str]:
-    return frozenset(field for _, fields in rules for field in fields)
-
-
-_READY_ORDER_FIELDS = _rule_fields(_READY_ORDER_RULES)
-CHILD_ECONOMICS_FIELDS = _rule_fields(_CHILD_RULES) | {"id"}
-REASON_FIELDS = _rule_fields(_REASON_RULES)
 
 
 def _invalid_fields(record: Mapping[str, object], rules: _FieldRules) -> Iterator[str]:

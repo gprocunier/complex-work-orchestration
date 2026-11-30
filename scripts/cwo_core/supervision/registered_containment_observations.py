@@ -20,9 +20,11 @@ def _launcher_argv(launcher, arguments, command):
     return [launcher, '--args', str(arguments), '--', *command]
 
 
-def _namespace_info_bytes(descriptor):
+def _namespace_info_bytes(descriptor, *, startup_deadline: float | None = None):
     """Read the one closed startup-info stream under one total budget."""
     deadline, raw = time.monotonic() + 5, bytearray()
+    if startup_deadline is not None:
+        deadline = min(deadline, startup_deadline)
     while True:
         remaining = deadline - time.monotonic()
         _need(remaining > 0 and select.select([descriptor], [], [], remaining)[0],
@@ -36,8 +38,8 @@ def _namespace_info_bytes(descriptor):
         _need(len(raw) <= 4096, "Namespace startup report exceeds its bound.")
 
 
-def _namespace_info(descriptor):
-    raw = _namespace_info_bytes(descriptor)
+def _namespace_info(descriptor, *, startup_deadline: float | None = None):
+    raw = _namespace_info_bytes(descriptor, startup_deadline=startup_deadline)
     try:
         info = decode_protocol_frame(raw)
     except (ValueError, RecursionError) as exc:

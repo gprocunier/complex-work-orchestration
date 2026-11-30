@@ -13,6 +13,7 @@ from typing import Callable
 
 from cwo_core import beads, native_live_availability as availability
 from cwo_core import native_pool_qualification_stage as stage
+from cwo_core.beads_ready_set import contained_work_budget
 from cwo_core.invocation_ledger import InvocationLedger
 from cwo_core.model_identities import registered_worker_role
 from cwo_core.native_authority import canonical_authority_sha256
@@ -21,7 +22,9 @@ from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core.native_pool_qualification_patch import pool_patch_path, require_patch_preimage
 from cwo_core.native_pool_qualification_tasks import require_ordinary_pool_condition as _require
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
+from cwo_core.native_tool_isolation import READ_ONLY_TOOL_PROFILE
 from cwo_core.private_artifact import PrivateDirectory
+from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES
 from cwo_core.worker_patch import PATCH_OUTPUT_MODES, UNIFIED_DIFF_OUTPUT
 from .registered_n1_qualification import TIER, pool_worker_login_mount, worker_login_state
 from .registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
@@ -29,6 +32,10 @@ from .registered_worker_login_config import read_pool_worker_login_homes, read_w
 PoolSignatureCheck = Callable[[], str]
 APPROVAL_SCOPE = "cwo-ordinary-contained-pool-v1"
 SINGLE_PATCH_SCOPE = "cwo-ordinary-contained-single-patch-v1"
+SINGLE_FINDINGS_SCOPE = "cwo-ordinary-contained-single-findings-v1"
+SINGLE_WORKER_SCOPES = (SINGLE_PATCH_SCOPE, SINGLE_FINDINGS_SCOPE)
+FINDINGS_REVIEW_MODES = ("lead", "hand")
+_FINDINGS_FIELDS = {"command_count_cap", "tool_profile", "report_max_bytes", "review_mode"}
 
 APPROVAL_FILE = "approval.json"
 APPROVAL_MAX_BYTES = 256 * 1024  # Up to three signed prompts with numbered 8 KiB sources.
@@ -81,6 +88,28 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
+def require_findings_scope(row: dict) -> None:
+    require(row.get("output_mode") == FINDINGS_REPORT and not {
+        "output_path", "output_text", "write_path", "expected_utf8", "patch_preimage_sha256",
+    } & row.keys(), "A findings report has no output path, text, or patch preimage.")
+    cap = row.get("command_count_cap")
+    require(type(cap) is int and 1 <= cap <= MAX_COMMAND_COUNT,
+            f"Supply a findings command count cap from 1 to {MAX_COMMAND_COUNT}.")
+    require(row.get("review_mode") in FINDINGS_REVIEW_MODES, "Choose lead or hand findings review.")
+    require(row.get("work_kind") in ("tool-call", "parsing"), "A findings report requires work_kind tool-call or parsing.")
+    require(row.get("tool_profile") == READ_ONLY_TOOL_PROFILE and type(row.get("report_max_bytes")) is int
+            and row["report_max_bytes"] == MAX_REPORT_BYTES,
+            "The findings report requires the exact read-only tool profile and report size limit.")
+
+
+def ordinary_assignment_budget(estimate: dict, *, command_count_cap: int | None = None) -> dict[str, int]:
+    budget = contained_work_budget(estimate)
+    if command_count_cap is not None:
+        require(budget["tool_calls"] >= command_count_cap, "The findings tool call allowance must cover its command cap.")
+        budget["mutations"] = 0
+    return budget
+
+
 @dataclass(frozen=True, slots=True)
 class OrdinaryPoolChild:
     worker_id: str
@@ -88,7 +117,7 @@ class OrdinaryPoolChild:
     baseline_sha256: str
     task: str
     prompt: str
-    write_path: str
+    write_path: str | None
     expected_utf8: str | None
     completion_marker: str
     worktree: Path
@@ -101,15 +130,32 @@ class OrdinaryPoolChild:
     output_mode: str | None = None
     patch_preimage_sha256: str | None = None
     work_kind: str | None = None
+    tool_profile: str | None = None
+    command_count_cap: int | None = None
+    report_max_bytes: int | None = None
+    review_mode: str | None = None
+
+    @property
+    def findings_report(self) -> bool:
+        return self.output_mode == FINDINGS_REPORT
+
+    @property
+    def write_paths(self) -> list[str]:
+        return [] if self.write_path is None else [self.write_path]
 
     @classmethod
     def from_scope(cls, row):
-        if "output_mode" in row or "patch_preimage_sha256" in row:
+        if row.get("output_mode") == FINDINGS_REPORT:
+            require_findings_scope(row)
+            row = {**row, "write_path": None, "expected_utf8": None}
+        elif "output_mode" in row or "patch_preimage_sha256" in row:
             digest = row.get("patch_preimage_sha256")
             require(row.get("output_mode") in PATCH_OUTPUT_MODES and row["expected_utf8"] is None
                     and type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest) is not None,
                     "A signed patch assignment requires one exact mode and preimage digest.")
             require(pool_patch_path(row["write_path"]), "A signed patch assignment requires a canonical relative path.")
+        if row.get("output_mode") != FINDINGS_REPORT:
+            require(not _FINDINGS_FIELDS & row.keys(), "Findings settings require a findings report assignment.")
         paths = ("worktree", "login_home", "calibration_spool", "productive_spool")
         return cls(**{**row, **{key: Path(row[key]) for key in paths}, "login_identity": tuple(row["login_identity"])})
 
@@ -171,8 +217,8 @@ class ApprovedOrdinaryPool:
         return self.model, self.effort, self.service_tier
 
     @property
-    def single_patch(self) -> bool:
-        return self._scope["scope"] == SINGLE_PATCH_SCOPE
+    def single_worker(self) -> bool:
+        return self._scope["scope"] in SINGLE_WORKER_SCOPES
 
     @property
     def login_homes(self) -> tuple[Path, ...]:
@@ -191,7 +237,7 @@ class ApprovedOrdinaryPool:
                 and str(Path(database["selector"]).resolve(strict=True)) == database["selector"]
                 and (not resolve_database or database_coordinates(self.project) == database),
                 "The original project Beads database changed.")
-        homes = (read_worker_login_home(),) if self.single_patch else read_pool_worker_login_homes()
+        homes = (read_worker_login_home(),) if self.single_worker else read_pool_worker_login_homes()
         selected = self.login_homes
         require(homes[:len(selected)] == selected, "The configured pool worker logins changed.")
         _verify(*self._approval, self.ledger.current_time())
@@ -228,28 +274,44 @@ def _verify(scope: dict, directive: dict, signature: PoolSignatureCheck, now: fl
     require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
             and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
             "The ordinary pool approval expired or does not authorize this cohort.")
-    require(scope["scope"] in (APPROVAL_SCOPE, SINGLE_PATCH_SCOPE)
-            and configured_pool_role(tuple(scope["selection"]), escalation_reason=scope.get("escalation_reason")) is not None
+    role = configured_pool_role(tuple(scope["selection"]), escalation_reason=scope.get("escalation_reason"))
+    require(scope["scope"] in (APPROVAL_SCOPE, *SINGLE_WORKER_SCOPES) and role is not None
             and scope["provider"] == "openai" and scope["disclosure"] == "provider-only",
             "The exact contained pool model, effort, tier and provider disclosure are required.")
+    children = scope["children"]
+    single = scope["scope"] in SINGLE_WORKER_SCOPES
+    if single:
+        _verify_single_scope(children, scope["limits"], scope["productive_limits"], scope["calibration_seconds"])
     if scope["scope"] == SINGLE_PATCH_SCOPE:
-        _verify_single_patch(scope)
+        require(children[0].get("output_mode") in PATCH_OUTPUT_MODES, "Approve one contained patch.")
+    elif scope["scope"] == SINGLE_FINDINGS_SCOPE or _has_findings(children):
+        _verify_findings_cohort(children, role, scope["selection"][1], (1,) if single else (2, 3))
 
 
-def _verify_single_patch(scope: dict) -> None:
-    children, limits = scope["children"], scope["limits"]
+def _verify_single_scope(children: object, limits: object, productive_limits: object, calibration: object) -> None:
     require(type(children) is list and len(children) == 1 and type(children[0]) is dict
-            and children[0].get("output_mode") in PATCH_OUTPUT_MODES
-            and type(scope["calibration_seconds"]) is int and scope["calibration_seconds"] == 0
-            and type(limits) is dict and limits == scope["productive_limits"]
+            and type(calibration) is int and calibration == 0 and type(limits) is dict and limits == productive_limits
             and type(limits.get("sessions")) is int and limits["sessions"] == 1,
-            "Approve one contained patch and one productive session.")
+            "Approve one contained assignment and one productive session.")
+
+
+def _verify_findings_cohort(children: object, role: str | None, effort: str, widths: tuple[int, ...]) -> None:
+    require(role == "luna" and effort == "high" and type(children) is list and len(children) in widths,
+            "Approve a contained findings cohort with Luna high.")
+    for child in children:
+        require(type(child) is dict, "Approve an exact findings assignment.")
+        require_findings_scope(child)
+
+
+def _has_findings(children: object) -> bool:
+    return isinstance(children, list) and any(isinstance(row, dict) and row.get("output_mode") == FINDINGS_REPORT
+                                              for row in children)
 
 
 def _worktree_identity(child):
     if child.patch_preimage_sha256 is not None:
         require_patch_preimage(child)
-    return canonical_authority_sha256(capture_workspace_snapshot(child.worktree, allowed_paths=[child.write_path])["identity"])
+    return canonical_authority_sha256(capture_workspace_snapshot(child.worktree, allowed_paths=child.write_paths)["identity"])
 
 
 def require_ordinary_custody(approved):
@@ -272,8 +334,8 @@ def require_ordinary_runtime_source(approved):
 
 
 def calibration_limits(approved):
-    return {"sessions": 0 if approved.single_patch else len(approved.children),
-            "tool_calls": int(not approved.single_patch), "runtime_seconds": approved.calibration_seconds}
+    return {"sessions": 0 if approved.single_worker else len(approved.children),
+            "tool_calls": int(not approved.single_worker), "runtime_seconds": approved.calibration_seconds}
 
 
 def ordinary_budget_id(approved):

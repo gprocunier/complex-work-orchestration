@@ -8,8 +8,10 @@ accepts. Subset and comparison tests import the validator inside each test.
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -53,6 +55,50 @@ def _schema_module() -> Any:
 
 def _read(name: str) -> dict[str, Any]:
     return json.loads((ROOT / "policy" / f"{name}.yaml").read_text(encoding="utf-8"))
+
+
+class PackagedSchemaTests(unittest.TestCase):
+    def test_pinned_schema_reads_from_package_root_and_refuses_unsafe_files(self) -> None:
+        schema = _schema_module()
+        relative = "schemas/native-supervision-pool-state.schema.json"
+        raw = (ROOT / relative).read_bytes()
+        pin = hashlib.sha256(raw).hexdigest()
+        with tempfile.TemporaryDirectory() as directory:
+            shared = Path(directory) / "shared"
+            root = shared / "package"
+            path = root / relative
+            path.parent.mkdir(parents=True)
+            shared.chmod(0o770)
+            path.write_bytes(raw)
+            path.chmod(0o644)
+            alias = Path(directory) / "alias"
+            alias.symlink_to(shared)
+            with mock.patch.object(schema, "REPO_ROOT", alias / root.name):
+                with self.assertRaisesRegex(schema.PolicySchemaError, "could not be read safely"):
+                    schema.packaged_schema_fields(relative, pin)
+            with mock.patch.object(schema, "REPO_ROOT", root), mock.patch.object(os, "geteuid", return_value=0):
+                fields = schema.packaged_schema_fields(relative, pin)
+                self.assertEqual(fields, frozenset(json.loads(raw)["properties"]))
+                with self.assertRaisesRegex(schema.PolicySchemaError, "differs from the packaged schema pin"):
+                    schema.packaged_schema_fields(relative, "0" * 64)
+                path.chmod(0o664)
+                with self.assertRaisesRegex(schema.PolicySchemaError, "differs from the packaged schema pin"):
+                    schema.packaged_schema_fields(relative, pin)
+                path.chmod(0o644)
+                alternate = Path(directory) / path.name
+                os.link(path, alternate)
+                with self.assertRaisesRegex(schema.PolicySchemaError, "could not be read safely"):
+                    schema.packaged_schema_fields(relative, pin)
+                alternate.unlink()
+                path.rename(alternate)
+                path.symlink_to(alternate)
+                with self.assertRaisesRegex(schema.PolicySchemaError, "could not be read safely"):
+                    schema.packaged_schema_fields(relative, pin)
+                path.unlink()
+                oversized = raw.ljust(64 * 1024 + 1, b" ")
+                path.write_bytes(oversized)
+                with self.assertRaisesRegex(schema.PolicySchemaError, "could not be read safely"):
+                    schema.packaged_schema_fields(relative, hashlib.sha256(oversized).hexdigest())
 
 
 class PolicyRefusal(NamedTuple):

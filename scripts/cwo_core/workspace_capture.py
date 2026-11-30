@@ -518,12 +518,9 @@ def _qualify_repository(root: Path | str) -> tuple[str, str]:
     return str(probe.root), probe.preflight_dirs[0]
 
 
-def trusted_git_output(root: Path | str, args: list[str], *, timeout: float = 60.0) -> str:
-    """stdout of read-only Git plumbing through the trusted executable, or raise.
-
-    For inspection outside a capture: other modules use this instead of a bare
-    ``git`` from PATH with an inherited environment.
-    """
+def _inspect_git(
+    root: Path | str, args: list[str], timeout: float, *, accepted: tuple[int, ...]
+) -> GitResult:
     git = trusted_git()
     if git is None:
         raise WorkspaceDiscoveryError(NO_TRUSTED_GIT)
@@ -532,8 +529,14 @@ def trusted_git_output(root: Path | str, args: list[str], *, timeout: float = 60
         result = run_git(git, root, args, timeout=timeout, git_dir=git_dir, work_tree=top)
     except (OSError, BudgetExhausted) as exc:
         raise WorkspaceDiscoveryError(f"git {args[0]} did not complete: {exc}") from exc
-    if result.returncode != 0:
+    if result.returncode not in accepted:
         raise WorkspaceDiscoveryError(f"git {args[0]} failed: {_decode(result.stderr).strip()[:200]}")
+    return result
+
+
+def trusted_git_output(root: Path | str, args: list[str], *, timeout: float = 60.0) -> str:
+    """Return stdout of read-only Git plumbing through the trusted executable."""
+    result = _inspect_git(root, args, timeout, accepted=(0,))
     # Only the line terminator: a path may end in a space Git kept, including a non-ASCII one.
     return _decode(result.stdout).rstrip("\n")
 
@@ -543,17 +546,27 @@ def trusted_git_succeeds(root: Path | str, args: list[str], *, timeout: float = 
 
     Exit 0 is True and exit 1 is False; any other outcome raises.
     """
+    return _inspect_git(root, args, timeout, accepted=(0, 1)).returncode == 0
+
+
+def _completed_git(
+    args: list[str], execute: Callable[[GitExecutable], GitResult],
+    qualification_error: type[Exception], *, text: bool,
+) -> subprocess.CompletedProcess[Any]:
+    command = ["git", *args]
     git = trusted_git()
     if git is None:
-        raise WorkspaceDiscoveryError(NO_TRUSTED_GIT)
-    top, git_dir = _qualify_repository(root)
-    try:
-        result = run_git(git, root, args, timeout=timeout, git_dir=git_dir, work_tree=top)
-    except (OSError, BudgetExhausted) as exc:
-        raise WorkspaceDiscoveryError(f"git {args[0]} did not complete: {exc}") from exc
-    if result.returncode in {0, 1}:
-        return result.returncode == 0
-    raise WorkspaceDiscoveryError(f"git {args[0]} failed: {_decode(result.stderr).strip()[:200]}")
+        result = GitResult(128, b"", NO_TRUSTED_GIT.encode())
+    else:
+        try:
+            result = execute(git)
+        except qualification_error as exc:
+            result = GitResult(128, b"", str(exc).encode())
+        except (OSError, BudgetExhausted) as exc:
+            result = GitResult(128, b"", f"git did not complete: {exc}".encode())
+    if text:
+        return subprocess.CompletedProcess(command, result.returncode, _decode(result.stdout), _decode(result.stderr))
+    return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
 
 
 def trusted_git_completed(
@@ -566,21 +579,11 @@ def trusted_git_completed(
     or the command cannot complete, the result has return code 128 and the
     reason in stderr, so callers that test the return code fail closed.
     """
-    command = ["git", *args]
-    git = trusted_git()
-    if git is None:
-        result = GitResult(128, b"", NO_TRUSTED_GIT.encode())
-    else:
-        try:
-            top, git_dir = _qualify_repository(root)
-            result = run_git(git, root, args, timeout=timeout, git_dir=git_dir, work_tree=top)
-        except WorkspaceDiscoveryError as exc:
-            result = GitResult(128, b"", str(exc).encode())
-        except (OSError, BudgetExhausted) as exc:
-            result = GitResult(128, b"", f"git did not complete: {exc}".encode())
-    if text:
-        return subprocess.CompletedProcess(command, result.returncode, _decode(result.stdout), _decode(result.stderr))
-    return subprocess.CompletedProcess(command, result.returncode, result.stdout, result.stderr)
+    def inspect(git: GitExecutable) -> GitResult:
+        top, git_dir = _qualify_repository(root)
+        return run_git(git, root, args, timeout=timeout, git_dir=git_dir, work_tree=top)
+
+    return _completed_git(args, inspect, WorkspaceDiscoveryError, text=text)
 
 
 def trusted_git_private(root: Path | str, args: list[str], *, timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
@@ -592,19 +595,11 @@ def trusted_git_private(root: Path | str, args: list[str], *, timeout: float = 6
     discovery stops at ``root`` itself (its parent is the ceiling), so an
     enclosing repository is never used. Failures have return code 128.
     """
-    command = ["git", *args]
-    git = trusted_git()
-    if git is None:
-        result = GitResult(128, b"", NO_TRUSTED_GIT.encode())
-    else:
-        try:
-            real = _real_path(root)
-            result = run_git(git, real, args, timeout=timeout, ceiling=os.path.dirname(real))
-        except _CaptureFailure as exc:
-            result = GitResult(128, b"", str(exc).encode())
-        except (OSError, BudgetExhausted) as exc:
-            result = GitResult(128, b"", f"git did not complete: {exc}".encode())
-    return subprocess.CompletedProcess(command, result.returncode, _decode(result.stdout), _decode(result.stderr))
+    def private(git: GitExecutable) -> GitResult:
+        real = _real_path(root)
+        return run_git(git, real, args, timeout=timeout, ceiling=os.path.dirname(real))
+
+    return _completed_git(args, private, _CaptureFailure, text=True)
 
 
 def trusted_git_ignored(root: Path | str, paths: list[str], *, timeout: float = 120.0) -> set[str]:

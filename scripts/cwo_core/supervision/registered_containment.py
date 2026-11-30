@@ -10,6 +10,7 @@ import select
 import signal
 import stat
 import threading
+from time import monotonic
 
 from cwo_core import invocation_ledger, offline_admission_receipt, offline_validation_snapshot
 from cwo_core import ownership_producer as owned
@@ -152,6 +153,7 @@ class RetainedNamespace:
         self.provider_network = None
         self._access_token_fd = -1
         self._managed_mount_started = False
+        self._startup_deadline: float | None = None
 
     def _appserver_mounts(self, home):
         mount = self._managed_mount()
@@ -274,7 +276,9 @@ class RetainedNamespace:
         return [*entry, '-c', _BOOTSTRAP, *command]
 
     def _confirm_mounts(self):
-        _need(select.select([self.process.stdout], [], [], 5)[0], "Trusted namespace bootstrap readiness timed out.")
+        remaining = 5 if self._startup_deadline is None else min(5, self._startup_deadline - monotonic())
+        _need(remaining > 0 and select.select([self.process.stdout], [], [], remaining)[0],
+              "Trusted namespace bootstrap readiness timed out.")
         _need(self.process.stdout.readline(64) == _READY, "Trusted namespace bootstrap readiness differs.")
         self.controller._engine._verified(self.controller._engine._lookup(self.receipt))
         _need(self._namespace_identity(self._namespace_pid) == self._namespace_birth,
@@ -394,7 +398,7 @@ class RetainedNamespace:
                 self.receipt = receipt
 
     def _observe(self, descriptor):
-        info = _namespace_info(descriptor)
+        info = _namespace_info(descriptor, startup_deadline=self._startup_deadline)
         pid = info.get('child-pid')
         _need(type(pid) is int and pid > 1, "No independent namespace child identity was observed.")
         facts = self._retain_namespace(pid)
