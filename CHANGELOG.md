@@ -4,6 +4,10 @@
 
 - Explain [how CWO matches model roles to work](docs/explanation.html#why-model-choice) with a responsive workflow diagram and text alternative, plus [current assignments and second-opinion steps](docs/reference.html#model-choice).
 
+### Tests
+
+- Publish terminal notifications and late approvals together in the registered request fixtures.
+
 ## 1.53.0 - 2026-11-30
 
 - Explain [how CWO chooses models](docs/reference.html#model-choice) for architecture, code, tools and independent review, with dated evaluation results.

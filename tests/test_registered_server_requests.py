@@ -897,12 +897,19 @@ class RegisteredRequestsTests(unittest.TestCase):
 
         def result(process, rpc_method, params):
             value = original_result(process, rpc_method, params)
-            if rpc_method == 'turn/start':
-                scenario = process.case.scenario
-                terminal = {'threadId': scenario.thread_id}
-                if method == 'turn/completed':
-                    terminal['turn'] = {'id': scenario.turn_id, 'status': 'completed'}
-                process.stdout.put({'method': method, 'params': terminal})
+            if rpc_method != 'turn/start':
+                return value
+            scenario = process.case.scenario
+            terminal = {'threadId': scenario.thread_id}
+            if method == 'turn/completed':
+                terminal['turn'] = {'id': scenario.turn_id, 'status': 'completed'}
+            elif method in {'turn/started', 'thread/started'}:
+                turn = {'id': scenario.turn_id, 'status': 'completed', 'items': []}
+                if method == 'turn/started':
+                    terminal['turn'] = turn
+                else:
+                    terminal = {'thread': {'id': scenario.thread_id, 'turns': [turn]}}
+            process.stdout.put({'method': method, 'params': terminal})
             return value
 
         def receive(process, message):
@@ -926,8 +933,8 @@ class RegisteredRequestsTests(unittest.TestCase):
             producer = peer.stdin.stream
             family.finish_worker(self, producer.reader, join_seconds=1)
             self.assertIsNone(producer.failure, 'EXAMPLE original replay failed')
-        failure = ('registered-terminal-before-bound-turn' if method == 'turn/completed'
-                   else 'registered-thread-terminal-before-bound-turn')
+        failure = ('registered-thread-terminal-before-bound-turn' if method in {'thread/archived', 'thread/closed'}
+                   else 'registered-terminal-before-bound-turn')
         self.assertEqual(str(factory.server.transport_failure), failure)
         self.assertIsNone(factory.token)
         self.assertFalse(any(r.get('result') == {'decision': 'accept'} for r in peer.replies))
@@ -1700,35 +1707,13 @@ class RegisteredRequestsTests(unittest.TestCase):
                 release.set()
                 done.wait(12)
 
-    def terminal_start_notification_refusal(self, method):
-        original = family.RpcProcess.result
-        def result(process, rpc_method, rpc_params):
-            # Check the durable intent before the terminal can reach the parent.
-            # The ordinary receive path still publishes any turn response later.
-            value = original(process, rpc_method, rpc_params)
-            if rpc_method == 'turn/start':
-                scenario = process.case.scenario
-                turn = {'id': scenario.turn_id, 'status': 'completed', 'items': []}
-                params = ({'threadId': scenario.thread_id, 'turn': turn} if method == 'turn/started'
-                          else {'thread': {'id': scenario.thread_id, 'turns': [turn]}})
-                process.stdout.put({'method': method, 'params': params})
-            return value
-        with patch.object(family.RpcProcess, 'result', result):
-            case = self.pipe_case()
-            factory = self.fixture.factory(case)
-            with self.assertRaises((ValueError, runtime.AppServerError)):
-                factory.run()
-            self.assertIsNone(factory.token)
-            self.assertFalse(any(r.get('result') == {'decision': 'accept'}
-                                 for r in self.fixture.spawned[0].replies))
-
     def test_terminal_turn_data_in_started_notification_refuses_later_approval(self):
         self.delayed_terminal_intent_refusal('turn/started',
-            lambda: self.terminal_start_notification_refusal('turn/started'))
+            lambda: self.early_terminal_refusal('turn/started'))
 
     def test_terminal_turn_data_in_thread_started_notification_refuses_later_approval(self):
         self.delayed_terminal_intent_refusal('thread/started',
-            lambda: self.terminal_start_notification_refusal('thread/started'))
+            lambda: self.early_terminal_refusal('thread/started'))
 
 
 if __name__ == '__main__':
