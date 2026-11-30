@@ -130,7 +130,7 @@ class SynthesisWorkflowTests(unittest.TestCase):
             ("Claude", "claude_architecture_critic", "anthropic_manual",
              ("anthropic", "claude", "claude-opus-4-6"))
         )
-        route = self._run_json("route_work.py", route_main, "--json", "--external-ok", "--share-boundary",
+        route = self._run_json("route_work.py", route_main, "--json", "--detail", "--external-ok", "--share-boundary",
             "redacted-packet", "--requested-role", "architecture",
             f"Use {camp} and Codex as architecture critics. Use model synthesis and zero-trust consensus.")
         self.assertNotIn("required_experts", route)

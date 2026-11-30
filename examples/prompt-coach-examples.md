@@ -204,7 +204,7 @@ Use zero-trust consensus for security-sensitive auth and TLS review.
 Advanced helper equivalent:
 
 ```bash
-python3 scripts/route_work.py --model-synthesis \
+python3 scripts/route_work.py --json --detail --model-synthesis \
   "Use zero-trust consensus for security-sensitive auth and TLS review."
 ```
 
@@ -221,6 +221,7 @@ should not rely on advisory keyword matching:
 
 ```bash
 python3 scripts/route_work.py \
+  --json --detail \
   --data-sensitivity restricted \
   "Review tenant dossier retention before any dispatch."
 ```

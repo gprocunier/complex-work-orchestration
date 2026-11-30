@@ -247,7 +247,7 @@ def _route_signals(path):
     required = route.get("zero_trust_consensus_required")
     if not isinstance(required, bool):
         raise ValueError("route must declare whether zero-trust consensus is required")
-    synthesis = _object(route.get("model_synthesis"), "route model_synthesis")
+    synthesis = _object(route.get("model_synthesis"), "route model_synthesis from route_work.py --json --detail")
     return required, _list(synthesis.get("provider_conflict_flags"), "provider conflict flags")
 
 
@@ -339,7 +339,7 @@ def main():
     parser.add_argument("--candidate", help="Candidate or plan revision under advisory review.")
     parser.add_argument("--scope", help="Adjudication scope for the advisory review.")
     parser.add_argument("--adjudications", type=Path, help="JSON list of bound return adjudication records.")
-    parser.add_argument("--route", type=Path, help="Optional route_work.py JSON with consensus and conflict signals.")
+    parser.add_argument("--route", type=Path, help="Route from route_work.py --json --detail with consensus and conflict signals.")
     parser.add_argument("--zero-trust-required", action="store_true", help="Require cross-domain claim comparison.")
     try:
         args = parser.parse_args()

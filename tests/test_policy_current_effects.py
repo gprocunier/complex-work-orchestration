@@ -244,7 +244,7 @@ class CurrentEntryPointRefusalTests(RefusalAssertions):
 
     """Malformed current policy stops each current consumer before any effect."""
 
-    ROUTE_ARGV = ["route_work.py", "Documentation review for public README examples.", "--json"]
+    ROUTE_ARGV = ["route_work.py", "Documentation review for public README examples.", "--json", "--detail"]
     DISPATCH_ARGV = [
         "dispatch_work.py", "Documentation review for public README examples.", "--local-ok", "--prefer-local",
         "--share-boundary", "no-outside-sharing", "--requested-role", "documentation", "--bead", "bead-1",

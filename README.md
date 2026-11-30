@@ -462,9 +462,10 @@ are instructions. The lead session uses the host's tool permissions and sandbox.
   prefixes, including text passed as a single string. Routine edits with no
   risk evidence can still route low.
   [Routing risk details](references/prompt-coach.md#routing-risk)
-- **`route_work.py --json` shows compact rankings.** Read `ranked_experts`
-  for ranked matches and `risk_assessment.required_experts` for experts the
-  risk rules require. Use `--include-catalog` for full ranking details.
+- **`route_work.py --json` shows the decision and up to three matches per ranking.**
+  Try `python3 scripts/route_work.py --json "Correct typos in the project README"`.
+  Use `--detail` for all rankings, policy details and synthesis. Add
+  `--include-catalog` for complete expert and executor catalog records.
   [Routing JSON](references/prompt-coach.md#routing-json)
 - **Disabled in this version:** raw native launch,
   ordinary productive pool plans passed to the standalone launcher, live campaigns, and

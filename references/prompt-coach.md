@@ -122,15 +122,33 @@ python3 scripts/coach_prompt.py --json "<task text>"
 
 Use `python3 scripts/route_work.py --json "<task text>"` or
 `python3 scripts/cwo.py route --json "<task text>"` for the routing decision,
-provenance and ranked summaries. The top-level `required_experts` alias was
-removed. Use `ranked_experts` for the ordered matches and
-`risk_assessment.required_experts` for the names required by risk rules.
+selected executor and expert, review requirements, risk, data sensitivity,
+reasoning effort and operative provenance digests. `ranked_executors` and
+`ranked_experts` list up to three matches each in classifier order, with an
+`id`, `score` and one-line `reason`. An ellipsis marks a shortened reason.
+Read `selected_executor` and `selected_expert` for the router's selections,
+which can fall outside the displayed rankings. `risk_assessment.required_experts`
+lists every expert the risk rules require.
 
-Each expert entry keeps its selected executor and review requirements. Each
-executor entry lists ranking details, provider metadata and policy violations.
-Add `--include-catalog` to see the full ranked records, including each expert's
-executor candidates and each ranked executor's access profile details and
-transport. `--top-n` limits the human-readable display.
+The top-level `route` is the planning recommendation. Check
+`operative_route.dispatch_authorized` for the operative dispatch decision and
+`operative_route.stop_reason` for a protected stop. `hard_stops` lists
+planning conflicts and policy violations, including restrictions on sharing
+where applicable. The review flags identify conditions the workflow must meet.
+`codex_reasoning` and `worker_reasoning_effort` describe planning picks.
+When operative dispatch is authorized, use `operative_route.reasoning_effort`
+for the selected operative worker if present. The operative SHA-256 fields
+refer to the underlying route, policy and available evidence records. The
+`route_sha256` digest identifies the full operative route record.
+
+Add `--detail` to recover the previous default JSON, including all ranked
+matches, per-expert executor selections, provider and policy metadata, the
+operative route record and `model_synthesis`. Use `--include-catalog` to add
+per-expert executor candidates, executor access profiles and transport details.
+`--include-catalog` implies `--detail`. The compact and detailed formats use
+the [compact route schema](../schemas/compact-route-result.schema.json) and
+[route result schema](../schemas/route-result.schema.json), respectively.
+`--top-n` limits the human-readable ranking display.
 
 ## Output Levels
 

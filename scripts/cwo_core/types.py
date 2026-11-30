@@ -218,6 +218,7 @@ class RouteResult(TypedDict, total=False):
     recommended_executor: str
     selected_executor: ExecutorCandidate
     access_profile: str | None
+    selected_expert: ExpertResult | None
     blocking_review_required: bool
     blocking_review_active: bool
     blocking_review_gate: str | None

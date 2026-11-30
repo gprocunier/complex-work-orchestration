@@ -86,7 +86,7 @@ python3 scripts/render_harness_dispatch.py \
   --environment airgapped-rhoai \
   --role worker \
   --model-profile rhoai-worker-qwen2-5-coder-32b-fp8 \
-  --json \
+  --json --detail \
   "Review command examples for execution environment wording."
 ```
 

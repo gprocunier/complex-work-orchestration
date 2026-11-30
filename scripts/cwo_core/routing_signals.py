@@ -49,6 +49,13 @@ _GEMINI_TERMS = ["gemini", "agy", "antigravity"]
 _CLAUDE_TERMS = ["claude", "opus", "anthropic"]
 _GLM_5_3_TERMS = ["glm 5.3", "glm-5.3", "glm53"]
 _GLM_TERMS = ["glm", "glm 5.2", "glm-5.2", "glm52", *_GLM_5_3_TERMS]
+_CRITICAL_ARCHITECTURE_TERMS = [
+    "total-system", "total system", "irreversible", "high-cost", "high cost", "blast radius", "mission critical",
+]
+_HIGH_ARCHITECTURE_TERMS = [
+    "cross-cutting", "cross cutting", "security-sensitive", "security sensitive", "persistent-state", "persistent state",
+    "public-contract", "public contract", "multi-provider", "multi provider", "architecture migration",
+]
 
 
 def second_opinion_intent(text: str, task_class: str, policy: dict) -> tuple[str, list[str], bool] | None:
@@ -64,22 +71,18 @@ def second_opinion_intent(text: str, task_class: str, policy: dict) -> tuple[str
     return consequence, list(dict.fromkeys(reasons)) or ["architecture-decision"], requested or bool(depth)
 
 
+def _design_critique_requested(text: str, terms: list[str]) -> bool:
+    return _affirmative_provider_hit(text, terms) and _hits(text, _ARCHITECTURE_CONTEXT) and _hits(text, _CRITIQUE_CONTEXT)
+
+
 def explicit_gemini_architect_critique_requested(text: str) -> bool:
     """Return true only for the opt-in Gemini/Agy design-critic pattern."""
-    return (
-        _affirmative_provider_hit(text, _GEMINI_TERMS)
-        and _hits(text, _ARCHITECTURE_CONTEXT)
-        and _hits(text, _CRITIQUE_CONTEXT)
-    )
+    return _design_critique_requested(text, _GEMINI_TERMS)
 
 
 def explicit_claude_architect_critique_requested(text: str) -> bool:
     """Return true only for the opt-in Claude Opus design-critic pattern."""
-    return (
-        _affirmative_provider_hit(text, _CLAUDE_TERMS)
-        and _hits(text, _ARCHITECTURE_CONTEXT)
-        and _hits(text, _CRITIQUE_CONTEXT)
-    )
+    return _design_critique_requested(text, _CLAUDE_TERMS)
 
 
 def _explicit_glm_critique_requested(text: str, terms: list[str]) -> bool:
@@ -135,35 +138,9 @@ def requested_architecture_critic_executor_keys(text: str) -> list[str]:
 
 
 def architecture_review_complexity(text: str, risk: str) -> str:
-    if risk == "critical" or _hits(
-        text,
-        [
-            "total-system",
-            "total system",
-            "irreversible",
-            "high-cost",
-            "high cost",
-            "blast radius",
-            "mission critical",
-        ],
-    ):
+    if risk == "critical" or _hits(text, _CRITICAL_ARCHITECTURE_TERMS):
         return "critical"
-    if _hits(
-        text,
-        [
-            "cross-cutting",
-            "cross cutting",
-            "security-sensitive",
-            "security sensitive",
-            "persistent-state",
-            "persistent state",
-            "public-contract",
-            "public contract",
-            "multi-provider",
-            "multi provider",
-            "architecture migration",
-        ],
-    ):
+    if _hits(text, _HIGH_ARCHITECTURE_TERMS):
         return "high"
     return "medium"
 

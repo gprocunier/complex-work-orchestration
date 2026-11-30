@@ -18,6 +18,20 @@ from route_work import print_human  # noqa: E402
 
 RETIRED_FIELD = "beads_" + "briefing_depth"
 RETIRED_FLAG = "--beads-" + "briefing-depth"
+FIXED_TIME = "2026-11-30T12:00:00+00:00"
+COMPACT_EXAMPLES = (
+    ("Correct typos in the project README",),
+    ("Security review redacted packet behavior.",),
+    ("--file-path", "README.md", "Fix a typo in the README."),
+    ("--model-synthesis", "Use zero-trust consensus for security-sensitive auth and TLS review."),
+    ("--data-sensitivity", "restricted", "Review tenant dossier retention before any dispatch."),
+    ("Get a second opinion on evidence integrity. Do the saved test results cover the exact delivery under review?",),
+    ("--external-ok", "--share-boundary", "redacted-packet", "--requested-role", "security", "--file-path",
+     "scripts/build_contractor_packet.py", "Security review redacted packet behavior, audit logging, and contractor acceptance scoring."),
+    ("--external-ok", "--allow-disclosure-escalation", "--waiver-reason", "sample patch-branch route for public docs review",
+     "--share-boundary", "patch-branch", "--requested-role", "web-design", "--file-path", "docs/index.html", "--file-path",
+     "docs/styles.css", "Gemini web-design review for a public GitHub Pages refresh."),
+)
 
 
 class RouteCheck(NamedTuple):
@@ -604,6 +618,7 @@ class RouteWorkTests(unittest.TestCase):
                 sys.executable,
                 str(ROOT / "scripts" / "route_work.py"),
                 "--json",
+                "--detail",
                 "--data-sensitivity",
                 "restricted",
                 "Publish public docs for the install flow.",
@@ -620,32 +635,81 @@ class RouteWorkTests(unittest.TestCase):
         self.assertEqual(payload["data_sensitivity_source"], "operator-declared")
         self.assertEqual(payload["data_sensitivity_heuristic"], "public")
 
-    def test_route_cli_compacts_catalogs_without_changing_the_decision(self) -> None:
-        command = [sys.executable, "scripts/route_work.py", "--json", "--file-path", "README.md"]
-        task = "Fix a typo in README.md"
-        compact_output = subprocess.check_output([*command, task], cwd=ROOT)
-        compact = json.loads(compact_output)
-        self.assertNotIn("required_experts", compact)
-        self.assertNotIn("executor_candidates", compact["ranked_experts"][0])
-        self.assertNotIn("access_profile_details", compact["ranked_executors"][0])
+    def test_compact_json_stays_under_5120_bytes_and_matches_its_schema(self) -> None:
+        from jsonschema import Draft202012Validator
 
-        full_output = subprocess.check_output([*command, "--include-catalog", task], cwd=ROOT)
-        full = json.loads(full_output)
+        schema = json.loads((ROOT / "schemas" / "compact-route-result.schema.json").read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        command = [sys.executable, "scripts/route_work.py", "--json"]
+        for arguments in COMPACT_EXAMPLES:
+            with self.subTest(task=arguments[-1]):
+                output = subprocess.check_output([*command, *arguments], cwd=ROOT)
+                self.assertLess(len(output), 5120)
+                validator.validate(json.loads(output))
+
+    def test_route_cli_json_modes_preserve_the_legacy_detail_and_catalog(self) -> None:
+        from jsonschema import Draft202012Validator
+
+        command = [sys.executable, "scripts/route_work.py", "--json", "--operative-evaluated-at", FIXED_TIME]
+        task = "Use zero-trust consensus for security-sensitive auth and TLS review."
+        arguments = ["--model-synthesis", task]
+        compact = json.loads(subprocess.check_output([*command, *arguments], cwd=ROOT))
+        detail = json.loads(subprocess.check_output([*command, "--detail", *arguments], cwd=ROOT))
+        catalog = subprocess.check_output([*command, "--include-catalog", *arguments], cwd=ROOT)
+        full = json.loads(catalog)
+        schema = json.loads((ROOT / "schemas" / "route-result.schema.json").read_text(encoding="utf-8"))
+        Draft202012Validator(schema).validate(detail)
+        Draft202012Validator(schema).validate(full)
         self.assertNotIn("required_experts", full)
-        library = classify_work(task, file_paths=["README.md"])
+        library = classify_work(task, model_synthesis=True, text_segments=[task], operative_evaluated_at=FIXED_TIME)
         self.assertEqual(library["required_experts"], library["ranked_experts"])
-        self.assertEqual(full["ranked_experts"], library["ranked_experts"])
-        self.assertEqual(full["ranked_executors"], library["ranked_executors"])
+        self.assertEqual(full, {key: value for key, value in library.items() if key != "required_experts"})
+        self.assertEqual(detail.keys(), full.keys())
+        for field in detail.keys() - {"ranked_experts", "ranked_executors"}:
+            self.assertEqual(detail[field], full[field], field)
+        comparison_fields = {
+            "key", "score", "dispatch_mode", "external", "provider_key", "provider_family", "provider_trust_tier",
+            "provider_retention_class", "access_profile", "model_label", "model_role", "policy_violations", "reasons",
+        }
+        self.assertEqual(detail["ranked_executors"], [
+            {key: value for key, value in row.items() if key in comparison_fields} for row in full["ranked_executors"]
+        ])
+        self.assertEqual(detail["ranked_experts"], [
+            {key: value for key, value in row.items() if key != "executor_candidates"} for row in full["ranked_experts"]
+        ])
+        self.assertEqual(catalog, subprocess.check_output([*command, "--detail", "--include-catalog", *arguments], cwd=ROOT))
+
+        self.assertNotIn("model_synthesis", compact)
+        self.assertEqual(compact["selected_executor"]["id"], detail["selected_executor"]["key"])
+        self.assertEqual(compact["selected_expert"]["id"], "security")
+        for field in ("route", "task_class", "risk_level", "data_sensitivity", "codex_reasoning"):
+            self.assertEqual(compact[field], detail[field], field)
+        for field in ("dispatch_authorized", "protected_stop", "policy_sha256", "route_sha256"):
+            self.assertEqual(compact["operative_route"][field], detail["operative_route"][field], field)
         for field, identity in (("ranked_experts", "name"), ("ranked_executors", "key")):
-            self.assertEqual([row[identity] for row in compact[field]], [row[identity] for row in full[field]])
-        expert = compact["ranked_experts"][0]
-        self.assertEqual(expert["selected_executor"]["key"], expert["recommended_executor"])
-        self.assertEqual(compact.keys(), full.keys())
-        for field in compact.keys() - {"ranked_experts", "ranked_executors", "operative_route"}:
-            self.assertEqual(compact[field], full[field], field)
-        for field in compact["operative_route"].keys() - {"evaluated_at", "route_sha256"}:
-            self.assertEqual(compact["operative_route"][field], full["operative_route"][field], field)
-        self.assertLess(len(compact_output), len(full_output) // 3)
+            self.assertEqual([(row["id"], row["score"]) for row in compact[field]],
+                             [(row[identity], row["score"]) for row in detail[field][:3]])
+
+    def test_cwo_route_uses_the_same_json_modes(self) -> None:
+        arguments = ["--json", "--operative-evaluated-at", FIXED_TIME, "Correct typos in the project README"]
+        for mode in ([], ["--detail"], ["--include-catalog"]):
+            with self.subTest(mode=mode):
+                direct = subprocess.check_output([sys.executable, "scripts/route_work.py", *mode, *arguments], cwd=ROOT)
+                entry = subprocess.check_output([sys.executable, "scripts/cwo.py", "route", *mode, *arguments], cwd=ROOT)
+                self.assertEqual(entry, direct)
+
+    def test_compact_json_shows_the_selected_expert_when_it_is_not_first(self) -> None:
+        output = subprocess.check_output([
+            sys.executable, "scripts/route_work.py", "--json", "--external-ok", "--allow-disclosure-escalation",
+            "--waiver-reason", "test web-design route", "--share-boundary", "patch-branch", "--requested-role", "editor",
+            "--file-path", "docs/index.html", "--file-path", "docs/styles.css",
+            "Gemini web-design review for a public GitHub Pages refresh.",
+        ], cwd=ROOT)
+        route = json.loads(output)
+        self.assertEqual(route["ranked_experts"][0]["id"], "editor")
+        self.assertEqual(route["selected_expert"]["id"], "web_design")
+        self.assertEqual(route["selected_executor"]["id"], "gemini_manual_reviewer")
 
 
     def test_human_output_shows_per_expert_executor_and_controls(self) -> None:
@@ -675,6 +739,7 @@ class RouteWorkTests(unittest.TestCase):
                 sys.executable,
                 str(ROOT / "scripts" / "route_work.py"),
                 "--json",
+                "--detail",
                 "--model-synthesis",
                 "--requested-role",
                 "architecture",
