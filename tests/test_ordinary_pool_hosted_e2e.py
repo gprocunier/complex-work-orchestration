@@ -476,6 +476,14 @@ class _HostedPoolFixture:
                 return exit.code, stdout.getvalue(), stderr.getvalue()
         raise AssertionError("The registered pool CLI failed to report its exit code")
 
+    def submit_with_callback_timings(self, *, observe_close=True):
+        with _observe_pool_callbacks(observe_close=observe_close) as (send_timings, close_timings):
+            exit_code, raw, errors = self.submit()
+        failure = f"{(raw, errors)}\nsend_input subphase timings {json.dumps(send_timings)}"
+        if observe_close:
+            failure = f"{failure}\nclose subphase timings {json.dumps(close_timings)}"
+        return exit_code, raw, errors, failure
+
 
 @unittest.skipUnless(_LAUNCHER.is_file(), "Bubblewrap is required for the registered hosted pool witness")
 class HostedOrdinaryPoolTests(unittest.TestCase):
@@ -790,15 +798,9 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertFalse(fixture.database.commands.claim_order)
 
     def _submit_settling_cohort(self, fixture, *, observe_close=True):
-        with _observe_pool_callbacks(observe_close=observe_close) as (send_timings, close_timings):
-            exit_code, raw, errors = fixture.submit()
-        failure = (raw, errors)
-        if exit_code != 0:
-            failure = f"{failure}\nsend_input subphase timings {json.dumps(send_timings)}"
-            if observe_close:
-                failure = f"{failure}\nclose subphase timings {json.dumps(close_timings)}"
+        exit_code, raw, errors, failure = fixture.submit_with_callback_timings(observe_close=observe_close)
         self.assertEqual(exit_code, 0, failure)
-        self.assertEqual(errors, "", (raw, errors))
+        self.assertEqual(errors, "", failure)
         return json.loads(raw)
 
     def _exercise_cohort(self, size, **settings):
