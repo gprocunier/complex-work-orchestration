@@ -20,14 +20,17 @@ from cwo_core.supervision.registered_pool_containment import PoolWorkerContainme
 from registered_pool_configuration import trim_model_catalog
 
 
-_SOURCE = "import sys\nprint(2 if '--sample' in sys.argv else 3)\n"
+_SOURCE = ("import sys\n# café\nvalues = [2]\nready = True\nselected = None\nrelease_pin = False\n"
+           "if ready and selected is None and not release_pin:\n    selected = values[0]\n"
+           "print(2 if '--sample' in sys.argv else 3)\n")
 _TOOL = {'purpose': 'count rows', 'path': 'ordinary-1.py', 'self_check': {'argv': ['--sample'], 'stdout': '2\n'},
          'argv': [], 'result': 'host', 'command_count_cap': 2}
 
 
 class _ToolBuildFixture(_HostedPoolFixture):
-    def __init__(self, root, stack, *, result='host'):
+    def __init__(self, root, stack, *, result='host', source=_SOURCE):
         self.tool = {**_TOOL, 'result': result}
+        self.source = source
         super().__init__(root, 1, stack, model='gpt-6.1-terra')
 
     def _assignments(self, _size, model):
@@ -48,7 +51,7 @@ class _ToolBuildFixture(_HostedPoolFixture):
         program = path.read_text()
         anchor = '        else:\n            assert not boundary\n'
         assert program.count(anchor) == 1
-        writer = program.replace(anchor, f'{anchor}            arguments["content"] = {_SOURCE!r}\n')
+        writer = program.replace(anchor, f'{anchor}            arguments["content"] = {self.source!r}\n')
         with patch.object(findings_fixture, '_TOOL_PATH', self.tool['path']):
             reader = findings_fixture._HostedFindingsFixture._inert_appserver(SimpleNamespace(root=self.root,
                 args={'model': 'gpt-6-luna', 'effort': 'high', 'service_tier': 'default'},
@@ -82,6 +85,31 @@ class HostedToolBuildTests(unittest.TestCase):
             self.assertEqual(status, 2, raw)
             self.assertIn('already present', errors)
             self.assertEqual(target.read_text(), 'existing competing contents\n')
+            self.assertIsNone(library.lookup_tool(fixture.project, _TOOL['purpose']))
+
+    def test_fresh_writer_still_refuses_a_credential_assignment(self):
+        marked = 'unsent-literal-one'
+        source = _SOURCE + f'password = {marked!r}\n'
+        with _pool_test_directory() as root, ExitStack() as stack:
+            fixture = _ToolBuildFixture(root, stack, source=source)
+            child, = fixture.scope['children']
+            path = Path(child['worktree']) / _TOOL['path']
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, errors), (2, ''), raw)
+            self.assertNotIn(marked, raw)
+            report = json.loads(raw)
+            self.assertEqual((report['state'], report['accepted']), ('CONTAINED', False))
+            host = report['validation']['worker_observations'][child['worker_id']]['host']
+            self.assertTrue(host['cleanup_confirmed'])
+            observations = {row['stage']: row['observation'] for row in host['observations']}
+            self.assertNotIn('tool-contained', observations)
+            self.assertNotIn('writer-output', observations)
+            refusal = observations['transport-failed'].copy()
+            self.assertTrue(refusal.pop('observed_at'))
+            self.assertEqual(refusal, {
+                'source': 'writer-callback', 'error_type': 'PoolPatchRefused', 'reason': 'output-screening',
+            })
+            self.assertFalse(path.exists())
             self.assertIsNone(library.lookup_tool(fixture.project, _TOOL['purpose']))
 
     def test_fresh_writer_and_independent_acceptance_pin_the_exact_tool(self):

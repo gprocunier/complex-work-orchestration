@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
-import json
 import math
 import re
 import shlex
 from typing import Any, Mapping
 import uuid
 
+from .native_authority import canonical_ascii_json_bytes as _canonical_bytes
 from .policy_schema import packaged_schema_fields
 
 
@@ -52,12 +52,6 @@ PRIVACY_KEY_RE = re.compile(
 
 class NativeCanaryContractError(ValueError):
     """Raised when a canary artifact or transition fails closed."""
-
-
-def _canonical_bytes(value: Any) -> bytes:
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True
-    ).encode()
 
 
 def canonical_sha256(value: Any, *, domain: str) -> str:

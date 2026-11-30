@@ -124,8 +124,7 @@ three units or six reads warn; four or eleven require replanning.
   realignment remains nonaccepted. Containment precedes owned-state restoration.
 - For exact text output, get standing approval in local `cwo-codex` using `cwo-delegation`. Run `cwo delegate` with the approved task and baseline.
   Lead-run checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
-- Use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) for existing-file edits or bounded `findings-report` assignments.
-  Run `cwo delegate-pool` in the project, then [review findings](references/native-supervision-pools.md#review-read-only-findings) after claim release.
+- Use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) and `cwo delegate-pool` for edits or [host-attached findings](references/native-supervision-pools.md#review-read-only-findings). Review after claim release.
 - [Build or reuse checked tools](references/native-supervision-pools.md#build-and-run-a-tool) for repeatable procedures. Luna interprets output. The host returns direct answers.
 - Patch approvals default to `whole-file` (complete updated text, 64 KiB max). The host derives a checked diff from approved, screened source (8 KiB max).
   Explicit `unified-diff` uses numbered source and worker-authored hunks.

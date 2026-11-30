@@ -84,10 +84,12 @@ Confidential native workloads remain unsupported.
 Findings assignments give the worker read-only commands for its assigned
 checkout. The host charges the approved command budget before launch and
 runs each command in a separate filesystem and network namespace without
-the provider relay or worker login. Screened output digests and excerpts are
-bound to the original app-server request and reply. The lead can verify what
-the worker observed from the private retained transcript. Claims without
-citations are labeled unbacked. [Findings review](native-supervision-pools.md#review-read-only-findings)
+the provider relay or worker login. A bounded shell wrapper resolves its
+literal commands through the same read-only checks. The host matches cited
+values against screened output and attaches the digest and excerpt bound to
+the original app-server request and reply. The lead can verify what the
+worker observed from the private retained transcript. Claims without
+matching evidence are labeled unbacked. [Findings review](native-supervision-pools.md#review-read-only-findings)
 
 For a repeatable procedure, the trusted host binds the accepted script,
 sample, arguments and budget to the original approval. It runs a bounded

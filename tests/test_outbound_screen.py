@@ -311,6 +311,16 @@ class CorpusTests(unittest.TestCase):
 class ViewTests(unittest.TestCase):
     TOKEN = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 
+    def test_fresh_python_tool_distinguishes_a_parsed_suite_from_content(self) -> None:
+        surface = "registered pool replacement"
+        source = "# café\nif ready and selected is None and not release_pin:\n    selected = values[1]\n"
+        self.assertFalse(screen_outbound(source, surface=surface).allowed)
+        self.assertFalse(screen_outbound(source, surface="test", fresh_python_tool=True).allowed)
+        self.assertTrue(screen_outbound(source, surface=surface, fresh_python_tool=True).allowed)
+        for body in (source + "password = 'unsent-literal-one'\n", f'"""{source}"""\n',
+                     source + r"sample = 'pass\u0077ord=unsent-literal-one'" + "\n"):
+            self.assertFalse(screen_outbound(body, surface=surface, fresh_python_tool=True).allowed)
+
     def test_normalized_view_maps_findings_to_raw_offsets(self) -> None:
         for label, disguised in (
             ("confusable letter", "ghр_" + self.TOKEN[4:]),  # Cyrillic er

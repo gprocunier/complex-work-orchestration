@@ -208,7 +208,10 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
         self.assertFalse({"write_path", "expected_utf8", "patch_preimage_sha256"} & prepared.keys())
         preparation.capture_workspace_snapshot.assert_called_once_with(self.checkout, allowed_paths=[])
         self.assertIn('"argv"', child.prompt)
-        self.assertIn('"call_id", "command", "output_sha256", and "excerpt"', child.prompt)
+        self.assertIn('"version": 2', child.prompt)
+        self.assertIn('{"call_id": "the command result call ID", "quote": "the value in its output"}', child.prompt)
+        self.assertIn('{"sequence": 1, "quote": "the value in its output"}', child.prompt)
+        self.assertIn('The host attaches the command, digest, and a bounded excerpt.', child.prompt)
 
     def test_findings_packet_binds_read_only_policy_and_phase_prompt(self):
         prepared, child = self.prepare_findings()

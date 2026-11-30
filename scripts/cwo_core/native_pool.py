@@ -69,7 +69,7 @@ from .native_pool_schedulability import (
     latency_consumes_slack_fraction,
     scheduling_budget_proof,
 )
-from .native_authority import build_reason_records
+from .native_authority import build_reason_records, is_sha256_string as _is_sha256
 from .native_stop_scope import (
     STOP_SCOPE_RANK,
     STOP_SCOPES,
@@ -222,14 +222,6 @@ class LegacyNativePoolExecutionRetired(NativePoolError):
 
     def __init__(self) -> None:
         super().__init__("legacy-pool-execution-retired")
-
-
-def _is_sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _callback_name(phase: str) -> str | None:

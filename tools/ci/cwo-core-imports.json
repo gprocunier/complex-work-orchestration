@@ -99,6 +99,7 @@
     "workspace_capture"
   ],
   "supervision.registered_finite_input": [
+    "native_authority",
     "ownership_producer",
     "prepared_outbound",
     "protocol_frames",
@@ -669,6 +670,7 @@
     "util"
   ],
   "beads_ready_set": [
+    "frozen_protocol",
     "model_identities",
     "native_authority",
     "native_capability",
@@ -722,7 +724,9 @@
     "work_sizing"
   ],
   "native_authority": [],
-  "native_activation_ledger": [],
+  "native_activation_ledger": [
+    "native_authority"
+  ],
   "native_activation_preview": [
     "beads",
     "beads_ready_set",
@@ -746,15 +750,19 @@
     "native_authority"
   ],
   "native_canary_contracts": [
+    "native_authority",
     "policy_schema"
   ],
   "native_live_campaign_contracts": [],
   "native_live_allocation_ledger": [
     "audit",
+    "native_authority",
     "native_canary_contracts",
     "native_turn_dispatch"
   ],
-  "native_turn_dispatch": [],
+  "native_turn_dispatch": [
+    "frozen_protocol"
+  ],
   "native_containment": [
     "native_release",
     "policy"
@@ -763,6 +771,7 @@
     "audit",
     "maintenance_authority",
     "model_identities",
+    "native_authority",
     "native_session",
     "native_session_boundary",
     "operative_routing",
@@ -794,19 +803,24 @@
   ],
   "native_recovery": [],
   "native_recovery_authority": [
+    "native_authority",
     "native_live_allocation_ledger",
     "native_recovery_policy",
     "native_retry",
     "policy_schema"
   ],
-  "native_recovery_policy": [],
+  "native_recovery_policy": [
+    "native_authority"
+  ],
   "native_retry": [
     "native_authority"
   ],
   "native_control": [
+    "native_authority",
     "policy_schema"
   ],
   "native_tool_isolation": [
+    "native_authority",
     "native_pool_deferred_context",
     "policy_schema"
   ],
@@ -822,6 +836,7 @@
   "native_pool_admission": [
     "beads",
     "beads_ready_set",
+    "native_authority",
     "native_pool_capacity",
     "native_pool_proportionality",
     "native_recovery_authority",

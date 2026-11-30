@@ -167,7 +167,7 @@ dots, underscores or hyphens. Supply the task and baseline as usual.
 | Whole-file edit (default) | Omit `output_text`. Omit `output_mode` or set it to `whole-file`. | Send the complete updated text in `content`, up to 64 KiB of UTF-8. The assigned path comes from the approval. |
 | Unified-diff edit | Set `output_mode` to `unified-diff` and omit `output_text`. | Send a patch in `diff`, up to 8 KiB, for a resulting file of up to 64 KiB. |
 | Fixed-text file creation | Supply the exact `output_text` and a fresh `output_path`. | Request creation of the file with the approved text. |
-| Read-only findings | Set `output_mode` to `findings-report` and `command_count_cap` to an integer from 1 to 12. Choose `review_mode: lead` or `review_mode: hand`. Omit file output fields. | Submit a structured report of up to 16 KiB with claims, confidence and citations to observed command results. |
+| Read-only findings | Set `output_mode` to `findings-report` and `command_count_cap` to an integer from 1 to 12. Choose `review_mode: lead` or `review_mode: hand`. Omit file output fields. | Submit a structured report of up to 16 KiB with claims, confidence and references to observed command results. The host attaches evidence. |
 
 For either edit mode, the host binds the starting file's digest into the
 approval and includes up to 8 KiB of screened source in the worker turn.
@@ -222,18 +222,27 @@ The form shows Luna high, the read-only tool profile, the command cap, and
 the absence of file changes. Use the returned `cwo delegate-pool` command
 from the same project.
 
-The worker runs one command at a time, such as Git history lookup, search or
-file reads with literal arguments. The app server exposes `exec_command` and a
-single empty `write_stdin` readback per command. Commands have a five-second
-limit and return up to 1,024 bytes of UTF-8. The host screens the output before
-returning it and supplies its digest and an excerpt of up to 512 bytes.
+The app server exposes `exec_command` and a single empty `write_stdin`
+readback per callback. Use literal arguments for `pwd`, `ls`, `cat`, `head`,
+`tail`, `wc`, `grep`, `rg`, `find`, the approved read-only Git subcommands,
+and `jq`. A bounded wrapper such as `["sh", "-c", "pwd && ls"]` uses the
+same allowed commands for up to four literal commands joined by `;`, `&&`
+or pipes. Use literal `printf` for a short delimiter. The wrapper counts as
+one callback. Each callback has a five-second limit and returns up to 1,024
+bytes of screened UTF-8.
 
-The host checks each cited command ID, command, output digest and excerpt
-against the original transcript. A claim's confidence is `low`, `medium` or
-`high`. Claims without citations are labeled unbacked. A citation that
-differs from the transcript refuses the report.
-The retained delivery has the exact report and command transcript, including
-exit codes, and is ready for independent review.
+In the default version 2 report, give each claim `low`, `medium` or `high`
+confidence. In its evidence list, name the command with `call_id` or a
+one-based `sequence` and give a `quote` from its output. For matching
+references, the host attaches the original command, output digest and an
+excerpt of up to 512 bytes. A missing command or a quote absent from the
+output leaves the claim unbacked. The lead can review it alongside the
+backed claims. Retained deliveries include the original report, command
+transcript and exit codes. Older version 1 exact-citation receipts remain
+readable.
+
+For an accepted script, cite both the self-check and the productive run. An
+empty quote can match a command that produced no output.
 
 The handoff checks the original released Bead and its baseline comments.
 Beads can report `comments_omitted` when it displays the claim without

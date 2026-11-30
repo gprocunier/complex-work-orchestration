@@ -21,6 +21,7 @@ import weakref
 from cwo_core import ownership_producer as owned
 from cwo_core import prepared_outbound
 from cwo_core import protocol_frames as protocol
+from cwo_core.native_authority import canonical_json_text
 
 
 class FiniteInputError(ValueError):
@@ -1446,8 +1447,7 @@ class RegisteredFiniteInput:
 
     @staticmethod
     def _reply_digest(value):
-        encoded = json.dumps(value, sort_keys=True, separators=(',', ':'),
-                             ensure_ascii=False, allow_nan=False).encode('utf-8')
+        encoded = canonical_json_text(value).encode('utf-8')
         return hashlib.sha256(encoded).hexdigest()
 
     def issue_reply_observation(self, producer, message, response, deadline, frame, refusal):

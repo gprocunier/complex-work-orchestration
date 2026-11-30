@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
-import json
 import re
 from typing import Any, Mapping
+
+from .frozen_protocol import canonical_json_bytes as _canonical_bytes
 
 
 TURN_DISPATCH_ARTIFACT_TYPE = "cwo-native-turn-dispatch:v1"
@@ -81,15 +82,6 @@ _UUID_RE = re.compile(
 
 class NativeTurnDispatchError(ValueError):
     """Raised when turn-dispatch evidence is malformed or contradictory."""
-
-
-def _canonical_bytes(value: Mapping[str, Any]) -> bytes:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
 
 
 def _record_sha256(value: Mapping[str, Any]) -> str:

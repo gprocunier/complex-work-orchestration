@@ -39,7 +39,7 @@ from cwo_core.native_pool_qualification_patch import (
 )
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER as CONTAINED_POOL_WRITER
 from cwo_core.native_pool_admission import canonical_admission_sha256
-from cwo_core.outbound_screen import OutboundRefused, require_clean
+from cwo_core.outbound_screen import OutboundRefused, require_clean, screen_outbound
 from cwo_core.worker_findings import MAX_COMMAND_COUNT
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch, build_host_worker_diff, encode_worker_replacement
 from . import offline_host_files as native, registered_containment as n1
@@ -944,9 +944,14 @@ class PoolWorkerContainment:
         try:
             self._output = encode_worker_replacement(content)
             require(0 < len(self._output) <= findings.MAX_TOOL_BYTES, 'The new tool must contain bounded UTF-8 text.')
-            require_clean(content, surface='registered pool replacement')
-        except (OutboundRefused, WorkerPatchError):
+            screened = screen_outbound(self._output, surface='registered pool replacement',
+                                       fresh_python_tool=self._output_path.endswith('.py'))
+        except WorkerPatchError:
             raise PoolPatchRefused('new whole-file output failed validation') from None
+        except OutboundRefused:
+            raise PoolPatchRefused('whole-file output failed screening') from None
+        if screened.findings:
+            raise PoolPatchRefused('whole-file output failed screening')
         self._new_request = pending.request_sha256
         guard = self._workspace_capture_guard
         require(guard.acquire(timeout=self._remaining(deadline)), 'The new writer workspace capture did not settle.')

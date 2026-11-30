@@ -8,11 +8,12 @@ retry receipt is never executable authority.
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Mapping
 from copy import deepcopy
 from types import MappingProxyType
 from typing import Any
+
+from .native_authority import canonical_json_text, is_sha256_string as is_recovery_sha256
 
 
 RECOVERY_DECISION_TYPE = "cwo-native-recovery-decision"
@@ -162,13 +163,7 @@ def canonical_recovery_json(value: Any) -> str:
     """Return the unique JSON encoding used by recovery bindings."""
 
     try:
-        return json.dumps(
-            value,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
+        return canonical_json_text(value)
     except (TypeError, ValueError) as exc:
         raise RecoveryPolicyError("recovery-value-not-canonical-json") from exc
 
@@ -180,14 +175,6 @@ def canonical_recovery_sha256(value: Any, *, domain: str) -> str:
         raise RecoveryPolicyError("recovery-hash-domain-invalid")
     envelope = {"domain": domain, "value": value}
     return hashlib.sha256(canonical_recovery_json(envelope).encode("utf-8")).hexdigest()
-
-
-def is_recovery_sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _validated_signals(signals: Any) -> dict[str, bool]:

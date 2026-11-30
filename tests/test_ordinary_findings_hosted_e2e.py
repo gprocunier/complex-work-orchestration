@@ -38,8 +38,9 @@ _PEER_RESULT = """
             assert result['success']
             command_result = json.loads(result['contentItems'][0]['text'])
             assert command_result['exit_code'] == 0
-            citation = {key: command_result[key] for key in ('call_id', 'command', 'output_sha256', 'excerpt')}
-            report = [{'claim': command_result['output'].strip(), 'confidence': 'high', 'evidence': [citation]}]
+            value = command_result['output'].strip()
+            reference = {'call_id': command_result['call_id'], 'quote': value}
+            report = [{'claim': value, 'confidence': 'high', 'evidence': [reference]}]
         status = 'completed' if result['success'] else 'failed'
         notify('item/completed', dict(thread_scope, item=dict(tool, status=status) | result))
         if tool_path and not bad_check and req == 71:
@@ -53,7 +54,7 @@ _PEER_RESULT = """
             continue
         if tool_path and not bad_check:
             report = checked + report
-        finish_answer(json.dumps({'version': 1, 'findings': report}, separators=(',', ':')))
+        finish_answer(json.dumps({'version': 2, 'findings': report}, separators=(',', ':')))
 """
 
 
@@ -111,6 +112,7 @@ class _HostedFindingsFixture(pool._HostedPoolFixture):
             assert 'git' in prompt and 'status' in prompt
         else:
             assert f'ordinary assignment {slot}.' in prompt and 'Return exactly one final JSON object' in prompt
+            assert '"version": 2' in prompt and '"quote"' in prompt
 """
         registration = """
         tools, = params['dynamicTools']
@@ -291,6 +293,7 @@ class HostedOrdinaryFindingsTests(unittest.TestCase):
             self.assertTrue(worker['wire_settled'] and worker['host']['cleanup_confirmed'])
             receipt = worker['findings_receipt']
             verify_findings_receipt(receipt, command_budget=1)
+            self.assertEqual(receipt['version'], 2)
             self.assertEqual(receipt['finding_statuses'], ['backed'])
             observed, = receipt['transcript']
             claim, = receipt['report']['findings']
@@ -298,6 +301,7 @@ class HostedOrdinaryFindingsTests(unittest.TestCase):
             self.assertEqual(claim['evidence'], [{key: observed[key] for key in _CITATION_FIELDS}])
             self.assertEqual(observed['output_sha256'], sha256(_TEXT.encode()).hexdigest())
             self.assertEqual(observed['excerpt'], _TEXT)
+            self.assertEqual(observed['output'], _TEXT)
             self.assertEqual((observed['command'], observed['exit_code']), ('cat ' + _SOURCE, 0))
             wire_proof, = worker['findings_origin']['wire_proofs']
             self.assertEqual((wire_proof['call_id'], wire_proof['tool']), (observed['call_id'], 'exec_command'))
@@ -311,6 +315,8 @@ class HostedOrdinaryFindingsTests(unittest.TestCase):
             original_report = terminal['last_agent_message']
             self.assertEqual(receipt['report_text'], original_report)
             self.assertEqual(receipt['report_bytes_sha256'], sha256(original_report.encode()).hexdigest())
+            raw_finding, = json.loads(original_report)['findings']
+            self.assertEqual(raw_finding['evidence'], [{'call_id': observed['call_id'], 'quote': _TEXT.strip()}])
             productive_stages = [row['stage'] for row in _observations(child, 'productive')]
             self.assertEqual(productive_stages.count('findings-command-contained'), 1)
             self.assertEqual(productive_stages.count('tool-terminated'), 1)

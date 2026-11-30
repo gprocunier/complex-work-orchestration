@@ -82,6 +82,7 @@ input: rule names are fixed, and the value appears only as a SHA-256 prefix.
 from __future__ import annotations
 
 import argparse
+import ast
 import binascii
 import bisect
 import hashlib
@@ -998,6 +999,32 @@ _DISCLOSURE_ASSIGNMENT_CANDIDATE = "disclosure-assignment-candidate"
 # literal anywhere else (as in str('...') or a default value) is not a
 # reference. Accepted only for unquoted values in code-like assignments.
 _NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+_FRESH_TOOL_IF = re.compile(
+    rf"[ \t]*(?P<keyword>if) +{_NAME} +and +{_NAME} +is +None +and +not +{_NAME}(?P<colon>:)[ \t]*\n"
+    rf"[ \t]+(?P<target>{_NAME})[ \t]*=[ \t]*{_NAME}\[[01]\][ \t]*(?:\n|$)"
+)
+
+
+def _fresh_tool_suite_colons(text: str) -> dict[int, re.Match[str]]:
+    """Bind complete if and assignment lines to the parsed if keyword position."""
+    if len(text) > 8192 or "\r" in text:
+        return {}
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return {}
+    lines = [line.start() for line in re.finditer(r"^", text, re.MULTILINE)]
+    suites = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        start = lines[node.lineno - 1]
+        match = _FRESH_TOOL_IF.match(text, start)
+        if match is not None and match.start("keyword") == start + node.col_offset:
+            suites[match.start("colon")] = match
+    return suites
+
+
 _CHAIN = rf"{_NAME}(?:\.{_NAME})*"
 _CODE_REFERENCE = re.compile(
     rf"""^(?:
@@ -1169,6 +1196,7 @@ def _standalone_readings(token: str) -> Iterator[tuple[str, str]]:
 class _Detector:
     def __init__(self, rules: dict[str, Any]) -> None:
         self.rules = rules
+        self.fresh_tool_suites: dict[int, re.Match[str]] = {}
         self.confusables = rules.get("confusables", {})
         self.placeholder_values = {value.lower() for value in rules.get("placeholder_values", [])}
         self.placeholder_patterns = [re.compile(pattern) for pattern in rules.get("placeholder_patterns", [])]
@@ -1333,11 +1361,11 @@ class _Detector:
     # Detectors ------------------------------------------------------------
 
     def scan(self, view: _View) -> Iterator[tuple[str, str, int, int]]:
-        yield from self.credentials(view.text)
+        yield from self.credentials(view.text, view)
         yield from self.contact(view.text)
         yield from self.entropic(view.text)
 
-    def credentials(self, text: str) -> Iterator[tuple[str, str, int, int]]:
+    def credentials(self, text: str, view: _View | None = None) -> Iterator[tuple[str, str, int, int]]:
         yield from self.key_blocks(text)
         yield from self.url_userinfo(text)
         for pattern in self.prefixes:
@@ -1348,7 +1376,7 @@ class _Detector:
         yield from self.headers(text)
         yield from self.member_headers(text)
         yield from self.flags(text)
-        yield from self.assignments(text)
+        yield from self.assignments(text, view)
         yield from self.prose(text)
 
     def headers(self, text: str) -> Iterator[tuple[str, str, int, int]]:
@@ -1581,6 +1609,19 @@ class _Detector:
             backslashes += 1
         return backslashes % 2 == 1
 
+    def _fresh_tool_suite(self, view: _View, index: int, value_start: int, value_end: int) -> bool:
+        raw_index, _ = view.raw_range(index)
+        suite = self.fresh_tool_suites.get(raw_index)
+        if suite is None:
+            return False
+        shift = index - raw_index
+        start, end = suite.start() + shift, suite.end() + shift
+        # Derived views qualify only where the entire original syntax survived verbatim.
+        return (suite.span("target") == (value_start - shift, value_end - shift)
+                and start >= 0 and view.text[start:end] == suite[0]
+                and (view.ranges is None or all(view.raw_range(pos + shift) == (pos, pos + 1)
+                                               for pos in range(suite.start(), suite.end()))))
+
     def assignment_names(self, text: str) -> Iterator[tuple[str, str, int]]:
         """Each name written before a separator, its quote if present, and where the separator ends.
 
@@ -1623,7 +1664,7 @@ class _Detector:
             return _DISCLOSURE_ASSIGNMENT_CANDIDATE
         return "assignment"
 
-    def assignments(self, text: str) -> Iterator[tuple[str, str, int, int]]:
+    def assignments(self, text: str, view: _View | None = None) -> Iterator[tuple[str, str, int, int]]:
         generated = {match.end(1) + 1 for match in self._GENERATED_LABEL.finditer(text)}
         for raw_name, key_quote, separator_end in self.assignment_names(text):
             name = raw_name.strip()
@@ -1690,7 +1731,12 @@ class _Detector:
                 if (rest_end := self.continued(text, value_end, start=value_start)) is not None:
                     yield ("assignment", "certain", value_start, rest_end)
                 continue
-            yield ("assignment", "certain", value_start, value_end)
+            yield from self.unquoted_assignment(view, separator_end - 1, value_start, value_end)
+
+    def unquoted_assignment(self, view: _View | None, separator: int, start: int,
+                            end: int) -> Iterator[tuple[str, str, int, int]]:
+        if view is None or not self.fresh_tool_suites or not self._fresh_tool_suite(view, separator, start, end):
+            yield ("assignment", "certain", start, end)
 
     # Structures ------------------------------------------------------------
 
@@ -2328,7 +2374,8 @@ class _Screen:
             self.scan_json(nested[0], depth + 1, limit)
 
 
-def screen_outbound(payload: bytes | str, *, surface: str, content_type: str = "text/plain") -> ScreenedPayload:
+def screen_outbound(payload: bytes | str, *, surface: str, content_type: str = "text/plain",
+                    fresh_python_tool: bool = False) -> ScreenedPayload:
     """Screen exactly these bytes for ``surface`` and bind the result to their digest.
 
     Unsupported encodings, oversize payloads, unparsable declared JSON and JSON
@@ -2347,6 +2394,8 @@ def screen_outbound(payload: bytes | str, *, surface: str, content_type: str = "
     except UnicodeDecodeError as exc:
         raise OutboundRefused(f"outbound screening refused {surface}: payload is not UTF-8 text") from exc
     screen = _Screen(rules, len(text))
+    if fresh_python_tool and surface == "registered pool replacement" and content_type == "text/plain":
+        screen.detector.fresh_tool_suites = _fresh_tool_suite_colons(text)
     raw = _View("raw", text)
     depth = int(limits.get("max_json_depth", 64))
     if content_type == "application/json" or text.lstrip()[:1] in ("{", "["):

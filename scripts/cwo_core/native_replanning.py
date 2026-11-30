@@ -21,6 +21,7 @@ from .native_authority import (
     build_reason_records,
     canonical_authority_sha256,
     canonical_json_object,
+    canonical_json_text,
     protected_change_identity,
     require_exact_operator_approval_results,
     require_minimum_authority,
@@ -164,15 +165,7 @@ class VerifiedReplanningState(Mapping[str, Any]):
             raise ValueError("replanning-state-construction-forbidden")
         canonical = canonical_json_object(payload, label="replanning-state")
         object.__setattr__(
-            self,
-            "_VerifiedReplanningState__payload_json",
-            json.dumps(
-                canonical,
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-                allow_nan=False,
-            ),
+            self, "_VerifiedReplanningState__payload_json", canonical_json_text(canonical)
         )
 
     def __setattr__(self, name: str, value: Any) -> None:

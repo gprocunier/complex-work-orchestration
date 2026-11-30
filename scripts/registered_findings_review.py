@@ -33,6 +33,7 @@ _ACCEPTED = "findings_review_accepted"
 _CLOSED = "findings_review_closed"
 _ARTIFACT_TYPE = "cwo-registered-findings-review"
 _MAX_BYTES = 128 * 1024
+_HOST_ATTACHED_MAX_BYTES = 2 * 1024 * 1024
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _ORIGIN_DIGESTS = ("connection_epoch_sha256", "terminal_boundary_sha256", "rollout_source_identity_sha256", "archive_sha256")
 _ORIGIN_FIELDS = frozenset({"thread_id", "turn_id", "wire_proofs", *_ORIGIN_DIGESTS})
@@ -52,6 +53,13 @@ class _Review:
         return {"findings_pool_id": self.artifact["pool_id"], "bead_id": self.artifact["bead_id"],
                 "baseline_sha256": self.artifact["baseline_sha256"],
                 "manual_database_sha256": self.artifact["database_sha256"], "findings_review_sha256": self.digest}
+
+
+def _require_review_size(artifact: dict[str, Any], raw: bytes) -> None:
+    # Host-attached citations can expand the original bounded report when they
+    # incorporate observed commands and excerpts for review.
+    limit = _HOST_ATTACHED_MAX_BYTES if artifact["receipt"]["version"] == 2 else _MAX_BYTES
+    approval.require(len(raw) <= limit, "The retained findings review exceeds its byte limit.")
 
 
 def _artifact_name(bead_id: str) -> str:
@@ -135,7 +143,7 @@ def _retain_child(approved: approval.ApprovedOrdinaryPool, admission: PoolAdmiss
         body.update(tool_handoff=child.tool_handoff, tool_run_receipt=worker.get("tool_run_receipt"))
     _verify_retained_evidence(body)
     raw = approval.encode(body)
-    approval.require(len(raw) <= _MAX_BYTES, "The retained findings review exceeds its byte limit.")
+    _require_review_size(body, raw)
     return _Review(body, sha256(raw).hexdigest())
 
 
@@ -198,7 +206,7 @@ def _read_review(store: host_records.HostRecordStore, project: Path, pool_id: st
                  prepared: dict[str, Any]) -> _Review:
     root = approval.pool_state(store) / pool_id
     with PrivateDirectory.open(root) as directory:
-        raw = directory.read(_artifact_name(bead_id), max_bytes=_MAX_BYTES)
+        raw = directory.read(_artifact_name(bead_id), max_bytes=_HOST_ATTACHED_MAX_BYTES)
         original_approval = directory.read(approval.APPROVAL_FILE, max_bytes=approval.APPROVAL_MAX_BYTES)
     digest = sha256(raw).hexdigest()
     approval.require(digest == prepared.get("findings_review_sha256"), "The retained findings review differs from its host audit receipt.")
@@ -213,6 +221,7 @@ def _read_review(store: host_records.HostRecordStore, project: Path, pool_id: st
     approval.require(artifact.get("review_mode") in approval.FINDINGS_REVIEW_MODES
                      and manual_delivery._matches(prepared, **review.binding()), "The original findings review binding changed.")
     _verify_retained_evidence(artifact)
+    _require_review_size(artifact, raw)
     return review
 
 

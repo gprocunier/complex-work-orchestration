@@ -26,6 +26,7 @@ from cwo_core.supervision.transport.app_server import _WorkerWire
 from cwo_core.supervision.transport.errors import OfflineHostError
 from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests
 from cwo_core.supervision.transport.registered_tool_observations import FINITE_TOOL_NAMESPACE, QualifiedToolEvidence
+from tests.ordinary_pool_test_helpers import _pool_test_directory
 
 
 class FindingsCommandTests(unittest.TestCase):
@@ -42,13 +43,96 @@ class FindingsCommandTests(unittest.TestCase):
             command = findings.command_arguments({'argv': ['rg', '-F', 'a; b', 'README.md']}, worktree)
             self.assertEqual(command.argv, ('/usr/bin/rg', '--no-config', '--color', 'never', '-F', '--', 'a; b', 'README.md'))
             self.assertEqual(command.display, "rg -F 'a; b' README.md")
-            for args in (['touch', 'README.md'], ['sh', '-c', 'cat README.md'], ['cat', '../other'],
-                         ['cat', '/outside'], ['git', 'status', '--output=README.md'], ['git', 'config', 'key', 'value']):
+            for args in (['touch', 'README.md'], ['curl', 'https://example.invalid'], ['cat', '../other'],
+                         ['cat', '/outside'], ['git', 'status', '--output=README.md'], ['git', 'config', 'key', 'value'],
+                         ['git', 'fetch'], ['find', '.', '-delete'], ['find', '.', '-exec', 'touch', 'x'],
+                         ['tail', '-f', 'README.md'], ['rg', '--pre', 'sh', 'pattern'],
+                         ['jq', '-f', 'filter.jq'], ['jq', 'include "external"; .'], ['jq', '.', '../other']):
                 with self.subTest(args=args), self.assertRaises(findings.FindingsCommandRefused):
                     findings.command_arguments({'argv': args}, worktree)
         self.assertEqual(findings.poll_call_id({'call_id': 'call', 'chars': ''}), 'call')
         with self.assertRaises(findings.FindingsCommandRefused):
             findings.poll_call_id({'call_id': 'call', 'chars': 'input'})
+
+    def test_whole_wrapper_refuses_writes_network_and_unsupported_shell_syntax(self):
+        with TemporaryDirectory() as root:
+            worktree = Path(root).resolve()
+            for source in ('pwd && touch x', 'pwd; curl https://example.invalid', 'ls > output', 'ls 2>&1',
+                           'cat $(pwd)', 'ls `pwd`', 'ls $HOME', 'ls *.txt', 'ls || pwd', 'pwd & ls',
+                           "printf '%s' x", r"printf '\x00'", "printf 'x' 'y'",
+                           'sh -c "pwd"', 'pwd; pwd; pwd; pwd; pwd', 'ls ' + 'd ' * 32):
+                with self.subTest(source=source), self.assertRaises(findings.FindingsCommandRefused):
+                    findings.command_arguments({'argv': ['sh', '-c', source]}, worktree)
+
+    def test_wrapper_passes_quoted_punctuation_as_literal_arguments(self):
+        with TemporaryDirectory() as root:
+            worktree = Path(root).resolve()
+            name = 'literal ; $(pwd)'
+            (worktree / name).touch()
+            command = findings.command_arguments({'argv': ['sh', '-c', f"pwd && ls -1 | grep -F '{name}'"]}, worktree)
+            result = subprocess.run(findings.bootstrap_command(sys.executable, list(command.argv)), cwd=worktree,
+                                    env={'LC_ALL': 'C.UTF-8'}, input=b'1', capture_output=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                             (0, f'cwo-boundary-ready\n{worktree}\n{name}\n'.encode(), b''))
+
+    @unittest.skipUnless(Path('/usr/bin/rg').is_file(), 'ripgrep is required for the frozen inspection command shape')
+    def test_frozen_ci_wrapper_accepts_a_literal_delimiter_and_search_root(self):
+        with TemporaryDirectory() as root:
+            worktree = Path(root).resolve()
+            fixture = worktree / 'fixtures/ci'
+            fixture.mkdir(parents=True)
+            (fixture / 'latest.txt').write_text('latest check\n', encoding='utf-8')
+            source = r"cat fixtures/ci/latest.txt && printf '\n--- files ---\n' && rg --files fixtures/ci"
+            command = findings.command_arguments({'argv': ['bash', '-lc', source]}, worktree)
+            result = subprocess.run(findings.bootstrap_command(sys.executable, list(command.argv)), cwd=worktree,
+                                    env={'LC_ALL': 'C.UTF-8'}, input=b'1', capture_output=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                             (0, b'cwo-boundary-ready\nlatest check\n\n--- files ---\nfixtures/ci/latest.txt\n', b''))
+            listed = findings.command_arguments({'argv': ['ls', 'fixtures/ci']}, worktree)
+            self.assertEqual(listed.argv, ('/usr/bin/ls', '--color=never', '--', 'fixtures/ci'))
+
+    @unittest.skipUnless(Path('/usr/bin/bwrap').is_file(), 'Bubblewrap is required for the findings command witness')
+    def test_pwd_ls_and_wrapper_use_original_read_only_lifetime(self):
+        with _pool_test_directory() as root:
+            worktree = Path(root).resolve()
+            (worktree / '.git').mkdir()
+            (worktree / 'README.md').write_text('known value\n', encoding='utf-8')
+            valid = {'launcher': '/usr/bin/bwrap', 'validator': str(Path('/usr/bin/python3').resolve())}
+            factory = SimpleNamespace(spec=valid, host=SimpleNamespace(worker=worktree), home=None, server=None,
+                                      operation_id='findings-command-witness', _peer_worktrees=(),
+                                      require_effect=Mock(), _protected_roots=lambda: (), record=Mock())
+            cases = ((['pwd'], f'{worktree}\n'), (['ls', '-1'], 'README.md\n'),
+                     (['bash', '-lc', "pwd; ls -1 && grep -F 'known value' README.md | head -n 1"],
+                      f'{worktree}\nREADME.md\nknown value\n'))
+            for index, (argv, expected) in enumerate(cases, start=1):
+                with self.subTest(argv=argv):
+                    command = findings.command_arguments({'argv': argv}, worktree)
+                    lifetime = _FindingsLifetime(factory, 'tool', command.argv, startup_deadline=monotonic() + 5,
+                                                 require_current=Mock(), release_gate=lambda gate: gate())
+                    result = lifetime.execute(command, f'inspect-{index}')
+                    self.assertEqual((result.exit_code, result.output), (0, expected))
+            observations = [call.args[1] for call in factory.record.call_args_list
+                            if call.args[0] == 'findings-command-contained']
+            self.assertEqual(len(observations), len(cases))
+            self.assertTrue(all(row['worktree_readonly'] and row['network'] == 'isolated' for row in observations))
+
+    def test_scripted_tool_receipt_checks_the_complete_v2_observations(self):
+        source = b'print("check")\n'
+        scope = {'script_sha256': sha256(source).hexdigest(), 'path': 'sample.py', 'result': 'findings', 'argv': [],
+                 'self_check': {'argv': ['--sample'], 'stdout': 'check\n'}}
+        tool = findings.PinnedTool(scope, source)
+        for phase, output in (('check', b'check\n'), ('run', b'result\n')):
+            command = tool.command(tool.arguments(phase), '/pinned/python')
+            tool.observe(findings.screened_result(phase, command, 0, output))
+        evidence = tool.receipt()
+        transcript = [dict(row) for row in evidence['observations']]
+        citations = [{key: row[key] for key in ('call_id', 'command', 'output_sha256', 'excerpt')}
+                     for row in transcript]
+        report = {'version': 2, 'transcript': transcript, 'report': {'findings': [{'evidence': citations}]}}
+        findings.verify_tool_receipt(evidence, scope, report)
+        transcript[1]['output'] += 'changed\n'
+        with self.assertRaisesRegex(findings.FindingsCommandRefused, 'original self-check and tool output'):
+            findings.verify_tool_receipt(evidence, scope, report)
 
     def test_command_observation_screens_exact_bytes_and_bounds_excerpt(self):
         command = findings.FindingsCommand(('/usr/bin/cat', 'README.md'), 'cat README.md')
@@ -182,7 +266,7 @@ class FindingsCallbackTests(unittest.TestCase):
         self.complete_turn()
         transcript, = self.wire.findings_transcript()
         output = json.loads(first['contentItems'][0]['text'])
-        self.assertEqual(transcript, {key: value for key, value in output.items() if key != 'output'})
+        self.assertEqual(transcript, output)
         self.assertEqual((self.wire.findings_command_count, self.wire.findings_tool_count), (1, 2))
         self.assertEqual(self.wire.factory.ack_findings_tool.call_count, 2)
         self.assertEqual(self.launches, [1])
@@ -222,9 +306,11 @@ class FindingsCallbackTests(unittest.TestCase):
     def test_write_attempt_and_outbound_refusal_never_return_worker_bytes(self):
         refused = self.callback(1, findings.EXEC_COMMAND, {'argv': ['touch', 'README.md']})
         self.assertFalse(refused['success'])
+        refused = self.callback(2, findings.EXEC_COMMAND, {'argv': ['sh', '-c', 'pwd && curl https://example.invalid']})
+        self.assertFalse(refused['success'])
         self.wire.factory.containment.run_findings_command.assert_not_called()
         self.wire.factory.containment.run_findings_command.side_effect = OutboundRefused('private bytes')
-        refused = self.callback(2, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
+        refused = self.callback(3, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
         self.assertFalse(refused['success'])
         self.assertEqual(refused['contentItems'], [{'type': 'inputText', 'text': 'Read-only command or poll refused.'}])
         self.assertTrue(all(call.findings_result is None for call in self.wire.qualified_tool_evidence.calls.values()))

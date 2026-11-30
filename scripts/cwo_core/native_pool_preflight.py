@@ -20,6 +20,7 @@ from .native_authority import (
     AUTHORIZED_SCOPE_RANK,
     AuthorityProvenanceError,
     VerifiedAuthority,
+    is_sha256_string as _sha256,
     validate_authority_provenance,
     verify_operator_directive,
 )
@@ -189,14 +190,6 @@ def _canonical_uuid(value: Any) -> bool:
     except (AttributeError, ValueError):
         return False
     return str(parsed) == value
-
-
-def _sha256(value: Any) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 64
-        and all(character in "0123456789abcdef" for character in value)
-    )
 
 
 def _nonempty(value: Any) -> bool:
