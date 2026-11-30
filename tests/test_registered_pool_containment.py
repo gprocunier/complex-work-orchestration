@@ -148,6 +148,67 @@ class PoolConfigurationTests(unittest.TestCase):
                 config.require_named_deny_policy(worktree, changed)
 
 
+class FindingsLifetimeTests(unittest.TestCase):
+    def setUp(self):
+        self.worker = worker = object.__new__(containment.PoolWorkerContainment)
+        worker._lock, worker._findings_lifetime, worker._writer = RLock(), None, None
+        worker.findings_command_cap, worker.home, worker.pinned_tool = 4, None, None
+        worker.require_effect = Mock()
+        original = SimpleNamespace(limits=SimpleNamespace(deadline=time.monotonic() + 5))
+        worker._authorize_effect = SimpleNamespace(__self__=original)
+        original.wire = Mock(factory=original)
+        self.pending = SimpleNamespace(params={'callId': 'call-1', 'arguments': {'argv': ['cat', 'README.md']}})
+        self.command = containment.findings.FindingsCommand(('/usr/bin/cat', 'README.md'), 'cat README.md')
+        worker.findings_command = Mock(return_value=self.command)
+        self.launch = self.enterContext(patch.object(containment._FindingsLifetime, 'launch'))
+        self.read_output = self.enterContext(patch.object(containment.findings, 'read_command_output'))
+        self.settle = self.enterContext(patch.object(containment, '_settle_lifetime'))
+
+    def test_settled_output_refusal_allows_next_read_only_command(self):
+        def record_termination(lifetime):
+            lifetime.contained = lifetime.termination_recorded = True
+
+        self.settle.side_effect = record_termination
+        refusal = containment.findings.FindingsCommandRefused('Read-only command output exceeds its byte limit.')
+        self.read_output.side_effect = [refusal, (0, b'Observed output\n')]
+        with self.assertRaisesRegex(containment.findings.FindingsCommandRefused, 'output exceeds'):
+            self.worker.run_findings_command(self.pending)
+        self.assertIsNone(self.worker._findings_lifetime)
+
+        next_pending = SimpleNamespace(params=dict(self.pending.params, callId='call-2'))
+        result = self.worker.run_findings_command(next_pending)
+        self.assertEqual((result.call_id, result.output), ('call-2', 'Observed output\n'))
+        self.assertIsNone(self.worker._findings_lifetime)
+        self.assertEqual(self.launch.call_count, 2)
+        self.assertEqual(self.settle.call_count, 2)
+
+    def test_unconfirmed_findings_cleanup_retains_original_lifetime(self):
+        self.read_output.return_value = (0, b'Observed output\n')
+        self.settle.side_effect = config.PoolContainmentError('Cleanup unresolved.')
+        with self.assertRaisesRegex(config.PoolContainmentError, 'Cleanup unresolved'):
+            self.worker.run_findings_command(self.pending)
+        self.assertIs(self.worker._findings_lifetime, self.settle.call_args.args[0])
+
+        next_pending = SimpleNamespace(params=dict(self.pending.params, callId='call-2'))
+        with self.assertRaisesRegex(config.PoolContainmentError, 'original findings command is unavailable'):
+            self.worker.run_findings_command(next_pending)
+        self.launch.assert_called_once()
+
+    def test_launch_failure_without_receipt_retains_lifetime_during_worker_cleanup(self):
+        self.launch.side_effect = config.PoolContainmentError('Startup failed before receipt.')
+        self.settle.side_effect = self.worker._settle
+        with self.assertRaisesRegex(config.PoolContainmentError, 'Startup failed before receipt'):
+            self.worker.run_findings_command(self.pending)
+        lifetime = self.settle.call_args.args[0]
+        self.assertIsNone(lifetime.receipt)
+        self.assertIs(self.worker._findings_lifetime, lifetime)
+        self.read_output.assert_not_called()
+
+        with self.assertRaisesRegex(config.PoolContainmentError, 'cleanup is unresolved'):
+            self.worker._settle_findings_command()
+        self.assertIs(self.worker._findings_lifetime, lifetime)
+
+
 class CheckedPatchWriterTests(unittest.TestCase):
     stage_name = '.cwo-patch-' + 'a' * 32
 

@@ -1118,12 +1118,13 @@ class _LinuxEngine(_RetainedOwnershipProducer):
     _mode = "experimental"
     _kind = "observed"
 
-    def __init__(self, backend: _LinuxBackend, executable: str) -> None:
+    def __init__(self, backend: _LinuxBackend, executable: str, *, settle_observed_exit: bool = False) -> None:
         self._writer = object()
         if backend.claim_writer(self._writer) is not True:
             raise ValueError("The controller backend already has an ownership writer.")
         self._initialize(backend, backend.controller_pid, "linux-owned-child-experiment")
         self._executable = executable
+        self._settle_observed_exit = settle_observed_exit
 
     def _enter(self, state: str) -> None:
         with self._adapter._lifecycle_lock:
@@ -1160,6 +1161,13 @@ class _LinuxEngine(_RetainedOwnershipProducer):
         finally:
             if birth is not None and birth.signal_count != count and label not in signals:
                 signals.append(label)
+
+    def _act(self, entry: _Live, grace: float, minimum: float, kill: bool, signals: list[str]) -> dict[str, Any]:
+        # A completed wait belongs to the original birth. Cleanup still reaps
+        # it through the same handle before containment can be confirmed.
+        if self._settle_observed_exit and self._verified_birth(entry).exit_confirmed:
+            return self._report("already-exited", signals)
+        return super()._act(entry, grace, minimum, kill, signals)
 
     def _wait(self, descriptor: int, grace: float, label: str) -> bool:
         self._ensure_open()
@@ -1224,10 +1232,11 @@ class _LinuxEngine(_RetainedOwnershipProducer):
             raise _Refusal("identity-mismatch", "The target is not the observed direct child of this controller.")
         return identity
 
-    def _verified_birth(self, entry) -> None:
+    def _verified_birth(self, entry: _Live) -> _Birth:
         birth = self._adapter._require_birth(entry.descriptor)
         if birth.receipt is not None and birth.receipt is not entry.session:
             raise _Refusal("ownership-lost", "The receipt does not retain this exact child birth.")
+        return birth
 
     def _verified(self, entry):
         self._verified_birth(entry)
