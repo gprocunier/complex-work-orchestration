@@ -259,6 +259,10 @@ After the measured cutoffs, the operator accepted all nine whole-file
 deliveries and all three numbered-source B2 deliveries. CWO recorded a verified
 closure for each delivery. [Operator acceptance](references/evaluation-evidence.md#post-cutoff-operator-acceptance)
 
+Luna high also settled all six writes with whole-file output. Independent
+review identified an empty-booking defect outside the frozen checks. A
+replay found it in six of seven passing candidates. [Three-way comparison](references/evaluation-evidence.md#room-booking-comparison-with-luna-whole-file-output)
+
 Two earlier comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long

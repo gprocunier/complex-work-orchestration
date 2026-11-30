@@ -144,7 +144,7 @@ three units or six reads warn; four or eleven require replanning.
 
 ## Reference Map
 
-- [Guide](README.md), [Capabilities](https://gprocunier.github.io/complex-work-orchestration/#capabilities), [CI baseline](references/ci-validation.md), [handoff comparison](references/evaluation-evidence.md#interrupted-print-preview-comparison), [room-booking acceptance](references/evaluation-evidence.md#post-cutoff-operator-acceptance), [isolated workshop coding comparison](references/evaluation-evidence.md#isolated-workshop-coding-comparison)
+- [Guide](README.md), [Capabilities](https://gprocunier.github.io/complex-work-orchestration/#capabilities), [CI baseline](references/ci-validation.md), [handoff comparison](references/evaluation-evidence.md#interrupted-print-preview-comparison), [room-booking comparison](references/evaluation-evidence.md#room-booking-comparison-with-luna-whole-file-output), [isolated workshop coding comparison](references/evaluation-evidence.md#isolated-workshop-coding-comparison)
 - Prompt coach: `references/prompt-coach.md`
 - External contracting and trust boundary: `references/external-contracting.md`
 - Contractor briefing: `references/contractor-brief.md`
