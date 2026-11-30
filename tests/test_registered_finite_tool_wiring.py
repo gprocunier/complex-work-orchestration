@@ -622,10 +622,11 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
             return data
 
         progress = self._positive_finite_completion(case) if expect_success else nullcontext()
+        clock = _fixture_poll_ticket_clock(factory) if expect_success else nullcontext()
         timing = (patch.object(gate_module.RegisteredFiniteInput, 'read_stdout', gate_read)
                   if before_read else nullcontext())
         with patch.object(family, 'RpcProcess', DynamicRpcProcess), \
-                patch.object(os, 'read', side_effect=read), progress, timing:
+                patch.object(os, 'read', side_effect=read), progress, clock, timing:
             try:
                 result = factory.run()
             except BaseException as failure:
