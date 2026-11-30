@@ -8,6 +8,7 @@
 
 ### Tests
 
+- Break down login interlock sync and projection receipt persistence in signed pool close test failures.
 - Publish terminal notifications and late approvals together in the registered request fixtures.
 
 ## 1.53.0 - 2026-11-30
