@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resume findings review after ordinary Beads claim release across views that show or omit comments. Verify the original baseline comments in the review.
+
 ### Tests
 
 - Report productive close phase timings when the signed three-worker shared-accounting test fails.

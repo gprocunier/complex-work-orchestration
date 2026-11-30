@@ -235,6 +235,11 @@ differs from the transcript refuses the report.
 The retained delivery has the exact report and command transcript, including
 exit codes, and is ready for independent review.
 
+The handoff checks the original released Bead and its baseline comments.
+Beads can report `comments_omitted` when it displays the claim without
+comments. Findings review recognizes the display marker and verifies the
+actual baseline comments before making the delivery available.
+
 From the same project, set `pool_id` and `bead` to the delivered assignment's
 IDs. Review the claims and transcript against the task. Set `review_sha256`
 to the `review_sha256` in the review response.
