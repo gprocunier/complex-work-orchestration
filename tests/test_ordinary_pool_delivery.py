@@ -135,16 +135,16 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1, 2), sparse_admission=True)
             base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fixture.project, text=True).strip()
-            code, raw, errors = fixture.submit()
-            self.assertEqual(code, 0, (raw, errors))
+            code, raw, _, failure = fixture.submit_with_callback_timings()
+            self.assertEqual(code, 0, failure)
             report = json.loads(raw)
-            self.assertTrue(report["accepted"])
+            self.assertTrue(report["accepted"], failure)
             self.assertCountEqual(report["manual_review_handoff"]["released"],
-                                  [child["bead_id"] for child in fixture.scope["children"]])
-            self.assertEqual(report["request_pool_id"], fixture.request["pool_id"])
+                                  [child["bead_id"] for child in fixture.scope["children"]], failure)
+            self.assertEqual(report["request_pool_id"], fixture.request["pool_id"], failure)
             self.assertEqual(report["worker_selection"], {"model": "gpt-6.1-terra", "effort": "medium",
-                                                          "service_tier": "default"})
-            self.assertEqual(report["validation"]["qualification_settlement"]["outcome"], "verified")
+                                                          "service_tier": "default"}, failure)
+            self.assertEqual(report["validation"]["qualification_settlement"]["outcome"], "verified", failure)
             self.assertFalse(fixture.store.audit_file.exists())
             delivered = []
             for slot, child in enumerate(fixture.scope["children"], 1):
@@ -175,13 +175,13 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
                 release(adapter, bead_id, **kwargs)
 
             with patch.object(BeadsClaimAdapter, "release_owned_for_review", fail_second):
-                code, raw, errors = fixture.submit()
-            self.assertEqual(code, 2, (raw, errors))
-            self.assertEqual(len(attempted), 2, (raw, errors))
+                code, raw, _, failure = fixture.submit_with_callback_timings()
+            self.assertEqual(code, 2, failure)
+            self.assertEqual(len(attempted), 2, failure)
             released, unconfirmed = attempted
             report = json.loads(raw)
-            self.assertEqual(report["state"], "ACCEPTED")
-            self.assertFalse(report["accepted"])
-            self.assertEqual(report["validation"]["qualification_settlement"]["outcome"], "verified")
+            self.assertEqual(report["state"], "ACCEPTED", failure)
+            self.assertFalse(report["accepted"], failure)
+            self.assertEqual(report["validation"]["qualification_settlement"]["outcome"], "verified", failure)
             self.assertEqual(report["manual_review_handoff"], {"released": [released], "unconfirmed": unconfirmed,
-                                                              "error": "fixture handoff timed out"})
+                                                              "error": "fixture handoff timed out"}, failure)
