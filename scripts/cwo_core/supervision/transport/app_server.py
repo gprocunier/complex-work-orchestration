@@ -28,7 +28,7 @@ import subprocess
 import threading
 import time
 from types import ModuleType
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, TYPE_CHECKING
 import uuid
 from cwo_core import invocation_ledger
 from cwo_core import native_live_availability as live_availability
@@ -65,6 +65,7 @@ from cwo_core.native_pool_qualification_patch import require_patch_preimage
 from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.native_session_boundary import NativeSessionBoundaryError, NativeSessionPartialRecordError
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER_NAME as WRITER_TOOL
+from .. import registered_findings_commands as findings
 from .protocol_pipes import DeadlineProtocolInput
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.prepared_outbound import PreparedSource, prepare_json_frame
@@ -86,6 +87,9 @@ from cwo_core.supervision.transport.private_io import (
     open_private_control_lock as _open_private_control_lock,
     load_private_json,
 )
+
+if TYPE_CHECKING:
+    from .registered_tool_observations import QualifiedCall
 
 
 EXACT_MODEL = "gpt-5.3-codex-spark"
@@ -786,139 +790,7 @@ class AppServer:
         assert self.process.stdout is not None
         try:
             for raw in self._bounded_protocol_lines():
-                message = _decode_stdout_frame(raw)
-                size = len(raw.encode("utf-8"))
-                with self._condition:
-                    if "id" in message and "method" in message:
-                        self._refuse_server_request(message)
-                    if type(message.get("id")) is int and (
-                        "result" in message or "error" in message
-                    ):
-                        response_id = int(message["id"])
-                        self._reserve_response_storage(response_id, size)
-                        pending = getattr(
-                            self, "_pending_turn_start_response_observers", {}
-                        ).pop(response_id, None)
-                        observed_capability: object | None = None
-                        error = message.get("error")
-                        exact_negative = bool(
-                            "result" not in message
-                            and isinstance(error, Mapping)
-                            and type(error.get("code")) is int
-                            and isinstance(error.get("message"), str)
-                        )
-                        if isinstance(pending, Mapping):
-                            pending_capability = pending.get("capability")
-                            if (exact_negative and pending_capability is not None
-                                    and AppServer._pending_response_binding_matches(self, pending, response_id)):
-                                witness = {
-                                    "request_id": response_id,
-                                    "connection_epoch_sha256": str(
-                                        pending["connection_epoch_sha256"]
-                                    ),
-                                    "wire_request_sha256": str(
-                                        pending["wire_request_sha256"]
-                                    ),
-                                    "code": int(error["code"]),
-                                    "response_sha256": domain_sha256(
-                                        dict(message),
-                                        domain=(
-                                            "app-server-turn-start-negative-response"
-                                        ),
-                                    ),
-                                }
-                                # Security boundary: keep the pending-to-observed
-                                # transition in the sole raw-stdout parser. Do not
-                                # extract this into a helper that accepts a caller-
-                                # supplied response mapping.
-                                observed_candidate = object()
-                                ledger = self.allocation_ledger
-                                ledger_observed = ledger is None
-                                if ledger is not None:
-                                    with ledger._instance_lock:
-                                        try:
-                                            pending_binding = ledger._pending_turn_negative_response_observer_capabilities.pop(
-                                                pending_capability
-                                            )
-                                        except (KeyError, TypeError):
-                                            pending_binding = None
-                                        if (pending_binding is not None and AppServer._ledger_binding_matches(
-                                                self, pending_binding, pending, response_id)):
-                                            ledger._turn_negative_response_observer_capabilities.register(
-                                                observed_candidate,
-                                                _TurnNegativeResponseObserverBinding(
-                                                    thread_id=str(
-                                                        pending["thread_id"]
-                                                    ),
-                                                    turn_intent_id=str(
-                                                        pending[
-                                                            "turn_intent_id"
-                                                        ]
-                                                    ),
-                                                    request_id=response_id,
-                                                    connection_epoch_sha256=str(
-                                                        pending[
-                                                            "connection_epoch_sha256"
-                                                        ]
-                                                    ),
-                                                    wire_request_sha256=str(
-                                                        pending[
-                                                            "wire_request_sha256"
-                                                        ]
-                                                    ),
-                                                    response_sha256=str(
-                                                        witness[
-                                                            "response_sha256"
-                                                        ]
-                                                    ),
-                                                    response_code=int(
-                                                        witness["code"]
-                                                    ),
-                                                ),
-                                            )
-                                            ledger_observed = True
-                                if ledger_observed:
-                                    capabilities = getattr(
-                                        self,
-                                        "_negative_turn_response_capabilities",
-                                        None,
-                                    )
-                                    if capabilities is None:
-                                        capabilities = (
-                                            _IdentityCapabilityRegistry()
-                                        )
-                                        self._negative_turn_response_capabilities = (
-                                            capabilities
-                                        )
-                                    by_request = getattr(
-                                        self,
-                                        "_observed_negative_turn_response_capabilities_by_request",
-                                        None,
-                                    )
-                                    if by_request is None:
-                                        by_request = {}
-                                        self._observed_negative_turn_response_capabilities_by_request = (
-                                            by_request
-                                        )
-                                    capabilities.register(
-                                        observed_candidate,
-                                        witness,
-                                    )
-                                    by_request[response_id] = observed_candidate
-                                    observed_capability = observed_candidate
-                            if observed_capability is None:
-                                ledger = self.allocation_ledger
-                                if (
-                                    ledger is not None
-                                    and pending_capability is not None
-                                ):
-                                    ledger._discard_turn_negative_response_observer_capability(
-                                        pending_capability
-                                    )
-                        self._responses[response_id] = dict(message)
-                    elif isinstance(message.get("method"), str):
-                        self._retain_notification(message, size)
-                    self._condition.notify_all()
+                AppServer._consume_raw_stdout_line(self, raw, bounded=True)
         except AppServerError as exc:
             with self._condition:
                 self._reader_error = self._reader_error or str(exc)
@@ -931,6 +803,131 @@ class AppServer:
                 pass
         finally:
             self._signal_stdout_closed()
+
+    def _consume_raw_stdout_line(self, raw: str, *, bounded: bool = False) -> None:
+        """Only raw stdout enters this parser and its observation transition."""
+        message = AppServer._read_stdout_message(self, raw, bounded)
+        if message is None:
+            return
+
+        def promote_negative(pending: Mapping[str, Any], pending_capability: object,
+                             response_id: int, error: Mapping[str, Any]) -> object | None:
+            # This capability is minted only from the original parsed stdout frame.
+            witness = {
+                "request_id": response_id,
+                "connection_epoch_sha256": str(pending["connection_epoch_sha256"]),
+                "wire_request_sha256": str(pending["wire_request_sha256"]),
+                "code": int(error["code"]),
+                "response_sha256": domain_sha256(dict(message), domain="app-server-turn-start-negative-response"),
+            }
+            observed = object()
+            ledger = self.allocation_ledger
+            if ledger is not None:
+                with ledger._instance_lock:
+                    try:
+                        binding = ledger._pending_turn_negative_response_observer_capabilities.pop(pending_capability)
+                    except (KeyError, TypeError):
+                        binding = None
+                    if binding is None or not AppServer._ledger_binding_matches(self, binding, pending, response_id):
+                        return None
+                    ledger._turn_negative_response_observer_capabilities.register(
+                        observed,
+                        _TurnNegativeResponseObserverBinding(
+                            thread_id=str(pending["thread_id"]),
+                            turn_intent_id=str(pending["turn_intent_id"]),
+                            request_id=response_id,
+                            connection_epoch_sha256=str(pending["connection_epoch_sha256"]),
+                            wire_request_sha256=str(pending["wire_request_sha256"]),
+                            response_sha256=str(witness["response_sha256"]),
+                            response_code=int(witness["code"]),
+                        ),
+                    )
+            capabilities = getattr(self, "_negative_turn_response_capabilities", None)
+            if capabilities is None:
+                capabilities = _IdentityCapabilityRegistry()
+                self._negative_turn_response_capabilities = capabilities
+            by_request = getattr(self, "_observed_negative_turn_response_capabilities_by_request", None)
+            if by_request is None:
+                by_request = {}
+                self._observed_negative_turn_response_capabilities_by_request = by_request
+            capabilities.register(observed, witness)
+            by_request[response_id] = observed
+            return observed
+
+        with self._condition:
+            response_id = AppServer._route_stdout_frame(self, raw, message, bounded)
+            if response_id is not None:
+                pending = getattr(
+                    self, "_pending_turn_start_response_observers", {}
+                ).pop(response_id, None)
+                observed_capability: object | None = None
+                error = message.get("error")
+                exact_negative = (
+                    "result" not in message
+                    and isinstance(error, Mapping)
+                    and type(error.get("code")) is int
+                    and isinstance(error.get("message"), str)
+                )
+                if isinstance(pending, Mapping):
+                    pending_capability = pending.get("capability")
+                    if exact_negative and pending_capability is not None and AppServer._pending_response_binding_matches(
+                            self, pending, response_id):
+                        observed_capability = promote_negative(pending, pending_capability, response_id, error)
+                    AppServer._discard_pending_negative(
+                        self, pending_capability, observed_capability
+                    )
+                if response_id in self._responses:
+                    self._reader_error = "app-server-duplicate-response-id"
+                    if observed_capability is not None:
+                        AppServer._discard_observed_negative(self, observed_capability, response_id)
+                else:
+                    self._responses[response_id] = dict(message)
+            self._condition.notify_all()
+
+    def _route_stdout_frame(self, raw: str, message: Mapping[str, Any], bounded: bool) -> int | None:
+        if bounded and "id" in message and "method" in message:
+            self._refuse_server_request(message)
+        response_id = message.get("id")
+        if type(response_id) is int and not message.keys().isdisjoint(("result", "error")):
+            if bounded:
+                self._reserve_response_storage(response_id, len(raw.encode("utf-8")))
+            return response_id
+        if isinstance(message.get("method"), str):
+            if bounded:
+                self._retain_notification(message, len(raw.encode("utf-8")))
+            else:
+                self._receive_method(message)
+        return None
+
+    def _read_stdout_message(self, raw: str, bounded: bool) -> Mapping[str, Any] | None:
+        if bounded:
+            return _decode_stdout_frame(raw)
+        try:
+            message = json.loads(raw)
+        except json.JSONDecodeError:
+            self._reader_fault("app-server-non-json-output")
+            return None
+        if not isinstance(message, Mapping):
+            self._reader_fault("app-server-non-object-output")
+            return None
+        return message
+
+    def _discard_pending_negative(self, pending_capability, observed_capability):
+        ledger = self.allocation_ledger
+        if (observed_capability is None and ledger is not None
+                and pending_capability is not None):
+            ledger._discard_turn_negative_response_observer_capability(pending_capability)
+
+    def _discard_observed_negative(self, observed_capability, response_id):
+        getattr(self, "_negative_turn_response_capabilities", {}).pop(
+            observed_capability, None
+        )
+        getattr(self, "_observed_negative_turn_response_capabilities_by_request", {}).pop(
+            response_id, None
+        )
+        ledger = self.allocation_ledger
+        if ledger is not None:
+            ledger._discard_turn_negative_response_observer_capability(observed_capability)
 
     def _signal_stdout_closed(self):
         with self._condition:
@@ -3150,144 +3147,6 @@ class RegisteredAppServer(AppServer):
             self._reader_error = reason
             self._condition.notify_all()
 
-    def _consume_raw_stdout_line(self, raw):
-        """Only raw stdout enters this parser and its observation transition."""
-        try:
-            message = json.loads(raw)
-        except json.JSONDecodeError:
-            self._reader_fault("app-server-non-json-output")
-            return
-        if not isinstance(message, Mapping):
-            self._reader_fault("app-server-non-object-output")
-            return
-        with self._condition:
-            if type(message.get("id")) is int and (
-                "result" in message or "error" in message
-            ):
-                response_id = int(message["id"])
-                pending = getattr(
-                    self, "_pending_turn_start_response_observers", {}
-                ).pop(response_id, None)
-                observed_capability: object | None = None
-                error = message.get("error")
-                exact_negative = (
-                    "result" not in message
-                    and isinstance(error, Mapping)
-                    and type(error.get("code")) is int
-                    and isinstance(error.get("message"), str)
-                )
-                if isinstance(pending, Mapping):
-                    pending_capability = pending.get("capability")
-                    if self._pending_negative_matches(
-                        pending, response_id, exact_negative
-                    ):
-                        witness = {
-                            "request_id": response_id,
-                            "connection_epoch_sha256": str(
-                                pending["connection_epoch_sha256"]
-                            ),
-                            "wire_request_sha256": str(
-                                pending["wire_request_sha256"]
-                            ),
-                            "code": int(error["code"]),
-                            "response_sha256": domain_sha256(
-                                dict(message),
-                                domain=(
-                                    "app-server-turn-start-negative-response"
-                                ),
-                            ),
-                        }
-                        # Security boundary: keep the pending-to-observed
-                        # transition in the sole raw-stdout parser. Do not
-                        # extract this into a helper that accepts a caller-
-                        # supplied response mapping.
-                        observed_candidate = object()
-                        ledger_observed = self._register_ledger_negative(
-                            pending, pending_capability, response_id,
-                            observed_candidate, witness
-                        )
-                        if ledger_observed:
-                            self._register_local_negative(
-                                observed_candidate, witness, response_id
-                            )
-                            observed_capability = observed_candidate
-                    self._discard_pending_negative(
-                        pending_capability, observed_capability
-                    )
-                if response_id in self._responses:
-                    self._reader_error = "app-server-duplicate-response-id"
-                    if observed_capability is not None:
-                        self._discard_observed_negative(observed_capability, response_id)
-                else:
-                    self._responses[response_id] = dict(message)
-            elif isinstance(message.get("method"), str):
-                self._receive_method(message)
-            self._condition.notify_all()
-
-    def _pending_negative_matches(self, pending: Mapping[str, Any], response_id: int, exact_negative: bool) -> bool:
-        return bool(exact_negative and pending.get("capability") is not None
-                    and AppServer._pending_response_binding_matches(self, pending, response_id))
-
-    def _register_ledger_negative(self, pending, pending_capability, response_id,
-                                  observed_candidate, witness):
-        ledger = self.allocation_ledger
-        if ledger is None:
-            return True
-        with ledger._instance_lock:
-            try:
-                pending_binding = ledger._pending_turn_negative_response_observer_capabilities.pop(
-                    pending_capability
-                )
-            except (KeyError, TypeError):
-                pending_binding = None
-            if pending_binding is None or not self._ledger_binding_matches(
-                pending_binding, pending, response_id
-            ):
-                return False
-            ledger._turn_negative_response_observer_capabilities.register(
-                observed_candidate,
-                _TurnNegativeResponseObserverBinding(
-                    thread_id=str(pending["thread_id"]),
-                    turn_intent_id=str(pending["turn_intent_id"]),
-                    request_id=response_id,
-                    connection_epoch_sha256=str(pending["connection_epoch_sha256"]),
-                    wire_request_sha256=str(pending["wire_request_sha256"]),
-                    response_sha256=str(witness["response_sha256"]),
-                    response_code=int(witness["code"]),
-                ),
-            )
-            return True
-
-    def _register_local_negative(self, observed_candidate, witness, response_id):
-        capabilities = getattr(self, "_negative_turn_response_capabilities", None)
-        if capabilities is None:
-            capabilities = _IdentityCapabilityRegistry()
-            self._negative_turn_response_capabilities = capabilities
-        by_request = getattr(
-            self, "_observed_negative_turn_response_capabilities_by_request", None
-        )
-        if by_request is None:
-            by_request = {}
-            self._observed_negative_turn_response_capabilities_by_request = by_request
-        capabilities.register(observed_candidate, witness)
-        by_request[response_id] = observed_candidate
-
-    def _discard_pending_negative(self, pending_capability, observed_capability):
-        ledger = self.allocation_ledger
-        if (observed_capability is None and ledger is not None
-                and pending_capability is not None):
-            ledger._discard_turn_negative_response_observer_capability(pending_capability)
-
-    def _discard_observed_negative(self, observed_capability, response_id):
-        getattr(self, "_negative_turn_response_capabilities", {}).pop(
-            observed_capability, None
-        )
-        getattr(self, "_observed_negative_turn_response_capabilities_by_request", {}).pop(
-            response_id, None
-        )
-        ledger = self.allocation_ledger
-        if ledger is not None:
-            ledger._discard_turn_negative_response_observer_capability(observed_capability)
 
 
 def _registered_protocol() -> ModuleType:
@@ -3303,7 +3162,7 @@ _TRANSPORT_FAILURE_TYPES = {kind: kind.__name__ for kind in (
     PoolContainmentError, PoolPatchRefused, PoolQualificationAdapterError, TimeoutError,
 )} | {NativeSessionPartialRecordError: NativeSessionBoundaryError.__name__}
 _TRANSPORT_FAILURE_SOURCES = frozenset(("effect-write", "protocol-read", "registered-reply",
-                                        "request-ingress", "writer-callback"))
+                                        "request-ingress", "writer-callback", "findings-callback"))
 _PATCH_REFUSAL_REASONS = {
     "hunk counts differ from its body": "hunk-count",
     "hunk counts or changes differ from its body": "hunk-count",
@@ -3338,7 +3197,7 @@ class _ObservedInput(DeadlineProtocolInput):
 
 
 class _WorkerWire(RegisteredAppServer):
-    """One original app-server connection with a fixed one-shot callback."""
+    """One original app-server connection with registered callbacks."""
 
     def __init__(self, worker):
         from .. import registered_pool, registered_pool_containment
@@ -3352,6 +3211,9 @@ class _WorkerWire(RegisteredAppServer):
         self._items, self._sent, self._replies = {}, {}, {}
         self._request_ids, self._response_ids = set(), set()
         self.marker = self.terminal = self._callback_thread = None
+        self._findings_cap = worker.containment.findings_command_cap if worker.findings_mode else None
+        self._findings_refused = False
+        self._findings_threads = []
         self._retiring = threading.Event()
         self.requests = registered_pool.RegisteredServerRequests(self)
         self.qualified_tool_evidence = registered_pool.QualifiedToolEvidence(self)
@@ -3459,12 +3321,23 @@ class _WorkerWire(RegisteredAppServer):
                                       "response_sha256": response_digest}
 
     def _classify_ingress(self, message: object) -> object:
-        """Keep generic frame limits except the exact whole-file writer argument."""
-        from .registered_tool_observations import FINITE_TOOL_NAMESPACE, finite_tool_json_bytes
+        """Apply generic limits with narrow projections for approved large values."""
+        from .registered_tool_observations import finite_tool_json_bytes
 
         protocol = _registered_protocol()
+        projected = self._project_findings_message(message) if self._findings_mode else self._project_writer_message(message)
+        frame = protocol.classify_message(projected)
+        if projected is message:
+            return frame
+        if type(frame) is protocol.ServerRequest:
+            return protocol.ServerRequest(frame.request_id, frame.method, finite_tool_json_bytes(message["params"]).decode())
+        return protocol.Notification(frame.method, finite_tool_json_bytes(message).decode())
+
+    def _project_writer_message(self, message: object) -> object:
+        from .registered_tool_observations import FINITE_TOOL_NAMESPACE
+
         if not self.factory.whole_file:
-            return protocol.classify_message(message)
+            return message
         match message:
             case {"method": "item/tool/call", "params": dict() as params}:
                 item = params
@@ -3472,18 +3345,44 @@ class _WorkerWire(RegisteredAppServer):
                   "params": {"item": {"type": "dynamicToolCall"} as item} as params}:
                 pass
             case _:
-                return protocol.classify_message(message)
+                return message
         arguments = item.get("arguments")
         if ((item.get("namespace"), item.get("tool")) != (FINITE_TOOL_NAMESPACE, WRITER_TOOL)
                 or type(arguments) is not dict or arguments.keys() != {"content"}):
-            return protocol.classify_message(message)
+            return message
         _require_pool_qualification(writer_arguments_match(arguments, patch_mode=True, whole_file=True), "writer-policy")
         projected = dict(item, arguments={"content": ""})
         projected_params = projected if item is params else dict(params, item=projected)
-        frame = protocol.classify_message(dict(message, params=projected_params))
-        if type(frame) is protocol.ServerRequest:
-            return protocol.ServerRequest(frame.request_id, frame.method, finite_tool_json_bytes(params).decode())
-        return protocol.Notification(frame.method, finite_tool_json_bytes(message).decode())
+        return dict(message, params=projected_params)
+
+    @property
+    def _findings_mode(self) -> bool:
+        return self.factory.findings_mode
+
+    def _project_findings_message(self, message: object) -> object:
+        # A completed findings answer can exceed the generic scalar ceiling.
+        # Validate the unchanged envelope with only that string projected out.
+        match message:
+            case {"method": "item/completed", "params": {"item": item} as params}:
+                projected = self._project_findings_answer(item)
+                if projected is not item:
+                    return dict(message, params=dict(params, item=projected))
+            case {"method": "turn/completed", "params": {"turn": {"items": list() as items} as turn} as params}:
+                projected_items = [self._project_findings_answer(item) for item in items]
+                if projected_items != items:
+                    return dict(message, params=dict(params, turn=dict(turn, items=projected_items)))
+        return message
+
+    @staticmethod
+    def _project_findings_answer(item: object) -> object:
+        from cwo_core.worker_findings import MAX_REPORT_BYTES
+
+        match item:
+            case {"type": "agentMessage", "phase": "final_answer", "text": str() as report}:
+                _require_pool_qualification(len(report.encode("utf-8")) <= MAX_REPORT_BYTES, "findings-report-byte-limit")
+                if len(report) > 8192:
+                    return dict(item, text="")
+        return item
 
     def _protocol_lines(self):
         protocol = _registered_protocol()
@@ -3540,16 +3439,21 @@ class _WorkerWire(RegisteredAppServer):
             self.requests.receive(message)
             return
         pending = self._take_writer(message)
-        thread = threading.Thread(target=self._run_callback, args=(pending,), daemon=True, name="cwo-pool-writer-callback")
+        name = "cwo-pool-findings-callback" if self._findings_mode else "cwo-pool-writer-callback"
+        thread = threading.Thread(target=self._run_callback, args=(pending,), daemon=True, name=name)
+        if self._findings_mode:
+            self._findings_threads.append(thread)
         thread.start()
         self._callback_thread = thread
 
     def _take_writer(self, message):
         from .registered_tool_observations import FINITE_TOOL_NAMESPACE, parse_finite_tool_request
         request, params = parse_finite_tool_request(
-            message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=(WRITER_TOOL,), classify=self._classify_ingress)
-        _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode,
-                                                           whole_file=self.factory.whole_file), "writer-policy")
+            message, namespace=FINITE_TOOL_NAMESPACE, permitted_tools=findings.TOOLS if self._findings_mode else (WRITER_TOOL,),
+            classify=self._classify_ingress)
+        if not self._findings_mode:
+            _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode,
+                                                               whole_file=self.factory.whole_file), "writer-policy")
         classified, digest = self._ingress
         _require_pool_qualification(request == classified, "callback-without-original-frame")
         identity = self._identity(params)
@@ -3560,7 +3464,7 @@ class _WorkerWire(RegisteredAppServer):
                      and item.get("namespace") == params["namespace"] and item.get("tool") == params["tool"]
                      and item.get("arguments") == params["arguments"], "callback-without-original-item")
             self._pending = PoolWriterRequest(request.request_id, request.params_json, digest)
-            self.qualified_tool_evidence.admit(request, params)
+            self.qualified_tool_evidence.admit(request, params, request_sha256=digest if self._findings_mode else None)
             return self._pending
 
     @staticmethod
@@ -3591,6 +3495,8 @@ class _WorkerWire(RegisteredAppServer):
     def _observe_notification(self, message):
         method, params = message["method"], message["params"]
         item = params.get("item", {})
+        if self._findings_mode and method == "item/started":
+            self._require_findings_item(item)
         if method == "item/completed":
             self._observe_completion(params, item)
         elif method == "turn/completed":
@@ -3602,12 +3508,97 @@ class _WorkerWire(RegisteredAppServer):
             with self.requests.lock:
                 if not self._revoked_calibration_completion(params, item):
                     self.qualified_tool_evidence.complete(params, item)
+            if self._findings_mode and not self.factory.parent.calibration_only:
+                self._settle_findings_callback(params, item)
         elif item.get("type") == "agentMessage" and item.get("phase") == "final_answer":
             turn = params.get("threadId"), params.get("turnId")
             with self.requests.lock:
                 _require_pool_qualification(self._turn_is_open(turn) and self.marker is None and type(item.get("text")) is str,
                          "final-marker-binding")
                 self.marker = item["text"]
+
+    def _require_findings_item(self, item: Mapping[str, Any]) -> None:
+        from .registered_tool_observations import FINITE_TOOL_NAMESPACE
+
+        kind = item.get("type")
+        _require_pool_qualification(kind not in {"commandExecution", "fileChange", "mcpToolCall", "webSearch",
+                                                 "collabAgentToolCall", "imageView", "imageGeneration", "sleep"},
+                                    "unregistered-findings-tool")
+        if kind == "dynamicToolCall":
+            expected = item.get("namespace") == FINITE_TOOL_NAMESPACE and item.get("tool") in findings.TOOLS
+            _require_pool_qualification(expected and item.get("status") == "inProgress",
+                                        "unregistered-findings-callback")
+
+    def _settle_findings_callback(self, params: Mapping[str, Any], item: Mapping[str, Any]) -> None:
+        identity = params.get("threadId"), params.get("turnId"), item.get("id")
+        with self.requests.lock:
+            pending = self._pending
+            _require_pool_qualification(pending is not None and identity == self._identity(pending.params),
+                                        "findings-completion-custody")
+            call = self.qualified_tool_evidence.calls[identity]
+        if call.findings_charged:
+            self.factory.ack_findings_tool(pending)
+        with self.requests.lock:
+            if call.findings_charged:
+                notification, digest = self._ingress
+                _require_pool_qualification(type(notification) is _registered_protocol().Notification
+                                            and notification.method == "item/completed"
+                                            and json.loads(notification.frame_json)["params"] == params
+                                            and call.reply_sha256 is not None, "findings-completion-frame-custody")
+                call.completion_sha256 = digest
+            self._pending = None
+
+    def _findings_call(self, pending: PoolWriterRequest) -> QualifiedCall:
+        return self.qualified_tool_evidence.calls[self._identity(pending.params)]
+
+    def _require_findings_ack(self, pending: PoolWriterRequest) -> None:
+        identity = self._identity(pending.params)
+        _require_pool_qualification(self._findings_mode and self._pending is pending
+                                    and self._findings_call(pending).findings_charged and self._turn_is_open(identity[:2])
+                                    and self.qualified_tool_evidence.completion(identity) == "committed",
+                                    "findings-ack-custody")
+
+    @property
+    def findings_command_count(self) -> int:
+        return sum(call.findings_charged and call.tool == findings.EXEC_COMMAND
+                   for call in self.qualified_tool_evidence.calls.values())
+
+    @property
+    def findings_tool_count(self) -> int:
+        return sum(call.findings_charged for call in self.qualified_tool_evidence.calls.values())
+
+    def findings_transcript(self) -> list[dict[str, str | int]]:
+        """Project complete command evidence from this original acknowledged turn."""
+        with self.requests.lock:
+            self._require_complete_findings()
+            return [call.findings_result.transcript_row() for call in self.qualified_tool_evidence.calls.values()
+                    if call.findings_result is not None]
+
+    def findings_wire_proofs(self) -> list[dict[str, str | int]]:
+        """Retain the original received, committed reply and completed frames."""
+        with self.requests.lock:
+            self._require_complete_findings()
+            return [{"call_id": findings.canonical_call_id(identity[2]), "tool": call.tool,
+                     "request_id": call.request_key[1], "request_sha256": call.request_sha256,
+                     "reply_sha256": call.reply_sha256, "completion_sha256": call.completion_sha256}
+                    for identity, call in self.qualified_tool_evidence.calls.items()]
+
+    def _require_complete_findings(self) -> None:
+        _require_pool_qualification(self._findings_mode and self._wire_turn is not None
+                                    and self.marker is not None and self._pending is None
+                                    and self.transport_failure is None and not self._findings_refused,
+                                    "findings-transcript-unavailable")
+        turn = self._wire_turn[:2]
+        started = {identity for identity, item in self._items.items()
+                   if identity[:2] == turn and item.get("type") == "dynamicToolCall"}
+        evidence = self.qualified_tool_evidence
+        proof_ids = {findings.canonical_call_id(identity[2]) for identity, call in evidence.calls.items()
+                     if call.completion_sha256 is not None}
+        calls = evidence.calls.values()
+        _require_pool_qualification(evidence.completed_turn == turn and started == evidence.calls.keys()
+                                    and sum(call.findings_result is not None for call in calls) == self.findings_command_count
+                                    and len(proof_ids) == len(started),
+                                    "findings-transcript-incomplete")
 
     def _revoked_calibration_completion(self, params, item):
         identity = params.get("threadId"), params.get("turnId"), item.get("id")
@@ -3643,15 +3634,112 @@ class _WorkerWire(RegisteredAppServer):
     def _run_callback(self, pending):
         try:
             calibrating = self.factory.parent.calibration_only
+            if self._findings_mode and not calibrating:
+                self._run_findings_callback(pending)
+                return
             result = self.factory.refuse_calibration_write() if calibrating else self.factory.write(pending)
             self._commit_callback_reply(pending, result, success=not calibrating)
         except Exception as failure:
-            self._fail_transport(failure, source="writer-callback")
+            self._fail_transport(failure, source="findings-callback" if self._findings_mode else "writer-callback")
+
+    def _run_findings_callback(self, pending: PoolWriterRequest) -> None:
+        try:
+            output = self._findings_callback_output(pending)
+            success = True
+        except (findings.FindingsCommandRefused, OutboundRefused, UnicodeError, TimeoutError):
+            with self.requests.lock:
+                self._findings_refused = True
+            output, success = b"Read-only command or poll refused.", False
+        self._commit_callback_reply(pending, output, success=success)
+
+    def _findings_callback_output(self, pending: PoolWriterRequest) -> bytes:
+        params = pending.params
+        command = params["tool"] == findings.EXEC_COMMAND
+        if command:
+            findings.command_arguments(params["arguments"], self.factory.containment.host.worker)
+            call_id = findings.canonical_call_id(params["callId"])
+        else:
+            call_id = findings.poll_call_id(params["arguments"])
+        with self.requests.lock:
+            self._require_pending(pending)
+            original = self._findings_target(command, call_id)
+        self.factory.begin_findings_tool(pending)
+        with self.requests.lock:
+            self._require_pending(pending)
+            call = self._findings_call(pending)
+            call.findings_charged = True
+            if original is not None:
+                return original.reply()
+        result = self.factory.containment.run_findings_command(pending)
+        output = result.reply()
+        if len(self._callback_reply_frame(pending, output, True)) > _CALLBACK_REPLY_BYTES:
+            raise findings.FindingsCommandRefused("Read-only command result exceeds the original reply frame.")
+        with self.requests.lock:
+            self._require_pending(pending)
+            call.findings_result = result
+        return output
+
+    def _findings_target(self, command: bool, call_id: str) -> findings.FindingsCommandResult | None:
+        calls = self.qualified_tool_evidence.calls.values()
+        original = next((call.findings_result for call in calls
+                         if call.findings_result is not None and call.findings_result.call_id == call_id), None)
+        if command:
+            if self.findings_command_count >= self._findings_cap or original is not None:
+                raise findings.FindingsCommandRefused("Findings command budget or identity refused.")
+            return None
+        if original is None or any(call.findings_charged and call.tool == findings.WRITE_STDIN
+                                   and json.loads(call.arguments)["call_id"] == call_id for call in calls):
+            raise findings.FindingsCommandRefused("Findings poll is missing an original unpolled command.")
+        return original
+
+    def require_current_findings(self, pending: PoolWriterRequest) -> None:
+        self.factory.require_effect()
+        with self.requests.lock:
+            self._require_current_findings_locked(pending)
+
+    def _require_current_findings_locked(self, pending: PoolWriterRequest) -> QualifiedCall:
+        self._require_pending(pending)
+        call = self._findings_call(pending)
+        _require_pool_qualification(self._findings_mode and not self.factory.parent.calibration_only
+                                    and self.terminal is None and call.tool == findings.EXEC_COMMAND
+                                    and call.findings_charged,
+                                    "findings-command-launch-custody")
+        return call
+
+    def claim_findings_launch(self, pending: PoolWriterRequest) -> None:
+        self.factory.require_effect()
+        with self.requests.lock:
+            call = self._require_current_findings_locked(pending)
+            _require_pool_qualification(not call.findings_launched, "findings-command-launch-replay")
+            call.findings_launched = True
+
+    def release_findings_gate(self, pending: PoolWriterRequest, deadline: float,
+                              open_gate: Callable[[], None]) -> None:
+        """Release only while original wire custody and the signed debit are current."""
+        limits = self.factory.limits
+        with self.requests.lock, limits._condition, self._transport_failure_lock:
+            call = self._require_current_findings_locked(pending)
+            self.factory.require_effect()
+            params = pending.params
+            key = limits._findings_tool_key(self.factory.child_id, params["threadId"],
+                                            params["turnId"], pending.request_id)
+            _require_pool_qualification(call.findings_launched and time.monotonic() < deadline <= limits.deadline
+                                        and limits._tools.get(key) is False,
+                                        "findings-command-release-authority")
+            open_gate()
+
+    def _callback_reply_frame(self, pending: PoolWriterRequest, output: bytes, success: bool) -> bytes:
+        return (json.dumps(self._callback_response(pending, output, success), ensure_ascii=not self._findings_mode,
+                           separators=(",", ":")) + "\n").encode()
+
+    @staticmethod
+    def _callback_response(pending: PoolWriterRequest, output: bytes, success: bool) -> dict[str, Any]:
+        return {"id": pending.request_id, "result": {
+            "contentItems": [{"type": "inputText", "text": output.decode("utf-8")}], "success": success}}
 
     def _commit_callback_reply(self, pending, output, *, success):
-        response = {"id": pending.request_id, "result": {
-            "contentItems": [{"type": "inputText", "text": output.decode("utf-8")}], "success": success}}
-        frame = (json.dumps(response, separators=(",", ":")) + "\n").encode()
+        response = self._callback_response(pending, output, success)
+        frame = self._callback_reply_frame(pending, output, success)
         _require_pool_qualification(len(frame) <= _CALLBACK_REPLY_BYTES, "callback-reply-byte-limit")
         request = {"id": pending.request_id, "params": pending.params}
         writer = self.process.stdin
@@ -3685,6 +3773,8 @@ class _WorkerWire(RegisteredAppServer):
                 evidence.finish_reply(call, False)
                 raise
             evidence.finish_reply(call, True)
+            if self._findings_mode and call.findings_charged:
+                call.reply_sha256 = sha256_bytes(frame)
             return True
 
     def _fail_transport(self, failure, *, source="registered-reply"):
@@ -3745,7 +3835,9 @@ class _WorkerWire(RegisteredAppServer):
             if reader is not threading.current_thread() and reader.ident is not None:
                 reader.join(max(0, cutoff - time.monotonic()))
         threads = list(self.requests.threads)
-        if self._callback_thread is not None:
+        if self._findings_mode:
+            threads.extend(self._findings_threads)
+        elif self._callback_thread is not None:
             threads.append(self._callback_thread)
         for thread in threads:
             if thread is not threading.current_thread():

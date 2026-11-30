@@ -34,7 +34,8 @@ from .native_pool_capacity import PoolCapacityLimits, load_pool_capacity
 from .native_pool_schedulability import scheduling_budget_proof
 from .native_tool_isolation import (
     canonical_sha256 as canonical_tool_sha256,
-    contained_pool_tool_surface, is_contained_pool_tool_policy,
+    contained_findings_tool_surface, contained_pool_tool_surface,
+    is_contained_findings_tool_policy, is_contained_pool_tool_policy,
     validate_tool_policy,
     validate_tool_surface_snapshot,
 )
@@ -643,6 +644,31 @@ class OrdinaryAdmissionDefaults:
     configured_capability: Mapping[str, Any] | None
 
 
+def _has_ordinary_findings_tools(ordinary: OrdinaryAdmissionDefaults | None, tool_policy: Mapping[str, Any] | None,
+                                 tool_surface: Mapping[str, Any] | None) -> bool:
+    if type(ordinary) is not OrdinaryAdmissionDefaults or tool_policy is None or tool_surface is None:
+        return False
+    admission = ordinary.admission
+    return (is_contained_findings_tool_policy(tool_policy) and type(tool_surface.get("version")) is int
+            and tool_surface.get("server_allowlist_supported") is False and tool_surface == contained_findings_tool_surface()
+            and admission.get("isolation_class") == "read-only-shared"
+            and admission.get("declared_write_paths") == admission.get("integration_target_paths") == []
+            and all(type(admission.get(field)) is dict and type(admission[field].get("mutations")) is int
+                    and admission[field]["mutations"] == 0 for field in ("hard_budget", "aggregate_hard_budget")))
+
+
+def _registered_pool_tools(ordinary: OrdinaryAdmissionDefaults | None, tool_policy: Mapping[str, Any] | None,
+                           tool_surface: Mapping[str, Any] | None, isolation: str | None,
+                           write_paths: list[str], targets: list[str]) -> bool:
+    # Candidate evidence only. Runtime authorization still needs the protected child scope.
+    registered_writer = (tool_policy is not None and is_contained_pool_tool_policy(tool_policy)
+                         and tool_surface is not None and type(tool_surface.get("version")) is int
+                         and tool_surface.get("server_allowlist_supported") is False
+                         and tool_surface == contained_pool_tool_surface()
+                         and isolation == "mutable-isolated" and len(write_paths) == 1 and targets == write_paths)
+    return registered_writer or _has_ordinary_findings_tools(ordinary, tool_policy, tool_surface)
+
+
 def _capability_errors(
     receipt: Mapping[str, Any] | None, assessed_at: str | None, model: str | None, surface_id: str | None,
     policy: Mapping[str, Any], *, configured: bool,
@@ -704,29 +730,26 @@ def evaluate_ready_candidate(
     issue_id = _issue_id(item)
     labels = set(_issue_labels(item))
     reasons: list[dict[str, str]] = []
+
+    def exclude(code: str, detail: str) -> None:
+        reasons.append(_exclusion(code, detail))
+
+    def exclude_all(code: str, details: Sequence[str]) -> None:
+        reasons.extend(_exclusion(code, detail) for detail in details)
+
     if (
         operator_approval_verifier is not None
         and type(operator_approval_verifier) is not OperatorApprovalVerifier
     ):
-        reasons.append(
-            _exclusion(
-                "operator-approval-verifier-invalid",
-                "ready-set admission requires the exact trusted verifier type",
-            )
-        )
+        exclude("operator-approval-verifier-invalid", "ready-set admission requires the exact trusted verifier type")
     _validate_issue_leaf_metadata(item, labels, reasons)
     for label in sorted(labels & RESTRICTED_LABELS):
-        reasons.append(_exclusion("restricted-label", f"label {label} forbids normal pool pickup"))
+        exclude("restricted-label", f"label {label} forbids normal pool pickup")
     _validate_issue_assignment(item, reasons)
 
     admission = ordinary.admission if ordinary is not None else _admission_metadata(item)
     if admission is None:
-        reasons.append(
-            _exclusion(
-                "missing-admission-metadata",
-                "cwo_ready_set_admission metadata is required for pool candidacy",
-            )
-        )
+        exclude("missing-admission-metadata", "cwo_ready_set_admission metadata is required for pool candidacy")
         return None, reasons
     _validate_admission_metadata_fields(admission, reasons)
 
@@ -734,20 +757,15 @@ def evaluate_ready_candidate(
     commitment = _json_mapping(admission.get("worker_commitment"))
     precommit_receipt = _json_mapping(admission.get("precommit_receipt"))
     if work_plan is None:
-        reasons.append(_exclusion("missing-work-estimate", "validated work_plan is required"))
+        exclude("missing-work-estimate", "validated work_plan is required")
     if commitment is None:
-        reasons.append(_exclusion("missing-worker-commitment", "validated worker_commitment is required"))
+        exclude("missing-worker-commitment", "validated worker_commitment is required")
     if work_plan is not None:
         estimate_errors = validate_work_estimate(work_plan)
         if estimate_errors:
-            reasons.append(
-                _exclusion(
-                    "invalid-work-estimate",
-                    "; ".join(estimate_errors),
-                )
-            )
+            exclude("invalid-work-estimate", "; ".join(estimate_errors))
         if str(work_plan.get("bead_id") or "") != issue_id:
-            reasons.append(_exclusion("work-estimate-bead-mismatch", "work_plan.bead_id must match the ready issue"))
+            exclude("work-estimate-bead-mismatch", "work_plan.bead_id must match the ready issue")
     assignment_commitment = ordinary is not None and commitment == ordinary.assignment_commitment
     if work_plan is not None and commitment is not None and not assignment_commitment:
         commitment_errors = validate_worker_commitment(
@@ -757,14 +775,9 @@ def evaluate_ready_candidate(
             current_authority=current_authority,
         )
         if commitment_errors:
-            reasons.append(
-                _exclusion(
-                    "invalid-worker-commitment",
-                    "; ".join(commitment_errors),
-                )
-            )
+            exclude("invalid-worker-commitment", "; ".join(commitment_errors))
         if commitment.get("decision") != "accept":
-            reasons.append(_exclusion("worker-commitment-not-accepted", "worker commitment decision must be accept"))
+            exclude("worker-commitment-not-accepted", "worker commitment decision must be accept")
 
     read_paths, write_paths, targets, tools = _declared_paths_and_tools(admission, reasons)
 
@@ -773,49 +786,21 @@ def evaluate_ready_candidate(
     scalar_fields = _admission_scalar_fields(admission, reasons)
     if not labels & AUTHORITY_CHANGE_LABELS:
         if scalar_fields["architecture_authority"] not in {None, "architect"}:
-            reasons.append(
-                _exclusion(
-                    "unapproved-architecture-authority",
-                    "architecture_authority must remain architect unless an exact authority change is approved",
-                )
-            )
+            exclude("unapproved-architecture-authority",
+                    "architecture_authority must remain architect unless an exact authority change is approved")
         if scalar_fields["execution_authority"] not in {None, "workerbee"}:
-            reasons.append(
-                _exclusion(
-                    "unapproved-execution-authority",
-                    "execution_authority must remain workerbee unless an exact authority change is approved",
-                )
-            )
+            exclude("unapproved-execution-authority",
+                    "execution_authority must remain workerbee unless an exact authority change is approved")
     topology = scalar_fields["topology"]
     if topology is not None and topology != required_topology:
-        reasons.append(
-            _exclusion(
-                "unsupported-topology",
-                f"topology must equal repository policy value {required_topology}",
-            )
-        )
+        exclude("unsupported-topology", f"topology must equal repository policy value {required_topology}")
     isolation = scalar_fields["isolation_class"]
     if isolation is not None and isolation not in ISOLATION_CLASSES:
-        reasons.append(
-            _exclusion(
-                "invalid-admission-metadata",
-                "isolation_class must be read-only-shared or mutable-isolated",
-            )
-        )
+        exclude("invalid-admission-metadata", "isolation_class must be read-only-shared or mutable-isolated")
     if isolation == "read-only-shared" and (write_paths or targets):
-        reasons.append(
-            _exclusion(
-                "read-only-scope-mismatch",
-                "read-only-shared work cannot declare write or integration target paths",
-            )
-        )
+        exclude("read-only-scope-mismatch", "read-only-shared work cannot declare write or integration target paths")
     if isolation == "mutable-isolated" and not write_paths:
-        reasons.append(
-            _exclusion(
-                "mutable-scope-missing",
-                "mutable-isolated work must declare at least one write path",
-            )
-        )
+        exclude("mutable-scope-missing", "mutable-isolated work must declare at least one write path")
     work_estimate_sha256 = (
         canonical_work_estimate_sha256(work_plan)
         if work_plan is not None
@@ -827,19 +812,9 @@ def evaluate_ready_candidate(
         else None
     )
     if requested_model is None:
-        reasons.append(
-            _exclusion(
-                "missing-model-evidence",
-                "work_plan.requested_model is required",
-            )
-        )
+        exclude("missing-model-evidence", "work_plan.requested_model is required")
     elif requested_model not in authorized_models:
-        reasons.append(
-            _exclusion(
-                "unauthorized-model",
-                f"requested model {requested_model} is not authorized by native worker policy",
-            )
-        )
+        exclude("unauthorized-model", f"requested model {requested_model} is not authorized by native worker policy")
 
     share_boundary = scalar_fields["share_boundary"]
     boundary_record = (
@@ -848,63 +823,33 @@ def evaluate_ready_candidate(
         else None
     )
     if share_boundary is not None and not isinstance(boundary_record, Mapping):
-        reasons.append(
-            _exclusion(
-                "unknown-share-boundary",
-                f"share boundary {share_boundary} is not defined by repository policy",
-            )
-        )
+        exclude("unknown-share-boundary", f"share boundary {share_boundary} is not defined by repository policy")
 
     tool_policy = _json_mapping(admission.get("tool_policy"))
     tool_surface = _json_mapping(admission.get("tool_surface"))
-    # Candidate evidence only. Runtime authorization still needs the protected child scope.
-    registered_writer = (tool_policy is not None and is_contained_pool_tool_policy(tool_policy)
-                         and tool_surface is not None and type(tool_surface.get("version")) is int
-                         and tool_surface.get("server_allowlist_supported") is False
-                         and tool_surface == contained_pool_tool_surface()
-                         and isolation == "mutable-isolated" and len(write_paths) == 1 and targets == write_paths)
+    registered_callbacks = _registered_pool_tools(ordinary, tool_policy, tool_surface, isolation, write_paths, targets)
     capability_receipt = _json_mapping(admission.get("capability_receipt"))
     capability_assessed_at = _nonempty_string(
         admission.get("capability_assessed_at")
     )
     if tool_policy is None:
-        reasons.append(
-            _exclusion("invalid-tool-policy", "tool_policy must be an object")
-        )
+        exclude("invalid-tool-policy", "tool_policy must be an object")
     else:
-        reasons.extend(
-            _exclusion("invalid-tool-policy", error)
-            for error in ([] if registered_writer else validate_tool_policy(tool_policy))
-        )
+        exclude_all("invalid-tool-policy", [] if registered_callbacks else validate_tool_policy(tool_policy))
         permitted = tool_policy.get("permitted_tools")
         if isinstance(permitted, list) and tools != permitted:
-            reasons.append(
-                _exclusion(
-                    "tool-policy-scope-mismatch",
-                    "required_tools must exactly match tool_policy.permitted_tools",
-                )
-            )
+            exclude("tool-policy-scope-mismatch", "required_tools must exactly match tool_policy.permitted_tools")
     if tool_surface is None:
-        reasons.append(
-            _exclusion("invalid-tool-surface", "tool_surface must be an object")
-        )
-    elif tool_policy is not None and not registered_writer:
-        reasons.extend(
-            _exclusion("invalid-tool-surface", error)
-            for error in validate_tool_surface_snapshot(tool_surface, tool_policy)
-        )
+        exclude("invalid-tool-surface", "tool_surface must be an object")
+    elif tool_policy is not None and not registered_callbacks:
+        exclude_all("invalid-tool-surface", validate_tool_surface_snapshot(tool_surface, tool_policy))
     tool_surface_id = scalar_fields["tool_surface_id"]
     if (
         tool_surface is not None
         and tool_surface_id is not None
         and tool_surface.get("surface_sha256") != tool_surface_id
     ):
-        reasons.append(
-            _exclusion(
-                "tool-surface-id-mismatch",
-                "tool_surface_id must equal tool_surface.surface_sha256",
-            )
-        )
+        exclude("tool-surface-id-mismatch", "tool_surface_id must equal tool_surface.surface_sha256")
     configured_capability = ordinary is not None and capability_receipt == ordinary.configured_capability
     receipt_errors = _capability_errors(capability_receipt, capability_assessed_at, requested_model,
                                        tool_surface_id, policy, configured=configured_capability)
@@ -915,10 +860,7 @@ def evaluate_ready_candidate(
         issue_id=issue_id,
         target_paths=targets,
     )
-    reasons.extend(
-        _exclusion("invalid-lease-scope-intent", error)
-        for error in lease_errors
-    )
+    exclude_all("invalid-lease-scope-intent", lease_errors)
 
     reasons.extend(_work_scope_errors(work_plan, write_paths, hard_budget))
 
@@ -934,64 +876,27 @@ def evaluate_ready_candidate(
     authority_change_required = bool(change_labels or disclosure_change)
     if authority_change_required:
         if assignment_commitment or configured_capability:
-            reasons.append(_exclusion("operative-authority-evidence-required",
-                                     "Provide operative readiness evidence for an authority or disclosure change."))
+            exclude("operative-authority-evidence-required",
+                    "Provide operative readiness evidence for an authority or disclosure change.")
         authority_before = _json_mapping(admission.get("authority_change_before"))
-        authority_provenance = _json_mapping(
-            admission.get("authority_provenance")
-        )
+        authority_provenance = _json_mapping(admission.get("authority_provenance"))
         approval_audit = _json_mapping(admission.get("operator_approval_audit"))
         if authority_before is None:
-            reasons.append(
-                _exclusion(
-                    "unapproved-authority-change",
-                    "authority_change_before must be a structured artifact",
-                )
-            )
+            exclude("unapproved-authority-change", "authority_change_before must be a structured artifact")
         if authority_provenance is None:
-            reasons.append(
-                _exclusion(
-                    "unapproved-authority-change",
-                    "authority_provenance must be structured verified provenance",
-                )
-            )
+            exclude("unapproved-authority-change", "authority_provenance must be structured verified provenance")
         else:
-            reasons.extend(
-                _exclusion("invalid-authority-provenance", error)
-                for error in validate_authority_provenance(authority_provenance)
-            )
+            exclude_all("invalid-authority-provenance", validate_authority_provenance(authority_provenance))
         if approval_audit is None:
-            reasons.append(
-                _exclusion(
-                    "unapproved-authority-change",
-                    "operator_approval_audit must be a structured verified audit",
-                )
-            )
+            exclude("unapproved-authority-change", "operator_approval_audit must be a structured verified audit")
         else:
-            reasons.extend(
-                _exclusion("invalid-operator-approval-audit", error)
-                for error in validate_operator_approval_audit(approval_audit)
-            )
-        prerequisites = (
-            authority_before is not None
-            and authority_provenance is not None
-            and approval_audit is not None
-            and requested_model is not None
-            and topology is not None
-            and scalar_fields["architecture_authority"] is not None
-            and scalar_fields["execution_authority"] is not None
-            and share_boundary is not None
-            and tool_surface_id is not None
-            and lease_scope is not None
-            and work_plan is not None
-            and commitment is not None
-            and capability_receipt is not None
-            and not receipt_errors
-            and not (assignment_commitment or configured_capability)
-            and _sha256_hex(capability_receipt.get("receipt_sha256"))
-            and isolation is not None
-            and all((hard_budget, aggregate_budget))
-        )
+            exclude_all("invalid-operator-approval-audit", validate_operator_approval_audit(approval_audit))
+        required = (authority_before, authority_provenance, approval_audit, requested_model, topology,
+                    scalar_fields["architecture_authority"], scalar_fields["execution_authority"], share_boundary,
+                    tool_surface_id, lease_scope, work_plan, commitment, capability_receipt, isolation)
+        prerequisites = (all(field is not None for field in required) and not receipt_errors
+                         and not (assignment_commitment or configured_capability)
+                         and _sha256_hex(capability_receipt.get("receipt_sha256")) and hard_budget and aggregate_budget)
         if prerequisites:
             expected_after = authority_after_artifact(
                 issue_id=issue_id,
@@ -1033,104 +938,56 @@ def evaluate_ready_candidate(
                     ),
                 )
             except AuthorityProvenanceError as exc:
-                reasons.append(
-                    _exclusion("operator-approval-assessment-failed", str(exc))
-                )
+                exclude("operator-approval-assessment-failed", str(exc))
                 authority_assessment = None
             expected_scope = "publication" if disclosure_change else "complete-task"
             if approval_audit.get("change_type") != "security-or-authority-change":
-                reasons.append(
-                    _exclusion(
-                        "operator-approval-change-type-mismatch",
-                        "authority/disclosure changes require security-or-authority-change approval",
-                    )
-                )
+                exclude("operator-approval-change-type-mismatch",
+                        "authority/disclosure changes require security-or-authority-change approval")
             if approval_audit.get("before_sha256") != canonical_authority_sha256(
                 authority_assessment.before_subject
                 if authority_assessment is not None
                 else authority_before
             ):
-                reasons.append(
-                    _exclusion(
-                        "operator-approval-before-scope-mismatch",
-                        "operator approval does not bind authority_change_before",
-                    )
-                )
+                exclude("operator-approval-before-scope-mismatch",
+                        "operator approval does not bind authority_change_before")
             if approval_audit.get("after_sha256") != canonical_authority_sha256(
                 authority_assessment.after_subject
                 if authority_assessment is not None
                 else expected_after
             ):
-                reasons.append(
-                    _exclusion(
-                        "operator-approval-candidate-scope-mismatch",
-                        "operator approval does not bind the exact issue candidate scope",
-                    )
-                )
+                exclude("operator-approval-candidate-scope-mismatch",
+                        "operator approval does not bind the exact issue candidate scope")
             if approval_audit.get("authority_provenance") != authority_provenance:
-                reasons.append(
-                    _exclusion(
-                        "operator-approval-authority-mismatch",
-                        "audit and admission authority provenance must match exactly",
-                    )
-                )
+                exclude("operator-approval-authority-mismatch",
+                        "audit and admission authority provenance must match exactly")
             signed_receipt = approval_audit.get("signed_receipt")
             if not isinstance(signed_receipt, Mapping) or signed_receipt.get(
                 "authorized_scope"
             ) != expected_scope:
-                reasons.append(
-                    _exclusion(
-                        "operator-approval-scope-mismatch",
-                        f"operator approval scope must equal {expected_scope}",
-                    )
-                )
+                exclude("operator-approval-scope-mismatch", f"operator approval scope must equal {expected_scope}")
             if authority_provenance.get("authorized_scope") != expected_scope:
-                reasons.append(
-                    _exclusion(
-                        "authority-provenance-scope-mismatch",
-                        f"authority provenance scope must equal {expected_scope}",
-                    )
-                )
+                exclude("authority-provenance-scope-mismatch",
+                        f"authority provenance scope must equal {expected_scope}")
             if operator_approval_verifier is None:
-                reasons.append(
-                    _exclusion(
-                        "operator-approval-verifier-unavailable",
-                        "serialized audit evidence is non-authoritative until a trusted verifier validates its signature, time, replay state, and exact scope",
-                    )
-                )
+                exclude("operator-approval-verifier-unavailable",
+                        "serialized audit evidence is non-authoritative until a trusted verifier validates its signature, time, replay state, and exact scope")
             elif not reasons and authority_assessment is not None:
                 try:
                     operator_approval_verifier.validate_assessment_audits(
                         authority_assessment,
                         audits={"security-or-authority-change": approval_audit},
-                        receipts={
-                            "security-or-authority-change": approval_audit[
-                                "signed_receipt"
-                            ]
-                        },
+                        receipts={"security-or-authority-change": approval_audit["signed_receipt"]},
                     )
                 except AuthorityProvenanceError as exc:
-                    reasons.append(
-                        _exclusion("operator-approval-verification-failed", str(exc))
-                    )
+                    exclude("operator-approval-verification-failed", str(exc))
                 else:
                     authority_approval_audit_sha256 = canonical_json_sha256(
                         approval_audit
                     )
-    elif any(
-        field in admission
-        for field in (
-            "authority_change_before",
-            "authority_provenance",
-            "operator_approval_audit",
-        )
-    ):
-        reasons.append(
-            _exclusion(
-                "unexpected-authority-evidence",
-                "authority approval evidence is only valid for an explicit authority or disclosure change",
-            )
-        )
+    elif {"authority_change_before", "authority_provenance", "operator_approval_audit"} & admission.keys():
+        exclude("unexpected-authority-evidence",
+                "authority approval evidence is only valid for an explicit authority or disclosure change")
 
     if reasons:
         return None, reasons
@@ -1355,35 +1212,17 @@ def _dependency_projection(raw: Mapping[str, Any]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for entry in value:
         if isinstance(entry, str):
-            result.append(
-                {
-                    "id": entry,
-                    "type": "blocks",
-                    "blocking": True,
-                    "status": "unknown",
-                    "updated_at": None,
-                }
-            )
+            dep_id, dep_type, status, updated_at = entry, "blocks", "unknown", None
+        elif isinstance(entry, Mapping):
+            dep_type = str(entry.get("dependency_type") or entry.get("type") or "blocks").strip().lower().replace("_", "-")
+            dep_id = str(entry.get("depends_on_id") or entry.get("dependency_id") or entry.get("id") or "").strip()
+            if not dep_id:
+                continue
+            status, updated_at = str(entry.get("status") or "unknown"), entry.get("updated_at")
+        else:
             continue
-        if not isinstance(entry, Mapping):
-            continue
-        dep_type = str(entry.get("dependency_type") or entry.get("type") or "blocks").strip().lower().replace("_", "-")
-        dep_id = str(
-            entry.get("depends_on_id")
-            or entry.get("dependency_id")
-            or entry.get("id")
-            or ""
-        ).strip()
-        if dep_id:
-            result.append(
-                {
-                    "id": dep_id,
-                    "type": dep_type,
-                    "blocking": dep_type in {"blocks", "until"},
-                    "status": str(entry.get("status") or "unknown"),
-                    "updated_at": entry.get("updated_at"),
-                }
-            )
+        result.append({"id": dep_id, "type": dep_type, "blocking": dep_type in {"blocks", "until"},
+                       "status": status, "updated_at": updated_at})
     return sorted(result, key=lambda entry: (entry["id"], entry["type"]))
 
 
@@ -1490,6 +1329,25 @@ def _capacity_evidence(
     }
 
 
+def _evaluate_scope(scoped: Mapping[str, Mapping[str, Any]], ranks: Mapping[str, int], *,
+                    policy: Mapping[str, Any], share_policy: Mapping[str, Any],
+                    verifier: OperatorApprovalVerifier | None, authority: Any,
+                    ordinary: Mapping[str, OrdinaryAdmissionDefaults]) -> tuple[list[ReadyCandidate], dict]:
+    candidates, exclusions = [], {}
+    for issue_id in [*ranks, *sorted(scoped.keys() - ranks.keys())]:
+        ready = issue_id in ranks
+        candidate, reasons = evaluate_ready_candidate(scoped[issue_id], rank=ranks.get(issue_id, len(ranks)),
+            policy_document=policy, share_policy_document=share_policy, current_authority=authority,
+            operator_approval_verifier=verifier if ready else None, ordinary=ordinary.get(issue_id) if ready else None)
+        if not ready:
+            reasons.append(_exclusion("not-canonical-ready", "issue was not returned by canonical bd ready --unassigned"))
+        if candidate is None or not ready:
+            exclusions[issue_id] = sorted(reasons, key=lambda reason: (reason["code"], reason["detail"]))
+        else:
+            candidates.append(candidate)
+    return candidates, exclusions
+
+
 def build_ready_set_evidence(
     ranked_ready: Sequence[Mapping[str, Any]],
     *,
@@ -1566,46 +1424,9 @@ def build_ready_set_evidence(
         issue_id: rank for rank, issue_id in enumerate(ready_ids)
     }
 
-    candidates: list[ReadyCandidate] = []
-    candidate_by_id: dict[str, ReadyCandidate] = {}
-    exclusions: dict[str, list[dict[str, str]]] = {}
-    for issue_id in ready_ids:
-        candidate, reasons = evaluate_ready_candidate(
-            scoped_by_id[issue_id],
-            rank=candidate_rank_by_id[issue_id],
-            policy_document=policy,
-            share_policy_document=share_policy,
-            operator_approval_verifier=operator_approval_verifier,
-            current_authority=current_authority,
-            ordinary=ordinary_admissions.get(issue_id),
-        )
-        if candidate is None:
-            exclusions[issue_id] = sorted(
-                reasons, key=lambda reason: (reason["code"], reason["detail"])
-            )
-        else:
-            candidates.append(candidate)
-            candidate_by_id[issue_id] = candidate
-
-    for issue_id in sorted(set(scoped_by_id) - set(ready_ids)):
-        _, reasons = evaluate_ready_candidate(
-            scoped_by_id[issue_id],
-            rank=len(ready_ids),
-            policy_document=policy,
-            share_policy_document=share_policy,
-            operator_approval_verifier=None,
-            current_authority=current_authority,
-        )
-        reasons.append(
-            _exclusion(
-                "not-canonical-ready",
-                "issue was not returned by canonical bd ready --unassigned",
-            )
-        )
-        exclusions[issue_id] = sorted(
-            reasons, key=lambda reason: (reason["code"], reason["detail"])
-        )
-
+    candidates, exclusions = _evaluate_scope(scoped_by_id, candidate_rank_by_id, policy=policy, share_policy=share_policy,
+        verifier=operator_approval_verifier, authority=current_authority, ordinary=ordinary_admissions)
+    candidate_by_id = {candidate.issue_id: candidate for candidate in candidates}
     projections = [
         _issue_projection(
             scoped_by_id[issue_id],

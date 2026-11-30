@@ -5,6 +5,7 @@ from pathlib import PurePosixPath
 
 from cwo_core.model_identities import registered_worker_models, select_worker_effort
 from cwo_core.policy import load_policy
+from cwo_core.worker_findings import FINDINGS_REPORT
 from cwo_core.work_sizing import WORK_KINDS, worker_role_for_work_kind
 
 
@@ -25,6 +26,10 @@ _CODE_FILENAMES = frozenset({"cmakelists.txt", "containerfile", "dockerfile", "m
 def assignment_work_kind(*, path: object, kind: str | None = None, output_mode: str | None = None) -> str:
     """A generated patch or replacement and a literal code path require Terra."""
     role = worker_role_for_work_kind(kind)
+    if output_mode == FINDINGS_REPORT:
+        if role not in (None, "luna"):
+            raise ValueError("A findings report requires work_kind tool-call or parsing.")
+        return kind or "tool-call"
     if output_mode is not None:
         return "whole-file" if output_mode == "whole-file" else "patch"
     if role == "terra" and kind is not None:

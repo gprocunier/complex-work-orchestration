@@ -1,0 +1,204 @@
+"""Offline, isolated findings delivery and exact review through the host audit."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import registered_findings_review as review
+from cwo_core import host_records, requirement_baseline
+from cwo_core.native_pool_admission import canonical_admission_sha256
+from cwo_core.native_pool_contracts import canonical_sha256
+from cwo_core.supervision import registered_pool_approval as approval
+from cwo_core.worker_findings import validate_findings_report
+
+
+_BEAD = "project-findings"
+_BASELINE = "sha256:" + "a" * 64
+_DATABASE = "b" * 64
+_ARCHIVE = {"request_id": 3, "request_sha256": "c" * 64, "response_sha256": "d" * 64}
+_WIRE_PROOF = {"call_id": "call-sample", "tool": "exec_command", "request_id": 7,
+               "request_sha256": "1" * 64, "reply_sha256": "2" * 64, "completion_sha256": "3" * 64}
+
+
+def _receipt():
+    row = {"call_id": "call-sample", "command": "rg example README.md", "exit_code": 0,
+           "output_sha256": sha256(b"An example.\n").hexdigest(), "excerpt": "An example.\n"}
+    evidence = [{key: value for key, value in row.items() if key != "exit_code"}]
+    report = {"version": 1, "findings": [{"claim": "An example exists.", "confidence": "high", "evidence": evidence}]}
+    return validate_findings_report(json.dumps(report), [row], command_budget=1)
+
+
+class FindingsReviewTests(unittest.TestCase):
+    def setUp(self):
+        scratch = Path(self.enterContext(TemporaryDirectory()))
+        self.project = scratch / "project"
+        self.project.mkdir()
+        self.store = host_records.HostRecordStore.for_tests(scratch / "host")
+        self.pool_state = approval.pool_state(self.store)
+        self.pool_state.mkdir(mode=0o700)
+        self.task = {"id": _BEAD, "status": "in_progress", "assignee": "original-claim", "comments": [
+            {"text": requirement_baseline.reference_line(_BEAD, 1, _BASELINE)},
+        ]}
+        self.close_calls = []
+        self.should_close = True
+        self.enterContext(patch("registered_contained_pool_host.project_root", return_value=self.project))
+        self.enterContext(patch.object(review, "protected_controller_store", return_value=self.store))
+        self.enterContext(patch.object(review.manual_delivery, "project_beads", return_value=(_DATABASE, self._run_beads)))
+        self.lead = self.enterContext(patch.object(review.manual_delivery, "delivery_session", return_value="lead-session"))
+        self.hand = self.enterContext(patch.object(review.manual_delivery, "reviewer_session", side_effect=ValueError("foreground terminal required")))
+
+    def _run_beads(self, args):
+        if args[0] == "show":
+            return json.dumps([self.task])
+        if args[:2] == ["dep", "list"]:
+            return "[]"
+        if args[0] == "close":
+            self.close_calls.append(args)
+            if self.should_close:
+                self.task.update(status="closed", close_reason=args[2])
+            return ""
+        self.fail(f"Unexpected Beads call: {args}")
+
+    def _delivery(self, *, mode="lead", pool_id="approved-pool", release=True, interrupt_after_release=False):
+        self.task.update(status="in_progress", assignee="original-claim")
+        root = self.pool_state / pool_id
+        root.mkdir(mode=0o700)
+        raw = b'{"expiry":"old signed assignment"}'
+        approval_file = root / approval.APPROVAL_FILE
+        approval_file.write_bytes(raw)
+        approval_file.chmod(0o600)
+        child = SimpleNamespace(findings_report=True, bead_id=_BEAD, worker_id="worker-1",
+                                baseline_sha256=_BASELINE, review_mode=mode, command_count_cap=1)
+        approved = SimpleNamespace(root=root, project=self.project, pool_id=pool_id, _raw=raw,
+                                   children={child.worker_id: child}, binding_sha256="e" * 64, require_current=Mock())
+        post = canonical_admission_sha256(self.task)
+        path = root / review._artifact_name(_BEAD)
+
+        def release_claim(bead, *, expected_pre_show_sha256):
+            self.assertEqual((bead, expected_pre_show_sha256), (_BEAD, post))
+            self.assertTrue(path.is_file())
+            events = [event["event_type"] for event in self.store.audit_events() if event.get("findings_pool_id") == pool_id]
+            self.assertEqual(events, ["findings_review_prepared"])
+            if not release:
+                raise ValueError("original claim release unconfirmed")
+            self.task["assignee"] = None
+            if interrupt_after_release:
+                raise InterruptedError("interrupted after exact claim release")
+
+        adapter = SimpleNamespace(show_exact=lambda _: dict(self.task), release_owned_for_review=release_claim)
+        admission = SimpleNamespace(claim_adapter=adapter, receipt={"reservation_sha256": "f" * 64,
+                                    "claims": [{"bead_id": _BEAD, "post_show_sha256": post}]})
+        origin = {"thread_id": "thread-sample", "turn_id": "turn-sample", "connection_epoch_sha256": "1" * 64,
+                  "terminal_boundary_sha256": "2" * 64, "rollout_source_identity_sha256": "3" * 64,
+                  "archive_sha256": canonical_sha256(_ARCHIVE), "wire_proofs": [_WIRE_PROOF]}
+        worker = {"task_completed": True, "wire_settled": True, "archive": _ARCHIVE,
+                  "findings_origin": origin, "findings_receipt": _receipt()}
+        result = {"transaction_id": "transaction-sample", "plan_sha256": "4" * 64, "journal_last_event_sha256": "5" * 64,
+                  "launch_result": {"dispatch_receipt": {"dispatch_sha256": "6" * 64}},
+                  "qualification_accounting": {"effect_journal_last_event_sha256": "7" * 64},
+                  "validation": {"accepted": True, "qualification_settlement": {"outcome": "verified"},
+                                 "worker_observations": {child.worker_id: worker}}}
+        handoff = {"released": []}
+        review.handoff_findings(approved, admission, result, handoff)
+        approved.require_current.side_effect = ValueError("original approval expired")
+        return path, handoff
+
+    def test_pending_readback_and_exact_lead_acceptance_are_idempotent(self):
+        _, handoff = self._delivery()
+        self.assertEqual(self.task["status"], "in_progress")
+        self.assertIsNone(self.task["assignee"])
+        self.assertEqual(handoff["released"], [_BEAD])
+        loaded = review.review_findings(self.project, "approved-pool", _BEAD)
+        self.assertEqual(loaded["state"], "pending-acceptance")
+        self.assertEqual(loaded["review"]["receipt"], _receipt())
+        self.assertEqual(loaded["review"]["origin"]["thread_id"], "thread-sample")
+        self.assertEqual(loaded["review"]["origin"]["wire_proofs"], [_WIRE_PROOF])
+        self.assertEqual(loaded["review"]["origin"]["effect_journal_last_event_sha256"], "7" * 64)
+        self.assertEqual(loaded["review"]["origin"]["journal_last_event_sha256"], "5" * 64)
+        self.assertEqual(loaded["review_sha256"], handoff["findings"][0]["review_sha256"])
+        with self.assertRaisesRegex(ValueError, "acceptance digest differs"):
+            review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256="0" * 64)
+        self.assertFalse(self.close_calls)
+        first = review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=loaded["review_sha256"])
+        self.assertEqual(first["state"], "closed")
+        self.assertEqual(review.review_findings(self.project, "approved-pool", _BEAD,
+                                               accept_sha256=loaded["review_sha256"]), first)
+        self.assertEqual(review.review_findings(self.project, "approved-pool", _BEAD)["closure_event"], first["closure_event"])
+        self.assertEqual(len(self.close_calls), 1)
+        self.hand.assert_not_called()
+
+    def test_unconfirmed_release_leaves_private_receipt_inert(self):
+        with self.assertRaisesRegex(ValueError, "release unconfirmed"):
+            self._delivery(release=False)
+        self.assertEqual([row["event_type"] for row in self.store.audit_events()], ["findings_review_prepared"])
+        with self.assertRaisesRegex(ValueError, "release could not be confirmed"):
+            review.review_findings(self.project, "approved-pool", _BEAD)
+
+    def test_exact_pending_recovers_once_after_interrupted_release(self):
+        with self.assertRaisesRegex(InterruptedError, "after exact claim release"):
+            self._delivery(interrupt_after_release=True)
+        prepared, = self.store.audit_events()
+        self.assertIsNone(self.task["assignee"])
+        self.task["heartbeat_at"] = "lease-still-held"
+        with self.assertRaisesRegex(ValueError, "release could not be confirmed"):
+            review.review_findings(self.project, "approved-pool", _BEAD)
+        del self.task["heartbeat_at"]
+        self.task["description"] = "Changed after release."
+        with self.assertRaisesRegex(ValueError, "release could not be confirmed"):
+            review.review_findings(self.project, "approved-pool", _BEAD)
+        del self.task["description"]
+        resumed = review.review_findings(self.project, "approved-pool", _BEAD)
+        self.assertEqual(resumed["state"], "pending-acceptance")
+        self.assertEqual(resumed["review_sha256"], prepared["findings_review_sha256"])
+        self.assertEqual(review.review_findings(self.project, "approved-pool", _BEAD), resumed)
+        _, pending = self.store.audit_events()
+        self.assertEqual(pending["findings_prepared_event"], prepared["event_hash"])
+        self.assertEqual(resumed["pending_event"], pending["event_hash"])
+        self.assertFalse(self.close_calls)
+
+    def test_substituted_receipt_is_refused_even_if_hash_is_recomputed(self):
+        path, _ = self._delivery()
+        artifact = json.loads(path.read_bytes())
+        artifact["origin"]["turn_id"] = "different-turn"
+        raw = approval.encode(artifact)
+        path.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, "differs from its host audit receipt"):
+            review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=sha256(raw).hexdigest())
+        self.assertFalse(self.close_calls)
+
+    def test_hand_mode_requires_existing_foreground_review(self):
+        _, handoff = self._delivery(mode="hand")
+        digest = handoff["findings"][0]["review_sha256"]
+        with self.assertRaisesRegex(ValueError, "foreground terminal required"):
+            review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=digest)
+        self.assertFalse(self.close_calls)
+        self.hand.side_effect = None
+        self.hand.return_value = ("uid:2400", ("hand-session",))
+        self.assertEqual(review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=digest)["state"], "closed")
+        self.lead.assert_not_called()
+
+    def test_newer_delivery_and_changed_baseline_refuse_old_review(self):
+        _, first = self._delivery()
+        _, second = self._delivery(pool_id="newer-pool")
+        with self.assertRaisesRegex(ValueError, "newer findings delivery"):
+            review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=first["findings"][0]["review_sha256"])
+        self.task["comments"].append({"text": requirement_baseline.reference_line(_BEAD, 2, "sha256:" + "9" * 64)})
+        with self.assertRaisesRegex(ValueError, "baseline changed"):
+            review.review_findings(self.project, "newer-pool", _BEAD, accept_sha256=second["findings"][0]["review_sha256"])
+        self.assertFalse(self.close_calls)
+
+    def test_unconfirmed_close_is_never_reissued_automatically(self):
+        _, handoff = self._delivery()
+        self.should_close = False
+        digest = handoff["findings"][0]["review_sha256"]
+        for _ in range(2):
+            with self.assertRaisesRegex(ValueError, "closure is unconfirmed"):
+                review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=digest)
+        self.assertEqual(len(self.close_calls), 1)

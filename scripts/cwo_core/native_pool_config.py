@@ -25,7 +25,6 @@ from .native_pool_contracts import (
     CAPABILITY_SLACK_WARNING_FRACTION,
     CERTIFIED_CALLBACK_MAX_MS,
     CERTIFIED_SCHEDULER_OVERHEAD_MS,
-    CHILD_CONTRACT_FIELDS_V1,
     COMPLETION_POLICIES as COMPLETION_POLICIES,
     DEFAULT_COMPLETION_POLICY,
     POOL_ADMISSION_CHILD_BINDING_FIELDS,
@@ -37,7 +36,6 @@ from .native_pool_contracts import (
     POOL_CONTRACT_TYPE,
     POOL_POLL_INTERVAL_MS,
     POOL_POLL_LAG_TOLERANCE_MS,
-    POOL_RENDER_ENVELOPE_FIELDS,
     POOL_RESERVATION_SHARED_FIELDS,
     VERSION,
     admission_child_render_hashes,
@@ -68,6 +66,7 @@ from .native_pool_schedulability import (
 from .native_pool_leases import capture_owner_identity, owner_identity_is_live
 from .native_pool_workspace import PoolWorkspaceMonitor, capture_workspace_snapshot
 from .policy import load_policy
+from .policy_schema import packaged_schema_fields
 from .native_tool_isolation import contained_pool_child_binding_errors, validate_tool_policy as validate_tool_policy
 
 
@@ -76,16 +75,14 @@ RENDER_REQUEST_SCHEMA = "schemas/native-supervision-pool-render-request.schema.j
 ADMITTED_RENDER_REQUEST_SCHEMA = (
     "schemas/native-supervision-pool-render-request-v2.schema.json"
 )
-RENDER_REQUEST_FIELDS_V1 = POOL_RENDER_ENVELOPE_FIELDS | {"request_type", "integration_root"}
-RENDER_REQUEST_FIELDS_WITH_POLICY_V1 = RENDER_REQUEST_FIELDS_V1 | {
-    "completion_policy"
-}
-RENDER_REQUEST_FIELDS_V2 = RENDER_REQUEST_FIELDS_WITH_POLICY_V1 | {
-    "admission_reservation"
-}
-RENDER_CHILD_FIELDS_V1 = (
-    CHILD_CONTRACT_FIELDS_V1 - {"ordinal", "control_contract_sha256", "worktree_identity"}
-) | {"control_contract_file", "worktree"}
+_RENDER_V1_SHA256 = "4d10550b81453412036336dbf1314629e3a1b47fab25ebb541c1c5c29567dc55"
+_RENDER_V2_SHA256 = "e217336079f3bc046c3b697e7a6e0968939f000d59e45ae58a26b2ed69fdf8ff"
+RENDER_REQUEST_FIELDS_V1 = set(packaged_schema_fields(RENDER_REQUEST_SCHEMA, _RENDER_V1_SHA256, required=True))
+RENDER_REQUEST_FIELDS_WITH_POLICY_V1 = set(packaged_schema_fields(RENDER_REQUEST_SCHEMA, _RENDER_V1_SHA256))
+# The v2 runtime requires an explicit completion policy.
+RENDER_REQUEST_FIELDS_V2 = set(packaged_schema_fields(ADMITTED_RENDER_REQUEST_SCHEMA, _RENDER_V2_SHA256))
+RENDER_CHILD_FIELDS_V1 = set(packaged_schema_fields(RENDER_REQUEST_SCHEMA, _RENDER_V1_SHA256, "$defs", "child"))
+RENDER_CHILD_FIELDS_V2 = set(packaged_schema_fields(ADMITTED_RENDER_REQUEST_SCHEMA, _RENDER_V2_SHA256, "$defs", "child"))
 RENDER_CHILD_ADMISSION_FIELDS = {
     "bead_id",
     "work_unit_id",
@@ -99,7 +96,6 @@ RENDER_CHILD_ADMISSION_FIELDS = {
     "requested_model",
     "admitted_child_sha256",
 }
-RENDER_CHILD_FIELDS_V2 = RENDER_CHILD_FIELDS_V1 | RENDER_CHILD_ADMISSION_FIELDS
 
 # Historical import aliases remain the v1 inspection surface.
 RENDER_REQUEST_FIELDS = RENDER_REQUEST_FIELDS_V1
@@ -112,20 +108,15 @@ _BUDGET_FIELDS = {
     "full_suite_runs",
     "mutations",
 }
-_STATE_BINDING_FIELDS = {
-    "result_type",
-    "version",
-    "schema",
-    "packet_id",
-    "packet_sha256",
-    "agent_id",
-    "session_id",
-    "status",
-    "control_turn_id",
-    "poll_interval_ms",
-    "control_adapter",
-    "required_capabilities",
+_STATE_CHILD_FIELDS = ("packet_id", "packet_sha256", "agent_id", "session_id")
+_STATE_EXPECTATIONS = {
+    "status": ("created", "worker-state-not-newly-created"),
+    "control_turn_id": (None, "worker-state-already-control-bound"),
+    "poll_interval_ms": (POOL_POLL_INTERVAL_MS, "worker-state-poll-interval-mismatch"),
+    "control_adapter": ("native-multi-agent-v1", "worker-state-control-adapter-mismatch"),
+    "required_capabilities": (["interrupt", "close", "wait"], "worker-state-capabilities-mismatch"),
 }
+_STATE_BINDING_FIELDS = {"result_type", "version", "schema", *_STATE_CHILD_FIELDS, *_STATE_EXPECTATIONS}
 
 
 class NativePoolConfigError(ValueError):
@@ -244,16 +235,9 @@ def validate_pool_render_request(
     if request is None:
         return errors
     validate_pool_completion_policy(request, admitted_v2, errors)
-    if request.get("request_type") != RENDER_REQUEST_TYPE:
-        errors.append("invalid-request-type")
-    expected_version = ADMITTED_POOL_VERSION if admitted_v2 else VERSION
-    expected_schema = (
-        ADMITTED_RENDER_REQUEST_SCHEMA if admitted_v2 else RENDER_REQUEST_SCHEMA
-    )
-    if request.get("version") != expected_version:
-        errors.append("invalid-version")
-    if request.get("schema") != expected_schema:
-        errors.append("invalid-schema")
+    header = {"request_type": RENDER_REQUEST_TYPE, "version": ADMITTED_POOL_VERSION if admitted_v2 else VERSION,
+              "schema": ADMITTED_RENDER_REQUEST_SCHEMA if admitted_v2 else RENDER_REQUEST_SCHEMA}
+    errors.extend(f"invalid-{field.replace('_', '-')}" for field, expected in header.items() if request.get(field) != expected)
     for field in ("pool_id", "pool_epoch", "control_turn_id"):
         if not _nonempty(request.get(field)):
             errors.append(f"invalid-{field.replace('_', '-')}")
@@ -382,19 +366,12 @@ def _validate_worker_state_binding(
         errors.append("worker-state-header-invalid")
     if state.get("schema") != "schemas/native-supervision-state.schema.json":
         errors.append("worker-state-schema-invalid")
-    for field in ("packet_id", "packet_sha256", "agent_id", "session_id"):
-        if state.get(field) != child.get(field):
-            errors.append(f"worker-state-{field.replace('_', '-')}-mismatch")
-    if state.get("status") != "created":
-        errors.append("worker-state-not-newly-created")
-    if state.get("control_turn_id") is not None:
-        errors.append("worker-state-already-control-bound")
-    if state.get("poll_interval_ms") != POOL_POLL_INTERVAL_MS:
-        errors.append("worker-state-poll-interval-mismatch")
-    if state.get("control_adapter") != "native-multi-agent-v1":
-        errors.append("worker-state-control-adapter-mismatch")
-    if state.get("required_capabilities") != ["interrupt", "close", "wait"]:
-        errors.append("worker-state-capabilities-mismatch")
+    validate_matching_pool_fields(state, child, _STATE_CHILD_FIELDS, "worker-state", errors)
+    for field, (expected, error) in _STATE_EXPECTATIONS.items():
+        actual = state.get(field)
+        mismatch = actual is not None if expected is None else actual != expected
+        if mismatch:
+            errors.append(error)
     return errors
 
 
@@ -504,6 +481,23 @@ def _pool_policy(policy_document: Mapping[str, Any] | None) -> Mapping[str, Any]
     return policy
 
 
+def _render_child(child: Mapping[str, Any], ordinal: int, control: Mapping[str, Any],
+                  snapshot: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "ordinal": ordinal,
+        **{field: child[field] for field in POOL_CHILD_ID_FIELDS if field != "lease_id"},
+        "packet_sha256": child["packet_sha256"],
+        "control_contract_sha256": control["contract_sha256"],
+        "state_file": child["state_file"],
+        "worktree_identity": snapshot["identity"],
+        "isolation_class": child["isolation_class"],
+        "completion_evidence_policy": dict(child["completion_evidence_policy"]),
+        "tool_policy": dict(child["tool_policy"]),
+        **{field: list(child[field]) for field in POOL_CHILD_PATH_FIELDS},
+        "lease_id": child["lease_id"],
+    }
+
+
 def build_pool_contract(
     request: Mapping[str, Any],
     *,
@@ -538,7 +532,8 @@ def build_pool_contract(
         raise NativePoolConfigError("requested-capacity-not-released")
 
     effective_now = now or dt.datetime.now(dt.timezone.utc)
-    if limits.requires_capability_receipt(cap):
+    concurrent = limits.requires_capability_receipt(cap)
+    if concurrent:
         if capability_receipt is None:
             raise NativePoolConfigError("concurrent-capability-receipt-required")
         capability_errors = validate_capability_receipt(
@@ -589,14 +584,10 @@ def build_pool_contract(
             raise NativePoolConfigError(
                 f"child[{ordinal}]-control-contract-invalid:" + ";".join(control_errors)
             )
-        for request_field, contract_field in (
-            ("state_file", "state_file"),
-            ("agent_id", "agent_id"),
-            ("control_turn_id", "control_turn_id"),
-        ):
-            if child[request_field] != control[contract_field]:
+        for field in ("state_file", "agent_id", "control_turn_id"):
+            if child[field] != control[field]:
                 raise NativePoolConfigError(
-                    f"child[{ordinal}]-control-{request_field.replace('_', '-')}-mismatch"
+                    f"child[{ordinal}]-control-{field.replace('_', '-')}-mismatch"
                 )
         if control.get("poll_interval_ms") != POOL_POLL_INTERVAL_MS:
             raise NativePoolConfigError(
@@ -616,25 +607,7 @@ def build_pool_contract(
         )
         child_roots.append(snapshot["root"])
         child_worktrees[child["child_id"]] = snapshot["root"]
-        rendered_child = {
-            "ordinal": ordinal,
-            "child_id": child["child_id"],
-            "packet_id": child["packet_id"],
-            "attempt_nonce": child["attempt_nonce"],
-            "session_id": child["session_id"],
-            "agent_id": child["agent_id"],
-            "control_turn_id": child["control_turn_id"],
-            "packet_sha256": child["packet_sha256"],
-            "control_contract_sha256": control["contract_sha256"],
-            "state_file": child["state_file"],
-            "worktree_identity": snapshot["identity"],
-            "isolation_class": child["isolation_class"],
-            "completion_evidence_policy": dict(child["completion_evidence_policy"]),
-            "tool_policy": dict(child["tool_policy"]),
-            "declared_write_paths": list(child["declared_write_paths"]),
-            "integration_target_paths": list(child["integration_target_paths"]),
-            "lease_id": child["lease_id"],
-        }
+        rendered_child = _render_child(child, ordinal, control, snapshot)
         if admitted_v2:
             observed_worktree_identity_sha256 = canonical_sha256(snapshot["identity"])
             if child["worktree_identity_sha256"] != observed_worktree_identity_sha256:
@@ -652,7 +625,7 @@ def build_pool_contract(
     )
     shared_read_only = read_only and len(set(child_roots)) == 1
     check_max = overhead_max = None
-    if limits.requires_capability_receipt(cap):
+    if concurrent:
         check_max = capability_receipt["certification"]["certified_callback_max_ms"]["check"]
         overhead_max = capability_receipt["certification"]["certified_scheduler_overhead_ms"]
     contract_body: dict[str, Any] = {
@@ -684,11 +657,7 @@ def build_pool_contract(
             "shared_read_only_worktree": shared_read_only,
         },
         "allowed_actions": list(POOL_ALLOWED_ACTIONS),
-        "capability_receipt_sha256": (
-            capability_receipt["receipt_sha256"]
-            if limits.requires_capability_receipt(cap)
-            else None
-        ),
+        "capability_receipt_sha256": capability_receipt["receipt_sha256"] if concurrent else None,
     }
     if admitted_v2:
         assert isinstance(reservation, Mapping)
@@ -711,7 +680,7 @@ def build_pool_contract(
         raise NativePoolConfigError(
             "rendered-pool-contract-invalid:" + ";".join(contract_errors)
         )
-    if limits.requires_capability_receipt(cap):
+    if concurrent:
         capability_errors = validate_capability_receipt(
             capability_receipt,
             expected_contract=contract,

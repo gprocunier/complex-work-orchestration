@@ -12,6 +12,8 @@ import json
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from .policy_schema import packaged_schema_fields
+
 
 CONTRACT_TYPE = "cwo-native-control-turn-contract"
 RECEIPT_TYPE = "cwo-native-control-turn-receipt"
@@ -46,18 +48,11 @@ REQUIRED_CONTRACT_FIELDS = {
     "allowed_actions",
     "contract_sha256",
 }
-RECEIPT_FIELDS = {
-    "receipt_type",
-    "version",
-    "contract_sha256",
-    "task_sha256",
-    "submission_id",
-    "actions",
-    "decisions",
-    "poll_count",
-    "terminal_state",
-    "errors",
-}
+RECEIPT_FIELDS = set(packaged_schema_fields(
+    "schemas/native-supervision-pool-receipt-v2.schema.json",
+    "e470f9a58d19e8c8ebf70da8fe9f9d011067a8d9c6787b8a9ffe2221c2f32995",
+    "$defs", "control_receipt", required=True,
+))
 VALID_DECISIONS = {"continue", "warn", "complete", "interrupt", "control-lost"}
 _DECISION_ALIASES = {
     "completed": "complete",

@@ -7,9 +7,12 @@ from dataclasses import dataclass
 import json
 import threading
 import time
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from cwo_core import protocol_frames as protocol
+
+if TYPE_CHECKING:
+    from ..registered_findings_commands import FindingsCommandResult
 
 FINITE_TOOL_NAMESPACE = 'cwo_finite'
 FINITE_COMMAND = 'finite_command'
@@ -42,7 +45,7 @@ def unique_finite_tool_fields(pairs: Iterable[tuple[str, Any]]) -> dict[str, Any
 
 
 @dataclass
-class _QualifiedCall:
+class QualifiedCall:
     request_key: tuple
     epoch: str
     tool: str
@@ -53,6 +56,12 @@ class _QualifiedCall:
     reply_sent: bool = False
     reply_failed: bool = False
     completed: bool = False
+    request_sha256: str | None = None
+    reply_sha256: str | None = None
+    completion_sha256: str | None = None
+    findings_charged: bool = False
+    findings_launched: bool = False
+    findings_result: FindingsCommandResult | None = None
 
 
 def _typed_reply(content, success):
@@ -80,10 +89,11 @@ class QualifiedToolEvidence:
     def _identity(params):
         return params['threadId'], params['turnId'], params['callId']
 
-    def admit(self, request, params):
+    def admit(self, request, params, *, request_sha256: str | None = None):
         identity = self._identity(params)
-        self.calls[identity] = _QualifiedCall(protocol.request_id_key(request.request_id),
-            self.server.connection_epoch_sha256, params['tool'], finite_tool_json_bytes(params['arguments']))
+        self.calls[identity] = QualifiedCall(protocol.request_id_key(request.request_id),
+            self.server.connection_epoch_sha256, params['tool'], finite_tool_json_bytes(params['arguments']),
+            request_sha256=request_sha256)
         self.settlement.notify_all()
 
     def poll_input(self, observed, outcome, delivered):

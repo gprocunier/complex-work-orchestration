@@ -49,6 +49,7 @@ from .native_tool_activation import (
     VerifiedToolEnforcementActivation,
     validate_tool_enforcement_activation_binding,
 )
+from .policy_schema import packaged_schema_fields
 
 
 PREFLIGHT_REQUEST_TYPE = "cwo-native-supervision-pool-preflight-request"
@@ -67,116 +68,30 @@ ADMITTED_PREFLIGHT_RESULT_SCHEMA = (
 )
 PREFLIGHT_STAGES = frozenset({"pre-allocation", "pre-dispatch"})
 
-REQUEST_FIELDS_V1 = frozenset(
-    {
-        "preflight_type",
-        "version",
-        "schema",
-        "stage",
-        "launch_id",
-        "campaign_nonce",
-        "pool_id",
-        "pool_epoch",
-        "integration_root",
-        "artifact_directories",
-        "requested_workers",
-        "released_capacity",
-        "aggregate_hard_budget",
-        "children",
-        "fallback",
-        "productive_dogfood_delivery_prerequisite",
-        "callback_certification",
-        "poll_interval_ms",
-        "pool_contract",
-        "overrides",
-    }
+_REQUEST_SCHEMA_PIN = "13973fad6f613157d68b872425778586454fc28fd20d5b54e7f24ab63a59b322"
+_ADMITTED_REQUEST_SCHEMA_PIN = "354f8daf3b7281d41668b71eb91ca903d7632209a8e49838c881a84f95146937"
+_RESULT_SCHEMA_PIN = "bc3d8504747709021a28c1c02cce8457036494bb687721c07250fcee24b1175e"
+_ADMITTED_RESULT_SCHEMA_PIN = "d8ec2ba352fb88f21069d1eadef3ed9dfe73e38e2b94f9a3cb671ed9a2bcb1f6"
+REQUEST_FIELDS_V1 = packaged_schema_fields(PREFLIGHT_REQUEST_SCHEMA, _REQUEST_SCHEMA_PIN)
+REQUEST_FIELDS_V2 = packaged_schema_fields(ADMITTED_PREFLIGHT_REQUEST_SCHEMA, _ADMITTED_REQUEST_SCHEMA_PIN)
+CHILD_FIELDS_V1 = packaged_schema_fields(PREFLIGHT_REQUEST_SCHEMA, _REQUEST_SCHEMA_PIN, "$defs", "child")
+CHILD_FIELDS_V2 = packaged_schema_fields(ADMITTED_PREFLIGHT_REQUEST_SCHEMA, _ADMITTED_REQUEST_SCHEMA_PIN, "$defs", "child")
+PREFLIGHT_CHILD_ADMISSION_FIELDS = CHILD_FIELDS_V2 - CHILD_FIELDS_V1
+BUDGET_FIELDS = packaged_schema_fields(PREFLIGHT_REQUEST_SCHEMA, _REQUEST_SCHEMA_PIN, "$defs", "budget")
+FALLBACK_FIELDS = packaged_schema_fields(PREFLIGHT_REQUEST_SCHEMA, _REQUEST_SCHEMA_PIN, "properties", "fallback")
+CALLBACK_CERTIFICATION_FIELDS = packaged_schema_fields(
+    PREFLIGHT_REQUEST_SCHEMA, _REQUEST_SCHEMA_PIN, "$defs", "callback_certification",
 )
-REQUEST_FIELDS_V2 = REQUEST_FIELDS_V1 | {"admission_reservation"}
-CHILD_FIELDS_V1 = frozenset(
-    {
-        "child_id",
-        "packet_id",
-        "packet_sha256",
-        "attempt_nonce",
-        "session_id",
-        "agent_id",
-        "lease_id",
-        "worktree",
-        "isolation_class",
-        "completion_evidence_policy",
-        "tool_policy",
-        "prompt",
-        "prompt_preflight",
-        "tool_surface",
-        "hard_budget",
-        "declared_write_paths",
-        "integration_target_paths",
-    }
-)
-PREFLIGHT_CHILD_ADMISSION_FIELDS = frozenset(
-    {
-        "bead_id",
-        "work_unit_id",
-        "candidate_sha256",
-        "claim_sha256",
-        "work_estimate_sha256",
-        "worker_commitment_sha256",
-        "lease_scope_sha256",
-        "worktree_identity_sha256",
-        "requested_model",
-        "admitted_child_sha256",
-    }
-)
-CHILD_FIELDS_V2 = CHILD_FIELDS_V1 | PREFLIGHT_CHILD_ADMISSION_FIELDS
-BUDGET_FIELDS = frozenset(
-    {"tool_calls", "runtime_seconds", "compactions", "full_suite_runs", "mutations"}
-)
-FALLBACK_FIELDS = frozenset({"main_thread", "recovery"})
-CALLBACK_CERTIFICATION_FIELDS = frozenset(
-    {"certified_callback_max_ms", "certified_scheduler_overhead_ms"}
-)
-OVERRIDE_FIELDS = frozenset({"rule_id", "reason"})
-RESULT_FIELDS_V1 = frozenset(
-    {
-        "result_type",
-        "version",
-        "schema",
-        "stage",
-        "request_sha256",
-        "contract_sha256",
-        "decision",
-        "accepted",
-        "findings",
-        "override_authority",
-        "result_sha256",
-    }
-)
-RESULT_ADMISSION_FIELDS = frozenset(
-    {
-        "admission_reservation_sha256",
-        "fixed_cohort_sha256",
-        "child_bindings_sha256",
-        "claim_set_sha256",
-    }
-)
-RESULT_FIELDS_V2 = RESULT_FIELDS_V1 | RESULT_ADMISSION_FIELDS
+OVERRIDE_FIELDS = packaged_schema_fields(PREFLIGHT_REQUEST_SCHEMA, _REQUEST_SCHEMA_PIN, "properties", "overrides", "items")
+RESULT_FIELDS_V1 = packaged_schema_fields(PREFLIGHT_RESULT_SCHEMA, _RESULT_SCHEMA_PIN)
+RESULT_FIELDS_V2 = packaged_schema_fields(ADMITTED_PREFLIGHT_RESULT_SCHEMA, _ADMITTED_RESULT_SCHEMA_PIN)
+RESULT_ADMISSION_FIELDS = RESULT_FIELDS_V2 - RESULT_FIELDS_V1
+FINDING_FIELDS = packaged_schema_fields(PREFLIGHT_RESULT_SCHEMA, _RESULT_SCHEMA_PIN, "$defs", "finding")
 
 # Historical imports retain their v1 meaning.
 REQUEST_FIELDS = REQUEST_FIELDS_V1
 CHILD_FIELDS = CHILD_FIELDS_V1
 RESULT_FIELDS = RESULT_FIELDS_V1
-FINDING_FIELDS = frozenset(
-    {
-        "rule_id",
-        "severity",
-        "evidence",
-        "remediation",
-        "waivable",
-        "overridden",
-        "override_reason_sha256",
-        "authority_provenance",
-    }
-)
 
 _OVERRIDE_TOKEN = object()
 
@@ -369,6 +284,14 @@ def _finding(
     }
 
 
+def _reject(
+    findings: list[dict[str, Any]], rule_id: str, evidence: Mapping[str, Any], remediation: str,
+) -> None:
+    """Append a non-waivable preflight error to the ordered findings."""
+
+    findings.append(_finding(rule_id, "error", evidence, remediation))
+
+
 def _shape_finding(
     rule_id: str,
     value: Any,
@@ -457,6 +380,13 @@ def _nearest_existing_parent(path: Path) -> Path | None:
     return candidate if candidate.exists() else None
 
 
+def _reject_artifact_path(
+    findings: list[dict[str, Any]], index: int, digest: str, reason: str, remediation: str, **details: str,
+) -> None:
+    _reject(findings, "directory.safe-artifact-path",
+            {"index": index, "path_sha256": digest, "reason": reason, **details}, remediation)
+
+
 def _safe_directory_findings(
     directories: Any,
     *,
@@ -477,29 +407,13 @@ def _safe_directory_findings(
     for index, raw in enumerate(directories):
         digest = _value_sha256(raw)
         if not _nonempty(raw) or not Path(str(raw)).is_absolute():
-            findings.append(
-                _finding(
-                    "directory.safe-artifact-path",
-                    "error",
-                    {"index": index, "path_sha256": digest, "reason": "not-absolute"},
-                    "Use a dedicated absolute artifact directory.",
-                )
-            )
+            _reject_artifact_path(findings, index, digest, "not-absolute",
+                                  "Use a dedicated absolute artifact directory.")
             continue
         path = Path(str(raw))
         if _path_component_symlink(path):
-            findings.append(
-                _finding(
-                    "directory.safe-artifact-path",
-                    "error",
-                    {
-                        "index": index,
-                        "path_sha256": digest,
-                        "reason": "symlink-component",
-                    },
-                    "Use a path with no symlink components.",
-                )
-            )
+            _reject_artifact_path(findings, index, digest, "symlink-component",
+                                  "Use a path with no symlink components.")
             continue
         resolved = path.resolve(strict=False)
         normalized.append(resolved)
@@ -507,32 +421,11 @@ def _safe_directory_findings(
             metadata = path.stat()
             mode = stat.S_IMODE(metadata.st_mode)
             if not path.is_dir():
-                findings.append(
-                    _finding(
-                        "directory.safe-artifact-path",
-                        "error",
-                        {
-                            "index": index,
-                            "path_sha256": digest,
-                            "reason": "not-directory",
-                        },
-                        "Move the colliding file and provide a dedicated directory.",
-                    )
-                )
+                _reject_artifact_path(findings, index, digest, "not-directory",
+                                      "Move the colliding file and provide a dedicated directory.")
             elif metadata.st_uid != os.geteuid() or mode & 0o077:
-                findings.append(
-                    _finding(
-                        "directory.safe-artifact-path",
-                        "error",
-                        {
-                            "index": index,
-                            "path_sha256": digest,
-                            "reason": "ownership-or-mode",
-                            "mode": oct(mode),
-                        },
-                        "Use an operator-owned directory with mode 0700.",
-                    )
-                )
+                _reject_artifact_path(findings, index, digest, "ownership-or-mode",
+                                      "Use an operator-owned directory with mode 0700.", mode=oct(mode))
             else:
                 findings.append(
                     _finding(
@@ -546,18 +439,8 @@ def _safe_directory_findings(
         else:
             parent = _nearest_existing_parent(path)
             if parent is None or parent.is_symlink() or not parent.is_dir():
-                findings.append(
-                    _finding(
-                        "directory.safe-artifact-path",
-                        "error",
-                        {
-                            "index": index,
-                            "path_sha256": digest,
-                            "reason": "unsafe-parent",
-                        },
-                        "Create a private operator-owned parent directory first.",
-                    )
-                )
+                _reject_artifact_path(findings, index, digest, "unsafe-parent",
+                                      "Create a private operator-owned parent directory first.")
             else:
                 metadata = parent.stat()
                 mode = stat.S_IMODE(metadata.st_mode)
@@ -566,32 +449,18 @@ def _safe_directory_findings(
                     or mode & 0o077
                     or not os.access(parent, os.W_OK | os.X_OK)
                 ):
-                    findings.append(
-                        _finding(
-                            "directory.safe-artifact-path",
-                            "error",
-                            {
-                                "index": index,
-                                "path_sha256": digest,
-                                "reason": "unsafe-parent",
-                                "parent_mode": oct(mode),
-                            },
-                            "Use a writable operator-owned parent with mode 0700.",
-                        )
-                    )
+                    _reject_artifact_path(findings, index, digest, "unsafe-parent",
+                                          "Use a writable operator-owned parent with mode 0700.", parent_mode=oct(mode))
     for index, left in enumerate(normalized):
         for right in normalized[index + 1 :]:
             if _path_overlaps(left, right):
-                findings.append(
-                    _finding(
-                        "directory.artifact-collision",
-                        "error",
-                        {
-                            "left_sha256": _value_sha256(str(left)),
-                            "right_sha256": _value_sha256(str(right)),
-                        },
-                        "Use disjoint artifact directories.",
-                    )
+                _reject(findings,
+                    "directory.artifact-collision",
+                    {
+                        "left_sha256": _value_sha256(str(left)),
+                        "right_sha256": _value_sha256(str(right)),
+                    },
+                    "Use disjoint artifact directories.",
                 )
     protected: list[tuple[str, Path]] = []
     if _nonempty(integration_root) and Path(str(integration_root)).is_absolute():
@@ -602,17 +471,14 @@ def _safe_directory_findings(
     for artifact in normalized:
         for label, protected_path in protected:
             if _path_overlaps(artifact, protected_path):
-                findings.append(
-                    _finding(
-                        "directory.protected-path-collision",
-                        "error",
-                        {
-                            "artifact_sha256": _value_sha256(str(artifact)),
-                            "protected_sha256": _value_sha256(str(protected_path)),
-                            "protected_kind": label,
-                        },
-                        "Place artifacts outside integration and worker worktrees.",
-                    )
+                _reject(findings,
+                    "directory.protected-path-collision",
+                    {
+                        "artifact_sha256": _value_sha256(str(artifact)),
+                        "protected_sha256": _value_sha256(str(protected_path)),
+                        "protected_kind": label,
+                    },
+                    "Place artifacts outside integration and worker worktrees.",
                 )
     return findings
 
@@ -648,50 +514,38 @@ def _apply_overrides(
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
     raw_overrides = request.get("overrides")
     if not isinstance(raw_overrides, list):
-        findings.append(
-            _finding(
-                "override.request-shape",
-                "error",
-                {"observed_type": type(raw_overrides).__name__},
-                "Provide overrides as an array, normally empty.",
-            )
+        _reject(findings,
+            "override.request-shape",
+            {"observed_type": type(raw_overrides).__name__},
+            "Provide overrides as an array, normally empty.",
         )
         raw_overrides = []
     authority_provenance: dict[str, Any] | None = None
     authority_valid = False
     if authorization is not None:
         if not isinstance(authorization, VerifiedPoolPreflightOverride):
-            findings.append(
-                _finding(
-                    "override.authorization-required",
-                    "error",
-                    {"reason": "unverified-object"},
-                    "Use an action-bound directive verified by the trusted verifier.",
-                )
+            _reject(findings,
+                "override.authorization-required",
+                {"reason": "unverified-object"},
+                "Use an action-bound directive verified by the trusted verifier.",
             )
         elif authorization.action_sha256 != pool_preflight_override_action_sha256(
             request
         ):
-            findings.append(
-                _finding(
-                    "override.authorization-required",
-                    "error",
-                    {"reason": "action-binding-mismatch"},
-                    "Issue a fresh directive for this exact preflight request.",
-                )
+            _reject(findings,
+                "override.authorization-required",
+                {"reason": "action-binding-mismatch"},
+                "Issue a fresh directive for this exact preflight request.",
             )
         else:
             authority_provenance = authorization.authority_provenance()
             authority_valid = True
     if not raw_overrides:
         if authorization is not None:
-            findings.append(
-                _finding(
-                    "override.unrequested-authority",
-                    "error",
-                    {"request_sha256": _safe_request_sha256(dict(request))},
-                    "Omit override authority when no override is requested.",
-                )
+            _reject(findings,
+                "override.unrequested-authority",
+                {"request_sha256": _safe_request_sha256(dict(request))},
+                "Omit override authority when no override is requested.",
             )
         return findings, authority_provenance
 
@@ -700,67 +554,49 @@ def _apply_overrides(
         if not isinstance(raw_override, Mapping) or set(raw_override) != set(
             OVERRIDE_FIELDS
         ):
-            findings.append(
-                _finding(
-                    "override.request-shape",
-                    "error",
-                    {"index": index},
-                    "Provide exactly rule_id and a non-empty reason.",
-                )
+            _reject(findings,
+                "override.request-shape",
+                {"index": index},
+                "Provide exactly rule_id and a non-empty reason.",
             )
             continue
         rule_id = raw_override.get("rule_id")
         reason = raw_override.get("reason")
         if not _nonempty(rule_id) or not _nonempty(reason):
-            findings.append(
-                _finding(
-                    "override.request-shape",
-                    "error",
-                    {"index": index},
-                    "Provide exactly rule_id and a non-empty reason.",
-                )
+            _reject(findings,
+                "override.request-shape",
+                {"index": index},
+                "Provide exactly rule_id and a non-empty reason.",
             )
             continue
         if str(rule_id) in observed_rules:
-            findings.append(
-                _finding(
-                    "override.duplicate-rule",
-                    "error",
-                    {"rule_id": str(rule_id)},
-                    "Request at most one override per rule ID.",
-                )
+            _reject(findings,
+                "override.duplicate-rule",
+                {"rule_id": str(rule_id)},
+                "Request at most one override per rule ID.",
             )
             continue
         observed_rules.add(str(rule_id))
         matches = [item for item in findings if item["rule_id"] == rule_id]
         if not matches:
-            findings.append(
-                _finding(
-                    "override.rule-not-found",
-                    "error",
-                    {"rule_id": str(rule_id)},
-                    "Remove stale overrides that do not match a current finding.",
-                )
+            _reject(findings,
+                "override.rule-not-found",
+                {"rule_id": str(rule_id)},
+                "Remove stale overrides that do not match a current finding.",
             )
             continue
         if any(item["waivable"] is not True for item in matches):
-            findings.append(
-                _finding(
-                    "override.non-waivable-rule",
-                    "error",
-                    {"rule_id": str(rule_id)},
-                    "Correct the authority, containment, security, integrity, or hard-cap defect.",
-                )
+            _reject(findings,
+                "override.non-waivable-rule",
+                {"rule_id": str(rule_id)},
+                "Correct the authority, containment, security, integrity, or hard-cap defect.",
             )
             continue
         if not authority_valid:
-            findings.append(
-                _finding(
-                    "override.authorization-required",
-                    "error",
-                    {"rule_id": str(rule_id)},
-                    "Provide a verified operator directive bound to this exact request.",
-                )
+            _reject(findings,
+                "override.authorization-required",
+                {"rule_id": str(rule_id)},
+                "Provide a verified operator directive bound to this exact request.",
             )
             continue
         assert authority_provenance is not None
@@ -866,13 +702,10 @@ def _request_map_and_version(
 ) -> tuple[dict[str, Any], bool]:
     if not isinstance(request, Mapping):
         request_map: dict[str, Any] = {}
-        findings.append(
-            _finding(
-                "request.shape",
-                "error",
-                {"observed_type": type(request).__name__},
-                "Provide a JSON object matching the preflight request schema.",
-            )
+        _reject(findings,
+            "request.shape",
+            {"observed_type": type(request).__name__},
+            "Provide a JSON object matching the preflight request schema.",
         )
     else:
         request_map = dict(request)
@@ -903,43 +736,34 @@ def _check_request_header(
             else PREFLIGHT_REQUEST_SCHEMA
         )
     ):
-        findings.append(
-            _finding(
-                "request.header",
-                "error",
-                {
-                    "header_sha256": _value_sha256(
-                        {
-                            "preflight_type": request_map.get("preflight_type"),
-                            "version": request_map.get("version"),
-                            "schema": request_map.get("schema"),
-                        }
-                    )
-                },
-                "Use the current native pool preflight type, version, and schema.",
-            )
+        _reject(findings,
+            "request.header",
+            {
+                "header_sha256": _value_sha256(
+                    {
+                        "preflight_type": request_map.get("preflight_type"),
+                        "version": request_map.get("version"),
+                        "schema": request_map.get("schema"),
+                    }
+                )
+            },
+            "Use the current native pool preflight type, version, and schema.",
         )
     stage = request_map.get("stage")
     if stage not in PREFLIGHT_STAGES:
-        findings.append(
-            _finding(
-                "request.stage",
-                "error",
-                {"observed_sha256": _value_sha256(stage)},
-                "Select pre-allocation or pre-dispatch.",
-            )
+        _reject(findings,
+            "request.stage",
+            {"observed_sha256": _value_sha256(stage)},
+            "Select pre-allocation or pre-dispatch.",
         )
 
     for field in ("launch_id", "campaign_nonce", "pool_id", "pool_epoch"):
         value = request_map.get(field)
         if not _canonical_uuid(value):
-            findings.append(
-                _finding(
-                    "identity.canonical-uuid",
-                    "error",
-                    {"field": field, "value_sha256": _value_sha256(value)},
-                    "Use a lowercase canonical RFC 4122 UUID string.",
-                )
+            _reject(findings,
+                "identity.canonical-uuid",
+                {"field": field, "value_sha256": _value_sha256(value)},
+                "Use a lowercase canonical RFC 4122 UUID string.",
             )
     return stage
 
@@ -950,22 +774,16 @@ def _check_children_shape(
     children_value = request_map.get("children")
     children = children_value if isinstance(children_value, list) else []
     if not isinstance(children_value, list) or not children:
-        findings.append(
-            _finding(
-                "children.shape",
-                "error",
-                {"observed_type": type(children_value).__name__},
-                "Declare one effective-environment record per child.",
-            )
+        _reject(findings,
+            "children.shape",
+            {"observed_type": type(children_value).__name__},
+            "Declare one effective-environment record per child.",
         )
     if _integer(requested_workers, 1) and len(children) != requested_workers:
-        findings.append(
-            _finding(
-                "children.cardinality",
-                "error",
-                {"requested_workers": requested_workers, "child_count": len(children)},
-                "Make the fixed child cohort equal requested_workers.",
-            )
+        _reject(findings,
+            "children.cardinality",
+            {"requested_workers": requested_workers, "child_count": len(children)},
+            "Make the fixed child cohort equal requested_workers.",
         )
     return children
 
@@ -975,13 +793,10 @@ def _check_admitted_child_identity(
 ) -> None:
     for field in ("bead_id", "work_unit_id", "requested_model"):
         if not _nonempty(child.get(field)):
-            findings.append(
-                _finding(
-                    "admission.child-identity",
-                    "error",
-                    {"child_index": index, "field": field},
-                    "Provide the exact admitted child identity.",
-                )
+            _reject(findings,
+                "admission.child-identity",
+                {"child_index": index, "field": field},
+                "Provide the exact admitted child identity.",
             )
     for field in PREFLIGHT_CHILD_ADMISSION_FIELDS - {
         "bead_id",
@@ -989,13 +804,10 @@ def _check_admitted_child_identity(
         "requested_model",
     }:
         if not _sha256(child.get(field)):
-            findings.append(
-                _finding(
-                    "admission.child-identity",
-                    "error",
-                    {"child_index": index, "field": field},
-                    "Provide the exact admitted child identity.",
-                )
+            _reject(findings,
+                "admission.child-identity",
+                {"child_index": index, "field": field},
+                "Provide the exact admitted child identity.",
             )
 
 
@@ -1006,78 +818,60 @@ def _check_child_identity(
     for field in identities:
         identities[field].append(child.get(field))
     if not _nonempty(child.get("child_id")):
-        findings.append(
-            _finding(
-                "identity.child-id",
-                "error",
-                {"child_index": index},
-                "Provide a stable non-empty child ID.",
-            )
+        _reject(findings,
+            "identity.child-id",
+            {"child_index": index},
+            "Provide a stable non-empty child ID.",
         )
     for field in ("packet_id", "attempt_nonce", "lease_id"):
         if not _canonical_uuid(child.get(field)):
-            findings.append(
-                _finding(
-                    "identity.canonical-uuid",
-                    "error",
-                    {
-                        "child_index": index,
-                        "field": field,
-                        "value_sha256": _value_sha256(child.get(field)),
-                    },
-                    "Use a lowercase canonical RFC 4122 UUID string.",
-                )
+            _reject(findings,
+                "identity.canonical-uuid",
+                {
+                    "child_index": index,
+                    "field": field,
+                    "value_sha256": _value_sha256(child.get(field)),
+                },
+                "Use a lowercase canonical RFC 4122 UUID string.",
             )
     expected_packet_sha256 = effective_child_packet_sha256(child)
     if (
         not _sha256(child.get("packet_sha256"))
         or child.get("packet_sha256") != expected_packet_sha256
     ):
-        findings.append(
-            _finding(
-                "contract.packet-binding",
-                "error",
-                {
-                    "child_index": index,
-                    "expected_sha256": expected_packet_sha256,
-                    "observed_sha256": _value_sha256(child.get("packet_sha256")),
-                },
-                "Recompute the child packet digest from the exact effective inputs.",
-            )
+        _reject(findings,
+            "contract.packet-binding",
+            {
+                "child_index": index,
+                "expected_sha256": expected_packet_sha256,
+                "observed_sha256": _value_sha256(child.get("packet_sha256")),
+            },
+            "Recompute the child packet digest from the exact effective inputs.",
         )
     if stage == "pre-allocation":
         if child.get("session_id") is not None or child.get("agent_id") is not None:
-            findings.append(
-                _finding(
-                    "identity.preallocation-session-state",
-                    "error",
-                    {"child_index": index},
-                    "Leave session_id and agent_id null before allocation.",
-                )
+            _reject(findings,
+                "identity.preallocation-session-state",
+                {"child_index": index},
+                "Leave session_id and agent_id null before allocation.",
             )
     elif stage == "pre-dispatch":
         for field in ("session_id", "agent_id"):
             if not _canonical_uuid(child.get(field)):
-                findings.append(
-                    _finding(
-                        "identity.canonical-uuid",
-                        "error",
-                        {
-                            "child_index": index,
-                            "field": field,
-                            "value_sha256": _value_sha256(child.get(field)),
-                        },
-                        "Use the canonical UUID returned by the trusted session service.",
-                    )
+                _reject(findings,
+                    "identity.canonical-uuid",
+                    {
+                        "child_index": index,
+                        "field": field,
+                        "value_sha256": _value_sha256(child.get(field)),
+                    },
+                    "Use the canonical UUID returned by the trusted session service.",
                 )
         if child.get("session_id") != child.get("agent_id"):
-            findings.append(
-                _finding(
-                    "identity.session-agent-binding",
-                    "error",
-                    {"child_index": index},
-                    "Bind the child agent to the exact allocated session.",
-                )
+            _reject(findings,
+                "identity.session-agent-binding",
+                {"child_index": index},
+                "Bind the child agent to the exact allocated session.",
             )
 
 
@@ -1088,13 +882,10 @@ def _check_child_budget(
     child_budget = child.get("hard_budget")
     child_budget_errors = _budget_errors(child_budget)
     if child_budget_errors:
-        findings.append(
-            _finding(
-                "budget.child-shape",
-                "error",
-                {"child_index": index, "errors": child_budget_errors},
-                "Provide every per-child hard-budget dimension.",
-            )
+        _reject(findings,
+            "budget.child-shape",
+            {"child_index": index, "errors": child_budget_errors},
+            "Provide every per-child hard-budget dimension.",
         )
     else:
         assert isinstance(child_budget, Mapping)
@@ -1110,41 +901,32 @@ def _check_child_budget(
             _integer(minimum_tool_calls)
             and minimum_tool_calls > child_budget["tool_calls"]
         ):
-            findings.append(
-                _finding(
-                    "completion.budget-satisfiable",
-                    "error",
-                    {
-                        "child_index": index,
-                        "minimum_tool_calls": minimum_tool_calls,
-                        "tool_call_budget": child_budget["tool_calls"],
-                    },
-                    "Increase the child tool-call budget or reduce required evidence.",
-                )
+            _reject(findings,
+                "completion.budget-satisfiable",
+                {
+                    "child_index": index,
+                    "minimum_tool_calls": minimum_tool_calls,
+                    "tool_call_budget": child_budget["tool_calls"],
+                },
+                "Increase the child tool-call budget or reduce required evidence.",
             )
         if isolation == "mutable-isolated" and child_budget["mutations"] < 1:
-            findings.append(
-                _finding(
-                    "completion.budget-satisfiable",
-                    "error",
-                    {
-                        "child_index": index,
-                        "mutation_budget": child_budget["mutations"],
-                    },
-                    "Reserve at least one mutation for a mutable child.",
-                )
+            _reject(findings,
+                "completion.budget-satisfiable",
+                {
+                    "child_index": index,
+                    "mutation_budget": child_budget["mutations"],
+                },
+                "Reserve at least one mutation for a mutable child.",
             )
         if isolation == "read-only-shared" and child_budget["mutations"] != 0:
-            findings.append(
-                _finding(
-                    "completion.budget-satisfiable",
-                    "error",
-                    {
-                        "child_index": index,
-                        "mutation_budget": child_budget["mutations"],
-                    },
-                    "Set the mutation budget to zero for a read-only child.",
-                )
+            _reject(findings,
+                "completion.budget-satisfiable",
+                {
+                    "child_index": index,
+                    "mutation_budget": child_budget["mutations"],
+                },
+                "Set the mutation budget to zero for a read-only child.",
             )
     return not child_budget_errors
 
@@ -1156,54 +938,39 @@ def _check_child_paths(
     write_paths = child.get("declared_write_paths")
     write_errors = _validate_relative_paths(write_paths)
     if write_errors:
-        findings.append(
-            _finding(
-                "topology.declared-write-paths",
-                "error",
-                {"child_index": index, "errors": write_errors},
-                "Use unique canonical relative declared write paths.",
-            )
+        _reject(findings,
+            "topology.declared-write-paths",
+            {"child_index": index, "errors": write_errors},
+            "Use unique canonical relative declared write paths.",
         )
     target_paths = child.get("integration_target_paths")
     target_errors = _validate_relative_paths(target_paths)
     if target_errors:
-        findings.append(
-            _finding(
-                "topology.target-paths",
-                "error",
-                {"child_index": index, "errors": target_errors},
-                "Use unique canonical relative integration target paths.",
-            )
+        _reject(findings,
+            "topology.target-paths",
+            {"child_index": index, "errors": target_errors},
+            "Use unique canonical relative integration target paths.",
         )
     elif isolation == "mutable-isolated":
         if not target_paths:
-            findings.append(
-                _finding(
-                    "topology.target-paths",
-                    "error",
-                    {"child_index": index, "reason": "mutable-targets-empty"},
-                    "Declare at least one integration target for a mutable child.",
-                )
+            _reject(findings,
+                "topology.target-paths",
+                {"child_index": index, "reason": "mutable-targets-empty"},
+                "Declare at least one integration target for a mutable child.",
             )
         else:
             mutable_targets.extend((index, str(path)) for path in target_paths)
     elif isolation == "read-only-shared" and target_paths:
-        findings.append(
-            _finding(
-                "topology.target-paths",
-                "error",
-                {"child_index": index, "reason": "read-only-targets-present"},
-                "Remove integration targets from read-only children.",
-            )
+        _reject(findings,
+            "topology.target-paths",
+            {"child_index": index, "reason": "read-only-targets-present"},
+            "Remove integration targets from read-only children.",
         )
     if isolation == "read-only-shared" and write_paths:
-        findings.append(
-            _finding(
-                "topology.declared-write-paths",
-                "error",
-                {"child_index": index, "reason": "read-only-writes-present"},
-                "Remove declared writes from read-only children.",
-            )
+        _reject(findings,
+            "topology.declared-write-paths",
+            {"child_index": index, "reason": "read-only-writes-present"},
+            "Remove declared writes from read-only children.",
         )
     if isolation == "mutable-isolated" and not write_errors and not target_errors:
         _check_mutable_writes(index, write_paths, target_paths, findings)
@@ -1213,13 +980,10 @@ def _check_mutable_writes(
     index: int, write_paths: Any, target_paths: Any, findings: list[dict[str, Any]],
 ) -> None:
     if not write_paths:
-        findings.append(
-            _finding(
-                "topology.declared-write-paths",
-                "error",
-                {"child_index": index, "reason": "mutable-writes-empty"},
-                "Declare at least one write path for a mutable child.",
-            )
+        _reject(findings,
+            "topology.declared-write-paths",
+            {"child_index": index, "reason": "mutable-writes-empty"},
+            "Declare at least one write path for a mutable child.",
         )
     else:
         for write_path in write_paths:
@@ -1229,16 +993,13 @@ def _check_mutable_writes(
                 == write_parts[: len(PurePosixPath(str(target)).parts)]
                 for target in target_paths
             ):
-                findings.append(
-                    _finding(
-                        "topology.write-outside-target",
-                        "error",
-                        {
-                            "child_index": index,
-                            "write_path_sha256": _value_sha256(write_path),
-                        },
-                        "Keep every declared write under an integration target.",
-                    )
+                _reject(findings,
+                    "topology.write-outside-target",
+                    {
+                        "child_index": index,
+                        "write_path_sha256": _value_sha256(write_path),
+                    },
+                    "Keep every declared write under an integration target.",
                 )
 
 
@@ -1248,13 +1009,10 @@ def _check_unique_child_identities(
     for field, values in identities.items():
         comparable = [value for value in values if value is not None]
         if len(comparable) != len(set(comparable)):
-            findings.append(
-                _finding(
-                    "identity.unique-child-binding",
-                    "error",
-                    {"field": field},
-                    "Use a unique value for every child identity and nonce field.",
-                )
+            _reject(findings,
+                "identity.unique-child-binding",
+                {"field": field},
+                "Use a unique value for every child identity and nonce field.",
             )
 
 
@@ -1271,18 +1029,15 @@ def _check_child_target_overlap(
                 left_parts == right_parts[: len(left_parts)]
                 or right_parts == left_parts[: len(right_parts)]
             ):
-                findings.append(
-                    _finding(
-                        "topology.mutable-overlap",
-                        "error",
-                        {
-                            "left_child_index": left_child,
-                            "right_child_index": right_child,
-                            "left_path_sha256": _value_sha256(left),
-                            "right_path_sha256": _value_sha256(right),
-                        },
-                        "Assign non-overlapping mutable integration targets.",
-                    )
+                _reject(findings,
+                    "topology.mutable-overlap",
+                    {
+                        "left_child_index": left_child,
+                        "right_child_index": right_child,
+                        "left_path_sha256": _value_sha256(left),
+                        "right_path_sha256": _value_sha256(right),
+                    },
+                    "Assign non-overlapping mutable integration targets.",
                 )
 
 
@@ -1362,69 +1117,54 @@ def run_pool_preflight(
 
     integration_root = request_map.get("integration_root")
     if not _nonempty(integration_root) or not Path(str(integration_root)).is_absolute():
-        findings.append(
-            _finding(
-                "directory.integration-root",
-                "error",
-                {"path_sha256": _value_sha256(integration_root)},
-                "Provide the absolute integration-root path.",
-            )
+        _reject(findings,
+            "directory.integration-root",
+            {"path_sha256": _value_sha256(integration_root)},
+            "Provide the absolute integration-root path.",
         )
 
     aggregate_budget = request_map.get("aggregate_hard_budget")
     aggregate_budget_errors = _budget_errors(aggregate_budget)
     if aggregate_budget_errors:
-        findings.append(
-            _finding(
-                "budget.aggregate-shape",
-                "error",
-                {"errors": aggregate_budget_errors},
-                "Provide all aggregate hard-budget dimensions as valid integers.",
-            )
+        _reject(findings,
+            "budget.aggregate-shape",
+            {"errors": aggregate_budget_errors},
+            "Provide all aggregate hard-budget dimensions as valid integers.",
         )
 
     requested_workers = request_map.get("requested_workers")
     released_capacity = request_map.get("released_capacity")
     if not _integer(requested_workers, 1):
-        findings.append(
-            _finding(
-                "capacity.requested-workers",
-                "error",
-                {"value_sha256": _value_sha256(requested_workers)},
-                "Request at least one worker using an integer.",
-            )
+        _reject(findings,
+            "capacity.requested-workers",
+            {"value_sha256": _value_sha256(requested_workers)},
+            "Request at least one worker using an integer.",
         )
     if (
         not _integer(released_capacity, 1)
         or int(released_capacity) > capacity_limits.released_max_active_workers
     ):
-        findings.append(
-            _finding(
-                "capacity.released-limit",
-                "error",
-                {
-                    "released_capacity": released_capacity,
-                    "released_max_active_workers": (
-                        capacity_limits.released_max_active_workers
-                    ),
-                    "hard_max_active_workers": (
-                        capacity_limits.hard_max_active_workers
-                    ),
-                },
-                "Use the capacity currently released by repository policy.",
-            )
+        _reject(findings,
+            "capacity.released-limit",
+            {
+                "released_capacity": released_capacity,
+                "released_max_active_workers": (
+                    capacity_limits.released_max_active_workers
+                ),
+                "hard_max_active_workers": (
+                    capacity_limits.hard_max_active_workers
+                ),
+            },
+            "Use the capacity currently released by repository policy.",
         )
     elif _integer(requested_workers, 1) and requested_workers > released_capacity:
-        findings.append(
-            _finding(
-                "capacity.released-limit",
-                "error",
-                {
-                    "requested_workers": requested_workers,
-                    "released_capacity": released_capacity,
-                },
-                "Reduce the cohort to the currently released capacity.",
-            )
+        _reject(findings,
+            "capacity.released-limit",
+            {
+                "requested_workers": requested_workers,
+                "released_capacity": released_capacity,
+            },
+            "Reduce the cohort to the currently released capacity.",
         )
 
     children = _check_children_shape(request_map, requested_workers, findings)
@@ -1468,26 +1208,20 @@ def run_pool_preflight(
 
         raw_worktree = child.get("worktree")
         if not _nonempty(raw_worktree) or not Path(str(raw_worktree)).is_absolute():
-            findings.append(
-                _finding(
-                    "directory.worktree",
-                    "error",
-                    {"child_index": index, "path_sha256": _value_sha256(raw_worktree)},
-                    "Provide an absolute child worktree path.",
-                )
+            _reject(findings,
+                "directory.worktree",
+                {"child_index": index, "path_sha256": _value_sha256(raw_worktree)},
+                "Provide an absolute child worktree path.",
             )
         else:
             worktrees.append(Path(str(raw_worktree)))
 
         isolation = child.get("isolation_class")
         if isolation not in {"read-only-shared", "mutable-isolated"}:
-            findings.append(
-                _finding(
-                    "topology.isolation-class",
-                    "error",
-                    {"child_index": index, "value_sha256": _value_sha256(isolation)},
-                    "Select read-only-shared or mutable-isolated.",
-                )
+            _reject(findings,
+                "topology.isolation-class",
+                {"child_index": index, "value_sha256": _value_sha256(isolation)},
+                "Select read-only-shared or mutable-isolated.",
             )
         completion_errors = validate_completion_evidence_policy(
             child.get("completion_evidence_policy"),
@@ -1495,13 +1229,10 @@ def run_pool_preflight(
             prefix=f"child[{index}]-completion-evidence-policy",
         )
         if completion_errors:
-            findings.append(
-                _finding(
-                    "completion.policy-satisfiable",
-                    "error",
-                    {"child_index": index, "errors": completion_errors},
-                    "Declare completion evidence satisfiable by the child isolation mode.",
-                )
+            _reject(findings,
+                "completion.policy-satisfiable",
+                {"child_index": index, "errors": completion_errors},
+                "Declare completion evidence satisfiable by the child isolation mode.",
             )
 
         tool_policy = child.get("tool_policy")
@@ -1510,13 +1241,10 @@ def run_pool_preflight(
         )
         tool_policy_errors.extend(contained_pool_child_binding_errors(child, "preflight", f"child[{index}]"))
         if tool_policy_errors:
-            findings.append(
-                _finding(
-                    "tools.policy",
-                    "error",
-                    {"child_index": index, "errors": tool_policy_errors},
-                    "Use the strict worker tool policy.",
-                )
+            _reject(findings,
+                "tools.policy",
+                {"child_index": index, "errors": tool_policy_errors},
+                "Use the strict worker tool policy.",
             )
         temporary_operative = (
             isinstance(tool_policy, Mapping)
@@ -1530,33 +1258,27 @@ def run_pool_preflight(
         ):
             override = tool_policy["override_provenance"]
             if override.get("campaign_nonce") != request_map.get("campaign_nonce"):
-                findings.append(
-                    _finding(
-                        "tools.policy-enforcement-override",
-                        "error",
-                        {
-                            "child_index": index,
-                            "override_campaign_nonce": _value_sha256(
-                                override.get("campaign_nonce")
-                            ),
-                            "request_campaign_nonce": _value_sha256(
-                                request_map.get("campaign_nonce")
-                            ),
-                        },
-                        "Bind the override to the preflight request campaign nonce.",
-                    )
+                _reject(findings,
+                    "tools.policy-enforcement-override",
+                    {
+                        "child_index": index,
+                        "override_campaign_nonce": _value_sha256(
+                            override.get("campaign_nonce")
+                        ),
+                        "request_campaign_nonce": _value_sha256(
+                            request_map.get("campaign_nonce")
+                        ),
+                    },
+                    "Bind the override to the preflight request campaign nonce.",
                 )
             override_errors = validate_tool_enforcement_override(
                 override, prefix=f"child[{index}]-tool-policy.override"
             )
             if override_errors:
-                findings.append(
-                    _finding(
-                        "tools.policy-enforcement-override",
-                        "error",
-                        {"child_index": index, "errors": override_errors},
-                        "Provide a valid tool-enforcement override contract.",
-                    )
+                _reject(findings,
+                    "tools.policy-enforcement-override",
+                    {"child_index": index, "errors": override_errors},
+                    "Provide a valid tool-enforcement override contract.",
                 )
             elif isinstance(override.get("canonical_override_sha256"), str):
                 operative_override_by_child.append(
@@ -1571,56 +1293,44 @@ def run_pool_preflight(
                 child.get("tool_surface"), tool_policy
             )
             if surface_errors:
-                findings.append(
-                    _finding(
-                        "tools.effective-surface",
-                        "error",
-                        {"child_index": index, "errors": surface_errors},
-                        "Make the effective server allowlist exactly match the requested policy.",
-                    )
+                _reject(findings,
+                    "tools.effective-surface",
+                    {"child_index": index, "errors": surface_errors},
+                    "Make the effective server allowlist exactly match the requested policy.",
                 )
 
         try:
             observed_prompt = prompt_preflight(child.get("prompt"), tool_policy)
         except (NativeToolIsolationError, TypeError, ValueError) as exc:
-            findings.append(
-                _finding(
-                    "prompt.input",
-                    "error",
-                    {"child_index": index, "error": str(exc)},
-                    "Provide the exact non-empty rendered prompt and a valid tool policy.",
-                )
+            _reject(findings,
+                "prompt.input",
+                {"child_index": index, "error": str(exc)},
+                "Provide the exact non-empty rendered prompt and a valid tool policy.",
             )
         else:
             if observed_prompt["findings"]:
-                findings.append(
-                    _finding(
-                        "prompt.trigger-conflict",
-                        "error",
-                        {
-                            "child_index": index,
-                            "prompt_sha256": observed_prompt["prompt_sha256"],
-                            "findings": observed_prompt["findings"],
-                        },
-                        "Remove unintended skill, router, subagent, or forbidden-tool directives.",
-                    )
+                _reject(findings,
+                    "prompt.trigger-conflict",
+                    {
+                        "child_index": index,
+                        "prompt_sha256": observed_prompt["prompt_sha256"],
+                        "findings": observed_prompt["findings"],
+                    },
+                    "Remove unintended skill, router, subagent, or forbidden-tool directives.",
                 )
             if child.get("prompt_preflight") != observed_prompt:
-                findings.append(
-                    _finding(
-                        "prompt.receipt-binding",
-                        "error",
-                        {
-                            "child_index": index,
-                            "observed_preflight_sha256": observed_prompt[
-                                "preflight_sha256"
-                            ],
-                            "provided_sha256": _value_sha256(
-                                child.get("prompt_preflight")
-                            ),
-                        },
-                        "Bind the exact prompt-preflight receipt to the effective prompt.",
-                    )
+                _reject(findings,
+                    "prompt.receipt-binding",
+                    {
+                        "child_index": index,
+                        "observed_preflight_sha256": observed_prompt[
+                            "preflight_sha256"
+                        ],
+                        "provided_sha256": _value_sha256(
+                            child.get("prompt_preflight")
+                        ),
+                    },
+                    "Bind the exact prompt-preflight receipt to the effective prompt.",
                 )
 
         if not _check_child_budget(child, index, isolation, budget_sum, findings):
@@ -1633,17 +1343,14 @@ def run_pool_preflight(
     for child_index, override_hash, _mutable in operative_override_by_child:
         override_children_by_hash.setdefault(override_hash, []).append(child_index)
     if len(override_children_by_hash) > 1:
-        findings.append(
-            _finding(
-                "tools.policy-enforcement-override",
-                "error",
-                {
-                    "canonical_override_sha256s": sorted(
-                        override_children_by_hash
-                    )
-                },
-                "Bind every temporary operative in a cohort to one override.",
-            )
+        _reject(findings,
+            "tools.policy-enforcement-override",
+            {
+                "canonical_override_sha256s": sorted(
+                    override_children_by_hash
+                )
+            },
+            "Bind every temporary operative in a cohort to one override.",
         )
     if operative_override_by_child:
         mutating_override_children = sum(
@@ -1657,18 +1364,15 @@ def run_pool_preflight(
             or requested_workers > 2
         )
         if requested_workers_invalid or mutating_override_children > 1:
-            findings.append(
-                _finding(
-                    "tools.policy-enforcement-override-capacity",
-                    "error",
-                    {
-                        "requested_workers": requested_workers,
-                        "mutating_override_workers": mutating_override_children,
-                        "maximum_workers": 2,
-                        "maximum_mutating_workers": 1,
-                    },
-                    "Limit the temporary cohort to two workers and one mutation lane.",
-                )
+            _reject(findings,
+                "tools.policy-enforcement-override-capacity",
+                {
+                    "requested_workers": requested_workers,
+                    "mutating_override_workers": mutating_override_children,
+                    "maximum_workers": 2,
+                    "maximum_mutating_workers": 1,
+                },
+                "Limit the temporary cohort to two workers and one mutation lane.",
             )
     activation_provenance: dict[str, Any] | None = None
     if temporary_operative_children:
@@ -1679,37 +1383,28 @@ def run_pool_preflight(
             )
         )
         if activation_errors:
-            findings.append(
-                _finding(
-                    "tools.policy-enforcement-activation",
-                    "error",
-                    {
-                        "child_indices": temporary_operative_children,
-                        "errors": activation_errors,
-                    },
-                    "Provide live operator approval for this exact temporary cohort.",
-                )
+            _reject(findings,
+                "tools.policy-enforcement-activation",
+                {
+                    "child_indices": temporary_operative_children,
+                    "errors": activation_errors,
+                },
+                "Provide live operator approval for this exact temporary cohort.",
             )
     elif activation_capability is not None:
-        findings.append(
-            _finding(
-                "tools.policy-enforcement-activation",
-                "error",
-                {"reason": "unrequested-authority"},
-                "Omit temporary tool-boundary authority for exact-enforcement cohorts.",
-            )
+        _reject(findings,
+            "tools.policy-enforcement-activation",
+            {"reason": "unrequested-authority"},
+            "Omit temporary tool-boundary authority for exact-enforcement cohorts.",
         )
 
     if budgets_complete and isinstance(aggregate_budget, Mapping):
         expected = {field: int(aggregate_budget[field]) for field in BUDGET_FIELDS}
         if budget_sum != expected:
-            findings.append(
-                _finding(
-                    "budget.aggregate-equality",
-                    "error",
-                    {"aggregate": expected, "per_child_sum": budget_sum},
-                    "Make per-child hard budgets add up exactly to the aggregate authorization.",
-                )
+            _reject(findings,
+                "budget.aggregate-equality",
+                {"aggregate": expected, "per_child_sum": budget_sum},
+                "Make per-child hard budgets add up exactly to the aggregate authorization.",
             )
 
     reservation = request_map.get("admission_reservation") if admitted_v2 else None
@@ -1741,27 +1436,21 @@ def run_pool_preflight(
     if not isinstance(fallback, Mapping) or any(
         not _nonempty(fallback.get(field)) for field in FALLBACK_FIELDS
     ):
-        findings.append(
-            _finding(
-                "fallback.declared",
-                "error",
-                {"fallback_sha256": _value_sha256(fallback)},
-                "Declare both main-thread and recovery fallback modes.",
-            )
+        _reject(findings,
+            "fallback.declared",
+            {"fallback_sha256": _value_sha256(fallback)},
+            "Declare both main-thread and recovery fallback modes.",
         )
 
     if request_map.get("productive_dogfood_delivery_prerequisite") is not False:
-        findings.append(
-            _finding(
-                "delivery.productive-dogfood-prerequisite",
-                "error",
-                {
-                    "observed_sha256": _value_sha256(
-                        request_map.get("productive_dogfood_delivery_prerequisite")
-                    )
-                },
-                "Keep productive dogfood explicitly outside the repair delivery gate.",
-            )
+        _reject(findings,
+            "delivery.productive-dogfood-prerequisite",
+            {
+                "observed_sha256": _value_sha256(
+                    request_map.get("productive_dogfood_delivery_prerequisite")
+                )
+            },
+            "Keep productive dogfood explicitly outside the repair delivery gate.",
         )
 
     certification = request_map.get("callback_certification")
@@ -1782,46 +1471,34 @@ def run_pool_preflight(
                 request_map.get("poll_interval_ms"),
             )
         except NativePoolPreflightError as exc:
-            findings.append(
-                _finding(
-                    "scheduling.certification",
-                    "error",
-                    {"error": str(exc)},
-                    "Provide the complete certified callback envelope and poll interval.",
-                )
+            _reject(findings,
+                "scheduling.certification",
+                {"error": str(exc)},
+                "Provide the complete certified callback envelope and poll interval.",
             )
         else:
             if not admission["accepted"]:
-                findings.append(
-                    _finding(
-                        "scheduling.response-time-bound",
-                        "error",
-                        admission,
-                        "Reduce N or improve independently certified callback ceilings.",
-                    )
+                _reject(findings,
+                    "scheduling.response-time-bound",
+                    admission,
+                    "Reduce N or improve independently certified callback ceilings.",
                 )
 
     contract = request_map.get("pool_contract")
     contract_sha256: str | None = None
     if stage == "pre-allocation":
         if contract is not None:
-            findings.append(
-                _finding(
-                    "contract.preallocation-absence",
-                    "error",
-                    {"contract_sha256": _value_sha256(contract)},
-                    "Leave pool_contract null until the exact contract is rendered.",
-                )
+            _reject(findings,
+                "contract.preallocation-absence",
+                {"contract_sha256": _value_sha256(contract)},
+                "Leave pool_contract null until the exact contract is rendered.",
             )
     elif stage == "pre-dispatch":
         if not isinstance(contract, Mapping):
-            findings.append(
-                _finding(
-                    "contract.required",
-                    "error",
-                    {"observed_type": type(contract).__name__},
-                    "Provide the exact rendered pool contract before dispatch.",
-                )
+            _reject(findings,
+                "contract.required",
+                {"observed_type": type(contract).__name__},
+                "Provide the exact rendered pool contract before dispatch.",
             )
         else:
             contract_sha256 = (
@@ -1837,13 +1514,10 @@ def run_pool_preflight(
                 ),
             )
             if contract_errors:
-                findings.append(
-                    _finding(
-                        "contract.integrity",
-                        "error",
-                        {"errors": contract_errors},
-                        "Render a valid sealed pool contract from trusted inputs.",
-                    )
+                _reject(findings,
+                    "contract.integrity",
+                    {"errors": contract_errors},
+                    "Render a valid sealed pool contract from trusted inputs.",
                 )
             binding_errors: list[str] = []
             for request_field, contract_field in (
@@ -1918,26 +1592,20 @@ def run_pool_preflight(
                 ):
                     binding_errors.append("scheduler-poll-interval-mismatch")
             if binding_errors:
-                findings.append(
-                    _finding(
-                        "contract.effective-environment-binding",
-                        "error",
-                        {"errors": sorted(set(binding_errors))},
-                        "Re-render from the exact effective environment and re-run preflight.",
-                    )
+                _reject(findings,
+                    "contract.effective-environment-binding",
+                    {"errors": sorted(set(binding_errors))},
+                    "Re-render from the exact effective environment and re-run preflight.",
                 )
 
     findings, override_provenance = _apply_overrides(
         findings, request_map, override_authorization
     )
     if activation_provenance is not None and override_provenance is not None:
-        findings.append(
-            _finding(
-                "tools.policy-enforcement-activation",
-                "error",
-                {"reason": "conflicting-operator-authority"},
-                "Use one operator-authority path for this preflight request.",
-            )
+        _reject(findings,
+            "tools.policy-enforcement-activation",
+            {"reason": "conflicting-operator-authority"},
+            "Use one operator-authority path for this preflight request.",
         )
     result_authority = override_provenance or activation_provenance
     return _format_preflight_result(

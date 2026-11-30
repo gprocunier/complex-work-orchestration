@@ -81,6 +81,14 @@ Confidential native workloads remain unsupported.
 [Registered route](native-live-route-holds.md#registered-single-worker-production) ·
 [Contained pool tools](native-supervision-pools.md#contained-pool-execution).
 
+Findings assignments give the worker read-only commands for its assigned
+checkout. The host charges the approved command budget before launch and
+runs each command in a separate filesystem and network namespace without
+the provider relay or worker login. Screened output digests and excerpts are
+bound to the original app-server request and reply. The lead can verify what
+the worker observed from the private retained transcript. Claims without
+citations are labeled unbacked. [Findings review](native-supervision-pools.md#review-read-only-findings)
+
 **Provider-only network.** The registered app server uses a host relay for HTTPS
 to the allowlisted OpenAI service and authentication destinations. The relay
 checks the destination and TLS server name. The finite command, pool writer and

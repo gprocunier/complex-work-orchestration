@@ -33,6 +33,8 @@ from .native_recovery_authority import (
     validate_fixed_cohort_consumption_projection,
 )
 
+from .policy_schema import packaged_schema_fields
+
 
 VERSION = 1
 ADMITTED_POOL_VERSION = 2
@@ -61,6 +63,17 @@ POOL_RECEIPT_SCHEMA = "schemas/native-supervision-pool-receipt.schema.json"
 ADMITTED_POOL_RECEIPT_SCHEMA = (
     "schemas/native-supervision-pool-receipt-v2.schema.json"
 )
+
+# The versioned artifact rosters below use these reviewed packaged schema bytes.
+_CONTRACT_SCHEMA_SHA256 = "e684836e7f05735c37ae5821acac0bd3971e44e4595db9a4eac63da07934a41b"
+_ADMITTED_CONTRACT_SCHEMA_SHA256 = "c601385b42c4642a4ffe1b07594aa6b252530bbd64ea746824a3d96e3b9f8f30"
+_STATE_SCHEMA_SHA256 = "338593811b8c24a26899ba3bf5944e40326674d065b7dfb749b50dd165b2c5f9"
+_DECISION_SCHEMA_SHA256 = "3d99f2219579d7a0bc9e8ad331eae7d66f9b0a31edae718ccfc3639fee8bd225"
+_CONTROL_REQUEST_SCHEMA_SHA256 = "b51c7befc72f770220545740a83c468c19451e0e7946ec321b875d49ccc5750e"
+_CAPABILITY_SCHEMA_SHA256 = "0da7c07bb6944729a72d1006dcecd429202ee0fe076c3aa17339104277f280c4"
+_LEASE_SCHEMA_SHA256 = "1f9ee47cbff22e1088b699aab685816bee9e7b5b76f800224f63f65771990ade"
+_RECEIPT_SCHEMA_SHA256 = "2680285b69b3e58f7262bc0fb8610599c684c0d9a07c5d566ee44c7228aece0f"
+_ADMITTED_RECEIPT_SCHEMA_SHA256 = "e470f9a58d19e8c8ebf70da8fe9f9d011067a8d9c6787b8a9ffe2221c2f32995"
 
 _POOL_CONTRACT_HEADER = ("contract_type", POOL_CONTRACT_TYPE, POOL_CONTRACT_SCHEMA)
 _ADMITTED_CONTRACT_HEADER = ("contract_type", POOL_CONTRACT_TYPE, ADMITTED_POOL_CONTRACT_SCHEMA)
@@ -153,12 +166,8 @@ def pool_capacity_limits(
     return load_pool_capacity(policy_document)
 
 
-COMPLETION_EVIDENCE_POLICY_FIELDS = {
-    "minimum_tool_calls",
-    "required_evidence",
-    "allow_zero_tool_completion",
-    "expected_mutation_mode",
-}
+COMPLETION_EVIDENCE_POLICY_FIELDS = set(packaged_schema_fields(POOL_CONTRACT_SCHEMA, _CONTRACT_SCHEMA_SHA256,
+                                             "$defs", "completion_evidence_policy"))
 REQUIRED_COMPLETION_EVIDENCE_FIELDS = {"predicates", "sha256"}
 COMPLETION_EVIDENCE_PREDICATES = frozenset(
     {
@@ -181,69 +190,14 @@ HASH_FIELDS = {
 }
 
 OWNER_FIELDS = {"pid", "start_ticks", "boot_id_sha256"}
-IDENTITY_FIELDS = {
-    "canonical_path_sha256",
-    "git_common_dir_sha256",
-    "device",
-    "inode",
-    "baseline_sha256",
-}
-TOKEN_FIELDS = {
-    "availability",
-    "input",
-    "cached_input",
-    "output",
-    "reasoning",
-    "total",
-    "unavailable_reason",
-}
-FIRST_PROTECTED_FAULT_FIELDS = {
-    "code",
-    "operation",
-    "observed_callback_latency_ms",
-    "certified_callback_max_ms",
-    "latched_state_sequence",
-}
-CERTIFICATION_FIELDS = {
-    "version",
-    "envelope",
-    "scheduler_model",
-    "response_time_equation",
-    "observation_authority",
-    "policy_sha256",
-    "adapter_implementation_sha256",
-    "certified_callback_max_ms",
-    "certified_scheduler_overhead_ms",
-    "slack_warning_fraction",
-}
+IDENTITY_FIELDS = set(packaged_schema_fields(POOL_CONTRACT_SCHEMA, _CONTRACT_SCHEMA_SHA256, "$defs", "identity"))
+TOKEN_FIELDS = set(packaged_schema_fields(POOL_STATE_SCHEMA, _STATE_SCHEMA_SHA256, "$defs", "tokens"))
+FIRST_PROTECTED_FAULT_FIELDS = set(packaged_schema_fields(POOL_STATE_SCHEMA, _STATE_SCHEMA_SHA256, "$defs", "first_fault"))
+CERTIFICATION_FIELDS = set(packaged_schema_fields(CAPABILITY_RECEIPT_SCHEMA, _CAPABILITY_SCHEMA_SHA256,
+                                                  "properties", "certification"))
 LEGACY_CERTIFICATION_FIELDS = CERTIFICATION_FIELDS - {"slack_warning_fraction"}
-USAGE_FIELDS = {
-    "tool_calls",
-    "runtime_seconds",
-    "compactions",
-    "full_suite_runs",
-    "mutations",
-    "tokens",
-}
-CHILD_CONTRACT_FIELDS_V1 = {
-    "ordinal",
-    "child_id",
-    "packet_id",
-    "attempt_nonce",
-    "session_id",
-    "agent_id",
-    "control_turn_id",
-    "packet_sha256",
-    "control_contract_sha256",
-    "state_file",
-    "worktree_identity",
-    "isolation_class",
-    "completion_evidence_policy",
-    "tool_policy",
-    "declared_write_paths",
-    "integration_target_paths",
-    "lease_id",
-}
+USAGE_FIELDS = set(packaged_schema_fields(POOL_STATE_SCHEMA, _STATE_SCHEMA_SHA256, "$defs", "usage"))
+CHILD_CONTRACT_FIELDS_V1 = set(packaged_schema_fields(POOL_CONTRACT_SCHEMA, _CONTRACT_SCHEMA_SHA256, "$defs", "child"))
 ADMISSION_TOP_BINDING_FIELDS = {
     "admission_reservation_sha256",
     "readiness_snapshot_sha256",
@@ -268,22 +222,9 @@ ADMISSION_CHILD_IDENTITY_FIELDS = {
     "worktree_identity_sha256",
     "admitted_child_sha256",
 }
-ADMISSION_CHILD_RENDER_FIELDS = {
-    "hard_budget",
-    "requested_model",
-    "packet_binding_sha256",
-    "lease_binding_sha256",
-    "path_binding_sha256",
-    "budget_binding_sha256",
-    "tool_binding_sha256",
-    "model_binding_sha256",
-    "session_binding_sha256",
-}
-CHILD_CONTRACT_FIELDS_V2 = (
-    CHILD_CONTRACT_FIELDS_V1
-    | ADMISSION_CHILD_IDENTITY_FIELDS
-    | ADMISSION_CHILD_RENDER_FIELDS
-)
+CHILD_CONTRACT_FIELDS_V2 = set(packaged_schema_fields(ADMITTED_POOL_CONTRACT_SCHEMA, _ADMITTED_CONTRACT_SCHEMA_SHA256,
+                                                       "$defs", "child"))
+ADMISSION_CHILD_RENDER_FIELDS = CHILD_CONTRACT_FIELDS_V2 - CHILD_CONTRACT_FIELDS_V1 - ADMISSION_CHILD_IDENTITY_FIELDS
 POOL_RENDER_ENVELOPE_FIELDS = {
     "version",
     "schema",
@@ -295,17 +236,9 @@ POOL_RENDER_ENVELOPE_FIELDS = {
     "max_active_workers",
     "aggregate_hard_budget",
 }
-POOL_CONTRACT_FIELDS_V1_LEGACY = POOL_RENDER_ENVELOPE_FIELDS | {
-    "contract_type",
-    "owner",
-    "scheduler",
-    "topology",
-    "allowed_actions",
-    "capability_receipt_sha256",
-    "contract_sha256",
-}
-POOL_CONTRACT_FIELDS_V1 = POOL_CONTRACT_FIELDS_V1_LEGACY | {"completion_policy"}
-POOL_CONTRACT_FIELDS_V2 = POOL_CONTRACT_FIELDS_V1 | ADMISSION_TOP_BINDING_FIELDS
+POOL_CONTRACT_FIELDS_V1 = set(packaged_schema_fields(POOL_CONTRACT_SCHEMA, _CONTRACT_SCHEMA_SHA256))
+POOL_CONTRACT_FIELDS_V1_LEGACY = POOL_CONTRACT_FIELDS_V1 - {"completion_policy"}
+POOL_CONTRACT_FIELDS_V2 = set(packaged_schema_fields(ADMITTED_POOL_CONTRACT_SCHEMA, _ADMITTED_CONTRACT_SCHEMA_SHA256))
 
 # Compatibility aliases retain the v1 public constants used by historical
 # readers and tests. Productive admission selects the explicit v2 sets.
@@ -337,180 +270,28 @@ def admission_child_render_hashes(child: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
-CHILD_STATE_FIELDS = {
-    "ordinal",
-    "child_id",
-    "status",
-    "runtime_disposition",
-    "recovery_projection",
-    "last_deadline_ns",
-    "next_deadline_ns",
-    "child_state_sha256",
-    "child_receipt_sha256",
-    "last_cumulative_usage",
-    "lease_id",
-}
-POOL_STATE_FIELDS = {
-    "state_type",
-    "version",
-    "schema",
-    "pool_id",
-    "pool_epoch",
-    "contract_sha256",
-    "state_sequence",
-    "status",
-    "owner",
-    "coordinator_epoch",
-    "scheduler_cursor",
-    "active_children",
-    "terminal_children",
-    "children",
-    "aggregate_usage",
-    "pool_started_monotonic_ns",
-    "pool_wall_seconds",
-    "worker_seconds",
-    "poll_overhead_seconds",
-    "lease_bindings",
-    "reasons",
-    "reason_records",
-    "first_protected_fault",
-    "control_loss_scope",
-    *STOP_METADATA_FIELDS,
-    "state_sha256",
-}
-POOL_DECISION_FIELDS = {
-    "decision_type",
-    "version",
-    "schema",
-    "pool_id",
-    "pool_epoch",
-    "contract_sha256",
-    "state_sha256",
-    "decision_sequence",
-    "decision",
-    "selected_child_id",
-    "deadlines",
-    "observed_callback_latency_ms",
-    "aggregate_usage",
-    "reasons",
-    "reason_records",
-    "required_control_actions",
-    *STOP_METADATA_FIELDS,
-    "decision_sha256",
-}
-POOL_CONTROL_REQUEST_FIELDS = {
-    "request_type",
-    "version",
-    "schema",
-    "request_id",
-    "pool_id",
-    "pool_epoch",
-    "contract_sha256",
-    "observed_state_sequence",
-    "observed_state_sha256",
-    "action",
-    "reason",
-    "created_at",
-    "request_sha256",
-}
-CAPABILITY_FIELDS = {
-    "receipt_type",
-    "version",
-    "schema",
-    "adapter_id",
-    "adapter_version",
-    "execution_surface",
-    "host_identity",
-    "control_turn_id",
-    "measured_at",
-    "expires_at",
-    "sample_count",
-    "requested_cap",
-    "clock",
-    "callbacks",
-    "scheduler_overhead",
-    "certification",
-    "capabilities",
-    "attestation_source",
-    "validation_outcome",
-    "receipt_sha256",
-}
-LEASE_FIELDS = {
-    "lease_type",
-    "version",
-    "schema",
-    "lease_id",
-    "pool_id",
-    "child_id",
-    "pool_epoch",
-    "integration_root_identity",
-    "worktree_identity",
-    "target_paths",
-    "owner",
-    "lifecycle_state",
-    "acquired_at",
-    "updated_at",
-    "terminal_evidence_sha256",
-    "release_reason",
-    "lease_sha256",
-}
-POOL_RECEIPT_FIELDS_V1 = {
-    "receipt_type",
-    "version",
-    "schema",
-    "pool_id",
-    "pool_epoch",
-    "contract_sha256",
-    "terminal_state_sha256",
-    "capability_receipt_sha256",
-    "admission_order",
-    "poll_order",
-    "terminal_order",
-    "timing",
-    "child_terminal_receipts",
-    "final_aggregate_usage",
-    "pool_wall_seconds",
-    "worker_seconds",
-    "lease_evidence",
-    "mutation_evidence",
-    "reasons",
-    "reason_records",
-    "first_protected_fault",
-    "child_dispositions",
-    "pool_disposition",
-    "accepting",
-    *STOP_METADATA_FIELDS,
-    "receipt_sha256",
-}
-POOL_RECEIPT_FIELDS_V2 = POOL_RECEIPT_FIELDS_V1 | {
-    "reservation_sha256",
-    "dispatch_sha256",
-}
+CHILD_STATE_FIELDS = set(packaged_schema_fields(POOL_STATE_SCHEMA, _STATE_SCHEMA_SHA256, "$defs", "child"))
+POOL_STATE_FIELDS = set(packaged_schema_fields(POOL_STATE_SCHEMA, _STATE_SCHEMA_SHA256))
+POOL_DECISION_FIELDS = set(packaged_schema_fields(POOL_DECISION_SCHEMA, _DECISION_SCHEMA_SHA256))
+POOL_CONTROL_REQUEST_FIELDS = set(packaged_schema_fields(POOL_CONTROL_REQUEST_SCHEMA, _CONTROL_REQUEST_SCHEMA_SHA256))
+CAPABILITY_FIELDS = set(packaged_schema_fields(CAPABILITY_RECEIPT_SCHEMA, _CAPABILITY_SCHEMA_SHA256))
+LEASE_FIELDS = set(packaged_schema_fields(LEASE_SCHEMA, _LEASE_SCHEMA_SHA256))
+POOL_RECEIPT_FIELDS_V1 = set(packaged_schema_fields(POOL_RECEIPT_SCHEMA, _RECEIPT_SCHEMA_SHA256))
+POOL_RECEIPT_FIELDS_V2 = set(packaged_schema_fields(ADMITTED_POOL_RECEIPT_SCHEMA, _ADMITTED_RECEIPT_SCHEMA_SHA256))
 POOL_RECEIPT_FIELDS = POOL_RECEIPT_FIELDS_V1
 POOL_CHILD_RECEIPT_FIELDS_V1 = {"child_id", "receipt_sha256"}
-POOL_CHILD_RECEIPT_FIELDS_V2 = POOL_CHILD_RECEIPT_FIELDS_V1 | {
-    "bead_id",
-    "work_unit_id",
-    "packet_sha256",
-    "admitted_child_sha256",
-    "control_receipt",
-}
+POOL_CHILD_RECEIPT_FIELDS_V2 = set(packaged_schema_fields(
+    ADMITTED_POOL_RECEIPT_SCHEMA, _ADMITTED_RECEIPT_SCHEMA_SHA256, "properties", "child_terminal_receipts", "items",
+))
 POOL_CHILD_DISPOSITION_FIELDS_V1 = {
     "child_id",
     "runtime_disposition",
     "session_disposition",
     "artifact_disposition",
 }
-POOL_CHILD_DISPOSITION_FIELDS_V2 = POOL_CHILD_DISPOSITION_FIELDS_V1 | {
-    "bead_id",
-    "work_unit_id",
-    "packet_sha256",
-    "admitted_child_sha256",
-    "recovery_projection",
-    "implementation_bead_close_authorized",
-    "parent_close_authorized",
-    "publication_close_authorized",
-}
+POOL_CHILD_DISPOSITION_FIELDS_V2 = set(packaged_schema_fields(
+    ADMITTED_POOL_RECEIPT_SCHEMA, _ADMITTED_RECEIPT_SCHEMA_SHA256, "properties", "child_dispositions", "items",
+))
 POOL_RECEIPT_LEGACY_TIMING_FIELDS = {
     "max_callback_latency_ms",
     "max_poll_gap_ms",

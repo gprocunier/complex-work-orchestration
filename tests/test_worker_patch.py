@@ -180,7 +180,7 @@ class HostWorkerDiffTests(unittest.TestCase):
 class OrdinaryPatchSettlementTests(unittest.TestCase):
     def test_requires_a_changed_output_that_matches_the_writer_receipt(self):
         before = b"before\n"
-        child = SimpleNamespace(worker_id="worker-1", worktree=Path("/worker"), write_path=TARGET,
+        child = SimpleNamespace(worker_id="worker-1", worktree=Path("/worker"), write_path=TARGET, findings_report=False,
                                 productive_spool=Path("/spool"), patch_preimage_sha256=sha256(before).hexdigest())
         receipt = {"path": child.write_path, "call_id": "call-1", "patch_preimage_sha256": child.patch_preimage_sha256,
                    "request_sha256": "a" * 64, "diff_sha256": "b" * 64, "content_sha256": child.patch_preimage_sha256}

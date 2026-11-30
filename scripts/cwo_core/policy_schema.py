@@ -459,6 +459,40 @@ def load_policy_schema(name: str) -> dict[str, Any]:
     return _load_schema_cached(name)
 
 
+def _read_packaged_schema(schema_path: str, expected_sha256: str) -> Any:
+    from .release_effect_routes import Refused, read_file
+
+    if not re.fullmatch(r"schemas/[a-z0-9][a-z0-9.-]*\.schema\.json", schema_path):
+        raise PolicySchemaError(f"Invalid packaged schema path: {schema_path!r}")
+    try:
+        raw, identity = read_file(REPO_ROOT, schema_path, 64 * 1024, packaged=True)
+    except (OSError, Refused) as exc:
+        raise PolicySchemaError(f"{schema_path} could not be read safely.") from exc
+    if identity["mode"] & 0o022 or identity["sha256"] != expected_sha256:
+        raise PolicySchemaError(f"{schema_path} differs from the packaged schema pin.")
+    try:
+        return strict_json_loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise PolicySchemaError(f"{schema_path} is not strict JSON.") from exc
+
+
+def packaged_schema_fields(schema_path: str, expected_sha256: str, *node: str | int,
+                           required: bool = False) -> frozenset[str]:
+    """Read a source-selected, pinned closed object's declared field names."""
+    schema = _read_packaged_schema(schema_path, expected_sha256)
+    try:
+        for step in node:
+            schema = schema[step]
+        properties, required_fields = schema["properties"], schema["required"]
+        if (schema.get("type") != "object" or schema.get("additionalProperties") is not False
+                or type(properties) is not dict or not properties or type(required_fields) is not list
+                or len(set(required_fields)) != len(required_fields) or not set(required_fields) <= properties.keys()):
+            raise ValueError("the selected object is not a closed field inventory")
+        return frozenset(required_fields if required else properties)
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError) as exc:
+        raise PolicySchemaError(f"{schema_path} has an invalid closed schema object at {node!r}.") from exc
+
+
 def clear_schema_cache() -> None:
     _load_schema_cached.cache_clear()
 

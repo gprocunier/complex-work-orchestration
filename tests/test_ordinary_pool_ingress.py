@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 import tomllib
 from types import MethodType
 from types import SimpleNamespace
@@ -26,15 +27,22 @@ import registered_delegation_foreground as foreground
 import registered_n1_qualification as qualification
 from registered_native_pool_host import RegisteredNativePoolHost
 import registered_pool_configuration as pool_config
+import registered_pool_ordinary_runtime as ordinary_runtime
 import registered_pool_qualification as pool_adapter
 import run_admitted_native_pool_transaction as launcher
 from cwo_core.maintenance_authority import sign_controller_directive
+from cwo_core.beads_ready_set import OrdinaryAdmissionDefaults, evaluate_ready_candidate
 from cwo_core.native_authority import canonical_authority_sha256
+from cwo_core import native_pool_qualification_stage as pool_stage
+from cwo_core.native_pool_qualification_tasks import FINDINGS_CALIBRATION_PROMPT, _ordinary_task
+from cwo_core.native_tool_isolation import CONTAINED_FINDINGS_TOOLS
 from cwo_core import native_live_availability as availability
+from cwo_core import policy as cwo_policy
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval
 from cwo_core.supervision.transport.app_server import _prepare_native_frame
+from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES, validate_findings_report
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch
 from tests import test_ordinary_pool_hosted_e2e as hosted
 
@@ -45,7 +53,7 @@ def request(mode="execute"):
 
 class OrdinaryPoolSourceTests(unittest.TestCase):
     def setUp(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.root = Path(self.enterContext(hosted._pool_test_directory()))
         self.checkout = self.root / "workspaces" / "worker-1"
         self.checkout.mkdir(parents=True, mode=0o700)
         self.path = self.checkout / "assigned.txt"
@@ -184,8 +192,188 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
                          "The registered writer creates only assigned.txt in your read-only assigned checkout. "
                          "Return this exact marker only when the writer reports success:\nCWO_POOL_WORKER_1_DONE")
 
+    def prepare_findings(self):
+        task = "Summarize the available documentation."
+        output = preparation._assignment_output({"output_mode": FINDINGS_REPORT, "command_count_cap": 3}, task)
+        identity = {"bead_id": "docs-1", "baseline_sha256": "a" * 64, "bead_projection_sha256": "b" * 64}
+        prepared = preparation._workspace(self.root, self.root, {**identity, **output, "task": task}, self.mount, 1)
+        return prepared, registered_pool_approval.OrdinaryPoolChild.from_scope(prepared)
+
+    def test_findings_workspace_and_typed_approval_have_no_file_output(self):
+        prepared, child = self.prepare_findings()
+        self.assertTrue(child.findings_report)
+        self.assertEqual(child.write_paths, [])
+        self.assertEqual((child.command_count_cap, child.report_max_bytes, child.tool_profile, child.review_mode),
+                         (3, MAX_REPORT_BYTES, "read-only-v1", "lead"))
+        self.assertFalse({"write_path", "expected_utf8", "patch_preimage_sha256"} & prepared.keys())
+        preparation.capture_workspace_snapshot.assert_called_once_with(self.checkout, allowed_paths=[])
+        self.assertIn('"argv"', child.prompt)
+        self.assertIn('"call_id", "command", "output_sha256", and "excerpt"', child.prompt)
+
+    def test_findings_packet_binds_read_only_policy_and_phase_prompt(self):
+        prepared, child = self.prepare_findings()
+        selection = ("gpt-6-luna", "high", "default")
+        plan = contained._sized_assignment(prepared, selection[0], cwo_policy.load_policy("native-worker-execution", fresh=True))
+        packet = ordinary_runtime.build_registered_contained_pool_packet(child.worker_id, child, plan, selection)
+        self.assertEqual(packet["isolation_class"], "read-only-shared")
+        self.assertEqual((packet["declared_write_paths"], packet["integration_target_paths"],
+                          packet["hard_budget"]["mutations"]), ([], [], 0))
+        self.assertEqual(packet["tool_policy"]["permitted_tools"], list(CONTAINED_FINDINGS_TOOLS))
+        self.assertEqual(packet["prompt"], child.prompt)
+        productive = _ordinary_task(child, "ordinary-execution")
+        calibrated = _ordinary_task(child, "callback-calibration")
+        self.assertEqual(productive["prompt"], child.prompt)
+        self.assertEqual(calibrated, {**productive, "prompt": FINDINGS_CALIBRATION_PROMPT})
+
+    def test_findings_settlement_rechecks_transcript_and_original_workspace(self):
+        _, child = self.prepare_findings()
+        evidence = {"call_id": "command-1", "command": "git ls-files", "excerpt": "README.md\n",
+                    "output_sha256": sha256(b"README.md\n").hexdigest()}
+        report = {"version": 1, "findings": [{"claim": "The project has a readme.", "confidence": "high",
+                                             "evidence": [evidence]}]}
+        receipt = validate_findings_report(json.dumps(report), [{**evidence, "exit_code": 0}], command_budget=3)
+        host = {"worker_id": child.worker_id, "worktree": str(child.worktree), "spool": str(child.productive_spool)}
+        worker = {"host": host, "task_completed": True, "wire_settled": True, "findings_receipt": receipt}
+        workers = {child.worker_id: worker}
+        with patch.object(ordinary_runtime, "capture_workspace_snapshot", return_value={"identity": {}}) as snapshot:
+            self.assertTrue(ordinary_runtime._read_productive_output(child, workers))
+            snapshot.assert_called_once_with(child.worktree, allowed_paths=[])
+            with patch.dict(receipt, transcript_sha256="0" * 64), self.assertRaisesRegex(ValueError, "differs"):
+                ordinary_runtime._read_productive_output(child, workers)
+            snapshot.return_value = {"identity": {"created": "unexpected.txt"}}
+            with self.assertRaisesRegex(ValueError, "ordinary-findings-worktree-changed"):
+                ordinary_runtime._read_productive_output(child, workers)
+
+
+class FindingsEffectGateTests(unittest.TestCase):
+    def limits(self, *, findings=True, calibration=False, cap=2):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        child_id = "worker-1"
+        intent = {"reservation_id": "inv-attempt-findings", "amount": {"sessions": 1, "tool_calls": cap}}
+        child = SimpleNamespace(findings_report=findings, command_count_cap=3 if findings else None)
+        ordinary = SimpleNamespace(children={child_id: child})
+        ledger = SimpleNamespace(current_time=lambda: 1, attempt=lambda _: intent)
+        allowance = SimpleNamespace(root=root, ordinary=ordinary, check_custody=lambda: None,
+                                    accounting=SimpleNamespace(ledger=ledger, expires_at=300))
+        plan = {"transaction_id": "findings-gate", "children": [{"child_id": child_id}]}
+        limits = pool_stage.PoolQualificationRunLimits(allowance, intent, SimpleNamespace(plan=plan), monotonic() + 30)
+        admission = object.__new__(pool_stage.ContainedPoolAdmission)
+        admission._selection = SimpleNamespace(ordinary=ordinary)
+        admission._calibration = object() if calibration else None
+        admission._children = frozenset({child_id})
+        admission._claimed = True
+        admission._tool_scope = SimpleNamespace(children={child_id: SimpleNamespace(command_count_cap=child.command_count_cap)})
+        limits._contained_admission = admission
+        limits._sessions = {child_id: "thread-1"}
+        limits._turns = {child_id: "turn-1"}
+        return limits
+
+    def test_findings_debits_and_acks_match_exact_original_turn_and_digest(self):
+        limits = self.limits()
+        self.assertTrue(limits._complete())
+        for request in (2, 3):
+            limits.charge_findings_tool("worker-1", "thread-1", "turn-1", request, "a" * 64)
+            self.assertFalse(limits._complete())
+            limits.ack_findings_tool("worker-1", "thread-1", "turn-1", request)
+        self.assertTrue(limits._complete())
+        events = [(row["event_type"], row["details"]["request_id"], row["details"].get("request_sha256"))
+                  for row in limits._journal.read()]
+        self.assertEqual(events, [("qualification-tool-debit", 2, "a" * 64), ("qualification-tool-ack", 2, None),
+                                  ("qualification-tool-debit", 3, "a" * 64), ("qualification-tool-ack", 3, None)])
+        with self.assertRaisesRegex(ValueError, "tool-limit-exceeded"):
+            limits.charge_findings_tool("worker-1", "thread-1", "turn-1", 4, "b" * 64)
+        self.assertFalse(limits._complete())
+
+    def test_findings_refuses_calibration_writer_scope_and_turn_drift(self):
+        for settings, turn_id, digest, reason in (
+            ({"calibration": True}, "turn-1", "a" * 64, "original-findings-tool-scope-required"),
+            ({"findings": False}, "turn-1", "a" * 64, "original-findings-tool-scope-required"),
+            ({}, "other-turn", "a" * 64, "findings-tool-turn-binding-refused"),
+            ({}, "turn-1", "wrong", "findings-tool-request-sha256-refused"),
+        ):
+            with self.subTest(settings=settings, turn=turn_id, digest=digest):
+                limits = self.limits(**settings)
+                with self.assertRaisesRegex(ValueError, reason):
+                    limits.charge_findings_tool("worker-1", "thread-1", turn_id, 2, digest)
+                self.assertEqual(limits._journal.read(), [])
+                self.assertTrue(limits._closed)
+
 
 class OrdinaryPoolIngressTests(unittest.TestCase):
+    def test_single_and_concurrent_findings_select_luna_high(self):
+        findings = {"output_mode": FINDINGS_REPORT, "command_count_cap": MAX_COMMAND_COUNT}
+        for assignments in ([findings], [findings, dict(findings, work_kind="parsing")]):
+            with self.subTest(width=len(assignments)):
+                _, selection, _ = preparation._proposal({"epic_id": "docs", "assignments": assignments})
+                self.assertEqual(selection, ("gpt-6-luna", "high", "default"))
+        with self.assertRaisesRegex(ValueError, "separate pools for findings"):
+            preparation._proposal({"epic_id": "docs", "assignments": [findings, {"output_path": "doc.txt"}]})
+        with self.assertRaisesRegex(ValueError, "requires work_kind tool-call or parsing"):
+            preparation._proposal({"epic_id": "docs", "assignments": [dict(findings, work_kind="code")]})
+
+    def test_findings_proposal_refuses_file_scope_and_unbounded_commands(self):
+        findings = {"output_mode": FINDINGS_REPORT, "command_count_cap": 3}
+        for invalid in (None, True, 0, MAX_COMMAND_COUNT + 1, 1.5, "3"):
+            with self.subTest(cap=invalid), self.assertRaisesRegex(ValueError, "command count cap"):
+                preparation._assignment_output(dict(findings, command_count_cap=invalid), "Inspect docs.")
+        for extra in ({"output_path": "fake.txt"}, {"output_text": "pretend report"}, {"review_mode": "auto"}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                preparation._assignment_output(findings | extra, "Inspect docs.")
+
+    def test_findings_approval_discloses_cap_profile_and_review(self):
+        for mode, review in (("lead", "Hand acceptance is optional"), ("hand", "Foreground hand acceptance is required")):
+            task = "Inspect docs."
+            child = {"task": task, "bead_id": "docs-1", **preparation._assignment_output(
+                {"output_mode": FINDINGS_REPORT, "command_count_cap": 3, "review_mode": mode}, task)}
+            scope = {"children": [child], "selection": ["gpt-6-luna", "high", "default"], "project": "/project",
+                     "epic_id": "docs", "calibration_seconds": 0, "expires_at": 9999999999,
+                     "productive_limits": {"tool_calls": 24, "runtime_seconds": 540}}
+            prompt = foreground._pool_prompt(SimpleNamespace(manifest=json.dumps(scope)))
+            for text in ("single-worker findings assignment", "role Luna", "effort high", "read-only-v1",
+                         "at most 3 read-only commands", "16,384 UTF-8 bytes", "No project files change", review):
+                self.assertIn(text, prompt)
+
+    def test_findings_estimate_and_lease_have_zero_mutation_scope(self):
+        child = {"bead_id": "docs-1", "task": "Inspect docs.", "output_mode": FINDINGS_REPORT, "work_kind": "parsing",
+                 "worktree_identity_sha256": "a" * 64}
+        scope = {"integration_identity_sha256": "b" * 64}
+        plan = contained._sized_assignment(child, "gpt-6-luna", cwo_policy.load_policy("native-worker-execution", fresh=True))
+        self.assertEqual((plan["route"], plan["work_kind"], plan["write_paths"]), ("spark", "parsing", []))
+        budget = registered_pool_approval.ordinary_assignment_budget(plan, command_count_cap=MAX_COMMAND_COUNT)
+        self.assertEqual(budget["mutations"], 0)
+        admission = contained._assignment_defaults(scope, child, plan, budget)
+        self.assertEqual((admission["declared_write_paths"], admission["integration_target_paths"],
+                          admission["lease_scope"]["target_paths"]), ([], [], []))
+
+    def test_findings_readiness_requires_original_zero_mutation_defaults(self):
+        children = [{"bead_id": f"docs-{slot}", "task": "Inspect docs.", "output_mode": FINDINGS_REPORT,
+                     "work_kind": "parsing", "command_count_cap": 3, "worktree_identity_sha256": str(slot) * 64}
+                    for slot in (1, 2)]
+        rows = [({"id": child["bead_id"], "status": "open"}, child) for child in children]
+        scope = {"scope": contained.APPROVAL_SCOPE, "epic_id": "docs", "children": children,
+                 "integration_identity_sha256": "a" * 64, "selection": ("gpt-6-luna", "high", "default"),
+                 "calibration_seconds": 180, "readiness": {"assessed_at": "2026-11-29T18:00:00+00:00"}}
+        policy = cwo_policy.load_policy("native-worker-execution", fresh=True)
+        with (patch.object(contained, "_catalog_pin", return_value="b" * 64),
+              patch.object(contained, "_ready_assignments", return_value=rows)):
+            _, estimates, assessment, limits, binding = contained.prepare_cohort(scope, object())
+            defaults, _ = contained._ordinary_admissions(scope, rows, estimates, {child["bead_id"]: {} for child in children}, policy)
+        self.assertEqual(set(assessment["selected_cohort"]["issue_ids"]), {"docs-1", "docs-2"})
+        self.assertEqual(limits["sessions"], 2)
+        original = defaults["docs-1"]
+        self.assertEqual(binding["admission_sha256"]["docs-1"], canonical_authority_sha256(original.admission))
+        candidate, reasons = evaluate_ready_candidate(rows[0][0], rank=0, ordinary=original)
+        self.assertEqual(reasons, [])
+        self.assertEqual((candidate.write_paths, candidate.integration_target_paths), ((), ()))
+        item = {**rows[0][0], "metadata": {"cwo_ready_set_admission": original.admission}}
+        invalid = {**original.admission, "hard_budget": {**original.admission["hard_budget"], "mutations": 1}}
+        changed = OrdinaryAdmissionDefaults(invalid, original.assignment_commitment, original.configured_capability)
+        for kwargs in ({}, {"ordinary": changed}):
+            with self.subTest(kwargs=tuple(kwargs)):
+                candidate, reasons = evaluate_ready_candidate(item, rank=0, **kwargs)
+                self.assertIsNone(candidate)
+                self.assertIn("invalid-tool-policy", {reason["code"] for reason in reasons})
+
     def test_original_function_on_another_host_cannot_cross_ingress(self):
         host, other = (object.__new__(RegisteredNativePoolHost) for _ in range(2))
         host.run = MethodType(RegisteredNativePoolHost.run, other)

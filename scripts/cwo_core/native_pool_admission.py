@@ -36,6 +36,7 @@ from .native_pool_capacity import (
 )
 from .native_recovery_authority import RecoveryAuthorityError, fixed_cohort_sha256
 from .policy import load_policy
+from .policy_schema import packaged_schema_fields
 from .work_sizing import canonical_work_estimate_sha256
 
 
@@ -44,6 +45,8 @@ DISPATCH_TYPE = "cwo-native-pool-admission-dispatch:v2"
 ADMISSION_VERSION = 2
 RESERVATION_SCHEMA = "schemas/native-pool-admission-reservation.schema.json"
 DISPATCH_SCHEMA = "schemas/native-pool-admission-dispatch.schema.json"
+_RESERVATION_SCHEMA_SHA256 = "a3b6d349000c117a6924f5bbb98ff43513b52bec04aa50fd67ead03fb4f375f9"
+_DISPATCH_SCHEMA_SHA256 = "84327f2ecd35c2c644cfe1baf22934c0096312c389cf4986dc0ed52cb79156fb"
 RESERVATION_AUTHORITY = "reservation-evidence-only"
 DISPATCH_AUTHORITY = "dispatch-evidence-only"
 CLAIM_MUTABLE_FIELDS = frozenset({"status", "assignee", "updated_at", "started_at", "revision", "heartbeat_at", "lease_expires_at"})
@@ -80,36 +83,9 @@ CLOSE_OUTCOMES = frozenset(
     }
 )
 
-CHILD_BINDING_FIELDS = frozenset(
-    {
-        "bead_id",
-        "work_unit_id",
-        "child_id",
-        "packet_id",
-        "packet_sha256",
-        "candidate_sha256",
-        "work_estimate_sha256",
-        "worker_commitment_sha256",
-        "lease_scope_sha256",
-        "worktree_identity_sha256",
-        "hard_budget",
-        "requested_model",
-        "admitted_child_sha256",
-    }
-)
-_COMMAND_TRANSITION_FIELDS = frozenset(
-    {
-        "bead_id",
-        "actor",
-        "outcome",
-        "pre_show_sha256",
-        "post_show_sha256",
-        "command_sha256",
-        "command_returncode",
-        "command_timed_out",
-    }
-)
-CLAIM_FIELDS = _COMMAND_TRANSITION_FIELDS | {"owned", "claim_sha256"}
+CHILD_BINDING_FIELDS = packaged_schema_fields(RESERVATION_SCHEMA, _RESERVATION_SCHEMA_SHA256, "$defs", "child_binding")
+CLAIM_FIELDS = packaged_schema_fields(RESERVATION_SCHEMA, _RESERVATION_SCHEMA_SHA256, "$defs", "claim")
+_COMMAND_TRANSITION_FIELDS = CLAIM_FIELDS - {"owned", "claim_sha256"}
 CLOSE_FIELDS = _COMMAND_TRANSITION_FIELDS | {"reason_sha256", "closed", "close_sha256"}
 _RESERVATION_DIGEST_FIELDS = (
     "readiness_snapshot_sha256",
@@ -121,30 +97,7 @@ _RESERVATION_DIGEST_FIELDS = (
     "selected_cohort_sha256",
     "fixed_cohort_sha256",
 )
-RESERVATION_FIELDS_V2 = frozenset(
-    {
-        "reservation_type",
-        "version",
-        "schema",
-        "reservation_id",
-        "admission_nonce",
-        "created_at",
-        "claim_actor",
-        *_RESERVATION_DIGEST_FIELDS,
-        "candidate_mode",
-        "issue_ids",
-        "child_bindings",
-        "claims",
-        "child_bindings_sha256",
-        "claim_set_sha256",
-        "retained_owned_issue_ids",
-        "recompute_count",
-        "status",
-        "authority",
-        "dispatch_authorized",
-        "reservation_sha256",
-    }
-)
+RESERVATION_FIELDS_V2 = packaged_schema_fields(RESERVATION_SCHEMA, _RESERVATION_SCHEMA_SHA256)
 DISPATCH_CONTEXT_FIELDS_V2 = frozenset(
     {
         "reservation_sha256",
@@ -157,19 +110,7 @@ DISPATCH_CONTEXT_FIELDS_V2 = frozenset(
         "live_revalidation_sha256",
     }
 )
-DISPATCH_FIELDS_V2 = frozenset(
-    {
-        "dispatch_type",
-        "version",
-        "schema",
-        "dispatch_id",
-        "consumed_at",
-        *DISPATCH_CONTEXT_FIELDS_V2,
-        "authority",
-        "dispatch_authorized",
-        "dispatch_sha256",
-    }
-)
+DISPATCH_FIELDS_V2 = packaged_schema_fields(DISPATCH_SCHEMA, _DISPATCH_SCHEMA_SHA256)
 
 # Public aliases retain the initial P1-13B import surface while making the
 # version boundary explicit for the v2-only admission authority.
@@ -417,6 +358,12 @@ class BeadsClaimAdapter:
             issue_id,
         )
 
+    def _show_after_command(self, issue_id: str) -> dict[str, Any] | None:
+        try:
+            return dict(self.show_exact(issue_id))
+        except NativePoolAdmissionError:
+            return None
+
     def claim(
         self,
         bead_id: str,
@@ -426,75 +373,38 @@ class BeadsClaimAdapter:
         issue_id = str(bead_id).strip()
         pre = dict(self.show_exact(issue_id))
         pre_hash = canonical_admission_sha256(pre)
+
+        def transition(
+            outcome: str, post: dict[str, Any] | None, post_hash: str | None,
+            result: BdCommandResult | None = None, *, owned: bool = False,
+        ) -> ClaimTransition:
+            receipt = _command_transition_receipt(
+                issue_id, actor=self.actor, outcome=outcome, pre_show_sha256=pre_hash,
+                post_show_sha256=post_hash, result=result, confirmed=owned,
+            )
+            return ClaimTransition(receipt=receipt, post_issue=post)
+
         if expected_pre_show_sha256 is not None:
             if not _sha256(expected_pre_show_sha256):
                 raise NativePoolAdmissionError(
                     "claim-expected-pre-show-sha256-invalid"
                 )
             if pre_hash != expected_pre_show_sha256:
-                receipt = _claim_receipt(
-                    issue_id,
-                    actor=self.actor,
-                    outcome="claim-lost",
-                    pre_show_sha256=pre_hash,
-                    post_show_sha256=pre_hash,
-                    result=None,
-                    owned=False,
-                )
-                return ClaimTransition(receipt=receipt, post_issue=pre)
+                return transition("claim-lost", pre, pre_hash)
         pre_assignee = pre.get("assignee")
         if pre.get("status") != "open" or pre_assignee not in (None, ""):
-            receipt = _claim_receipt(
-                issue_id,
-                actor=self.actor,
-                outcome="preowned-replay",
-                pre_show_sha256=pre_hash,
-                post_show_sha256=pre_hash,
-                result=None,
-                owned=False,
-            )
-            return ClaimTransition(receipt=receipt, post_issue=pre)
+            return transition("preowned-replay", pre, pre_hash)
 
         self._before_claim(self.actor, issue_id)
         result = self._run(("update", "--claim", "--json", "--", issue_id))
-        try:
-            post = dict(self.show_exact(issue_id))
-        except NativePoolAdmissionError:
-            receipt = _claim_receipt(
-                issue_id,
-                actor=self.actor,
-                outcome="claim-show-failed",
-                pre_show_sha256=pre_hash,
-                post_show_sha256=None,
-                result=result,
-                owned=False,
-            )
-            return ClaimTransition(receipt=receipt, post_issue=None)
+        post = self._show_after_command(issue_id)
+        if post is None:
+            return transition("claim-show-failed", None, None, result)
 
         post_hash = canonical_admission_sha256(post)
         owned = _is_exact_claim_transition(pre, post, actor=self.actor)
-        if owned and _claim_immutable_projection(pre) != _claim_immutable_projection(
-            post
-        ):
-            owned = False
-        if owned and result.timed_out:
-            outcome = "claimed-after-timeout"
-        elif owned and result.returncode != 0:
-            outcome = "claimed-after-command-error"
-        elif owned:
-            outcome = "claimed"
-        else:
-            outcome = "claim-lost"
-        receipt = _claim_receipt(
-            issue_id,
-            actor=self.actor,
-            outcome=outcome,
-            pre_show_sha256=pre_hash,
-            post_show_sha256=post_hash,
-            result=result,
-            owned=owned,
-        )
-        return ClaimTransition(receipt=receipt, post_issue=post)
+        outcome = _command_transition_outcome(result, owned, confirmed="claimed", lost="claim-lost")
+        return transition(outcome, post, post_hash, result, owned=owned)
 
     def release_owned_for_review(self, bead_id: str, *, expected_pre_show_sha256: str) -> None:
         """Clear the original claim while preserving the non-runnable issue status."""
@@ -532,6 +442,17 @@ class BeadsClaimAdapter:
             raise NativePoolAdmissionError("close-reason-empty")
         pre = dict(self.show_exact(issue_id))
         pre_hash = canonical_admission_sha256(pre)
+
+        def transition(
+            outcome: str, post: dict[str, Any] | None, post_hash: str | None,
+            result: BdCommandResult | None = None, *, closed: bool = False,
+        ) -> CloseTransition:
+            receipt = _command_transition_receipt(
+                issue_id, actor=self.actor, outcome=outcome, pre_show_sha256=pre_hash,
+                post_show_sha256=post_hash, result=result, confirmed=closed, close_reason=close_reason,
+            )
+            return CloseTransition(receipt=receipt, post_issue=post)
+
         if (
             pre_hash != expected_pre_show_sha256
             or pre.get("status") != "in_progress"
@@ -542,35 +463,14 @@ class BeadsClaimAdapter:
                 if pre.get("status") == "closed"
                 else "close-lost"
             )
-            receipt = _close_receipt(
-                issue_id,
-                actor=self.actor,
-                outcome=outcome,
-                reason=close_reason,
-                pre_show_sha256=pre_hash,
-                post_show_sha256=pre_hash,
-                result=None,
-                closed=False,
-            )
-            return CloseTransition(receipt=receipt, post_issue=pre)
+            return transition(outcome, pre, pre_hash)
 
         result = self._run(
             ("close", "--reason", close_reason, "--json", "--", issue_id)
         )
-        try:
-            post = dict(self.show_exact(issue_id))
-        except NativePoolAdmissionError:
-            receipt = _close_receipt(
-                issue_id,
-                actor=self.actor,
-                outcome="close-show-failed",
-                reason=close_reason,
-                pre_show_sha256=pre_hash,
-                post_show_sha256=None,
-                result=result,
-                closed=False,
-            )
-            return CloseTransition(receipt=receipt, post_issue=None)
+        post = self._show_after_command(issue_id)
+        if post is None:
+            return transition("close-show-failed", None, None, result)
 
         post_hash = canonical_admission_sha256(post)
         closed = _is_exact_close_transition(
@@ -579,25 +479,8 @@ class BeadsClaimAdapter:
             actor=self.actor,
             reason=close_reason,
         )
-        if closed and result.timed_out:
-            outcome = "closed-after-timeout"
-        elif closed and result.returncode != 0:
-            outcome = "closed-after-command-error"
-        elif closed:
-            outcome = "closed"
-        else:
-            outcome = "close-lost"
-        receipt = _close_receipt(
-            issue_id,
-            actor=self.actor,
-            outcome=outcome,
-            reason=close_reason,
-            pre_show_sha256=pre_hash,
-            post_show_sha256=post_hash,
-            result=result,
-            closed=closed,
-        )
-        return CloseTransition(receipt=receipt, post_issue=post)
+        outcome = _command_transition_outcome(result, closed, confirmed="closed", lost="close-lost")
+        return transition(outcome, post, post_hash, result, closed=closed)
 
 
 def _lease_instant(value: Any) -> dt.datetime | None:
@@ -674,7 +557,19 @@ def _is_exact_claim_transition(
     )
 
 
-def _claim_receipt(
+def _command_transition_outcome(
+    result: BdCommandResult, success: bool, *, confirmed: str, lost: str,
+) -> str:
+    if not success:
+        return lost
+    if result.timed_out:
+        return confirmed + "-after-timeout"
+    if result.returncode != 0:
+        return confirmed + "-after-command-error"
+    return confirmed
+
+
+def _command_transition_receipt(
     bead_id: str,
     *,
     actor: str,
@@ -682,25 +577,25 @@ def _claim_receipt(
     pre_show_sha256: str,
     post_show_sha256: str | None,
     result: BdCommandResult | None,
-    owned: bool,
+    confirmed: bool,
+    close_reason: str | None = None,
 ) -> dict[str, Any]:
     command_sha256 = (
         canonical_admission_sha256(list(result.command)) if result else None
     )
-    return _seal(
-        {
-            "bead_id": bead_id,
-            "actor": actor,
-            "outcome": outcome,
-            "pre_show_sha256": pre_show_sha256,
-            "post_show_sha256": post_show_sha256,
-            "command_sha256": command_sha256,
-            "command_returncode": result.returncode if result else None,
-            "command_timed_out": result.timed_out if result else False,
-            "owned": owned,
-        },
-        "claim_sha256",
-    )
+    receipt: dict[str, Any] = {"bead_id": bead_id, "actor": actor, "outcome": outcome}
+    if close_reason is not None:
+        receipt["reason_sha256"] = hashlib.sha256(close_reason.encode("utf-8")).hexdigest()
+    receipt.update({
+        "pre_show_sha256": pre_show_sha256,
+        "post_show_sha256": post_show_sha256,
+        "command_sha256": command_sha256,
+        "command_returncode": result.returncode if result else None,
+        "command_timed_out": result.timed_out if result else False,
+    })
+    if close_reason is None:
+        return _seal({**receipt, "owned": confirmed}, "claim_sha256")
+    return _seal({**receipt, "closed": confirmed}, "close_sha256")
 
 
 def _close_immutable_projection(
@@ -732,39 +627,6 @@ def _is_exact_close_transition(
         and _exact_lease_delta(pre, post, clearing=True)
         and _close_immutable_projection(pre)
         == _close_immutable_projection(post)
-    )
-
-
-def _close_receipt(
-    bead_id: str,
-    *,
-    actor: str,
-    outcome: str,
-    reason: str,
-    pre_show_sha256: str,
-    post_show_sha256: str | None,
-    result: BdCommandResult | None,
-    closed: bool,
-) -> dict[str, Any]:
-    command_sha256 = (
-        canonical_admission_sha256(list(result.command)) if result else None
-    )
-    return _seal(
-        {
-            "bead_id": bead_id,
-            "actor": actor,
-            "outcome": outcome,
-            "reason_sha256": hashlib.sha256(
-                reason.encode("utf-8")
-            ).hexdigest(),
-            "pre_show_sha256": pre_show_sha256,
-            "post_show_sha256": post_show_sha256,
-            "command_sha256": command_sha256,
-            "command_returncode": result.returncode if result else None,
-            "command_timed_out": result.timed_out if result else False,
-            "closed": closed,
-        },
-        "close_sha256",
     )
 
 

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 
 from .invocation_ledger import LEDGER_FILE, MAX_UNITS, InvocationLedger, add_failure_note, request_sha256
 from .native_live_availability import require_registered_contained_pool_live
+from .native_authority import is_sha256
 from .native_pool_admission import NativePoolAdmissionError
 from .native_pool_contracts import (
     canonical_sha256,
@@ -35,7 +36,8 @@ from .native_pool_deferred_attestation import (
     require_deferred_attestation as _require_attestation, require_deferred_deadline as _require_deadline,
 )
 from .native_tool_isolation import (
-    ContainedPoolChildBinding, NativeToolIsolationError, contained_pool_tool_surface, is_contained_pool_tool_policy,
+    ContainedPoolChildBinding, NativeToolIsolationError, contained_findings_tool_surface, contained_pool_tool_surface,
+    is_contained_findings_tool_policy, is_contained_pool_tool_policy,
 )
 from .policy_schema import strict_json_loads
 from .workspace_capture import Budget, BudgetExhausted, pin_private_directory, read_at
@@ -109,10 +111,17 @@ def contained_pool_child_binding_errors(child: Mapping[str, Any], phase: str, pr
 
 
 def _contained_pool_child_binding_matches(child: Mapping[str, Any], expected: ContainedPoolChildBinding) -> bool:
-    policy = child.get("tool_policy")
-    return (child.get("isolation_class") == "mutable-isolated"
-            and child.get("declared_write_paths") == child.get("integration_target_paths") == [expected.write_path]
-            and isinstance(policy, Mapping) and is_contained_pool_tool_policy(policy))
+    policy, budget = child.get("tool_policy"), child.get("hard_budget")
+    cap = expected.command_count_cap
+    if not isinstance(policy, Mapping) or child.get("declared_write_paths") != child.get("integration_target_paths"):
+        return False
+    if cap is None:
+        return (child.get("isolation_class") == "mutable-isolated" and child.get("declared_write_paths") == [expected.write_path]
+                and is_contained_pool_tool_policy(policy))
+    return (child.get("isolation_class") == "read-only-shared" and child.get("declared_write_paths") == []
+            and is_contained_findings_tool_policy(policy) and isinstance(budget, Mapping)
+            and type(budget.get("mutations")) is int and budget["mutations"] == 0
+            and type(budget.get("tool_calls")) is int and budget["tool_calls"] >= cap)
 
 
 def _contained_pool_phase_matches(child: Mapping[str, Any], expected: ContainedPoolChildBinding, model: str, phase: str) -> bool:
@@ -125,8 +134,9 @@ def _contained_pool_phase_matches(child: Mapping[str, Any], expected: ContainedP
             or child.get("worktree_identity_sha256") != expected.worktree_identity_sha256):
         return False
     if phase == "preflight":
+        surface = contained_findings_tool_surface() if expected.command_count_cap is not None else contained_pool_tool_surface()
         return (child.get("prompt") == expected.prompt
-                and child.get("tool_surface") == contained_pool_tool_surface())
+                and child.get("tool_surface") == surface)
     return phase == "render"
 
 
@@ -254,7 +264,7 @@ class ContainedPoolAdmission:
         self._guard()
         _require_attestation(self._calibration is None, "calibration-productive-launch-refused")
         from .native_pool_deferred_context import QUALIFICATION_ADAPTER_VERSION, QUALIFICATION_SURFACE
-        if self._selection.ordinary.single_patch:
+        if self._selection.ordinary.single_worker:
             reservation = inputs[0]
             valid = (receipt is None and len(self._children) == 1 and isinstance(reservation, Mapping)
                      and reservation.get("candidate_mode") == "single"
@@ -316,9 +326,17 @@ class ContainedPoolAdmission:
                  "contained-turn-proof-before-debit-required")
         return proof
 
+    @property
+    def findings_only(self) -> bool:
+        approved, bindings = self._selection.ordinary.children, self._tool_scope.children
+        return (self._children == approved.keys() == bindings.keys()
+                and all(child.findings_report and child.command_count_cap == bindings[key].command_count_cap
+                        for key, child in approved.items()))
+
     def require_resolved(self) -> None:
         self._guard()
-        _require_attestation(self._startups.keys() == self._children == self._proofs.keys(),
+        resolved = (self._dispatch_consumed and not self._proofs) if self.findings_only else self._children == self._proofs.keys()
+        _require_attestation(self._startups.keys() == self._children and resolved,
                  "contained-provisional-workers-unresolved")
 
 
@@ -849,18 +867,11 @@ class PoolQualificationRunLimits:
         with self._condition:
             _require(not self.calibration_only, "calibration-writer-held")
             self.remaining()
-            self._require_session(child_id, thread_id)
-            _require(bool(turn_id) and self._turns.get(child_id) == turn_id, "tool-turn-binding-refused")
-            _require(type(request_id) in (str, int) and request_id != "", "tool-request-id-refused")
-            key = child_id, request_id
+            key = self._writer_tool_key(child_id, thread_id, turn_id, request_id)
             if self._contained_admission is not None:
                 self._wait_for_original_pending_cohort(child_id, thread_id, turn_id, request_id)
-            self._require_tool_capacity(key)
             try:
-                debit = self._append("tool-debit", {"child_id": child_id, "thread_id": thread_id, "turn_id": turn_id,
-                                                   "request_id": request_id, "tool_calls": len(self._tools) + 1},
-                                     before_effect=True)
-                self._tools[key] = False
+                debit = self._record_tool_debit(key, thread_id, turn_id)
                 self._wait_for_tool_overlap(child_id, debit)
             finally:
                 self._condition.notify_all()
@@ -927,11 +938,60 @@ class PoolQualificationRunLimits:
             self.remaining()
             self._tools_released = True
 
-    def _require_tool_capacity(self, key: tuple[str, int | str]) -> None:
+    def _record_tool_debit(self, key: tuple[str, int | str], thread_id: str, turn_id: str,
+                           **details: str) -> str:
         if key in self._tools:
             self._refuse_effect("tool-request-replay")
         if len(self._tools) >= self._tool_cap:
             self._refuse_effect("tool-limit-exceeded")
+        debit = self._append("tool-debit", {**details, "child_id": key[0], "thread_id": thread_id, "turn_id": turn_id,
+                                           "request_id": key[1], "tool_calls": len(self._tools) + 1}, before_effect=True)
+        self._tools[key] = False
+        return debit
+
+    def _findings_run(self) -> bool:
+        admission, ordinary = self._contained_admission, self._allowance.ordinary
+        return (is_claimed_contained_pool_admission(admission) and admission._selection.ordinary is ordinary
+                and self._children == admission._children and admission.findings_only)
+
+    def _findings_tool_key(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> tuple[str, int | str]:
+        if not self._findings_run() or self.calibration_only:
+            self._refuse_effect("original-findings-tool-scope-required")
+        if (child_id not in self._children or type(thread_id) is not str or self._sessions.get(child_id) != thread_id
+                or type(turn_id) is not str or self._turns.get(child_id) != turn_id):
+            self._refuse_effect("findings-tool-turn-binding-refused")
+        if type(request_id) not in (str, int) or request_id == "":
+            self._refuse_effect("findings-tool-request-id-refused")
+        return child_id, request_id
+
+    def _findings_dispatch_ready(self) -> bool:
+        return (self._closed or self._record_failed
+                or (not self._unconfirmed_dispatch and self._children == self._turns.keys() and all(self._turns.values())))
+
+    def charge_findings_tool(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str,
+                             request_sha256: str) -> None:
+        """Debit a same-turn findings callback before allowing its effect."""
+        with self._condition:
+            self.remaining()
+            key = self._findings_tool_key(child_id, thread_id, turn_id, request_id)
+            if not is_sha256(request_sha256):
+                self._refuse_effect("findings-tool-request-sha256-refused")
+            if self._dispatching is not None and self._dispatching[1] == get_ident():
+                self._refuse_effect("findings-tool-requires-independent-receiver")
+            if not self._condition.wait_for(self._findings_dispatch_ready, self.remaining()):
+                self._refuse_effect("findings-tool-dispatch-deadline-expired")
+            self.remaining()
+            self._record_tool_debit(key, thread_id, turn_id, request_sha256=request_sha256)
+            self.remaining()
+
+    def ack_findings_tool(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> None:
+        """Confirm the original findings callback reply against its exact debit."""
+        with self._condition:
+            _require(not self._closed, self._refusal or "run-effects-closed")
+            key = self._findings_tool_key(child_id, thread_id, turn_id, request_id)
+            if self._tools.get(key) is not False:
+                self._refuse_effect("findings-tool-ack-binding-refused")
+            self._record_tool_ack(key, thread_id, turn_id)
 
     def _refuse_effect(self, reason: str) -> None:
         self._refusal = self._refusal or reason
@@ -941,16 +1001,21 @@ class PoolQualificationRunLimits:
     def ack_tool(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> None:
         with self._condition:
             _require(not self._closed, "run-effects-closed")
-            self._require_session(child_id, thread_id)
-            _require(bool(turn_id) and self._turns.get(child_id) == turn_id, "tool-turn-binding-refused")
-            _require(type(request_id) in (str, int) and request_id != "", "tool-request-id-refused")
-            key = child_id, request_id
+            key = self._writer_tool_key(child_id, thread_id, turn_id, request_id)
             _require(self._tools_released and self._tools.get(key) is False, "tool-ack-binding-refused")
             if self._contained_admission is not None and key not in self._writer_releases:
                 self._refuse_effect("contained-writer-release-required")
-            self._append("tool-ack", {"child_id": child_id, "thread_id": thread_id, "turn_id": turn_id,
-                                     "request_id": request_id})
-            self._tools[key] = True
+            self._record_tool_ack(key, thread_id, turn_id)
+
+    def _writer_tool_key(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> tuple[str, int | str]:
+        self._require_session(child_id, thread_id)
+        _require(bool(turn_id) and self._turns.get(child_id) == turn_id, "tool-turn-binding-refused")
+        _require(type(request_id) in (str, int) and request_id != "", "tool-request-id-refused")
+        return child_id, request_id
+
+    def _record_tool_ack(self, key: tuple[str, int | str], thread_id: str, turn_id: str) -> None:
+        self._append("tool-ack", {"child_id": key[0], "thread_id": thread_id, "turn_id": turn_id, "request_id": key[1]})
+        self._tools[key] = True
 
     def _close(self) -> None:
         with self._condition:
@@ -968,13 +1033,16 @@ class PoolQualificationRunLimits:
         }
 
     def _complete(self) -> bool:
-        return (self._refusal is None and self._tools_released
-                and self._children == self._sessions.keys() == self._turns.keys()
-                and {child for child, _ in self._tools} == self._children and not any(self._pending().values()))
+        if self._findings_run():
+            return not self.calibration_only and not self._record_failed and self._cohort_complete()
+        return self._tools_released and {child for child, _ in self._tools} == self._children and self._cohort_complete()
 
     def _calibration_complete(self) -> bool:
-        return (self.calibration_only and self._refusal is None and not self._tools and not self._tools_released
-                and self._children == self._sessions.keys() == self._turns.keys() and not any(self._pending().values()))
+        return self.calibration_only and not self._tools and not self._tools_released and self._cohort_complete()
+
+    def _cohort_complete(self) -> bool:
+        return (self._refusal is None and self._children == self._sessions.keys() == self._turns.keys()
+                and not any(self._pending().values()))
 
 
 @dataclass(slots=True)

@@ -707,7 +707,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             plan = self._seal_authority(plan, authority, values)
             with self.assertRaisesRegex(NativePoolTransactionError, "original-ordinary-approval-required"):
                 adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={})
-            ordinary = SimpleNamespace(model=POOL_SELECTION[0], selection=POOL_SELECTION, single_patch=False)
+            ordinary = SimpleNamespace(model=POOL_SELECTION[0], selection=POOL_SELECTION, single_worker=False)
             with patch("cwo_core.supervision.registered_pool_approval.require_ordinary_custody"):
                 with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-admission-required"):
                     adapter.build_pool_qualification_runtime(plan, authority_path=authority, admission={}, ordinary=ordinary)

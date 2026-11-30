@@ -24,7 +24,7 @@ from .native_pool_admitted import run_admitted_native_pool
 from .native_pool_contracts import artifact_sha256, canonical_sha256
 from .native_pool_deferred_context import ContainedPoolAdmission, ProvisionalWorkerStartup
 from .native_pool_deferred_context import require_deferred_attestation as _require
-from .policy_schema import json_equal
+from .policy_schema import json_equal, packaged_schema_fields
 from .util import atomic_write_text
 
 
@@ -56,6 +56,11 @@ RECOVERY_TYPE = "cwo-native-pool-campaign-infrastructure-recovery"
 READINESS_TYPE = "cwo-native-pool-transaction-readiness"
 READINESS_VERSION = 1
 READINESS_SCHEMA = "schemas/native-pool-transaction-readiness.schema.json"
+
+_PLAN_SCHEMA_SHA256 = "02f0c48e953ee9cdb6ffa85549f56e8a5bf707d323a8167ad1beb95189bb7ea4"
+_RECOVERY_PLAN_SCHEMA_SHA256 = "b120f2dd2cc035390837151c1be1e8968f6ddbfee5fd99b561bfede6fdf9a618"
+_READINESS_SCHEMA_SHA256 = "a9d37d5ca1524125bd6d17208ff3a2ae89c2226d2bd676a11c222243ae7f358f"
+
 JOURNAL_TYPE = "cwo-native-pool-transaction-journal-event"
 JOURNAL_VERSION = 1
 TERMINAL_STATES = frozenset({"ACCEPTED", "CONTAINED", "DEFERRED"})
@@ -105,36 +110,7 @@ _PLAN_DIGEST_FIELDS = (
     "candidate_manifest_sha256", "controller_overlay_sha256", "authority_sha256",
     "call_graph_sha256", "runtime_adapter_sha256", "plan_sha256",
 )
-_PLAN_FIELDS = frozenset(
-    {
-        "plan_type",
-        "version",
-        "schema",
-        *_PLAN_TEXT_FIELDS,
-        *_PLAN_DIGEST_FIELDS,
-        "created_at",
-        "prelude_session_count",
-        "required_session_count",
-        "budget",
-        "startup_bounds_ms",
-        "children",
-    }
-)
-_RECOVERY_FIELDS = frozenset(
-    {
-        "recovery_type",
-        "version",
-        "campaign_id",
-        "phase_id",
-        "bead_id",
-        "selected_model",
-        "authority_sha256",
-        "prior_failure_evidence_sha256",
-        "opportunity_ledger_path",
-        "additional_opportunities",
-        "grant_sha256",
-    }
-)
+_PLAN_FIELDS = packaged_schema_fields(PLAN_SCHEMA, _PLAN_SCHEMA_SHA256)
 _BUDGET_FIELDS = frozenset(
     {
         "cumulative_before",
@@ -154,31 +130,14 @@ _STARTUP_FIELDS = frozenset(
         "safety_margin_ms",
     }
 )
-_CHILD_FIELDS = frozenset(
-    {
-        "child_id",
-        "bead_id",
-        "segment_id",
-        "work_unit_id",
-        "requested_model",
-        "bead_projection_sha256",
-        "worktree_identity_sha256",
-        "work_plan_sha256",
-        "packet_blueprint_sha256",
-        "write_paths",
-    }
-)
+_CHILD_FIELDS = packaged_schema_fields(PLAN_SCHEMA, _PLAN_SCHEMA_SHA256, "properties", "children", "items", required=True)
 _CHILD_OPTIONAL_FIELDS = frozenset({"read_only"})
-_DEPENDENCY_FIELDS = frozenset(
-    {"child_id", "kind", "evidence_sha256", "issued_at", "expires_at"}
+_READINESS_FIELDS = packaged_schema_fields(READINESS_SCHEMA, _READINESS_SCHEMA_SHA256)
+_DEPENDENCY_FIELDS = packaged_schema_fields(
+    READINESS_SCHEMA, _READINESS_SCHEMA_SHA256, "properties", "release_dependencies", "items",
 )
-_PACKET_BINDING_FIELDS = frozenset(
-    {
-        "child_id",
-        "packet_sha256",
-        "precommit_receipt_sha256",
-        "work_plan_sha256",
-    }
+_PACKET_BINDING_FIELDS = packaged_schema_fields(
+    READINESS_SCHEMA, _READINESS_SCHEMA_SHA256, "properties", "packet_bindings", "items",
 )
 _ALLOCATION_FIELDS = frozenset(
     {
@@ -387,6 +346,12 @@ def _recovery_record(plan: Mapping[str, Any]) -> Mapping[str, Any]:
     return plan["campaign_recovery" if plan.get("version") == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION else "infrastructure_recovery"]
 
 
+def _recovery_fields() -> frozenset[str]:
+    return packaged_schema_fields(
+        RECOVERY_PLAN_SCHEMA, _RECOVERY_PLAN_SCHEMA_SHA256, "properties", "infrastructure_recovery",
+    )
+
+
 def _prior_recovery_counts(plan: Mapping[str, Any]) -> dict[str, int]:
     budget = plan["budget"]
     if plan.get("version") == NINTH_CAMPAIGN_RECOVERY_PLAN_VERSION:
@@ -485,7 +450,7 @@ def validate_transaction_plan(value: Any) -> list[str]:
             if len(children) != 1:
                 raise NativePoolTransactionError("transaction-plan-recovery-requires-one-child")
             recovery = _strict(
-                _recovery_record(plan), _RECOVERY_FIELDS,
+                _recovery_record(plan), _recovery_fields(),
                 "transaction-plan.infrastructure-recovery",
             )
             expected_grant_version = 1 if ninth_campaign_recovery_version else 5 if eighth_campaign_recovery_version else (4 if seventh_campaign_recovery_version else (3 if final_campaign_recovery_version else (2 if campaign_recovery_version else 1)))
@@ -760,27 +725,8 @@ def validate_readiness_record(
     *,
     plan: Mapping[str, Any] | None = None,
 ) -> list[str]:
-    fields = frozenset(
-        {
-            "readiness_type",
-            "version",
-            "schema",
-            "readiness_id",
-            "plan_sha256",
-            "parent_readiness_sha256",
-            "created_at",
-            "bead_projections",
-            "packet_bindings",
-            "release_dependencies",
-            "earliest_expires_at",
-            "required_lifetime_ms",
-            "available_lifetime_ms",
-            "valid_through",
-            "readiness_sha256",
-        }
-    )
     try:
-        record = _strict(value, fields, "readiness-record")
+        record = _strict(value, _READINESS_FIELDS, "readiness-record")
         if (
             record.get("readiness_type") != READINESS_TYPE
             or record.get("version") != READINESS_VERSION
@@ -1981,105 +1927,64 @@ def execute_native_pool_transaction(
                     "all_contained": False,
                     "error": f"{type(containment_exc).__name__}:{containment_exc}",
                 }
-        if protected:
-            # A protected boundary is neither a product correction nor routine
-            # infrastructure.  Contain every started session, preserve the exact
-            # evidence, and keep the exception visible to the controlling Sol.
+
+        def record_failure(event: str, error_type: str, message: str, **evidence: Any) -> None:
             journal.append(
-                event_type="protected-stop",
+                event_type=event,
                 state=state or "PREPARED",
                 details={
-                    "error_type": type(exc).__name__,
-                    "error": str(exc),
+                    "error_type": error_type,
+                    "error": message,
                     "started_session_count": len(started),
-                    "protected_evidence_sha256": canonical_sha256(exc.evidence),
+                    **evidence,
                     "containment_sha256": canonical_sha256(containment),
                     "all_contained": containment.get("all_contained") is True,
                 },
                 now=clock(),
             )
-            if (
-                state is not None
-                and state not in TERMINAL_STATES
-                and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
-            ):
-                _transition(
-                    journal,
-                    state,
-                    "CONTAINED",
-                    event_type="transaction-terminal",
-                    details={
-                        "accepted": False,
-                        "failure_class": "protected",
-                        "all_contained": containment.get("all_contained") is True,
-                    },
-                    now=clock(),
-                )
+
+        def record_containment(**details: Any) -> str | None:
+            if state in TERMINAL_STATES or "CONTAINED" not in _STATE_TRANSITIONS.get(state, frozenset()):
+                return state
+            return _transition(
+                journal, state, "CONTAINED", event_type="transaction-terminal",
+                details={"accepted": False, **details}, now=clock(),
+            )
+
+        if protected:
+            # A protected boundary is neither a product correction nor routine
+            # infrastructure.  Contain every started session, preserve the exact
+            # evidence, and keep the exception visible to the controlling Sol.
+            record_failure(
+                "protected-stop", type(exc).__name__, str(exc),
+                protected_evidence_sha256=canonical_sha256(exc.evidence),
+            )
+            record_containment(
+                failure_class="protected", all_contained=containment.get("all_contained") is True,
+            )
             raise
         if issubclass(failure_type, NativePoolItemError):
             # Product or focused-validation rejection is attributable to the item,
             # not to controller infrastructure.  Retain the healthy evidence,
             # contain all live sessions, and return a typed non-accepted result so
             # the caller can spend the item's bounded correction allowance.
-            journal.append(
-                event_type="item-failure",
-                state=state or "PREPARED",
-                details={
-                    "error_type": type(exc).__name__,
-                    "error": str(exc),
-                    "started_session_count": len(started),
-                    "item_evidence_sha256": canonical_sha256(exc.evidence),
-                    "containment_sha256": canonical_sha256(containment),
-                    "all_contained": containment.get("all_contained") is True,
-                },
-                now=clock(),
+            record_failure(
+                "item-failure", type(exc).__name__, str(exc),
+                item_evidence_sha256=canonical_sha256(exc.evidence),
             )
             if containment.get("all_contained") is not True:
-                journal.append(
-                    event_type="infrastructure-failure",
-                    state=state or "PREPARED",
-                    details={
-                        "error_type": "NativePoolInfrastructureError",
-                        "error": "item-failure-containment-incomplete",
-                        "started_session_count": len(started),
-                        "containment_sha256": canonical_sha256(containment),
-                        "all_contained": False,
-                    },
-                    now=clock(),
+                record_failure(
+                    "infrastructure-failure", "NativePoolInfrastructureError",
+                    "item-failure-containment-incomplete",
                 )
-                if (
-                    state not in TERMINAL_STATES
-                    and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
-                ):
-                    _transition(
-                        journal,
-                        state,
-                        "CONTAINED",
-                        event_type="transaction-terminal",
-                        details={"accepted": False, "all_contained": False},
-                        now=clock(),
-                    )
+                record_containment(all_contained=False)
                 raise NativePoolInfrastructureError(
                     "item-failure-containment-incomplete"
                 ) from exc
-            if (
-                state not in TERMINAL_STATES
-                and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset())
-            ):
-                state = _transition(
-                    journal,
-                    state,
-                    "CONTAINED",
-                    event_type="transaction-terminal",
-                    details={
-                        "accepted": False,
-                        "failure_class": "item",
-                        "all_contained": True,
-                        "healthy_evidence_retained": True,
-                        "atomic_promotion_authorized": False,
-                    },
-                    now=clock(),
-                )
+            state = record_containment(
+                failure_class="item", all_contained=True,
+                healthy_evidence_retained=True, atomic_promotion_authorized=False,
+            )
             validation = {
                 "accepted": False,
                 "failure_class": "item",
@@ -2100,30 +2005,8 @@ def execute_native_pool_transaction(
                 "validation": validation,
                 "journal_last_event_sha256": journal.read()[-1]["event_sha256"],
             }
-        journal.append(
-            event_type="infrastructure-failure",
-            state=state or "PREPARED",
-            details={
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-                "started_session_count": len(started),
-                "containment_sha256": canonical_sha256(containment),
-                "all_contained": containment.get("all_contained") is True,
-            },
-            now=clock(),
-        )
-        if state not in TERMINAL_STATES and "CONTAINED" in _STATE_TRANSITIONS.get(state, frozenset()):
-            _transition(
-                journal,
-                state,
-                "CONTAINED",
-                event_type="transaction-terminal",
-                details={
-                    "accepted": False,
-                    "all_contained": containment.get("all_contained") is True,
-                },
-                now=clock(),
-            )
+        record_failure("infrastructure-failure", type(exc).__name__, str(exc))
+        record_containment(all_contained=containment.get("all_contained") is True)
         raise
 
 

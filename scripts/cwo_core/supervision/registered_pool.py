@@ -57,6 +57,7 @@ from cwo_core.native_session_boundary import (
     trusted_terminal_event,
     trusted_turn_context,
 )
+from cwo_core.native_tool_isolation import CONTAINED_FINDINGS_TOOLS
 from cwo_core.supervision.registered_host_roots import require_private_roots
 from cwo_core.supervision.transport import app_server as _transport
 from cwo_core.native_pool_qualification_errors import PoolQualificationAdapterError, require_pool_qualification as _require
@@ -64,6 +65,9 @@ from cwo_core.supervision.transport.private_io import load_private_bytes
 from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests as RegisteredServerRequests
 from cwo_core.supervision.transport.registered_tool_observations import QualifiedToolEvidence as QualifiedToolEvidence
 from cwo_core.policy_schema import strict_json_loads
+from cwo_core.worker_findings import (
+    FINDINGS_REPORT, MAX_COMMAND_COUNT, FindingsReportError, validate_findings_report, verify_findings_wire_proofs,
+)
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from .registered_pool_configuration import turn_selectors
 
@@ -145,6 +149,7 @@ class _PoolWorker:
         self.thread_id = self.turn_id = None
         self._rollout = self._startup = self._startup_prefix = self._writer_prefix = None
         self._calibration_prefix = None
+        self._findings_prefix = None
         self._turn_ready = Event()
         self._result = self._archived = None
         self._start_ns = self._end_ns = None
@@ -168,8 +173,16 @@ class _PoolWorker:
     def whole_file(self) -> bool:
         return self.task.get("output_mode") == WHOLE_FILE_OUTPUT
 
+    @property
+    def findings_mode(self) -> bool:
+        return self.task.get("output_mode") == FINDINGS_REPORT
+
     def _writer_selection(self) -> tuple[str | None, str | None]:
         expected, preimage = self.task["expected_utf8"], self._patch_preimage_sha256
+        if self.findings_mode:
+            _require(expected is None and preimage is None and self.task["write_path"] is None,
+                     "findings-writer-scope-refused")
+            return None, None
         if self.patch_mode:
             _require(expected is None and type(preimage) is str and re.fullmatch(r"[0-9a-f]{64}", preimage) is not None,
                      "patch-writer-task-invalid")
@@ -210,6 +223,7 @@ class _PoolWorker:
 
         self.require_effect()
         expected_utf8, patch_preimage_sha256 = self._writer_selection()
+        findings_options = self._findings_options()
         identity = canonical_sha256(capture_workspace_snapshot(self.worktree, allowed_paths=self.child["write_paths"])["identity"])
         _require(identity == self.child["worktree_identity_sha256"], "worker-worktree-identity-drift")
         self.limits.before_session(self.child_id)
@@ -220,7 +234,7 @@ class _PoolWorker:
             expected_utf8=expected_utf8, patch_preimage_sha256=patch_preimage_sha256,
             whole_file=self.whole_file,
             require_effect=self.require_effect, peer_worktrees=self._peer_worktrees(),
-            **self.parent.host_inputs,
+            **self.parent.host_inputs, **findings_options,
         )
         self.wire = _WorkerWire(self)
         selectors = self.containment.thread_start_selectors()
@@ -237,6 +251,14 @@ class _PoolWorker:
         _require(self._widening_refused, "original-profile-widening-refusal-required")
         self.limits.ack_session(self.child_id, self.thread_id)
         return self._startup
+
+    def _findings_options(self) -> dict[str, int]:
+        if not self.findings_mode:
+            return {}
+        cap = self.task.get("command_count_cap")
+        _require(type(cap) is int and 1 <= cap <= MAX_COMMAND_COUNT and self.child["write_paths"] == [],
+                 "findings-worker-scope-refused")
+        return {"findings_command_cap": cap}
 
     def _peer_worktrees(self):
         return tuple(self.parent._worktree_for(key) for key in self.parent.tasks if key != self.child_id)
@@ -340,7 +362,7 @@ class _PoolWorker:
 
     def _capture_pending_rollout(self, pending):
         try:
-            return self._capture_active_rollout(baseline=self._startup_prefix, observe_growth=True)
+            return self._capture_active_rollout(baseline=self._findings_prefix or self._startup_prefix, observe_growth=True)
         except (NativeSessionPartialRecordError, _CompleteRolloutGrowth) as advance:
             # This callback may re-observe one append. The strict reader must verify all earlier bytes.
             sleep(min(_ROLLOUT_RECHECK_SECONDS, self.remaining()))
@@ -383,6 +405,7 @@ class _PoolWorker:
                                     pending_callback=callback, patch_mode=self.patch_mode, whole_file=self.whole_file)
 
     def write(self, pending):
+        _require(not self.findings_mode, "findings-writer-closed")
         _require(not self.parent.calibration_only, "calibration-writer-closed")
         _require(self._turn_ready.wait(self.remaining()), "turn-acknowledgement-unavailable")
         self._recheck_pending(pending)
@@ -398,6 +421,27 @@ class _PoolWorker:
         self.limits.ack_tool(self.child_id, self.thread_id, self.turn_id, pending.request_id)
         self._writer_done = True
         return output
+
+    def begin_findings_tool(self, pending: _transport.PoolWriterRequest) -> None:
+        """Debit an original same-turn read-only tool request before its effect."""
+        _require(self.findings_mode and not self.parent.calibration_only, "original-findings-turn-required")
+        _require(self._turn_ready.wait(self.remaining()), "turn-acknowledgement-unavailable")
+        self._recheck_pending(pending)
+        boundary, rows = self._capture_pending_rollout(pending)
+        self._require_rollout_context(boundary, rows, self._findings_prefix or self._startup_prefix, "findings-callback-source-drift")
+        _require(trusted_terminal_event(rows, turn_id=self.turn_id) is None, "callback-after-durable-terminal")
+        self._recheck_pending(pending)
+        self._findings_prefix = boundary
+        self.limits.charge_findings_tool(self.child_id, self.thread_id, self.turn_id,
+                                         pending.request_id, pending.request_sha256)
+
+    def ack_findings_tool(self, pending: _transport.PoolWriterRequest) -> None:
+        """Acknowledge an original read-only tool only after the wire committed it."""
+        _require(self.findings_mode and not self.parent.calibration_only, "original-findings-turn-required")
+        self.require_effect()
+        with self.wire.requests.lock:
+            self.wire._require_findings_ack(pending)
+            self.limits.ack_findings_tool(self.child_id, self.thread_id, self.turn_id, pending.request_id)
 
     def refuse_calibration_write(self):
         _require(self.parent.calibration_only, "calibration-refusal-outside-calibration")
@@ -457,15 +501,35 @@ class _PoolWorker:
         return self._result
 
     def _verify_result(self, status):
-        prefix = self._writer_prefix or self._calibration_prefix or self._startup_prefix
+        prefix = self._writer_prefix or self._findings_prefix or self._calibration_prefix or self._startup_prefix
         boundary, rows = self._capture_active_rollout(baseline=prefix)
         self._require_rollout_context(boundary, rows, prefix, "terminal-source-drift")
         terminal = trusted_terminal_event(rows, turn_id=self.turn_id)
         _require(terminal is not None and terminal["status"] == status, "durable-terminal-missing")
-        task_completed = (status == "completed" and not self.parent.calibration_only
-                          and self._verify_marker(rows[terminal["record_index"]]["payload"]))
-        tools = observe_worker_tools(rows, turn_id=self.turn_id)
-        return {"terminal": terminal, "boundary": boundary, "tools": asdict(tools), "task_completed": task_completed}
+        result = {"task_completed": False}
+        if status == "completed" and not self.parent.calibration_only:
+            payload = rows[terminal["record_index"]]["payload"]
+            if self.findings_mode:
+                result.update(self._findings_result(payload))
+            else:
+                result["task_completed"] = self._verify_marker(payload)
+        return {"terminal": terminal, "boundary": boundary, "tools": self._observe_tools(rows), **result}
+
+    def _findings_result(self, terminal_payload: Mapping[str, Any]) -> dict[str, Any]:
+        report = terminal_payload.get("last_agent_message")
+        with self.wire.requests.lock:
+            if type(report) is not str or self.wire.marker != report:
+                return {"findings_refusal": "Final findings report differs from the original app-server message."}
+        try:
+            receipt = validate_findings_report(report, self.wire.findings_transcript(),
+                                               command_budget=self.task["command_count_cap"])
+            proofs = self.wire.findings_wire_proofs()
+            verify_findings_wire_proofs(proofs, receipt["transcript"])
+        except FindingsReportError as failure:
+            return {"findings_refusal": str(failure)}
+        except PoolQualificationAdapterError:
+            return {"findings_refusal": "Original findings command transcript could not be verified."}
+        return {"task_completed": True, "findings_receipt": receipt, "findings_wire_proofs": proofs}
 
     def _verify_marker(self, terminal_payload):
         pending = self.wire._pending
@@ -484,13 +548,18 @@ class _PoolWorker:
         if self.turn_id is None or self._rollout is None:
             return asdict(WorkerToolObservation())
         try:
-            prefix = self._writer_prefix or self._calibration_prefix or self._startup_prefix
+            prefix = self._writer_prefix or self._findings_prefix or self._calibration_prefix or self._startup_prefix
             source = locate_unique_session(self.spool, self.thread_id)
             boundary, rows = _capture_rollout(source.path, self.thread_id, baseline=prefix)
             self._require_rollout_context(boundary, rows, prefix, "retained-tool-rollout-source-drift")
-            return asdict(observe_worker_tools(rows, turn_id=self.turn_id))
+            return self._observe_tools(rows)
         except (OSError, ValueError):
             return asdict(WorkerToolObservation())
+
+    def _observe_tools(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        if self.findings_mode:
+            return asdict(observe_worker_tools(rows, turn_id=self.turn_id, expected_tools=CONTAINED_FINDINGS_TOOLS))
+        return asdict(observe_worker_tools(rows, turn_id=self.turn_id))
 
     def _require_rollout_context(self, boundary: Mapping, rows: list[dict], prefix: Mapping | None, reason: str) -> None:
         _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"], reason)
@@ -636,7 +705,8 @@ class _WorkerControl:
         # Verified provider counters belong to the terminal rollout boundary.
         # Pool accounting requires stable token availability through settlement.
         usage = zero_usage()
-        usage.update(tool_calls=int(worker._writer_done), mutations=int(worker._writer_done))
+        tool_calls = worker.wire.findings_tool_count if worker.findings_mode and worker.wire is not None else int(worker._writer_done)
+        usage.update(tool_calls=tool_calls, mutations=int(worker._writer_done))
         if worker._start_ns is not None:
             elapsed = (worker._end_ns or monotonic_ns()) - worker._start_ns
             usage["runtime_seconds"] = (elapsed + 999_999_999) // 1_000_000_000
@@ -671,18 +741,18 @@ def _check_factory_source(plan):
              and _digest(path.read_bytes()) == plan["runtime_adapter_sha256"], "installed-factory-source-drift")
 
 
-def _read_authority(path: Path, digest: str, *, single_patch: bool) -> dict[str, Any]:
+def _read_authority(path: Path, digest: str, *, single_worker: bool) -> dict[str, Any]:
     contents = _private_artifact(path, digest, "contained-pool-authority")
     value = strict_json_loads(contents.decode("utf-8"))
     _require(type(value) is dict and value.get("scope") == _ORDINARY_SCOPE, "unknown-controller-authority")
-    _check_authority_phase(value, single_patch=single_patch)
+    _check_authority_phase(value, single_worker=single_worker)
     return value
 
 
-def _check_authority_phase(value: dict[str, Any], *, single_patch: bool) -> None:
+def _check_authority_phase(value: dict[str, Any], *, single_worker: bool) -> None:
     mode = value.get("mode")
-    if single_patch:
-        _require(mode == _ORDINARY_MODE and value.keys() == _AUTHORITY_FIELDS, "invalid-single-patch-authority")
+    if single_worker:
+        _require(mode == _ORDINARY_MODE and value.keys() == _AUTHORITY_FIELDS, "invalid-single-worker-authority")
     elif mode == _ORDINARY_MODE:
         opportunity = value.get(_OPPORTUNITY_FIELD)
         _require(value.keys() == _AUTHORITY_FIELDS | {_OPPORTUNITY_FIELD} and type(opportunity) is str
@@ -812,7 +882,7 @@ class _PoolParent:
     def cancel_unreleased_cohort(self):
         # A closed worker can no longer contribute to the one-shot barrier.
         # Release the waiting receivers before joining their transport threads.
-        if self.calibration_only:
+        if self.calibration_only or all(task.get("output_mode") == FINDINGS_REPORT for task in self.tasks.values()):
             return
         limits = self.limits
         with limits._condition:
@@ -826,7 +896,7 @@ class _PoolParent:
         return self.claim_adapter.show_exact(bead_id)
 
     def _read_authority(self) -> dict[str, Any]:
-        return _read_authority(self.authority_path, self.plan["authority_sha256"], single_patch=self._ordinary.single_patch)
+        return _read_authority(self.authority_path, self.plan["authority_sha256"], single_worker=self._ordinary.single_worker)
 
     def _verify_artifacts(self):
         _check_factory_source(self.plan)
@@ -836,9 +906,9 @@ class _PoolParent:
             _private_artifact(path, self.plan[name + "_sha256"], "contained-pool-" + name)
 
     def _validate_capability(self):
-        if self._ordinary.single_patch:
+        if self._ordinary.single_worker:
             _require(self._capability is None and len(self.children) == 1 and self.receipt["candidate_mode"] == "single",
-                     "original-single-patch-admission-required")
+                     "original-single-worker-admission-required")
             return None
         from cwo_core.native_pool_deferred_context import QUALIFICATION_ADAPTER_VERSION, QUALIFICATION_SURFACE
         from .registered_pool_qualification_capability import (
@@ -855,16 +925,23 @@ class _PoolParent:
         return deepcopy(receipt)
 
     def _validate_policy(self):
-        from cwo_core.native_tool_isolation import contained_pool_tool_policy, contained_pool_tool_surface
+        from cwo_core.native_tool_isolation import (
+            contained_findings_tool_policy, contained_findings_tool_surface,
+            contained_pool_tool_policy, contained_pool_tool_surface,
+        )
 
         rows = self.authority["preflight_template"]["children"]
         _require({row["child_id"] for row in rows} == self.children.keys() and len(rows) == len(self.children),
                  "preflight-child-set-drift")
         for row in rows:
-            task = self.tasks[row["child_id"]]
-            _require(row.get("tool_policy") == contained_pool_tool_policy()
-                     and row.get("tool_surface") == contained_pool_tool_surface()
-                     and row.get("prompt") == task["prompt"] and row.get("worktree") == str(self._worktree_for(row["child_id"])),
+            child_id = row["child_id"]
+            task = self.tasks[child_id]
+            findings = task.get("output_mode") == FINDINGS_REPORT
+            policy = contained_findings_tool_policy() if findings else contained_pool_tool_policy()
+            surface = contained_findings_tool_surface() if findings else contained_pool_tool_surface()
+            approved_prompt = self._ordinary.children[child_id].prompt if findings and self.calibration_only else task["prompt"]
+            _require(row.get("tool_policy") == policy and row.get("tool_surface") == surface
+                     and row.get("prompt") == approved_prompt and row.get("worktree") == str(self._worktree_for(child_id)),
                      "preflight-contained-policy-drift")
 
     def _validate_static_admission(self):
@@ -1054,11 +1131,25 @@ class _PoolParent:
         startup = worker._startup
         profile = None if startup is None else {"id": startup.profile,
             "owner_identity_sha256": startup.owner_identity_sha256, "widening_refused": worker._widening_refused}
-        return {"archive": worker._archived, "tools": worker.retained_tools(),
-                "task_completed": worker._result is not None and worker._result["task_completed"],
-                "wire_settled": worker._archived is not None and worker.wire.transport_failure is None,
-                "thread_profile": profile,
-                "host": None if worker.containment is None else worker.containment.receipt()}
+        report = {"archive": worker._archived, "tools": worker.retained_tools(),
+                  "task_completed": worker._result is not None and worker._result["task_completed"],
+                  "wire_settled": worker._archived is not None and worker.wire.transport_failure is None,
+                  "thread_profile": profile,
+                  "host": None if worker.containment is None else worker.containment.receipt()}
+        result = worker._result or {}
+        for key in ("findings_receipt", "findings_refusal"):
+            if key in result:
+                report[key] = deepcopy(result[key])
+        if "findings_receipt" in result and report["wire_settled"]:
+            report["findings_origin"] = {
+                "thread_id": worker.thread_id, "turn_id": worker.turn_id,
+                "connection_epoch_sha256": worker.wire.connection_epoch_sha256,
+                "terminal_boundary_sha256": result["boundary"]["boundary_sha256"],
+                "rollout_source_identity_sha256": result["boundary"]["source_identity_sha256"],
+                "archive_sha256": canonical_sha256(worker._archived),
+                "wire_proofs": deepcopy(result["findings_wire_proofs"]),
+            }
+        return report
 
     def runtime(self):
         return TransactionRuntime(self.session_count, self.read_bead, self.prepare, self.start_prelude,

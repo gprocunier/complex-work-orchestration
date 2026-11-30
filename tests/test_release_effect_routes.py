@@ -478,6 +478,39 @@ class ReleaseEffectRoutesTests(unittest.TestCase):
         with self.assertRaisesRegex(R.Refused, "shared string table"):
             R._shared_strings({"shared_strings": {str(i): f"value-{i}" for i in range(R.MAX_FILES + 1)}})
 
+    def test_inventory_prefixes_preserve_routes_and_require_canonical_markers(self):
+        root, _output, _review = self.example(compact=True)
+        path = root / R.INVENTORY
+        expected, _ = R.inventory(root)
+        value = {**expected, "shared_string_prefixes": {"2": "scripts/example.", "5": "scripts/example.py"},
+                 "labels": ["scripts/example.trace"]}
+        path.write_bytes(R.inventory_bytes(value))
+        observed, _ = R.inventory(root)
+        self.assertEqual(observed, value)
+        self.assertEqual(R._routes(observed), R._routes(expected))
+        original = json.loads(path.read_bytes())
+        self.assertEqual(original["point_files"][0], {"$": [5, ""]})
+        self.assertEqual(original["labels"], [{"$": [2, "trace"]}])
+        for invalid in ([2, "py"], [6, ""], [True, ""], [5, {}], [5], [5, "", ""]):
+            with self.subTest(marker=invalid), self.assertRaises(R.Refused):
+                changed = copy.deepcopy(original)
+                changed["point_files"][0] = {"$": invalid}
+                path.write_bytes(R._inventory_sections(changed) + b"\n")
+                R.inventory(root)
+
+    def test_inventory_prefixes_bound_the_expanded_string_bytes(self):
+        prefix = "reviewed command output: "
+        value = {"shared_string_prefixes": {"0": prefix}, "values": [{"$": [0, "x"]}] * 30}
+        expanded = {**value, "values": [prefix + "x"] * 30}
+        size = len(R.encoded(expanded))
+        with patch.object(R, "MAX_FILE", size):
+            self.assertEqual(R._string_layout(value, compact=False), expanded)
+        with patch.object(R, "MAX_FILE", size - 1), self.assertRaisesRegex(R.Refused, "decoded inventory string budget"):
+            R._string_layout(value, compact=False)
+        for malformed in ("too short", "x" * 257):
+            with self.subTest(prefix=malformed), self.assertRaisesRegex(R.Refused, "shared string prefix length"):
+                R._string_layout({**value, "shared_string_prefixes": {"0": malformed}}, compact=False)
+
     def compact_primitive_paths(self, value):
         coverage = value["primitive_coverage"]
         paths = sorted({row[0] for row in coverage["hits"]})

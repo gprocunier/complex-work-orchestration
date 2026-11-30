@@ -72,6 +72,11 @@ assignment and run the returned `cwo delegate-pool` command. For an eligible
 assignment with one known text output, the local architect session can ask
 for standing approval for `cwo delegate`.
 
+Use the same pool approval for bounded repository inspection by Luna. Choose
+`findings-report` and approve a command count for each worker. The lead
+reviews the findings against the retained command transcript.
+[Read-only findings](references/native-supervision-pools.md#review-read-only-findings)
+
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
 same settings in plain Codex for a like-for-like comparison. Cyber fallback is opt-in.

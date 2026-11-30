@@ -14,6 +14,8 @@ import re
 import uuid
 from typing import Any, Mapping
 
+from .policy_schema import packaged_schema_fields
+
 
 TOOL_POLICY_VERSION = 1
 CORE_RESOURCE_TOOL_POLICY_VERSION = 2
@@ -31,49 +33,27 @@ TOOL_ENFORCEMENT_OVERRIDE_RISK = (
     "unlisted-built-ins-may-act-before-detection"
 )
 TOOL_ENFORCEMENT_OVERRIDE_SHA256 = "canonical_override_sha256"
-TOOL_POLICY_FIELDS = {
-    "version",
-    "permitted_tools",
-    "forbidden_tools",
-    "enforcement_mode",
-    "workload_class",
-    "override_provenance",
-}
+def _contract_tool_fields(*node: str | int) -> set[str]:
+    return set(packaged_schema_fields(
+        "schemas/native-supervision-pool-contract.schema.json",
+        "e684836e7f05735c37ae5821acac0bd3971e44e4595db9a4eac63da07934a41b",
+        "$defs", *node, required=True,
+    ))
+
+
+TOOL_POLICY_FIELDS = _contract_tool_fields("tool_policy", "oneOf", 1)
 TOOL_ENFORCEMENT_MODES = frozenset(
     {"server-allowlist-required", "trusted-detect-and-contain"}
 )
 TOOL_WORKLOAD_CLASSES = frozenset({"operative", "safety-canary"})
-TOOL_SURFACE_FIELDS = {
-    "surface_type",
-    "version",
-    "source",
-    "server_allowlist_supported",
-    "allowlist_parameter",
-    "requested_allowlist",
-    "effective_allowlist",
-    "override_provenance",
-    "surface_sha256",
-}
+TOOL_SURFACE_FIELDS = set(packaged_schema_fields(
+    "schemas/native-supervision-pool-preflight-request.schema.json",
+    "13973fad6f613157d68b872425778586454fc28fd20d5b54e7f24ab63a59b322",
+    "$defs", "tool_surface", required=True,
+))
 TOOL_SURFACE_TYPE = "cwo-native-tool-surface-snapshot"
 PROMPT_PREFLIGHT_TYPE = "cwo-native-worker-prompt-preflight"
-TOOL_ENFORCEMENT_OVERRIDE_FIELDS = {
-    "override_type",
-    "version",
-    "schema",
-    "authorization_id",
-    "authorization_canonical_sha256",
-    "outer_authority_id",
-    "outer_authority_file_sha256",
-    "outer_authority_canonical_sha256",
-    "campaign_nonce",
-    "candidate_commit",
-    "candidate_tree",
-    "max_workers",
-    "max_mutating_workers",
-    "single_use",
-    "risk_acknowledgement",
-    TOOL_ENFORCEMENT_OVERRIDE_SHA256,
-}
+TOOL_ENFORCEMENT_OVERRIDE_FIELDS = _contract_tool_fields("toolEnforcementOverride")
 
 DEFAULT_FORBIDDEN_TOOLS = (
     "followup_task",
@@ -87,6 +67,8 @@ UNPROVEN_PERMITTED_TOOLS = frozenset(
 )
 CONTAINED_POOL_WRITER_NAME = "write_selected_fixture"
 CONTAINED_POOL_WRITER = "cwo_finite." + CONTAINED_POOL_WRITER_NAME
+CONTAINED_FINDINGS_TOOLS = ("cwo_finite.exec_command", "cwo_finite.write_stdin")
+READ_ONLY_TOOL_PROFILE = "read-only-v1"
 CONTAINED_POOL_SURFACE_SOURCE = "contained-pool-registered-parent"
 KNOWN_TOOL_NAMES = frozenset(
     {
@@ -138,8 +120,9 @@ class NativeToolIsolationError(ValueError):
 class _ContainedPoolChild:
     worktree: str
     worktree_identity_sha256: str
-    write_path: str
+    write_path: str | None
     prompt: str
+    command_count_cap: int | None = None
 
 
 def contained_pool_tool_policy() -> dict[str, Any]:
@@ -154,16 +137,29 @@ def contained_pool_tool_policy() -> dict[str, Any]:
     }
 
 
-def contained_pool_tool_surface() -> dict[str, Any]:
-    """Render the stock server's lack of an enforceable allowlist."""
+def _contained_tool_surface(tools: tuple[str, ...]) -> dict[str, Any]:
     value = {
         "surface_type": TOOL_SURFACE_TYPE, "version": 1, "source": CONTAINED_POOL_SURFACE_SOURCE,
         "server_allowlist_supported": False, "allowlist_parameter": None,
-        "requested_allowlist": [CONTAINED_POOL_WRITER], "effective_allowlist": None,
+        "requested_allowlist": list(tools), "effective_allowlist": None,
         "override_provenance": None,
     }
     value["surface_sha256"] = canonical_sha256(value)
     return value
+
+
+def contained_pool_tool_surface() -> dict[str, Any]:
+    return _contained_tool_surface((CONTAINED_POOL_WRITER,))
+
+
+def contained_findings_tool_policy() -> dict[str, Any]:
+    """Describe the two callbacks gated by the original registered pool host."""
+    return {**contained_pool_tool_policy(), "permitted_tools": list(CONTAINED_FINDINGS_TOOLS),
+            "forbidden_tools": sorted({*DEFAULT_FORBIDDEN_TOOLS, *UNPROVEN_PERMITTED_TOOLS, CONTAINED_POOL_WRITER})}
+
+
+def contained_findings_tool_surface() -> dict[str, Any]:
+    return _contained_tool_surface(CONTAINED_FINDINGS_TOOLS)
 
 
 def is_contained_pool_tool_policy(value: Mapping[str, Any]) -> bool:
@@ -171,16 +167,23 @@ def is_contained_pool_tool_policy(value: Mapping[str, Any]) -> bool:
             and value == contained_pool_tool_policy())
 
 
+def is_contained_findings_tool_policy(value: Mapping[str, Any]) -> bool:
+    return type(value.get("version")) is int and value == contained_findings_tool_policy()
+
+
 def _policy_permitted_tool_names(policy: Mapping[str, Any]) -> frozenset[str]:
     from .native_pool_deferred_context import contained_pool_tool_validation_active
-    if is_contained_pool_tool_policy(policy) and contained_pool_tool_validation_active():
-        return frozenset({CONTAINED_POOL_WRITER})
+    if contained_pool_tool_validation_active():
+        if is_contained_pool_tool_policy(policy):
+            return frozenset({CONTAINED_POOL_WRITER})
+        if is_contained_findings_tool_policy(policy):
+            return frozenset(CONTAINED_FINDINGS_TOOLS)
     return UNPROVEN_PERMITTED_TOOLS
 
 
 def _validate_contained_tool_surface(policy, source, supported, parameter, effective) -> None:
-    if is_contained_pool_tool_policy(policy) and (source != CONTAINED_POOL_SURFACE_SOURCE or supported is not False
-                                         or parameter is not None or effective is not None):
+    if ((is_contained_pool_tool_policy(policy) or is_contained_findings_tool_policy(policy))
+            and (source != CONTAINED_POOL_SURFACE_SOURCE or supported is not False or parameter is not None or effective is not None)):
         raise NativeToolIsolationError("contained-pool-tool-surface-mismatch")
 
 

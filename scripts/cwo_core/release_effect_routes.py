@@ -49,8 +49,8 @@ def encoded(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
-def _shared_strings(value):
-    table = value.get("shared_strings", {})
+def _shared_strings(value, field: str = "shared_strings"):
+    table = value.get(field, {})
     need(type(table) is dict and len(table) <= MAX_FILES, "shared string table refused")
     need(all(type(key) is str and re.fullmatch(r"0|[1-9][0-9]{0,4}", key) and int(key) < MAX_FILES
              for key in table), "shared string ID refused")
@@ -64,26 +64,38 @@ def _string_charge(remaining, size):
     remaining[0] -= size
 
 
-def _shared_string_reference(item, table, used):
-    need(set(item) == {"$"}, "shared string marker fields refused")
-    index = item["$"]
+def _shared_string_at(index: object, table: dict[str, str], used: set[str]) -> str:
     need(type(index) is int and 0 <= index < MAX_FILES and str(index) in table,
          "shared string reference refused")
     used.add(str(index))
     return table[str(index)]
 
 
+def _shared_string_reference(item, tables: tuple[dict[str, str], ...], used):
+    need(set(item) == {"$"}, "shared string marker fields refused")
+    index = item["$"]
+    if type(index) is list:
+        need(len(index) == 2 and type(index[1]) is str, "shared string prefix marker refused")
+        return _shared_string_at(index[0], tables[1], used[1]) + index[1]
+    return _shared_string_at(index, tables[0], used[0])
+
+
 def _string_node(item, context, depth=0):
-    table, lookup, used, remaining, compact = context
+    tables, lookup, prefixes, used, remaining, compact = context
     need(depth <= 32, "shared string nesting budget exceeded")
     if type(item) is dict and "$" in item:
-        item = _shared_string_reference(item, table, used)
+        item = _shared_string_reference(item, tables, used)
     if type(item) is str:
         key = lookup.get(item)
-        if key is not None:
-            used.add(key)
         _string_charge(remaining, len(encoded(item)))
-        return {"$": int(key)} if compact and key is not None else item
+        if key is not None:
+            used[0].add(key)
+            return {"$": int(key)} if compact else item
+        if prefixes and (match := prefixes.match(item)):
+            key = tables[2][match[0]]
+            used[1].add(key)
+            return {"$": [int(key), item[match.end():]]} if compact else item
+        return item
     if type(item) is list:
         _string_charge(remaining, 2 + max(0, len(item) - 1))
         return [_string_node(child, context, depth + 1) for child in item]
@@ -96,15 +108,24 @@ def _string_node(item, context, depth=0):
 
 def _string_layout(value, *, compact, prune=False):
     """Retain explicit stable IDs; bound expansion before building each record."""
-    table, used, remaining = _shared_strings(value), set(), [MAX_FILE]
-    body = {key: item for key, item in value.items() if key != "shared_strings"}
-    if "shared_strings" in value:
-        _string_charge(remaining, len(encoded("shared_strings")) + 1 + len(encoded(table)) + bool(body))
-    context = table, {text: key for key, text in table.items()}, used, remaining, compact
+    fields = "shared_strings", "shared_string_prefixes"
+    table, prefix_table = (_shared_strings(value, field) for field in fields)
+    need(all(16 <= len(prefix) <= 256 for prefix in prefix_table.values()), "shared string prefix length refused")
+    by_prefix = {prefix: key for key, prefix in prefix_table.items()}
+    pattern = re.compile("|".join(map(re.escape, sorted(by_prefix, key=len, reverse=True)))) if by_prefix else None
+    used, remaining = (set(), set()), [MAX_FILE]
+    body = {key: item for key, item in value.items() if key not in fields}
+    context = (table, prefix_table, by_prefix), {text: key for key, text in table.items()}, pattern, used, remaining, compact
+    separator = bool(body)
+    for field, entries in zip(fields, (table, prefix_table), strict=True):
+        if field in value:
+            _string_charge(remaining, len(encoded(field)) + 1 + len(encoded(entries)) + separator)
+            separator = True
     result = _string_node(body, context)
-    need(prune or used == set(table), "unused shared string entry")
-    if "shared_strings" in value:
-        result["shared_strings"] = {key: text for key, text in table.items() if key in used}
+    for field, entries, ids in zip(fields, (table, prefix_table), used, strict=True):
+        need(prune or ids == set(entries), "unused shared string entry")
+        if field in value:
+            result[field] = {key: text for key, text in entries.items() if key in ids}
     return result
 
 
@@ -223,21 +244,28 @@ def mark(value):
             value.st_mtime_ns, value.st_ctime_ns)
 
 
-def read_file(root, relative, limit=MAX_FILE):
+def read_file(root, relative, limit=MAX_FILE, *, packaged=False):
     """Bound every read, refuse symlink parents/leaves, special files and drift."""
     parts = Path(relative).parts
     need(parts and not Path(relative).is_absolute() and not ({"..", "."} & set(parts)), "unsafe relative path")
     directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        owners = None
+        if packaged:
+            # Inspect the opened directory's identity without opening its ancestors.
+            need(os.readlink(f"/proc/self/fd/{directory}") == os.fspath(root), "canonical package root required")
+            owners = {0, os.geteuid(), os.fstat(directory).st_uid}
         for part in parts[:-1]:
             child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
             os.close(directory)
             directory = child
         fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-        with os.fdopen(fd, "rb") as stream:
+        with os.fdopen(fd, "rb", buffering=0 if packaged else -1) as stream:
             before = os.fstat(stream.fileno())
             need(stat.S_ISREG(before.st_mode) and before.st_size <= limit, "regular bounded file required")
-            data = stream.read(limit + 1)
+            if owners is not None:
+                need(before.st_nlink == 1 and before.st_uid in owners, "package-owned single-link file required")
+            data = stream.read(before.st_size if packaged else limit + 1)
             after = os.fstat(stream.fileno())
             linked = os.stat(parts[-1], dir_fd=directory, follow_symlinks=False)
             need(mark(before) == mark(after) == mark(linked) and len(data) == before.st_size,
