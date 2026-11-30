@@ -1,11 +1,13 @@
 """Normal pool ingress keeps authority in the protected producer."""
 
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import datetime, timezone
 from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -32,8 +34,10 @@ import registered_pool_qualification as pool_adapter
 import run_admitted_native_pool_transaction as launcher
 from cwo_core.maintenance_authority import sign_controller_directive
 from cwo_core.beads_ready_set import OrdinaryAdmissionDefaults, evaluate_ready_candidate
-from cwo_core.native_authority import canonical_authority_sha256
+from cwo_core.findings_follow_up import plan_findings_follow_up
+from cwo_core.native_authority import canonical_authority_sha256, verify_operator_directive
 from cwo_core import native_pool_qualification_stage as pool_stage
+from cwo_core.native_pool_qualification_patch import require_patch_preimage
 from cwo_core.native_pool_qualification_tasks import FINDINGS_CALIBRATION_PROMPT, _ordinary_task
 from cwo_core.native_tool_isolation import CONTAINED_FINDINGS_TOOLS
 from cwo_core import native_live_availability as availability
@@ -45,6 +49,7 @@ from cwo_core.supervision.transport.app_server import _prepare_native_frame
 from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES, validate_findings_report
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch
 from tests import test_ordinary_pool_hosted_e2e as hosted
+from tests import test_ordinary_findings_hosted_e2e as hosted_findings
 
 
 def request(mode="execute"):
@@ -510,6 +515,44 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
                     contained.open_approved_pool(project, root.name)
             ledger.assert_not_called()
 
+    def test_signed_completeness_follow_up_revalidates_exact_build_prompt(self):
+        now = datetime.now(timezone.utc)
+        items = [{"kind": "completeness", "item": "Find every caller of the report renderer."}]
+        planned = plan_findings_follow_up({"gaps": items, "material_false_claims": []}, pool_id="original-pool",
+                                          bead_id="original-1", review_sha256="a" * 64)
+        with TemporaryDirectory() as directory:
+            worktree = Path(directory)
+            row = {"bead_id": "build-1", "worker_id": "worker-1", "worktree": directory, "login_home": directory,
+                   "calibration_spool": directory, "productive_spool": directory, "login_identity": [0, 0],
+                   "baseline_sha256": "b" * 64, "bead_projection_sha256": "c" * 64, "worktree_identity_sha256": "d" * 64,
+                   "write_path": "find_callers.py", "expected_utf8": None, "output_mode": "whole-file",
+                   "completion_marker": "CWO_DONE", "new_output": True, "task": planned["task"],
+                   "tool_run": {"task": planned["run_task"]}, "findings_follow_up": planned["findings_follow_up"],
+                   "tool_handoff": {"self_check": {"argv": ["--sample"], "stdout": "one sample\n"}, "argv": []}}
+            bound = preparation._bind_output(worktree, row, row["completion_marker"])
+            manifest = dict.fromkeys(contained._SCOPE_FIELDS)
+            manifest.update(scope=registered_pool_approval.SINGLE_PATCH_SCOPE, children=[bound],
+                            selection=["gpt-6.1-terra", "medium", "default"], provider="openai", disclosure="provider-only",
+                            expires_at=now.timestamp() + 60, calibration_seconds=0,
+                            limits={"sessions": 1}, productive_limits={"sessions": 1})
+            key = b"ordinary-pool-test-directive-key"
+            directive = sign_controller_directive(
+                verification_key=key, actor_id=contained.actor(), identity_source=contained.IDENTITY_SOURCE,
+                action_sha256=canonical_authority_sha256(manifest), directive_id="inert-original-approval", issued_at=now.isoformat(),
+            )
+
+            def signature():
+                return verify_operator_directive(directive, verification_key=key, expected_actor_id=contained.actor(),
+                    expected_identity_source=contained.IDENTITY_SOURCE,
+                    expected_action_sha256=canonical_authority_sha256(manifest)).authorized_scope
+
+            contained._verify(manifest, directive, signature, now.timestamp())
+            child = registered_pool_approval.OrdinaryPoolChild.from_scope(bound)
+            self.assertIn(items[0]["item"], child.prompt)
+            require_patch_preimage(child)
+            with self.assertRaisesRegex(ValueError, "signed new-file prompt changed"):
+                require_patch_preimage(replace(child, findings_follow_up=None))
+
     def test_generated_pool_checkout_coordinate_passes_original_outbound_screen(self):
         proposal = {"epic_id": "epic", "model": "gpt-6-luna", "effort": "high", "service_tier": "default",
                     "assignments": [{"output_text": "a"}, {"output_text": "b"}]}
@@ -583,6 +626,55 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             self.assertFalse(fixture.login_state.exists())
             self.assertFalse((retained / "ledger").exists())
 
+    def test_foreground_binds_follow_up_and_only_dispatch_consumes_its_slot(self):
+        with hosted._pool_test_directory() as directory, ExitStack() as stack:
+            stack.enter_context(patch.object(hosted, "_LAUNCHER", Path("/usr/bin/true")))
+            fixture = hosted_findings._HostedFindingsFixture(directory, 1, stack)
+            source_pool = "pool-000000000001-000000000002"
+            source_bead = "original-1"
+            digest = "a" * 64
+            gaps = [{"kind": "unbacked", "item": "There were two records.", "finding_number": 1},
+                    {"kind": "missing", "item": "Confirm the record date."}]
+            planned = plan_findings_follow_up({"gaps": gaps, "material_false_claims": []}, pool_id=source_pool,
+                                              bead_id=source_bead, review_sha256=digest)
+            expected = planned["findings_follow_up"]
+            assignment = fixture.args["assignments"][0]
+            assignment.update(task=planned["task"], findings_follow_up=dict(expected, items=gaps[::-1]))
+            with patch("registered_findings_review.review_findings",
+                       return_value={"follow_up": planned, "pending_event": "b" * 64}) as review:
+                with self.assertRaisesRegex(ValueError, "exact current proposal"):
+                    with preparation.prepare_pool(fixture.project, fixture.args):
+                        self.fail("Reordered gaps reached foreground approval")
+                assignment["findings_follow_up"] = expected
+                prompt_parts = [f'Follow-up attempt 1 for original findings report from Bead "{source_bead}" in pool {source_pool}',
+                                f"Original findings review SHA-256 {digest}", *[item["item"] for item in gaps]]
+                adopted = {"action": "accept", "content": {"approve": True}}
+                hosts = []
+                for _ in range(2):
+                    result = self._foreground_pool_decision(fixture, adopted, prompt_parts=prompt_parts)
+                    self.assertFalse(result["isError"], result)
+                    request_path = Path(shlex.split(result["content"][0]["text"].split("\n", 1)[1])[-1])
+                    request_row = json.loads(request_path.read_bytes())
+                    host = contained.open_approved_pool(fixture.project, request_row["pool_id"])
+                    self.assertTrue(host.run(dict(request_row, mode="validate-only"))["authority_validated"])
+                    child, = host._approved.children.values()
+                    self.assertEqual(child.findings_follow_up, expected)
+                    self.assertIn('"item": "Confirm the record date."', child.prompt)
+                    hosts.append(host._approved)
+                review.assert_called_with(fixture.project, source_pool, source_bead, follow_up_reason=None)
+            self.assertFalse(fixture.store.audit_file.exists())
+            with PrivateDirectory.open(hosts[0].root) as first, PrivateDirectory.open(hosts[1].root) as second:
+                changed = Mock(side_effect=ValueError("The source review changed."))
+                with self.assertRaisesRegex(ValueError, "source review changed"):
+                    registered_pool_approval.record_execution_intent(hosts[0], first, [child.bead_id], changed)
+                self.assertFalse(first.contains("execution-intent.json"))
+                check = Mock()
+                registered_pool_approval.record_execution_intent(hosts[0], first, [child.bead_id], check)
+                registered_pool_approval.require_follow_up_dispatch(fixture.store, expected, hosts[0].binding_sha256)
+                with self.assertRaisesRegex(ValueError, "already dispatched"):
+                    registered_pool_approval.record_execution_intent(hosts[1], second, [child.bead_id], check)
+                self.assertFalse(second.contains("execution-intent.json"))
+
     def test_signed_qualification_pool_binds_all_three_login_inodes(self):
         with hosted._pool_test_directory() as directory, ExitStack() as stack:
             root = Path(directory)
@@ -603,7 +695,7 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             self.assertEqual(qualification.campaign_usage()["total"], 0)
             self.assertFalse(fixture.login_state.exists())
 
-    def _foreground_pool_decision(self, fixture, decision):
+    def _foreground_pool_decision(self, fixture, decision, *, prompt_parts=()):
         elicitation_id = "cwo-standing-pool-test"
         messages = [
             {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25",
@@ -624,7 +716,10 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
         self.assertIs(question["params"]["_meta"]["codex_requires_user_input"], True)
         for assignment in fixture.args["assignments"]:
             for field in ("task", "output_path", "output_text"):
-                self.assertIn(json.dumps(assignment[field]), question["params"]["message"])
+                if field in assignment:
+                    self.assertIn(json.dumps(assignment[field]), question["params"]["message"])
+        for text in prompt_parts:
+            self.assertIn(text, question["params"]["message"])
         self.assertEqual(returned["id"], 3)
         return returned["result"]
 

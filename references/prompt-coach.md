@@ -358,8 +358,10 @@ Luna high handles tool calls and parsing. Terra medium handles code, patches,
 whole-file output and interface, visual or computer-use work. Use the native
 work estimate's `work_kind` field or `route_work.py --work-kind` to classify work.
 Plan a [checked tool handoff](native-supervision-pools.md#build-and-run-a-tool)
-when a known read-only procedure needs several dependent steps or repeated
-parsing. Begin uncertain diagnosis with a findings report.
+when the answer needs complete coverage or a known read-only procedure needs
+several dependent steps or repeated parsing. Begin uncertain diagnosis with a
+findings report. After review, plan a follow-up for the specific items that
+still lack support or coverage.
 Record the reason to escalate coding work to Terra high, then Sol medium or high.
 Spark and GPT-5.5 version-2 routes remain readable but
 cannot authorize new dispatch. The coach/renderer is not admission authority;

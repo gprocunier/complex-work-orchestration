@@ -1,0 +1,319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cwo:policy/telemetry-fields:v1",
+  "title": "CWO Telemetry and Audit Fields",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "TELEMETRY_NUMERIC_FIELDS",
+    "TELEMETRY_SIGNED_NUMERIC_FIELDS",
+    "TELEMETRY_BOOLEAN_FIELDS",
+    "TELEMETRY_STRING_FIELDS",
+    "TELEMETRY_STRING_LIST_FIELDS",
+    "AUDIT_NUMERIC_FIELDS",
+    "AUDIT_BOOLEAN_FIELDS",
+    "AUDIT_STRING_FIELDS",
+    "AUDIT_STRING_LIST_FIELDS",
+    "AUDIT_OBJECT_FIELDS",
+    "TELEMETRY_OBJECT_FIELDS",
+    "TELEMETRY_CALL_CATEGORY_FIELDS",
+    "TELEMETRY_USAGE_FIELDS",
+    "TELEMETRY_CONVERGENCE_IDENTITY_FIELDS",
+    "WORKSPACE_MUTATION_NUMERIC_FIELDS",
+    "WORKSPACE_MUTATION_BOOLEAN_FIELDS",
+    "WORKSPACE_MUTATION_STRING_FIELDS",
+    "WORKSPACE_MUTATION_STRING_LIST_FIELDS",
+    "WORKSPACE_MUTATION_CHANGE_LIST_FIELDS",
+    "WORKSPACE_MUTATION_CHANGE_FIELDS",
+    "NATIVE_POOL_SUMMARY_FIELDS",
+    "NATIVE_POOL_NUMERIC_FIELDS",
+    "NATIVE_POOL_STRING_FIELDS",
+    "NATIVE_POOL_STRING_LIST_FIELDS",
+    "NATIVE_POOL_STATUSES",
+    "NATIVE_POOL_DISPOSITIONS",
+    "NATIVE_POOL_LEASE_STATES",
+    "NATIVE_POOL_SESSION_DISPOSITIONS",
+    "NATIVE_POOL_ARTIFACT_DISPOSITIONS",
+    "SENSITIVE_AUDIT_FIELDS"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "TELEMETRY_NUMERIC_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_SIGNED_NUMERIC_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_BOOLEAN_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_STRING_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_STRING_LIST_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "AUDIT_NUMERIC_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "AUDIT_BOOLEAN_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "AUDIT_STRING_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "AUDIT_STRING_LIST_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "AUDIT_OBJECT_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_OBJECT_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_CALL_CATEGORY_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_USAGE_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "TELEMETRY_CONVERGENCE_IDENTITY_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "WORKSPACE_MUTATION_NUMERIC_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "WORKSPACE_MUTATION_BOOLEAN_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "WORKSPACE_MUTATION_STRING_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "WORKSPACE_MUTATION_STRING_LIST_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "WORKSPACE_MUTATION_CHANGE_LIST_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "WORKSPACE_MUTATION_CHANGE_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_SUMMARY_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_NUMERIC_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_STRING_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_STRING_LIST_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_STATUSES": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_DISPOSITIONS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_LEASE_STATES": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_SESSION_DISPOSITIONS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "NATIVE_POOL_ARTIFACT_DISPOSITIONS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "SENSITIVE_AUDIT_FIELDS": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

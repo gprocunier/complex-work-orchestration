@@ -284,11 +284,11 @@ class Case(unittest.TestCase):
                 path.write_text("x" * 32, encoding="utf-8")
                 weighted_paths.append(path.resolve())
             costs = {weighted_paths[0].name: 400.0, weighted_paths[2].name: 300.0}
-            with patch.object(parallel_unittest, "MEASURED_TEST_SECONDS", costs):
-                weighted = parallel_unittest.build_shards(weighted_paths, 2)
+            weighted = parallel_unittest.build_shards(weighted_paths, 2, module_seconds=costs)
             groups = {path.name: shard.index for shard in weighted for path in shard.paths}
             self.assertNotEqual(groups[weighted_paths[0].name], groups[weighted_paths[2].name])
             self.assertCountEqual(groups, [path.name for path in weighted_paths])
+            self.assertEqual(parallel_unittest._estimated_bytes(weighted_paths[1], costs), 32)
 
             finite = root / "test_registered_finite_tool_wiring.py"
             finite.write_text("x" * 32, encoding="utf-8")

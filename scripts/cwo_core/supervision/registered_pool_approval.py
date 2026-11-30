@@ -11,7 +11,7 @@ import re
 from types import MappingProxyType
 from typing import Callable
 
-from cwo_core import beads, native_live_availability as availability
+from cwo_core import beads, host_records, manual_delivery, native_live_availability as availability
 from cwo_core import native_pool_qualification_stage as stage
 from cwo_core.beads_ready_set import contained_work_budget
 from cwo_core.invocation_ledger import InvocationLedger
@@ -37,6 +37,7 @@ HOST_TOOL_SCOPE = 'cwo-ordinary-contained-host-tool-v1'
 SINGLE_WORKER_SCOPES = (SINGLE_PATCH_SCOPE, SINGLE_FINDINGS_SCOPE)
 FINDINGS_REVIEW_MODES = ("lead", "hand")
 _FINDINGS_FIELDS = {"command_count_cap", "tool_profile", "report_max_bytes", "review_mode"}
+_FOLLOW_UP_DISPATCHED = "findings_follow_up_dispatched"
 
 APPROVAL_FILE = "approval.json"
 APPROVAL_MAX_BYTES = 256 * 1024  # Up to three signed prompts with numbered 8 KiB sources.
@@ -103,6 +104,38 @@ def require_findings_scope(row: dict) -> None:
             "The findings report requires the exact read-only tool profile and report size limit.")
 
 
+def _follow_up_event(follow_up: dict) -> dict[str, str]:
+    slot = canonical_sha256([follow_up["original_review_sha256"], follow_up["attempt"]])
+    return {"event_type": _FOLLOW_UP_DISPATCHED, "private_provenance_sha256": slot}
+
+
+def require_follow_up_dispatch(store: host_records.HostRecordStore, follow_up: dict, approval_sha256: str) -> None:
+    """Verify that this build owns the follow-up slot used by its paired run."""
+    store.require_audit_event(**_follow_up_event(follow_up), subject_sha256=approval_sha256)
+
+
+def record_execution_intent(approved: ApprovedOrdinaryPool, directory: PrivateDirectory, bead_ids: list[str],
+                            check_review: Callable[[list[dict]], None] | None = None) -> None:
+    """Consume a follow-up slot only when the signed approval reaches dispatch."""
+    scope = approved._scope
+    follow_up = scope["children"][0].get("findings_follow_up")
+    intent = {"approval_sha256": approved.binding_sha256, "beads": bead_ids}
+    if follow_up is None or "paired_approval" in scope:
+        directory.write("execution-intent.json", encode(intent))
+        return
+    binding = _follow_up_event(follow_up)
+    store = approved._store
+    with store._guarded_state(create=True) as (state, lock):
+        events = host_records.read_verified_host_audit(state, store.limits)
+        if check_review is None:
+            raise ValueError("The current source review is required for findings follow-up dispatch.")
+        check_review(events)
+        require(not any(manual_delivery._matches(event, **binding) for event in events),
+                "This findings follow-up attempt was already dispatched.")
+        directory.write("execution-intent.json", encode(intent))
+        manual_delivery._append(store, state, lock, **binding, subject_sha256=approved.binding_sha256)
+
+
 def ordinary_assignment_budget(estimate: dict, *, command_count_cap: int | None = None) -> dict[str, int]:
     budget = contained_work_budget(estimate)
     if command_count_cap is not None:
@@ -138,6 +171,7 @@ class OrdinaryPoolChild:
     new_output: bool = False
     tool_handoff: dict | None = None
     tool_run: dict | None = None
+    findings_follow_up: dict | None = None
 
     @property
     def findings_report(self) -> bool:
@@ -177,7 +211,7 @@ class ApprovedOrdinaryPool:
     """Locally verified signed scope and current host custody, retained in this process."""
 
     __slots__ = (
-        "root", "_raw", "_approval", "pool_id", "binding_sha256", "project", "integration_root",
+        "root", "_raw", "_approval", "_store", "pool_id", "binding_sha256", "project", "integration_root",
         "claim_adapter", "control_turn_id", "issued_at", "expires_at", "calibration_seconds", "limits", "model",
         "effort", "service_tier", "ledger", "lease_registry_path", "runtime_adapter_sha256",
         "callback_implementation_sha256", "host_inputs", "children",
@@ -188,6 +222,7 @@ class ApprovedOrdinaryPool:
         require(issuer is _ISSUER, "Original ordinary pool approval required.")
         scope, directive = envelope["manifest"], envelope["directive"]
         self.root, self._raw, self._approval = root, raw, (scope, directive, signature)
+        self._store = store
         self.pool_id = scope["pool_id"]
         self.binding_sha256 = canonical_authority_sha256(scope)
         self.project = Path(scope["project"])
@@ -308,6 +343,7 @@ def _verify_host_scope(scope: dict) -> None:
             and limits['sessions'] == scope['calibration_seconds'] == 0 and scope['selection'] == []
             and scope['provider'] == 'none' and scope['disclosure'] == 'local', 'Approve one local host tool run.')
     require_findings_scope(children[0])
+    require("findings_follow_up" not in children[0], "A findings follow-up requires a findings worker or a paired tool build.")
     require(children[0]['tool_handoff']['result'] == 'host', 'A host tool sends no findings to a model.')
 
 
@@ -324,6 +360,24 @@ def _verify_worker_scope(scope: dict) -> None:
         require(children[0].get("output_mode") in PATCH_OUTPUT_MODES, "Approve one contained patch.")
     elif scope["scope"] == SINGLE_FINDINGS_SCOPE or _has_findings(children):
         _verify_findings_cohort(children, role, scope["selection"][1], (1,) if single else (2, 3))
+    _verify_follow_up_scope(children, single=single, paired="paired_approval" in scope)
+
+
+def _verify_follow_up_scope(children: object, *, single: bool, paired: bool) -> None:
+    if not isinstance(children, list):
+        return
+    for child in children:
+        if not isinstance(child, dict) or "findings_follow_up" not in child:
+            continue
+        follow_up = child["findings_follow_up"]
+        require(single and type(follow_up) is dict and follow_up.get("attempt") in (1, 2),
+                "Approve one signed findings follow-up assignment.")
+        completeness = any(item["kind"] == "completeness" for item in follow_up["items"])
+        if completeness and not paired:
+            _require_new_output(child)
+        else:
+            require_findings_scope(child)
+            require(paired == completeness, "Completeness requires the original paired tool build.")
 
 
 def _verify_single_scope(children: object, limits: object, productive_limits: object, calibration: object) -> None:

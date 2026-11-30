@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from functools import partial
 from pathlib import Path
-from typing import Iterator, Sequence
+from typing import Callable, Iterator, Sequence
 
 from cwo_core import host_records, manual_delivery, native_live_availability, workspace_capture
 from cwo_core.beads_ready_set import (
@@ -285,6 +286,20 @@ def _cohort(approved):
     return evidence, estimates, assessment
 
 
+def _follow_up_guard(approved: ApprovedOrdinaryPool) -> Callable[[list[dict]], None] | None:
+    from registered_contained_pool_preparation import require_current_findings_follow_up
+    from registered_findings_review import require_current_dispatch_review
+
+    scope = approved._scope
+    if "paired_approval" in scope:
+        return None
+    plan = require_current_findings_follow_up(approved.project, scope["children"][0])
+    if plan is None:
+        return None
+    return partial(require_current_dispatch_review, database=scope["database"]["sha256"],
+                   follow_up=plan["findings_follow_up"], pending_event=plan["pending_event"], decision_event=plan["decision_event"])
+
+
 def _admit(approved, directory, packet_builder):
     evidence, estimates, assessment = _cohort(approved)
     approved._retain_admission_evidence(evidence, estimates)
@@ -307,8 +322,7 @@ def _admit(approved, directory, packet_builder):
         return child_binding(binding["child_id"])
 
     bindings = {child.bead_id: child_binding(key) for key, child in approved.children.items()}
-    directory.write("execution-intent.json", encode({"approval_sha256": approved.binding_sha256,
-                                                    "beads": sorted(bindings)}))
+    approval.record_execution_intent(approved, directory, sorted(bindings), _follow_up_guard(approved))
     admitted = reserve_pool_cohort(AdmissionCandidate(evidence, estimates, assessment, bindings),
         claim_adapter=approved.claim_adapter, admission_nonce=approved.binding_sha256, live_revalidate=revalidate)
     directory.write("admission.json", encode(admitted.receipt))

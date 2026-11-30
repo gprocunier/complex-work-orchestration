@@ -110,6 +110,33 @@ class ToolProcedurePlanningTests(unittest.TestCase):
             self.assertEqual(self.plan(known=True, dependent_steps=2, handoff=HANDOFF, **{fact: True})
                              ["tool_plan"]["decision"], "build")
 
+    def test_completeness_forces_the_tool_route_even_for_one_step(self):
+        route = self.plan(known=True, dependent_steps=1, completeness_required=True, handoff=HANDOFF)
+        plan = route["tool_plan"]
+        self.assertEqual(plan["decision"], "build")
+        self.assertEqual([row["lane"] for row in plan["assignments"]], ["tool-build", "tool-run"])
+        with self.assertRaisesRegex(CWOValidationError, "[Cc]ompleteness"):
+            self.plan(known=True, dependent_steps=1, completeness_required=True,
+                      handoff={**HANDOFF, "override_reason": "One quick command"})
+
+    def test_exhaustive_read_only_text_plans_the_tool_before_the_handoff(self):
+        task = "Find every occurrence of the timeout setting."
+        route = classify_work(task)
+        plan = route["tool_plan"]
+        self.assertEqual(plan["decision"], "build")
+        self.assertTrue(plan["handoff_required"])
+        graph = planned_graph(task, route, "tight")
+        self.assertIn("tool-build", {row.get("lane") for row in graph})
+        supplied = classify_work(task, tool_procedure={"known": True, "dependent_steps": 1, "handoff": HANDOFF})
+        self.assertEqual(supplied["tool_plan"]["decision"], "build")
+        for other in (
+            "Update every caller to pass the new flag.",
+            "Fix the timeout bug, then inspect all callers.",
+            'Explain the documented rule "Find every occurrence of the timeout setting."',
+        ):
+            with self.subTest(other=other):
+                self.assertNotIn("tool_plan", classify_work(other))
+
     def test_sizing_reads_the_threshold_from_policy(self):
         with patch("cwo_core.work_sizing._load_work_sizing_policy",
                    return_value={"tool_procedure_min_dependent_steps": 4}):

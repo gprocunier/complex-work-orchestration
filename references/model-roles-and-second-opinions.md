@@ -18,11 +18,17 @@ for how the roles work together from planning through acceptance.
 ## Build and run a tool
 
 Keep one-off lookups with Luna. For open-ended diagnosis, ask Luna for a
-findings report first. For a known read-only procedure with at least three
-dependent commands, repeated parsing or many similar inputs, reuse a suitable
-accepted tool or assign Terra a small script with a self-check. Make the run
-depend on the accepted build. The read-only host checks the exact script and
-sample output before running on project inputs.
+findings report first. The architect checks the facts against retained output,
+refuses and escalates material false claims, and assigns a narrow follow-up
+for any unbacked or missing items. The approval links the follow-up to the
+original report. See [read-only findings](native-supervision-pools.md#review-read-only-findings).
+
+When the question requires every occurrence, version or caller, choose a
+checked tool. Use the same workflow for a known read-only procedure with at
+least three dependent commands, repeated parsing or many similar inputs.
+Reuse a suitable accepted tool or assign Terra a small script with a
+self-check. Make the run depend on the accepted build. The read-only host
+checks the exact script and sample output before running on project inputs.
 
 Use the host when the output itself is the answer. Ask Luna for a findings
 report when the output needs interpretation. In either case, check at least

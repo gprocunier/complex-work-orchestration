@@ -19,7 +19,7 @@ from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision.registered_findings_commands import PinnedTool
 from cwo_core.supervision.registered_n1_qualification import managed_login_home, primary_login_homes
-from cwo_core.supervision.registered_pool_approval import HOST_TOOL_SCOPE, PoolSignatureCheck
+from cwo_core.supervision.registered_pool_approval import HOST_TOOL_SCOPE, PoolSignatureCheck, require_follow_up_dispatch
 from cwo_core.supervision.registered_pool_containment import run_host_tool
 from cwo_core.supervision.registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
 from cwo_core.worker_findings import FINDINGS_REPORT
@@ -31,7 +31,8 @@ _COMPLETE = 'registered_host_tool_completed'
 RunBeads = Callable[[list[str]], str]
 
 
-def _pair(project: Path, envelope: dict, signature: PoolSignatureCheck) -> tuple[dict, dict | None, RunBeads, BeadsClaimAdapter]:
+def _pair(project: Path, envelope: dict, signature: PoolSignatureCheck, store: host_records.HostRecordStore
+          ) -> tuple[dict, dict | None, RunBeads, BeadsClaimAdapter]:
     scope, directive = envelope['manifest'], envelope['directive']
     pool._verify(scope, directive, signature, datetime.now().timestamp())
     children = scope['children']
@@ -46,6 +47,8 @@ def _pair(project: Path, envelope: dict, signature: PoolSignatureCheck) -> tuple
     pool.require(len(children) == 1 and children[0].get('new_output') is True
                  and type(children[0].get('tool_run')) is dict, 'Approve the original build and run together.')
     build = children[0]
+    if follow_up := build.get('findings_follow_up'):
+        require_follow_up_dispatch(store, follow_up, digest(scope))
     paired = build['tool_run']
     bound = library.pin(project, database, build['tool_handoff'], build_approval=digest(scope))
     proposal = {key: paired[key] for key in ('task', 'baseline', 'amendments') if key in paired}
@@ -141,7 +144,7 @@ def execute_pair(project: Path, pool_id: str) -> dict:
             saved = directory.read(_RECEIPT, max_bytes=pool.APPROVAL_MAX_BYTES)
             store.require_audit_event(_COMPLETE, private_provenance_sha256=digest(scope), subject_sha256=sha256(saved).hexdigest())
             return manual_delivery.projection(saved.decode(), 'settled host tool receipt')['result']
-        row, proposal, run, claim = _pair(project, envelope, signature)
+        row, proposal, run, claim = _pair(project, envelope, signature, store)
         if row['tool_handoff']['result'] == 'host':
             return _host_run(project, directory, store, envelope, raw, signature, row, run, claim)
         paired = scope['children'][0]['tool_run']

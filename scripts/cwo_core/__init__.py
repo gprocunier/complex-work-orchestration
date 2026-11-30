@@ -53,6 +53,7 @@ __all__ = [
     "errors",
     "execution_enhancement_metrics",
     "execution_status_report",
+    "findings_follow_up",
     "frozen_protocol",
     "git_store",
     "harness",

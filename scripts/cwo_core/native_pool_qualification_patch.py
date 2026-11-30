@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from .findings_follow_up import render_findings_follow_up_task
 from .native_pool_qualification_errors import PoolContainmentError, require
 from .native_tool_isolation import CONTAINED_POOL_WRITER
 from .worker_patch import MAX_WORKER_PATCH_BYTES, MAX_WORKER_PATCH_SOURCE_BYTES, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT
@@ -111,7 +112,8 @@ def render_pool_patch_prompt(task: str, path: str, marker: str, source: bytes, p
             f"--- Begin assigned source ---\n{display}")
 
 
-def render_pool_new_file_prompt(task: str, path: str, marker: str, handoff: dict) -> str:
+def render_pool_new_file_prompt(task: str, path: str, marker: str, handoff: dict, *, follow_up: dict | None = None) -> str:
+    task = render_findings_follow_up_task(task, follow_up)
     sample = json.dumps(handoff['self_check'], ensure_ascii=True, sort_keys=True)
     arguments = json.dumps(handoff['argv'], ensure_ascii=True)
     return (f"Approved task: {task}\nCall only {CONTAINED_POOL_WRITER} once with a content string "
@@ -134,7 +136,7 @@ def require_patch_preimage(child: Any, *, deadline: float | None = None) -> None
     if getattr(child, 'new_output', False):
         require_absent_pool_target(child.worktree, child.write_path)
         require(child.prompt == render_pool_new_file_prompt(child.task, child.write_path, child.completion_marker,
-                                                            child.tool_handoff),
+                                                            child.tool_handoff, follow_up=child.findings_follow_up),
                 'The signed new-file prompt changed.')
         return
     current = read_pool_patch_file(child.worktree, child.write_path, maximum_bytes=MAX_POOL_PATCH_SOURCE_BYTES, deadline=deadline)

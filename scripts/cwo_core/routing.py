@@ -14,6 +14,7 @@ from .access_profiles import (
     sanitized_access_profile,
 )
 from .errors import CWOPolicyError, CWOValidationError
+from .findings_follow_up import requires_complete_findings
 from .harness import binding_model
 from .model_identities import select_worker_effort
 from .native_containment import native_operative_containment
@@ -1317,8 +1318,12 @@ def _complete_route_plan(
             model_synthesis_active=True, editor_gate_required=result["editor_gate_required"],
             beads_context_depth=context_depth, actor_context=stage or "routing",
         ))
+    kind = result.get("work_kind")
+    completeness = worker_role_for_work_kind(kind) != "terra" and requires_complete_findings(text)
     if procedure is None:
-        return
+        if not completeness:
+            return
+        procedure = {"known": False, "dependent_steps": 0}
     blocked = (result["hard_stops"] or result["route"] != "internal-worker"
                or result["share_boundary"] != "no-outside-sharing" or result["blocking_review_required"]
                or (current_authority is not _AUTHORITY_OMITTED and result["operative_route"].get("protected_stop")))
@@ -1327,7 +1332,8 @@ def _complete_route_plan(
                                "blocked_reason": "Resolve the existing route and authority stops before planning tool work."}
         return
     try:
-        result["tool_plan"] = size_tool_procedure(procedure, result["work_kind"], project=project)
+        result["tool_plan"] = size_tool_procedure(procedure, kind or "tool-call", project=project,
+                                                  require_completeness=completeness)
     except ValueError as error:
         raise CWOValidationError(str(error)) from error
 

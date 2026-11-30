@@ -945,28 +945,33 @@ def _tool_assignment(lane: str, kind: str | None, output: str, budget: int | Non
     return row
 
 
-def size_tool_procedure(value: Any, work_kind: str, *, project: Path | None = None) -> dict[str, Any]:
+def size_tool_procedure(
+    value: Any, work_kind: str, *, project: Path | None = None, require_completeness: bool = False,
+) -> dict[str, Any]:
     """Project ordinary read-only procedure facts into ordered assignments."""
     from .worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT
 
     facts = _ensure_mapping(value, label="tool procedure")
     required = {"known", "dependent_steps"}
-    flags = ("repeated_parsing", "repeated_inputs")
+    repeated = ("repeated_parsing", "repeated_inputs")
+    flags = (*repeated, "completeness_required")
     if not required <= facts.keys() <= required | {*flags, "handoff", "command_count_cap"} or any(
         type(facts.get(flag, False)) is not bool for flag in ("known", *flags)
     ):
-        raise ValueError("Supply known, dependent_steps and optional boolean repeat facts for the tool procedure.")
+        raise ValueError("Supply known, dependent_steps and optional boolean repeat or completeness facts for the tool procedure.")
     steps = _ensure_int(facts["dependent_steps"], path="tool procedure dependent_steps")
     handoff = normalize_tool_handoff(facts["handoff"]) if "handoff" in facts else None
     cap = _ensure_int(facts.get("command_count_cap", min(MAX_COMMAND_COUNT, max(1, steps))),
                       path="tool procedure command_count_cap", minimum=1, maximum=MAX_COMMAND_COUNT)
+    if require_completeness or facts.get("completeness_required"):
+        return _size_complete_procedure(handoff, work_kind, project, facts.get("command_count_cap"))
     if not facts["known"]:
         if handoff:
             raise ValueError("Explore the unknown procedure before supplying a tool handoff.")
         return {"decision": "explore", "assignments": [_tool_assignment("tool-explore", work_kind, FINDINGS_REPORT, cap)]}
     threshold = _ensure_int(_load_work_sizing_policy(None).get("tool_procedure_min_dependent_steps"),
                             path="tool_procedure_min_dependent_steps", minimum=2)
-    if steps < threshold and not any(facts.get(flag) for flag in flags):
+    if steps < threshold and not any(facts.get(flag) for flag in repeated):
         return {"decision": "single", "assignments": [_tool_assignment("tool-direct", work_kind, FINDINGS_REPORT, cap)]}
     if handoff is None:
         raise ValueError("Supply a tool handoff for the known multi-step procedure.")
@@ -974,6 +979,24 @@ def size_tool_procedure(value: Any, work_kind: str, *, project: Path | None = No
     if "command_count_cap" in facts and cap != budget:
         raise ValueError("The procedure and tool handoff command budgets must agree.")
     return _size_tool_handoff(handoff, work_kind, project)
+
+
+def _size_complete_procedure(
+    handoff: dict[str, Any] | None, work_kind: str, project: Path | None, cap: int | None,
+) -> dict[str, Any]:
+    if handoff is None:
+        return {**_tool_build_plan(_tool_assignment("tool-run", None, "stdout", 2)),
+                "handoff_required": True, "completeness_required": True}
+    if "override_reason" in handoff:
+        raise ValueError("Completeness requires a verified tool run and cannot use a direct findings override.")
+    if cap is not None and cap != handoff["command_count_cap"]:
+        raise ValueError("The procedure and tool handoff command budgets must agree.")
+    return {**_size_tool_handoff(handoff, work_kind, project), "completeness_required": True}
+
+
+def _tool_build_plan(run: dict[str, Any]) -> dict[str, Any]:
+    run["depends_on_lanes"] = ["tool-build"]
+    return {"decision": "build", "assignments": [_tool_assignment("tool-build", "whole-file", "whole-file"), run]}
 
 
 def _size_tool_handoff(handoff: dict[str, Any], work_kind: str, project: Path | None) -> dict[str, Any]:
@@ -992,9 +1015,7 @@ def _size_tool_handoff(handoff: dict[str, Any], work_kind: str, project: Path | 
         if record and all(record.get(key) == handoff[key] for key in ("path", "argv", "self_check")):
             return {"decision": "reuse", "handoff": handoff, "assignments": [run],
                     "script_sha256": record["script_sha256"], "build_assignment": record["build_assignment"]}
-    run["depends_on_lanes"] = ["tool-build"]
-    return {"decision": "build", "handoff": handoff,
-            "assignments": [_tool_assignment("tool-build", "whole-file", "whole-file"), run]}
+    return {**_tool_build_plan(run), "handoff": handoff}
 
 
 def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
