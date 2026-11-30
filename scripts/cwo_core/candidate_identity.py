@@ -30,16 +30,13 @@ because delivered content would then depend on content the candidate does not bi
 imports ignored or excluded files by name is not detected: candidate identity binds content, it does not analyse
 what delivered code loads.
 
-A commit SHA alone does not identify dirty deliverables, so the manifest is part of the identity. A content
-identity does not authenticate who approved the content either; the record has no approval or result fields, and
-approvals bind to its digest elsewhere. The digest is the requirement baseline digest function applied to the
-record. A Bead retains a candidate by a comment whose whole text is its reference line.
+A commit SHA alone does not identify dirty deliverables, so the manifest is part of the identity. Approvals bind to
+the digest elsewhere. The record has no approval or result fields and uses the baseline digest function. A Bead
+retains a candidate by a complete reference line in a comment.
 
-Verification re-identifies the working tree with the record's own base, scope and exclusions and refuses any
-difference (drift), checks that the record claims the current baseline of the chain and that the Bead records both
-that baseline and, as its most recent candidate, this one. Recording returns a record and writes nothing, to Beads
-or to the repository. This helper grants no completion authority; the separate verified closure consumer
-independently joins these records to host acceptance (see scripts/close_bead_with_summary.py).
+Verification checks the working tree against the record's base, scope and exclusions, and checks that the Bead
+records the chain's current baseline and this candidate as its most recent one. Recording writes nothing. The
+verified closure consumer joins these records to host acceptance (see scripts/close_bead_with_summary.py).
 
 Independently observed live-resource state (a retired service, a deployed name) cannot be bound yet: that needs a
 producer-bound observation record which does not exist. A delivery scope that names live resources is therefore
@@ -338,7 +335,7 @@ def candidate_digest(record: Mapping[str, Any]) -> str:
 
 
 def candidate_reference_line(bead_id: str, digest: str) -> str:
-    """The exact comment text by which a Bead retains one candidate."""
+    """The exact reference line by which a Bead retains one candidate."""
     return f"{CANDIDATE_REFERENCE_PREFIX} bead={bead_id} digest={digest}"
 
 
@@ -869,10 +866,8 @@ def baseline_binding_errors(record: Mapping[str, Any], chain: Mapping[str, Any])
 def bead_candidate_errors(bead: Any, record: Mapping[str, Any]) -> list[str]:
     """Every reason the Bead projection ``bead`` does not retain the valid candidate ``record`` as its current one.
 
-    The candidate's reference line must be on the Bead, after the comment recording the baseline version the
-    candidate claims, and it must be the most recent candidate reference there: a later one means the claimed
-    candidate was superseded. A candidate reference for another Bead, or a malformed or embedded one, is refused.
-    This reads the projection only.
+    The latest candidate reference must follow the comment recording the claimed baseline version. Refuse foreign,
+    malformed or inline references and multiple references within a comment. This reads the projection only.
     """
     bead_id = record["bead_id"]
     if type(bead) is not dict:
@@ -885,7 +880,7 @@ def bead_candidate_errors(bead: Any, record: Mapping[str, Any]) -> list[str]:
     digest = candidate_digest(record)
     claimed = candidate_reference_line(bead_id, digest)
     found, errors = scan_reference_comments(comments, CANDIDATE_REFERENCE_PREFIX, _CANDIDATE_REFERENCE,
-                                            "candidate reference")
+                                            "candidate reference", multiline=True)
     mine = []
     for index, match in found:
         if match["bead"] != bead_id:

@@ -265,8 +265,10 @@ visible. It follows `schemas/candidate-identity.schema.json` and names:
 The record holds no results and no approvals. A commit SHA alone does not
 identify dirty deliverables, and a content digest does not say who approved
 the content. The candidate digest uses the same serialization as the baseline
-digest, and the Bead retains a candidate by a comment whose whole text is
-`cwo-candidate-identity bead=<id> digest=sha256:<hex>`:
+digest. Record it on the Bead by putting
+`cwo-candidate-identity bead=<id> digest=sha256:<hex>` on its own line in a
+comment. Notes may appear before or after the line. Each comment may contain
+one candidate reference.
 
 ```bash
 python3 scripts/candidate_identity.py record --baseline baseline.json --base-commit <commit> --scope src --exclude evidence --output /tmp/candidate.json
@@ -309,9 +311,10 @@ added to, removed from or changed in the manifest, or changed permission or
 special bits on delivered content. It also refuses a candidate recorded
 against an older baseline version, one the Bead does not record, one recorded
 before the baseline version it claims and one that a later candidate reference
-supersedes, as well as a malformed or embedded candidate reference. The only
-Beads command either runs is `bd show` (`verify --read-beads`); `--bead-json`
-reads a saved projection instead.
+supersedes. It also refuses malformed references, references to another Bead,
+references on the same line as other text and multiple candidate references in
+one comment. The only Beads command either runs is `bd show`
+(`verify --read-beads`). `--bead-json` reads a saved projection instead.
 
 ## Human Template
 

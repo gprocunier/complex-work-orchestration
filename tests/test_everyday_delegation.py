@@ -123,6 +123,8 @@ class EverydayDelegationFlowTests(unittest.TestCase):
         code, _, error = native.run_fixture(self, self.inputs, call=lambda: self.delegate_command(self.workflow, summary))
         self.assertEqual(code, 1)
         self.assertIn('comment reply lost', error)
+        candidate_comment = self.task['comments'][1]
+        candidate_comment['text'] = 'Verified locally.\n' + candidate_comment['text']
         with (patch.object(manual_delivery, 'project_beads', return_value=('0' * 64, self.bd)),
               self.assertRaisesRegex(ValueError, 'original native dispatch must bind .* Beads database')):
             everyday_delegation.deliver(self.workflow, baseline=self.baseline, summary=summary)

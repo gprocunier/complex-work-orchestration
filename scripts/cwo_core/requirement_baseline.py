@@ -327,16 +327,13 @@ def reference_line(bead_id: str, version: int, digest: str) -> str:
 
 
 def scan_reference_comments(
-    comments: Sequence[Any], prefix: str, pattern: re.Pattern[str], label: str
+    comments: Sequence[Any], prefix: str, pattern: re.Pattern[str], label: str, *, multiline: bool = False,
 ) -> tuple[list[tuple[int, re.Match[str]]], list[str]]:
-    """Find the reference comments in a Bead's comment list and refuse anything else that looks like one.
+    """Return (comment index, match) pairs and one error per refused comment.
 
-    A reference is a comment whose whole text, apart from surrounding whitespace, matches ``pattern``. Every other
-    comment is inspected line by line: a line that starts with ``prefix`` (in any letter case), or that contains
-    text matching ``pattern`` anywhere, is refused, because a malformed or embedded reference could otherwise record
-    a conflicting baseline or candidate that the check never sees. Prose that merely mentions the prefix is not a
-    reference and is ignored. Returns the references found, as (comment index, match), and one error per refused
-    comment.
+    A reference occupies the whole comment by default, or one complete line with ``multiline``. Surrounding
+    whitespace is ignored. Refuse malformed, inline or multiple references. Ignore prose that merely mentions the
+    prefix.
     """
     folded = prefix.casefold()
     anywhere = re.compile(pattern.pattern, re.IGNORECASE)
@@ -352,15 +349,24 @@ def scan_reference_comments(
             continue
         for line in text.splitlines():
             stripped = line.strip()
-            if stripped.casefold().startswith(folded):
+            if multiline and (line_match := pattern.fullmatch(stripped)):
+                if match:
+                    errors.append(f"comment {index} contains more than one {label} line")
+                    break
+                match = line_match
+            elif stripped.casefold().startswith(folded):
                 errors.append(f"comment {index} starts like a {label} but is not one: {stripped[:120]!r}")
                 break
-            if anywhere.search(line):
+            elif anywhere.search(line):
+                scope = "a whole line" if multiline else "the whole comment"
                 errors.append(
-                    f"comment {index} contains a {label} inside other text but is not one: a reference must be the "
-                    f"whole comment ({stripped[:120]!r})"
+                    f"comment {index} contains a {label} inside other text but is not one: a reference must be "
+                    f"{scope} ({stripped[:120]!r})"
                 )
                 break
+        else:
+            if match:
+                found.append((index, match))
     return found, errors
 
 

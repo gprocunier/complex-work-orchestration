@@ -387,7 +387,8 @@ python3 "$CWO/scripts/candidate_identity.py" record --baseline "$baseline" \
 ```
 
 Set `candidate_reference` to the full reference line the command prints.
-Post it as its own comment on the `bead`, then record the bound delivery.
+Post it on its own line in a comment on the `bead`, then record the bound
+delivery.
 
 ```bash
 bd comment -- "$bead" "$candidate_reference"
