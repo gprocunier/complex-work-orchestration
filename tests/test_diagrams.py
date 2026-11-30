@@ -21,8 +21,8 @@ class DiagramTests(unittest.TestCase):
     def setUp(self):
         self.flows = json.loads((ROOT / 'docs/diagrams/flows.json').read_text())
 
-    def test_all_nineteen_figures_and_thirty_eight_assets_are_current(self):
-        self.assertEqual(len(self.flows), 19)
+    def test_all_figures_and_svg_assets_are_current(self):
+        self.assertEqual(len(self.flows), 20)
         expected = DIAGRAMS.outputs()
         self.assertEqual({p for p in expected if p.suffix == '.svg'},
                          set((ROOT / 'docs/diagrams').glob('*.svg')))

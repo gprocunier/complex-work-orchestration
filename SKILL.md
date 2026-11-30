@@ -32,7 +32,7 @@ protected approvals and review evidence. [Threat model](references/security-thre
 - For local model calls, require `--local-ok`, an explicitly configured endpoint
   and original workload admission. Review and adjudicate the captured advisory
   return before implementation. [Local model dispatch](references/local-inference.md#dispatch).
-- Size work first. Luna high runs tools and parses. Terra medium handles code, patches, whole files, interfaces, visuals and computer use. Record coding escalation (Terra high, Sol medium, Sol high). Sol leads architecture and adjudicates. Astra gives second opinions. [Role rationale](references/model-roles-and-second-opinions.md#why-cwo-chooses-models-by-task).
+- Size work first. Sol high leads architecture and adjudicates. Terra medium handles code, patches, whole files, tools, interfaces, visuals and computer use. Luna high runs tools, parses and extracts facts. Record why coding escalates (Terra high, Sol medium, Sol high). [Role rationale](references/model-roles-and-second-opinions.md#why-cwo-chooses-models-by-task)
 - Default mode is conservative. Explicit coach requests present coach options before plan creation unless execution was requested; Plan mode asks only questions that change execution.
 - Keep model names and versions in policy and use executor aliases from `policy/executor-registry.yaml` in plans and docs.
 
@@ -102,8 +102,7 @@ three units or six reads warn; four or eleven require replanning.
 
 ## Routing and Maintenance Controls
 
-- Classify assignments with `work_kind`. Check the role and effort against
-  `policy/model-roles.yaml` when approving. Record coding escalation reasons.
+- Set `work_kind`. Verify role and effort in `policy/model-roles.yaml` before approval.
 - Current dispatch needs verified model, tool profile, workspace, ownership,
   qualification, source image and attempt bindings. Caller JSON is evidence,
   not a grant. Omitted authority must not revive historical Spark dispatch. The absent-by-default `cyber_fallback` permits one unchanged, same-budget retry only with catalog access and an owner-private mark outside worker roots.
@@ -126,8 +125,8 @@ three units or six reads warn; four or eleven require replanning.
 - For exact text output, get standing approval in local `cwo-codex` using `cwo-delegation`. Run `cwo delegate` with the approved task and baseline.
   Lead-run checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
 - Use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) for existing-file edits or bounded `findings-report` assignments.
-  Run `cwo delegate-pool` in the project, then [review findings](references/native-supervision-pools.md#review-read-only-findings) after claim release. [Findings trial](references/evaluation-evidence.md#registered-luna-findings-trial)
-- [Build or reuse a checked tool](references/native-supervision-pools.md#build-and-run-a-tool) when procedures repeat. [Trial](references/evaluation-evidence.md#direct-findings-and-fresh-tool-builds)
+  Run `cwo delegate-pool` in the project, then [review findings](references/native-supervision-pools.md#review-read-only-findings) after claim release.
+- [Build or reuse checked tools](references/native-supervision-pools.md#build-and-run-a-tool) for repeatable procedures. Luna interprets output. The host returns direct answers.
 - Patch approvals default to `whole-file` (complete updated text, 64 KiB max). The host derives a checked diff from approved, screened source (8 KiB max).
   Explicit `unified-diff` uses numbered source and worker-authored hunks.
 - Direct v2 pool launch requires trusted factory authority. Renew approvals after upgrades.
@@ -169,7 +168,8 @@ Outside packets require opt-in, one primary `contract-jd-*` label, guard labels,
 provider metadata, redaction, validation, audit and [sizing](references/run-readiness.md#dispatch-readiness).
 [Screen packets and returns](references/external-contracting.md#return-screening), normalize returns and get architect adjudication.
 Choose [Gemini effort](references/external-contracting.md#gemini-critic-variants) before packet preparation.
-Choose [second opinions](references/model-roles-and-second-opinions.md) by consequence. Approve outside providers before sending.
+Choose [second opinions](references/model-roles-and-second-opinions.md#choose-a-second-opinion-panel)
+by consequence. Astra adds depth. Approve outside providers before sending.
 
 ```bash
 python3 scripts/build_contractor_packet.py --bead <id> --executor <executor> --share-boundary redacted-packet --opt-in-record="$APPROVAL_REF" --format json --output contractor-packet.json

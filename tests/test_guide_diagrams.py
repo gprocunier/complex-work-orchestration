@@ -1,4 +1,4 @@
-"""Contracts for the eight guide illustrations and their accessible placement."""
+"""Contracts for guide illustrations and their accessible placement."""
 from __future__ import annotations
 
 from html import unescape
@@ -16,6 +16,7 @@ from guide_diagrams import GUIDE_KINDS
 
 NS = {'s':'http://www.w3.org/2000/svg'}
 CANONICAL = {
+    'model-choice-flow':('explanation.html','why-model-choice'),
     'sharing-boundaries':('explanation.html','privacy'),
     'scoped-work-graph':('native-supervision.html','recovery'),
     'source-count-groups':('zero-trust-consensus.html','domains'),

@@ -239,6 +239,22 @@
     "figure_class": "memory-flow example-flow",
     "narrow_media": "(max-width: 75rem)"
   },
+  "model-choice-flow": {
+    "kind": "model-choice-flow",
+    "page": "explanation.html",
+    "section": "why-model-choice",
+    "title": "How CWO assigns and reviews work",
+    "description": "The architect model plans the work and reviews the result. The coding model builds, the tool model runs tools, and the host handles steps that code can do directly. A person makes the final decision.",
+    "text_equivalent": [
+      "The architect model starts with the request and decides how much planning, execution and review the work needs.",
+      "For code work, the coding model writes the change, then the host builds and screens it. Use stronger coding effort when it can resolve the problem. Escalate to the architect model when the problem needs stronger judgment.",
+      "For tool work, the tool model runs commands and extracts the facts. For a repeatable procedure, the coding model builds and tests a small tool. The tool model runs it when the output needs interpretation. When the output is already the answer, the host runs the tool directly.",
+      "The architect model reviews the result from either route. For a consequential decision, get second opinions from other model families and check their evidence. A person accepts the result.",
+      "CWO keeps a record of who did the work, how it was checked and what was decided."
+    ],
+    "figure_class": "memory-flow guide-flow",
+    "narrow_media": "(max-width: 75rem)"
+  },
   "sharing-boundaries": {
     "kind": "sharing-boundaries",
     "page": "explanation.html",

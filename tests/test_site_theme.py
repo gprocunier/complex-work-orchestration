@@ -98,7 +98,7 @@ class SiteThemeTests(unittest.TestCase):
     def test_all_svg_images_have_deterministic_theme_styles_and_preserve_approved_originals(self):
         ns = {'s':'http://www.w3.org/2000/svg'}
         assets = list((ROOT/'docs/diagrams').glob('*.svg')) + list((ROOT/'docs/illustrations').glob('*.svg'))
-        self.assertEqual(len(assets), 40)
+        self.assertEqual(len(assets), 42)
         manifest = json.loads((ROOT/'docs/illustrations/sources.json').read_text())
         for path in assets:
             source = path.read_text()
