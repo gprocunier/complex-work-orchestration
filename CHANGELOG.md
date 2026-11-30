@@ -11,6 +11,7 @@
 
 ### Tests
 
+- Break down file and directory sync timing when the signed pool settlement tests fail.
 - Preserve the original pool result when the partial review handoff test exits before the expected claim releases.
 - Stabilize the running finite-tool empty-poll witness and retain its original refusal reason on failure.
 - Report productive close phase timings when the signed three-worker shared-accounting test fails.

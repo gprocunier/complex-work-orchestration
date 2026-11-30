@@ -72,14 +72,21 @@ def _observe_pool_callbacks(*, observe_close):
     control_code = adapter._WorkerControl.send_input.__code__
     close_code = adapter._WorkerControl.close.__code__
     turn_code = adapter._PoolWorker.start_turn.__code__
+    record_code = containment.PoolWorkerContainment.record.__code__
     labels = {
         control_code: "send_input_control",
         stage.PoolQualificationRunLimits.before_turn.__code__: "turn_intent",
         adapter._WorkerWire.request.__code__: "wire_request",
         stage.PoolQualificationRunLimits.ack_turn.__code__: "turn_ack",
     }
+    receipt_labels = {
+        containment.native._write_new.__code__: ("termination_receipt_file_write_us", "termination_receipt_file_fsync_us"),
+        containment.native._sync.__code__: ("termination_receipt_directory_sync_us", "termination_receipt_directory_fsync_us"),
+    }
+    receipt_fields = [label for pair in receipt_labels.values() for label in pair]
     rows, active = [], {}
     closes, close_active = [], {}
+    receipt_active = {}
     send_timings = {"callbacks_ms": rows, "omitted_callbacks": 0}
     close_timings = {"callbacks_us": closes, "omitted_callbacks": 0}
 
@@ -93,7 +100,7 @@ def _observe_pool_callbacks(*, observe_close):
             if len(closes) == 6:
                 close_timings["omitted_callbacks"] += 1
                 return
-            row = dict.fromkeys(close_phases)
+            row = dict.fromkeys((*close_phases, *receipt_fields))
             row.update(worker_id=worker.child_id, total_us="incomplete")
             closes.append(row)
             close_active[key] = row, dict(close_phases), monotonic_ns()
@@ -104,10 +111,52 @@ def _observe_pool_callbacks(*, observe_close):
                 if elapsed != before[phase]:
                     row[phase] = elapsed - (before[phase] or 0)
 
+    def record_receipt(code, frame, returned):
+        phase, _ = receipt_labels[code]
+        key = id(frame)
+        current = receipt_active.pop(key, None)
+        if returned:
+            if current is not None:
+                row, started = current
+                row[phase] = (monotonic_ns() - started[phase] + 999) // 1000
+            return
+        record = frame.f_back
+        if record is None or record.f_code is not record_code or record.f_locals["stage"] != "appserver-terminated":
+            return
+        close = record.f_back
+        while close is not None and close.f_code is not close_code:
+            close = close.f_back
+        if close is None or (current := close_active.get(id(close))) is None:
+            return
+        # Only attribute work done by this close on its own containment.
+        if close.f_locals["self"].worker.containment is not record.f_locals["self"]:
+            return
+        row, _, _ = current
+        if row[phase] is None:
+            row[phase] = "incomplete"
+            receipt_active[key] = row, {phase: monotonic_ns()}
+
+    def begin_fsync(code, _offset, callee, _first_arg):
+        if callee is os.fsync and (current := receipt_active.get(id(sys._getframe(1)))) is not None:
+            row, started = current
+            _, phase = receipt_labels[code]
+            row[phase] = "incomplete"
+            started[phase] = monotonic_ns()
+
+    def finish_fsync(code, _offset, callee, _first_arg):
+        if callee is os.fsync and (current := receipt_active.get(id(sys._getframe(1)))) is not None:
+            row, started = current
+            _, phase = receipt_labels[code]
+            if (begun := started.pop(phase, None)) is not None:
+                row[phase] = (monotonic_ns() - begun + 999) // 1000
+
     def observe(code, _offset, *returned):
         frame = sys._getframe(1)
         if code is close_code:
             record_close(frame, returned)
+            return
+        if code in receipt_labels:
+            record_receipt(code, frame, returned)
             return
         control = frame
         if code is not control_code:
@@ -145,24 +194,30 @@ def _observe_pool_callbacks(*, observe_close):
             row[label] = "incomplete"
             started[code] = now
 
-    events = monitoring.events.PY_START | monitoring.events.PY_RETURN
-    watched = (*labels, close_code) if observe_close else labels
+    events = monitoring.events
+    python_events = events.PY_START | events.PY_RETURN
+    watched = dict.fromkeys(labels, python_events)
+    observers = {events.PY_START: observe, events.PY_RETURN: observe}
     with ExitStack() as stack:
         if observe_close:
             # Calibration installs its own recorder. Take a delta for each productive close.
             _, close_phases = stack.enter_context(containment.collect_calibration_close_timings())
+            watched[close_code] = python_events
+            # CALL also enables the matching C_RETURN and C_RAISE events.
+            watched.update(dict.fromkeys(receipt_labels, python_events | events.CALL))
+            observers.update({events.CALL: begin_fsync, events.C_RETURN: finish_fsync, events.C_RAISE: finish_fsync})
         monitoring.use_tool_id(tool, "signed pool callback timing")
         try:
-            monitoring.register_callback(tool, monitoring.events.PY_START, observe)
-            monitoring.register_callback(tool, monitoring.events.PY_RETURN, observe)
-            for code in watched:
-                monitoring.set_local_events(tool, code, events)
+            for event, observer in observers.items():
+                monitoring.register_callback(tool, event, observer)
+            for code, mask in watched.items():
+                monitoring.set_local_events(tool, code, mask)
             yield send_timings, close_timings
         finally:
             for code in watched:
                 monitoring.set_local_events(tool, code, 0)
-            monitoring.register_callback(tool, monitoring.events.PY_START, None)
-            monitoring.register_callback(tool, monitoring.events.PY_RETURN, None)
+            for event in observers:
+                monitoring.register_callback(tool, event, None)
             monitoring.free_tool_id(tool)
 
 
