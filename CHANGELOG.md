@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Show supported repository searches in the read-only findings tool and retire the original command after verified cleanup, including when its output is refused.
+- Compare the [protected CI and pins tool runs](references/evaluation-evidence.md#protected-runs-on-the-accepted-ci-and-pins-tools) with direct findings, including citations, review, offline replay and estimated usage.
 - Record the [accepted pins tool follow-up](references/evaluation-evidence.md#accepted-pins-tool-follow-up) with the protected stop, offline replay and observed usage.
 - Run accepted read-only Python tools up to the documented 8 KiB limit through the contained self-check and productive run.
 - Compare Luna high and Sol high on 11 matched read-only findings cases, including fact coverage, commands, timing and usage. [Comparison](references/evaluation-evidence.md#sol-high-baseline-on-read-only-findings)
