@@ -70,7 +70,8 @@ class FindingsCommandTests(unittest.TestCase):
         expired = monotonic() - 1
         with self.assertRaisesRegex(OfflineHostError, 'Namespace startup observation timed out'):
             registered_containment_observations.namespace_info(-1, startup_deadline=expired)
-        lifetime = _FindingsLifetime(None, 'tool', ('/usr/bin/cat',), startup_deadline=expired)
+        lifetime = _FindingsLifetime(SimpleNamespace(), 'tool', ('/usr/bin/cat',), startup_deadline=expired,
+                                     require_current=Mock(), release_gate=Mock())
         with self.assertRaisesRegex(OfflineHostError, 'bootstrap readiness timed out'):
             lifetime._confirm_mounts()
 
@@ -112,6 +113,7 @@ class FindingsCallbackTests(unittest.TestCase):
                                  _findings_tool_key=lambda child, _thread, _turn, req: (child, req))
         wire.factory = SimpleNamespace(
             containment=SimpleNamespace(host=SimpleNamespace(worker=Path(scratch.name).resolve()),
+                                        findings_command=lambda arguments: findings.command_arguments(arguments, Path(scratch.name)),
                                         run_findings_command=Mock(side_effect=self.command_result)),
             parent=SimpleNamespace(calibration_only=False), findings_mode=True, child_id='worker', limits=limits,
             begin_findings_tool=Mock(side_effect=self.begin), ack_findings_tool=Mock(side_effect=self.ack),

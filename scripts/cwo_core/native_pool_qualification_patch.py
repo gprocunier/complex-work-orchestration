@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from hashlib import sha256
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import re
@@ -110,7 +111,32 @@ def render_pool_patch_prompt(task: str, path: str, marker: str, source: bytes, p
             f"--- Begin assigned source ---\n{display}")
 
 
+def render_pool_new_file_prompt(task: str, path: str, marker: str, handoff: dict) -> str:
+    sample = json.dumps(handoff['self_check'], ensure_ascii=True, sort_keys=True)
+    arguments = json.dumps(handoff['argv'], ensure_ascii=True)
+    return (f"Approved task: {task}\nCall only {CONTAINED_POOL_WRITER} once with a content string "
+            f"containing the complete UTF-8 Python source for the absent file {path}. The host runs it with read-only "
+            f"checkout access and no network. Include the sample self-check {sample} and implement run arguments {arguments}. "
+            f"Return this exact marker only on writer success:\n{marker}")
+
+
+def require_absent_pool_target(worktree: Path, path: str) -> None:
+    require(pool_patch_path(path), 'The approved new file requires a normal relative path.')
+    with pin_patch_parent(worktree, path) as (directory, name):
+        try:
+            os.stat(name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+    raise PoolContainmentError('The signed new-file path is already present.')
+
+
 def require_patch_preimage(child: Any, *, deadline: float | None = None) -> None:
+    if getattr(child, 'new_output', False):
+        require_absent_pool_target(child.worktree, child.write_path)
+        require(child.prompt == render_pool_new_file_prompt(child.task, child.write_path, child.completion_marker,
+                                                            child.tool_handoff),
+                'The signed new-file prompt changed.')
+        return
     current = read_pool_patch_file(child.worktree, child.write_path, maximum_bytes=MAX_POOL_PATCH_SOURCE_BYTES, deadline=deadline)
     digest = sha256(current).hexdigest()
     if not (digest == child.patch_preimage_sha256):

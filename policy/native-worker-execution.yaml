@@ -806,6 +806,7 @@
   },
   "work_sizing": {
     "version": 1,
+    "tool_procedure_min_dependent_steps": 3,
     "enforcement": {
       "foundation-canary": {
         "estimate_contract_versions": {

@@ -74,7 +74,7 @@ from .synthesis import (
 )
 from .types import RouteName, RouteResult
 from .util import provider_term_intent, rank_allows, rank_max, term_hits
-from .work_sizing import estimate_worker_role, validate_work_kind, worker_role_for_work_kind
+from .work_sizing import estimate_worker_role, size_tool_procedure, validate_work_kind, worker_role_for_work_kind
 
 
 SENSITIVITY_HEURISTIC_DISCLAIMER = (
@@ -1257,7 +1257,14 @@ def _peer_review_route_record(
 
 def _planning_worker(
     text: str, work_kind: str | None, work_estimate: Any, current_authority: Any,
+    tool_procedure: object = None, risk_use: Any = None,
 ) -> tuple[str | None, str | None]:
+    if tool_procedure is not None:
+        kind, role = _planning_worker(text, work_kind, work_estimate, current_authority)
+        _, evidence_role = _planning_worker(text, None, work_estimate, current_authority)
+        if "terra" in (role, evidence_role) or risk_use is not None:
+            raise CWOValidationError("A tool procedure requires ordinary read-only work.")
+        return kind or "tool-call", "luna"
     if work_kind is not None:
         try:
             return work_kind, worker_role_for_work_kind(work_kind)
@@ -1299,6 +1306,32 @@ def _dispatch_route_name(selected: dict[str, Any], executor: str) -> RouteName:
     return "internal-worker"
 
 
+def _complete_route_plan(
+    result: RouteResult, text: str, *, synthesis: bool, context_depth: str | None, stage: str | None,
+    procedure: object, project: Path | None, current_authority: Any,
+) -> None:
+    result["model_synthesis"] = recommend_model_synthesis(text, result, force_accepted=synthesis)
+    if result["model_synthesis"].get("active") and result["beads_context_depth"] != "audit":
+        result.update(resolve_beads_context_depth(
+            text, route=result["route"], risk=result["risk_level"], task_class=result["task_class"],
+            model_synthesis_active=True, editor_gate_required=result["editor_gate_required"],
+            beads_context_depth=context_depth, actor_context=stage or "routing",
+        ))
+    if procedure is None:
+        return
+    blocked = (result["hard_stops"] or result["route"] != "internal-worker"
+               or result["share_boundary"] != "no-outside-sharing" or result["blocking_review_required"]
+               or (current_authority is not _AUTHORITY_OMITTED and result["operative_route"].get("protected_stop")))
+    if blocked:
+        result["tool_plan"] = {"decision": "blocked", "assignments": [],
+                               "blocked_reason": "Resolve the existing route and authority stops before planning tool work."}
+        return
+    try:
+        result["tool_plan"] = size_tool_procedure(procedure, result["work_kind"], project=project)
+    except ValueError as error:
+        raise CWOValidationError(str(error)) from error
+
+
 def classify_work(
     text: str,
     *,
@@ -1331,6 +1364,8 @@ def classify_work(
     risk_use: Any = None,
     failed_delivery: FailedDelivery | None = None,
     work_kind: str | None = None,
+    tool_procedure: object = None,
+    tool_project: Path | None = None,
 ) -> RouteResult:
     """Classify work for routing.
 
@@ -1344,7 +1379,9 @@ def classify_work(
     ``file_paths`` or ``stage`` value never resolves a feature.
     """
     refuse_risk_narrowing(risk_scope=risk_scope, risk_evidence_dir=risk_evidence_dir, source="classify_work")
-    routed_kind, worker_model_role = _planning_worker(text, work_kind, operative_work_estimate, current_authority)
+    routed_kind, worker_model_role = _planning_worker(
+        text, work_kind, operative_work_estimate, current_authority, tool_procedure, risk_use,
+    )
     native_dispatch = native_operative_containment()
     routing = load_policy("routing-policy")
     expert_registry = load_policy("expert-registry")
@@ -1783,19 +1820,8 @@ def classify_work(
             "ranked executors: " + ", ".join(f"{item['key']}={item['score']}" for item in ranked_executors[:5]),
         ],
     }
-    result["model_synthesis"] = recommend_model_synthesis(text, result, force_accepted=model_synthesis)
-    if result["model_synthesis"].get("active") and beads_depth["beads_context_depth"] != "audit":
-        refreshed = resolve_beads_context_depth(
-            text,
-            route=route,
-            risk=risk,
-            task_class=task_class,
-            model_synthesis_active=True,
-            editor_gate_required=editor_gate_required,
-            beads_context_depth=beads_context_depth,
-            actor_context=stage or "routing",
-        )
-        result.update(refreshed)
+    _complete_route_plan(result, text, synthesis=model_synthesis, context_depth=beads_context_depth, stage=stage,
+                         procedure=tool_procedure, project=tool_project, current_authority=current_authority)
     return finish_registered_assessment(risk_use, result)
 
 

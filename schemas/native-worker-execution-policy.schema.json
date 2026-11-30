@@ -288,6 +288,7 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "version": {"type": "integer"},
+        "tool_procedure_min_dependent_steps": {"type": "integer", "minimum": 2},
         "enforcement": {
           "type": "object",
           "description": "Enforcement variant identifiers are dynamic; required variant presence remains consumer-owned.",

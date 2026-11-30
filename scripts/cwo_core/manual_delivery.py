@@ -346,6 +346,9 @@ def accept_delivery(args: argparse.Namespace) -> dict[str, Any]:
     pending = _current_delivery(events, task, binding, ancestry)
     origin = _origin(pending)
     require_origin(store, delivery, origin, database=database)
+    from . import accepted_tool_library
+
+    reviewed_tool = accepted_tool_library.review_build(store, delivery, binding, events)
     accepted, claimed = _acceptance(events, pending), False
     if accepted is None:
         delivery.check(task)
@@ -363,5 +366,6 @@ def accept_delivery(args: argparse.Namespace) -> dict[str, Any]:
         _close(run_bd, delivery.bead_id, reason)
     require_closed_readback(run_bd, delivery.bead_id, reason)
     closure = _confirm_close(store, accepted, binding)
+    accepted_tool_library.accept_build(store, delivery, binding, reviewed_tool, accepted, closure)
     return dict(closed=True, **binding, **origin, acceptance_event=accepted["event_hash"],
                 closure_event=closure["event_hash"])

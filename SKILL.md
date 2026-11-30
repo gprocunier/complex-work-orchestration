@@ -126,7 +126,8 @@ three units or six reads warn; four or eleven require replanning.
 - For exact text output, get standing approval in local `cwo-codex` using `cwo-delegation`. Run `cwo delegate` with the approved task and baseline.
   Lead-run checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
 - Use [guided pool approval](references/native-supervision-pools.md#start-an-approved-cohort) for existing-file edits or bounded `findings-report` assignments.
-  Run `cwo delegate-pool` from the project root, then [review findings](references/native-supervision-pools.md#review-read-only-findings) after claim release. [Findings trial](references/evaluation-evidence.md#registered-luna-findings-trial)
+  Run `cwo delegate-pool` in the project, then [review findings](references/native-supervision-pools.md#review-read-only-findings) after claim release. [Findings trial](references/evaluation-evidence.md#registered-luna-findings-trial)
+- [Build or reuse a checked tool](references/native-supervision-pools.md#build-and-run-a-tool) once the procedure repeats.
 - Patch approvals default to `whole-file` (complete updated text, 64 KiB max). The host derives a checked diff from approved, screened source (8 KiB max).
   Explicit `unified-diff` uses numbered source and worker-authored hunks.
 - Direct v2 pool launch requires trusted factory authority. Renew approvals after upgrades.

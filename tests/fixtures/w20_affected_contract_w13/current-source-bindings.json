@@ -2,6 +2,9 @@
   "capability_receipt_validator_sha256": "ede59a3cc29d6fdff6f5b34cf4a0b5c03ab229dac26b1835dc3346d6d7cef2d7",
   "lazy_import_additions": {
     "bindings": [
+      "cwo_core.accepted_tool_library:_append:record_audit_event=other:cwo_core.audit.record_audit_event",
+      "cwo_core.accepted_tool_library:retain_build:ApprovedOrdinaryPool=other:cwo_core.supervision.registered_pool_approval.ApprovedOrdinaryPool",
+      "cwo_core.accepted_tool_library:retire:reviewer_session=other:cwo_core.manual_delivery.reviewer_session",
       "cwo_core.local_http_dispatch:_local_review_result:observe_result=other:cwo_core.supervision.registered_review.observe_result",
       "cwo_core.local_http_dispatch:_local_review_scope:invocation_scope=other:cwo_core.supervision.registered_review.invocation_scope",
       "cwo_core.local_http_dispatch:_local_review_transport:admitted_transport=other:cwo_core.supervision.registered_review.admitted_transport",
@@ -11,6 +14,7 @@
       "cwo_core.supervision.offline_n1_host:OfflineN1Host.run_registered:registered=other:builtins.module",
       "cwo_core.supervision.offline_n1_host:_methods:registered=other:builtins.module",
       "cwo_core.supervision.offline_n1_host:_require_server_or_fixture:registered=other:builtins.module",
+      "cwo_core.supervision.registered_findings_commands:readonly_launch_args:namespace_options=other:cwo_core.supervision.registered_containment_observations.namespace_options",
       "cwo_core.supervision.registered_finite_input:RegisteredFiniteInput.__init__:registered=other:builtins.module",
       "cwo_core.supervision.registered_finite_tool_calls:RegisteredFiniteToolCalls._command:registered=other:builtins.module",
       "cwo_core.supervision.registered_n1:RegisteredN1Factory.record_dispatch:registered_review_model=other:cwo_core.peer_review_identity.registered_review_model",
@@ -29,6 +33,11 @@
       "cwo_core.supervision.registered_pool:_PoolParent.bind_limits:is_claimed_contained_pool_admission=other:cwo_core.native_pool_qualification_stage.is_claimed_contained_pool_admission",
       "cwo_core.supervision.registered_pool:_PoolWorker._attest_startup:verify_deferred_startup=other:cwo_core.native_pool_deferred_attestation.verify_deferred_startup",
       "cwo_core.supervision.registered_pool:_PoolWorker._attest_turn:attest_deferred_turn=other:cwo_core.native_pool_deferred_attestation.attest_deferred_turn",
+      "cwo_core.supervision.registered_pool:_PoolWorker._findings_options:PinnedTool=other:cwo_core.supervision.registered_findings_commands.PinnedTool",
+      "cwo_core.supervision.registered_pool:_PoolWorker._findings_options:load=other:cwo_core.accepted_tool_library.load",
+      "cwo_core.supervision.registered_pool:_PoolWorker._findings_options:release_if_current=other:cwo_core.accepted_tool_library.release_if_current",
+      "cwo_core.supervision.registered_pool:_PoolWorker._findings_result:FindingsCommandRefused=other:cwo_core.supervision.registered_findings_commands.FindingsCommandRefused",
+      "cwo_core.supervision.registered_pool:_PoolWorker._findings_result:verify_tool_receipt=other:cwo_core.supervision.registered_findings_commands.verify_tool_receipt",
       "cwo_core.supervision.registered_pool:_PoolWorker.start:PoolWorkerContainment=other:cwo_core.supervision.registered_pool_containment.PoolWorkerContainment",
       "cwo_core.supervision.registered_pool:_WorkerControl.close:_calibration_close_phase=other:cwo_core.supervision.registered_pool_containment.measure_calibration_close_phase",
       "cwo_core.supervision.registered_pool:original_calibration_parent:CallbackCalibrationError=other:cwo_core.supervision.registered_pool_qualification_capability.CallbackCalibrationError",
@@ -77,8 +86,10 @@
       "registered_pool_qualification:build_pool_qualification_runtime:require_ordinary_custody=other:cwo_core.supervision.registered_pool_approval.require_ordinary_custody"
     ],
     "consumers": [
+      "cwo_core.accepted_tool_library",
       "cwo_core.local_http_dispatch",
       "cwo_core.supervision.offline_n1_host",
+      "cwo_core.supervision.registered_findings_commands",
       "cwo_core.supervision.registered_finite_input",
       "cwo_core.supervision.registered_finite_tool_calls",
       "cwo_core.supervision.registered_n1",

@@ -593,8 +593,14 @@ def _load_policy_section(policy: Mapping[str, Any] | None) -> Mapping[str, Any]:
     return autonomous
 
 
+def _replanning_policy_text(source: Mapping[str, Any], section: str, fields: tuple[str, ...]) -> dict[str, str]:
+    return {field: _ensure_nonempty_str(source.get(field), path=f"policy.autonomous_replanning.{section}.{field}")
+            for field in fields}
+
+
 def _normalize_autonomous_policy(payload: Mapping[str, Any] | None) -> dict[str, Any]:
     autonomous = _load_policy_section(payload)
+    prefix = "policy.autonomous_replanning"
 
     states = _ensure_list(autonomous.get("states"), path="policy.autonomous_replanning.states", allow_empty=False)
     if set(REQUIRED_STATES) - set(states):
@@ -644,14 +650,8 @@ def _normalize_autonomous_policy(payload: Mapping[str, Any] | None) -> dict[str,
         path="policy.autonomous_replanning.refined_child_budgeting",
     )
     refined_child_budgeting = {
-        "materially_refined_child": _ensure_nonempty_str(
-            refined_child_budgeting_payload.get("materially_refined_child"),
-            path="policy.autonomous_replanning.refined_child_budgeting.materially_refined_child",
-        ),
-        "immutable_retry": _ensure_nonempty_str(
-            refined_child_budgeting_payload.get("immutable_retry"),
-            path="policy.autonomous_replanning.refined_child_budgeting.immutable_retry",
-        ),
+        **_replanning_policy_text(refined_child_budgeting_payload, "refined_child_budgeting",
+                                   ("materially_refined_child", "immutable_retry")),
         "cumulative_lineage_usage_required": _ensure_bool(
             refined_child_budgeting_payload.get("cumulative_lineage_usage_required"),
             path="policy.autonomous_replanning.refined_child_budgeting.cumulative_lineage_usage_required",
@@ -700,43 +700,12 @@ def _normalize_autonomous_policy(payload: Mapping[str, Any] | None) -> dict[str,
                 "malformed policy: main_thread_effort.required_runtime_fields must include"
                 f" {required_field}"
             )
-    required_recommendation_advisory = _ensure_bool(
-        main_thread_payload.get("recommendation_advisory"),
-        path="policy.autonomous_replanning.main_thread_effort.recommendation_advisory",
-    )
-    if not required_recommendation_advisory:
-        raise ValueError(
-            "malformed policy: main_thread_effort.recommendation_advisory must be true"
-        )
-    required_user_selection_authoritative = _ensure_bool(
-        main_thread_payload.get("user_selection_authoritative"),
-        path="policy.autonomous_replanning.main_thread_effort.user_selection_authoritative",
-    )
-    if not required_user_selection_authoritative:
-        raise ValueError(
-            "malformed policy: main_thread_effort.user_selection_authoritative must be true"
-        )
-    if _ensure_bool(
-        main_thread_payload.get("automatic_effort_change"),
-        path="policy.autonomous_replanning.main_thread_effort.automatic_effort_change",
-    ):
-        raise ValueError(
-            "malformed policy: main_thread_effort.automatic_effort_change must be false"
-        )
-    if _ensure_bool(
-        main_thread_payload.get("effort_is_execution_gate"),
-        path="policy.autonomous_replanning.main_thread_effort.effort_is_execution_gate",
-    ):
-        raise ValueError(
-            "malformed policy: main_thread_effort.effort_is_execution_gate must be false"
-        )
-    if _ensure_bool(
-        main_thread_payload.get("effort_is_authority_boundary"),
-        path="policy.autonomous_replanning.main_thread_effort.effort_is_authority_boundary",
-    ):
-        raise ValueError(
-            "malformed policy: main_thread_effort.effort_is_authority_boundary must be false"
-        )
+    main_thread_flags = {"recommendation_advisory": True, "user_selection_authoritative": True,
+                         "automatic_effort_change": False, "effort_is_execution_gate": False,
+                         "effort_is_authority_boundary": False}
+    for field, expected in main_thread_flags.items():
+        if _ensure_bool(main_thread_payload.get(field), path=f"{prefix}.main_thread_effort.{field}") is not expected:
+            raise ValueError(f"malformed policy: main_thread_effort.{field} must be {str(expected).lower()}")
     worker_compaction_payload = _ensure_mapping(
         autonomous.get("worker_compaction"),
         path="policy.autonomous_replanning.worker_compaction",
@@ -752,31 +721,8 @@ def _normalize_autonomous_policy(payload: Mapping[str, Any] | None) -> dict[str,
             autonomous.get("dispatch_soft_cap_action"),
             path="policy.autonomous_replanning.dispatch_soft_cap_action",
         ),
-        "max_pm_replans": _ensure_int(
-            autonomous.get("max_pm_replans"),
-            path="policy.autonomous_replanning.max_pm_replans",
-            minimum=0,
-        ),
-        "max_architect_cycles": _ensure_int(
-            autonomous.get("max_architect_cycles"),
-            path="policy.autonomous_replanning.max_architect_cycles",
-            minimum=0,
-        ),
-        "max_compactions": _ensure_int(
-            autonomous.get("max_compactions"),
-            path="policy.autonomous_replanning.max_compactions",
-            minimum=0,
-        ),
-        "tool_calls_extra": _ensure_int(
-            autonomous.get("tool_calls_extra"),
-            path="policy.autonomous_replanning.tool_calls_extra",
-            minimum=0,
-        ),
-        "runtime_seconds_extra": _ensure_int(
-            autonomous.get("runtime_seconds_extra"),
-            path="policy.autonomous_replanning.runtime_seconds_extra",
-            minimum=0,
-        ),
+        **{field: _ensure_int(autonomous.get(field), path=f"{prefix}.{field}", minimum=0)
+           for field in ("max_pm_replans", "max_architect_cycles", "max_compactions", "tool_calls_extra", "runtime_seconds_extra")},
         "states": states,
         "events": events,
         "telemetry_fields": telemetry_fields,
@@ -795,26 +741,11 @@ def _normalize_autonomous_policy(payload: Mapping[str, Any] | None) -> dict[str,
         ),
         "operator_required_for_set": set(operator_required_for),
         "main_thread_effort": {
-            "capture_at": _ensure_str_list(
-                main_thread_payload.get("capture_at"),
-                path="policy.autonomous_replanning.main_thread_effort.capture_at",
-                allow_empty=False,
-            ),
-            "sources": _ensure_str_list(
-                main_thread_payload.get("sources"),
-                path="policy.autonomous_replanning.main_thread_effort.sources",
-                allow_empty=False,
-            ),
-            "required_runtime_fields": _ensure_str_list(
-                main_thread_required_fields,
-                path="policy.autonomous_replanning.main_thread_effort.required_runtime_fields",
-                allow_empty=False,
-            ),
-            "recommendation_advisory": required_recommendation_advisory,
-            "user_selection_authoritative": required_user_selection_authoritative,
-            "automatic_effort_change": False,
-            "effort_is_execution_gate": False,
-            "effort_is_authority_boundary": False,
+            **{field: _ensure_str_list(main_thread_payload.get(field),
+                                       path=f"{prefix}.main_thread_effort.{field}", allow_empty=False)
+               for field in ("capture_at", "sources")},
+            "required_runtime_fields": main_thread_required_fields,
+            **main_thread_flags,
         },
         "worker_compaction": {
             "affected_worker_action": _ensure_nonempty_str(
@@ -826,22 +757,8 @@ def _normalize_autonomous_policy(payload: Mapping[str, Any] | None) -> dict[str,
                 path="policy.autonomous_replanning.worker_compaction.clean_attributable_requires",
                 allow_empty=False,
             ),
-            "clean_attributable_route": _ensure_nonempty_str(
-                worker_compaction_payload.get("clean_attributable_route"),
-                path="policy.autonomous_replanning.worker_compaction.clean_attributable_route",
-            ),
-            "retained_artifact_disposition": _ensure_nonempty_str(
-                worker_compaction_payload.get("retained_artifact_disposition"),
-                path="policy.autonomous_replanning.worker_compaction.retained_artifact_disposition",
-            ),
-            "ambiguous_route": _ensure_nonempty_str(
-                worker_compaction_payload.get("ambiguous_route"),
-                path="policy.autonomous_replanning.worker_compaction.ambiguous_route",
-            ),
-            "effort_escalation": _ensure_nonempty_str(
-                worker_compaction_payload.get("effort_escalation"),
-                path="policy.autonomous_replanning.worker_compaction.effort_escalation",
-            ),
+            **_replanning_policy_text(worker_compaction_payload, "worker_compaction",
+                                       ("clean_attributable_route", "retained_artifact_disposition", "ambiguous_route", "effort_escalation")),
         },
         "refined_child_budgeting": refined_child_budgeting,
     }
@@ -889,39 +806,20 @@ def _normalize_terminal_latches(
 
 def _normalize_counters(value: Any, *, path: str) -> dict[str, int]:
     source = _ensure_mapping(value, path=path)
-    expected = {
+    fields = (
         "dispatches",
         "tool_calls_used",
         "runtime_seconds_used",
         "context_compactions",
         "pm_replans_used",
         "architect_cycles_used",
-    }
-    unknown = sorted(set(source) - expected)
+    )
+    unknown = sorted(set(source) - set(fields))
     if unknown:
         raise ValueError(
             f"malformed payload: {path} has unknown field(s) {','.join(unknown)}"
         )
-    return {
-        "dispatches": _ensure_int(source.get("dispatches", 0), path=f"{path}.dispatches", minimum=0),
-        "tool_calls_used": _ensure_int(source.get("tool_calls_used", 0), path=f"{path}.tool_calls_used", minimum=0),
-        "runtime_seconds_used": _ensure_int(
-            source.get("runtime_seconds_used", 0),
-            path=f"{path}.runtime_seconds_used",
-            minimum=0,
-        ),
-        "context_compactions": _ensure_int(
-            source.get("context_compactions", 0),
-            path=f"{path}.context_compactions",
-            minimum=0,
-        ),
-        "pm_replans_used": _ensure_int(source.get("pm_replans_used", 0), path=f"{path}.pm_replans_used", minimum=0),
-        "architect_cycles_used": _ensure_int(
-            source.get("architect_cycles_used", 0),
-            path=f"{path}.architect_cycles_used",
-            minimum=0,
-        ),
-    }
+    return {field: _ensure_int(source.get(field, 0), path=f"{path}.{field}", minimum=0) for field in fields}
 
 
 def _normalize_allowance(value: Any, *, policy: Mapping[str, Any], path: str) -> dict[str, int]:
@@ -962,34 +860,11 @@ def _normalize_main_thread(
     allow_runtime_overrides: bool = True,
 ) -> dict[str, Any]:
     source_payload = _ensure_mapping(value, path=path) if value is not None else {}
-    model = _ensure_nonempty_str(
-        source_payload.get("model"),
-        path=f"{path}.model",
-    )
-    effort = _ensure_nonempty_str(
-        source_payload.get("effort"),
-        path=f"{path}.effort",
-    )
-    selection_source = _ensure_nonempty_str(
-        source_payload.get("source"),
-        path=f"{path}.source",
-    )
-    recommended_effort = _ensure_nonempty_str(
-        source_payload.get("recommended_effort"),
-        path=f"{path}.recommended_effort",
-    )
-    recommendation_reason = _ensure_nonempty_str(
-        source_payload.get("recommendation_reason"),
-        path=f"{path}.recommendation_reason",
-    )
-    advisory = _ensure_bool(
-        source_payload.get("advisory"),
-        path=f"{path}.advisory",
-    )
-    user_selected_effort_retained = _ensure_bool(
-        source_payload.get("user_selected_effort_retained"),
-        path=f"{path}.user_selected_effort_retained",
-    )
+    text_fields = ("model", "effort", "source", "recommended_effort", "recommendation_reason")
+    flag_fields = ("advisory", "user_selected_effort_retained")
+    state: dict[str, Any] = {field: _ensure_nonempty_str(source_payload.get(field), path=f"{path}.{field}")
+                             for field in text_fields}
+    state.update({field: _ensure_bool(source_payload.get(field), path=f"{path}.{field}") for field in flag_fields})
 
     if allow_runtime_overrides:
         tc_payload = _extract_main_thread_turn_context(
@@ -997,74 +872,39 @@ def _normalize_main_thread(
             path="evidence.turn_context",
         )
         if tc_payload is not None:
-            model = _ensure_nonempty_str(tc_payload.get("model"), path="evidence.turn_context.model")
-            effort = _ensure_nonempty_str(tc_payload.get("effort"), path="evidence.turn_context.effort")
-            selection_source = MAIN_THREAD_SOURCE_TURN_CONTEXT
-            user_selected_effort_retained = policy["main_thread_effort"]["user_selection_authoritative"]
-            advisory = policy["main_thread_effort"]["recommendation_advisory"]
+            for field in ("model", "effort"):
+                state[field] = _ensure_nonempty_str(tc_payload.get(field), path=f"evidence.turn_context.{field}")
+            state.update(source=MAIN_THREAD_SOURCE_TURN_CONTEXT,
+                         user_selected_effort_retained=policy["main_thread_effort"]["user_selection_authoritative"],
+                         advisory=policy["main_thread_effort"]["recommendation_advisory"])
 
         user_main_thread = evidence.get("main_thread")
         if isinstance(user_main_thread, Mapping):
-            model = _coalesce_main_thread_field(
-                user_main_thread,
-                "model",
-                path="evidence.main_thread",
-                default=model,
-            )
-            effort = _coalesce_main_thread_field(
-                user_main_thread,
-                "effort",
-                path="evidence.main_thread",
-                default=effort,
-            )
-            recommended_effort = _coalesce_main_thread_field(
-                user_main_thread,
-                "recommended_effort",
-                path="evidence.main_thread",
-                default=recommended_effort,
-            )
-            recommendation_reason = _coalesce_main_thread_field(
-                user_main_thread,
-                "recommendation_reason",
-                path="evidence.main_thread",
-                default=recommendation_reason,
-            )
-            advisory = _coalesce_main_thread_bool(
-                user_main_thread,
-                "advisory",
-                path="evidence.main_thread",
-                default=advisory,
-            )
-            user_selected_effort_retained = _coalesce_main_thread_bool(
-                user_main_thread,
-                "user_selected_effort_retained",
-                path="evidence.main_thread",
-                default=user_selected_effort_retained,
-            )
-            selection_source = MAIN_THREAD_SOURCE_USER
+            for field in text_fields:
+                if field != "source":
+                    state[field] = _coalesce_main_thread_field(
+                        user_main_thread, field, path="evidence.main_thread", default=state[field],
+                    )
+            for field in flag_fields:
+                state[field] = _coalesce_main_thread_bool(
+                    user_main_thread, field, path="evidence.main_thread", default=state[field],
+                )
+            state["source"] = MAIN_THREAD_SOURCE_USER
 
     allowed_main_thread_sources = set(policy["main_thread_effort"]["sources"])
-    if selection_source not in allowed_main_thread_sources:
+    if state["source"] not in allowed_main_thread_sources:
         raise ValueError(f"malformed payload: {path}.source must be one of {sorted(allowed_main_thread_sources)!s}")
 
-    if advisory is not policy["main_thread_effort"]["recommendation_advisory"]:
+    if state["advisory"] is not policy["main_thread_effort"]["recommendation_advisory"]:
         raise ValueError(
             "malformed payload: state.main_thread.advisory must match policy requirement"
         )
-    if user_selected_effort_retained is not policy["main_thread_effort"]["user_selection_authoritative"]:
+    if state["user_selected_effort_retained"] is not policy["main_thread_effort"]["user_selection_authoritative"]:
         raise ValueError(
             "malformed payload: state.main_thread.user_selected_effort_retained must match policy requirement"
         )
 
-    return {
-        "model": model,
-        "effort": effort,
-        "source": selection_source,
-        "recommended_effort": recommended_effort,
-        "recommendation_reason": recommendation_reason,
-        "advisory": advisory,
-        "user_selected_effort_retained": user_selected_effort_retained,
-    }
+    return state
 
 
 def _validate_usage_delta(value: Any, *, path: str) -> int:
@@ -1880,6 +1720,19 @@ def _transition_replanning_state(
         return protected_stop(aggregate_reasons)
 
     current_state = str(next_state["state"])
+
+    def finish(decision: str, reason_codes: list[str]) -> dict[str, Any]:
+        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
+            state_before=current_state,
+            state_after=next_state["state"],
+            event=normalized_event,
+            authority=caller_authority,
+            decision=decision,
+            reason_codes=reason_codes,
+            state=next_state,
+        )
+        return next_state
+
     if normalized_event == EVENT_ACCEPTED:
         if current_state not in {"planned", "commitment-required"}:
             raise ValueError("malformed event: accepted is valid only from planned or commitment-required")
@@ -1891,16 +1744,7 @@ def _transition_replanning_state(
         next_state["state"] = "dispatchable"
         next_state["next_action"] = "dispatch"
         next_state["reason_codes"] = ["commitment-accepted"]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after="dispatchable",
-            event=normalized_event,
-            authority=caller_authority,
-            decision="advance",
-            reason_codes=["commitment-accepted"],
-            state=next_state,
-        )
-        return next_state
+        return finish("advance", ["commitment-accepted"])
 
     if normalized_event == EVENT_DISPATCH_STARTED:
         if current_state != "dispatchable":
@@ -1918,16 +1762,7 @@ def _transition_replanning_state(
             if _remaining_dispatch_capacity(next_state) < 0
             else next_state["aggregate_allowance"]["dispatch_soft_cap_action"]
         )
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after="executing",
-            event=normalized_event,
-            authority=caller_authority,
-            decision="advance",
-            reason_codes=reasons,
-            state=next_state,
-        )
-        return next_state
+        return finish("advance", reasons)
 
     if normalized_event == EVENT_WORKER_COMPACTION:
         if current_state != "executing":
@@ -1984,16 +1819,7 @@ def _transition_replanning_state(
             "clean-attributable-compaction",
             f"event:{normalized_event}",
         ]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after="architect-realignment",
-            event=normalized_event,
-            authority=caller_authority,
-            decision="replan",
-            reason_codes=next_state["reason_codes"],
-            state=next_state,
-        )
-        return next_state
+        return finish("replan", next_state["reason_codes"])
 
     if normalized_event == EVENT_NEEDS_REPLAN:
         if current_state != "executing":
@@ -2059,16 +1885,7 @@ def _transition_replanning_state(
             next_state["counters"]["pm_replans_used"] += 1
             next_state["next_action"] = "request-pm-refinement"
             next_state["reason_codes"] = ["worker-needs-replan", reason_code]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after=next_state["state"],
-            event=normalized_event,
-            authority=caller_authority,
-            decision="replan",
-            reason_codes=next_state["reason_codes"],
-            state=next_state,
-        )
-        return next_state
+        return finish("replan", next_state["reason_codes"])
 
     if normalized_event in {EVENT_EXPLORATION_LIMIT, EVENT_CLEAN_NO_ARTIFACT}:
         if current_state != "executing":
@@ -2110,16 +1927,7 @@ def _transition_replanning_state(
         next_state["counters"]["pm_replans_used"] += 1
         next_state["next_action"] = "request-pm-refinement"
         next_state["reason_codes"] = ["exploration-limit-trigger", f"event:{normalized_event}"]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after="pm-realignment",
-            event=normalized_event,
-            authority=caller_authority,
-            decision="replan",
-            reason_codes=next_state["reason_codes"],
-            state=next_state,
-        )
-        return next_state
+        return finish("replan", next_state["reason_codes"])
 
     if normalized_event == EVENT_PM_REFINED:
         if current_state != "pm-realignment":
@@ -2152,16 +1960,7 @@ def _transition_replanning_state(
             f"operator-approved:{approval['change_type']}"
             for approval in approval_audit
         ]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after=next_state["state"],
-            event=normalized_event,
-            authority=caller_authority,
-            decision="advance" if not requires_architect else "replan",
-            reason_codes=next_state["reason_codes"],
-            state=next_state,
-        )
-        return next_state
+        return finish("advance" if not requires_architect else "replan", next_state["reason_codes"])
 
     if normalized_event == EVENT_ARCHITECT_REFINED:
         if current_state != "architect-realignment":
@@ -2188,16 +1987,7 @@ def _transition_replanning_state(
             f"operator-approved:{approval['change_type']}"
             for approval in approval_audit
         ]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after="reassignment-ready",
-            event=normalized_event,
-            authority=caller_authority,
-            decision="advance",
-            reason_codes=next_state["reason_codes"],
-            state=next_state,
-        )
-        return next_state
+        return finish("advance", next_state["reason_codes"])
 
     if normalized_event == EVENT_FRESH_WORKER_ASSIGNED:
         if current_state != "reassignment-ready":
@@ -2205,16 +1995,7 @@ def _transition_replanning_state(
         next_state["state"] = "dispatchable"
         next_state["next_action"] = "dispatch"
         next_state["reason_codes"] = [policy_data["fresh_worker_reassignment_event"]]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after="dispatchable",
-            event=normalized_event,
-            authority=caller_authority,
-            decision="advance",
-            reason_codes=next_state["reason_codes"],
-            state=next_state,
-        )
-        return next_state
+        return finish("advance", next_state["reason_codes"])
 
     if normalized_event == EVENT_COMPLETED:
         if current_state != "executing":
@@ -2225,16 +2006,7 @@ def _transition_replanning_state(
         next_state["state"] = "completed"
         next_state["next_action"] = "finished"
         next_state["reason_codes"] = ["completed"]
-        next_state["cwo_native_replanning_receipt"] = _emit_receipt(
-            state_before=current_state,
-            state_after="completed",
-            event=normalized_event,
-            authority=caller_authority,
-            decision="complete",
-            reason_codes=next_state["reason_codes"],
-            state=next_state,
-        )
-        return next_state
+        return finish("complete", next_state["reason_codes"])
 
     raise ValueError("malformed event: unsupported transition")
 

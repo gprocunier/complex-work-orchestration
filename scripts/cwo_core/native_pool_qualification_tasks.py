@@ -21,7 +21,7 @@ def require_ordinary_pool_condition(condition: object, reason: str) -> None:
 
 def ordinary_pool_tasks(
     approved: Any, children: Sequence[Mapping[str, Any]], authority: Mapping[str, Any],
-) -> dict[str, dict[str, str | int | None]]:
+) -> dict[str, dict[str, Any]]:
     """Project a signed checkout and the installed prompt for the requested phase."""
     selected = approved.children
     require_ordinary_pool_condition({row["child_id"] for row in children} == selected.keys(), "ordinary-child-set-drift")
@@ -43,7 +43,7 @@ def ordinary_pool_tasks(
     return tasks
 
 
-def _ordinary_task(child: Any, mode: str) -> dict[str, str | int | None]:
+def _ordinary_task(child: Any, mode: str) -> dict[str, Any]:
     task = {"worker_slot": child.worktree.name, "prompt": child.prompt,
             "write_path": child.write_path, "expected_utf8": child.expected_utf8,
             "completion_marker": child.completion_marker}
@@ -52,8 +52,12 @@ def _ordinary_task(child: Any, mode: str) -> dict[str, str | int | None]:
                     report_max_bytes=child.report_max_bytes, tool_profile=child.tool_profile)
         if mode == CALIBRATION_POOL_MODE:
             task["prompt"] = FINDINGS_CALIBRATION_PROMPT
+        elif "script_sha256" in (child.tool_handoff or {}):
+            task["tool_handoff"] = child.tool_handoff
     elif child.patch_preimage_sha256 is not None:
         task.update(output_mode=child.output_mode, patch_preimage_sha256=child.patch_preimage_sha256)
+    elif child.new_output:
+        task.update(output_mode=child.output_mode, new_output=True)
     return task
 
 

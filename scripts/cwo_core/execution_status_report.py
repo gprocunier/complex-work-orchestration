@@ -5,6 +5,7 @@ import math
 import re
 import shutil
 import textwrap
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -622,6 +623,14 @@ def _optional_bool(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
+def _record_fields(record: dict[str, Any], fields: tuple[str, ...], convert: Callable[[Any], Any]) -> dict[str, Any]:
+    return {field: convert(record.get(field)) for field in fields}
+
+
+def _record_numbers(record: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    return {field: _numeric(record, (field,)) for field in fields}
+
+
 def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
     provider_external = record.get("provider_external")
     if provider_external is None:
@@ -647,25 +656,19 @@ def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
     lane = _clean(record.get("lane") or record.get("role") or record.get("dispatch_mode") or provenance_class)
     telemetry_kind = _telemetry_kind(record, source_kind)
     metrics = _record_metrics(record, source_kind, telemetry_kind)
-    workerbee_planned = _workerbee_from_record(record, "planned")
-    workerbee_actual = _workerbee_from_record(record, "actual")
+    workerbees = _workerbee_record_fields(record)
     view = {
         "source_kind": source_kind,
         "telemetry_kind": telemetry_kind,
         "bead_id": _clean(record.get("bead_id") or record.get("work_unit_id")),
-        "epic_id": _clean(record.get("epic_id")),
-        "work_unit_id": _clean(record.get("work_unit_id")),
-        "packet_id": _clean(record.get("packet_id")),
-        "session_id": _clean(record.get("session_id")),
-        "phase": _clean(record.get("phase")),
+        **_record_fields(record, ("epic_id", "work_unit_id", "packet_id", "session_id", "phase"), _clean),
         "convergence_event": _clean(record.get("event")),
         "call_category": _clean(record.get("call_category")),
         "usage": dict(record["usage"]) if isinstance(record.get("usage"), dict) else None,
         "graph_counters": dict(record["graph_counters"])
         if isinstance(record.get("graph_counters"), dict)
         else None,
-        "dispatch_id": _clean(record.get("dispatch_id")),
-        "event_type": _clean(record.get("event_type")),
+        **_record_fields(record, ("dispatch_id", "event_type"), _clean),
         "workerbee_planned_delegation": record.get("workerbee_planned_delegation")
         if isinstance(record.get("workerbee_planned_delegation"), dict)
         else None,
@@ -675,41 +678,27 @@ def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
         "model": model,
         "provider": provider,
         "provider_family": _clean(record.get("provider_family")),
-        "provider_external": provider_external if isinstance(provider_external, bool) else None,
+        "provider_external": _optional_bool(provider_external),
         "provenance_class": provenance_class,
         "lane": lane,
         "job_description_label": job_label,
         "expert_profile": expert_profile,
         "agent_model": _agent_model_name(executor, model),
         **metrics,
-        "accepted_findings": _count_items(record.get("accepted_findings"), record.get("accepted_findings_count")),
-        "rejected_findings": _count_items(record.get("rejected_findings"), record.get("rejected_findings_count")),
-        "followup_beads": _count_items(record.get("followup_beads"), record.get("followup_beads_count")),
-        "evidence_quality_score": _numeric(record, ("evidence_quality_score",)),
-        "research_evidence_score": _numeric(record, ("research_evidence_score",)),
-        "sabotage_score": _numeric(record, ("sabotage_score",)),
-        "malpractice_score": _numeric(record, ("malpractice_score",)),
-        "quarantine_recommended": _optional_bool(record.get("quarantine_recommended")),
-        "sabotage_review_recommended": _optional_bool(record.get("sabotage_review_recommended")),
-        "malpractice_review_recommended": _optional_bool(record.get("malpractice_review_recommended")),
-        "peer_review_required": _optional_bool(record.get("peer_review_required")),
-        "implementation_blocked": _optional_bool(record.get("implementation_blocked")),
+        **{field: _count_items(record.get(field), record.get(f"{field}_count"))
+           for field in ("accepted_findings", "rejected_findings", "followup_beads")},
+        **_record_numbers(record, ("evidence_quality_score", "research_evidence_score", "sabotage_score", "malpractice_score")),
+        **_record_fields(record, ("quarantine_recommended", "sabotage_review_recommended", "malpractice_review_recommended",
+                                  "peer_review_required", "implementation_blocked"), _optional_bool),
         "hold_reasons": _strings(record.get("hold_reasons")),
         "hold_classification": _clean(record.get("hold_classification")),
         "human_adjudication_required": _optional_bool(record.get("human_adjudication_required")),
         "recommended_disposition": _clean(record.get("recommended_disposition") or record.get("disposition")),
         "recommended_synthesis_use": _synthesis_use(record),
-        "workerbee_planned_mode": workerbee_planned["mode"],
-        "workerbee_planned_model": workerbee_planned["model"],
-        "workerbee_planned_lanes": workerbee_planned["lanes"],
-        "workerbee_actual_mode": workerbee_actual["mode"],
-        "workerbee_actual_model": workerbee_actual["model"],
-        "workerbee_actual_lanes": workerbee_actual["lanes"],
-        "workerbee_delegation_status": _clean(record.get("workerbee_delegation_status")),
-        "workerbee_delegation_source": _clean(record.get("workerbee_delegation_source")),
+        **workerbees,
+        **_record_fields(record, ("workerbee_delegation_status", "workerbee_delegation_source"), _clean),
         "workerbee_delegation_gap_reasons": _strings(record.get("workerbee_delegation_gap_reasons")),
-        "session_disposition": _clean(record.get("session_disposition")),
-        "artifact_disposition": _clean(record.get("artifact_disposition")),
+        **_record_fields(record, ("session_disposition", "artifact_disposition"), _clean),
         "artifact_validation": record.get("artifact_validation")
         if isinstance(record.get("artifact_validation"), dict)
         else None,
@@ -718,8 +707,7 @@ def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
         "sol_breakfix_approval_source": _clean(
             record.get("operator_approval_ref") or record.get("sol_breakfix_approval_source")
         ),
-        "sol_breakfix_scope": _clean(record.get("sol_breakfix_scope")),
-        "sol_breakfix_expiry": _clean(record.get("sol_breakfix_expiry")),
+        **_record_fields(record, ("sol_breakfix_scope", "sol_breakfix_expiry"), _clean),
         "sol_breakfix_automatic_selection_forbidden": _optional_bool(record.get("automatic_selection_forbidden")),
         **_supervision_record_view(record),
     }
@@ -803,14 +791,14 @@ def _supervision_record_view(record: dict[str, Any]) -> dict[str, Any]:
     )
     poll_fields = ("arm_to_dispatch_ms", "dispatch_to_first_poll_ms", "max_poll_gap_ms", "late_poll_count")
     return {
-        **{field: _clean(record.get(field)) for field in identity_fields},
+        **_record_fields(record, identity_fields, _clean),
         "native_supervision_reasons": _strings(record.get("native_supervision_reasons")),
         "validation_lineage_attempt": _numeric(record, ("validation_lineage_attempt",)),
         "control_action": _clean(record.get("control_action")),
         "control_receipts": _strings(record.get("control_receipts")),
-        **{field: _numeric(record, (field,)) for field in budget_fields},
+        **_record_numbers(record, budget_fields),
         "monitor_armed_before_dispatch": _optional_bool(record.get("monitor_armed_before_dispatch")),
-        **{field: _numeric(record, (field,)) for field in poll_fields},
+        **_record_numbers(record, poll_fields),
         "control_turn_id": _clean(record.get("control_turn_id")),
     }
 
@@ -1072,6 +1060,11 @@ def _group_record(
     return group
 
 
+def _finalized_groups(groups: dict[str, dict[str, Any]]) -> Iterator[tuple[dict[str, Any], tuple[str, ...], dict[str, Any]]]:
+    for group in sorted(groups.values(), key=lambda item: item["detail_key"]):
+        yield group, group["detail_key"], _finalize_group(group)
+
+
 def _expert_profile_rows(records: list[dict[str, Any]], *, detail: bool = False) -> list[dict[str, Any]]:
     groups: dict[str, dict[str, Any]] = {}
     for record in records:
@@ -1090,9 +1083,7 @@ def _expert_profile_rows(records: list[dict[str, Any]], *, detail: bool = False)
             _collect(group, "agents_models", agent_model)
             _collect(group, "participation", participation)
     rows = []
-    for group in sorted(groups.values(), key=lambda item: item["detail_key"]):
-        key = group["detail_key"]
-        row = _finalize_group(group)
+    for group, key, row in _finalized_groups(groups):
         row["profile"] = key[0]
         row["role"] = key[1] if detail else _joined(group, "roles")
         row["job_description_labels"] = _joined(group, "labels")
@@ -1118,9 +1109,7 @@ def _agent_model_rows(records: list[dict[str, Any]], *, detail: bool = False) ->
             for field in fields:
                 _collect(group, field, record.get(field))
     rows = []
-    for group in sorted(groups.values(), key=lambda item: item["detail_key"]):
-        key = group["detail_key"]
-        row = _finalize_group(group)
+    for group, key, row in _finalized_groups(groups):
         row["agent_model"] = key[0]
         if detail:
             row.update(zip(fields, key[1:]))
@@ -1158,9 +1147,7 @@ def _second_opinion_rows(records: list[dict[str, Any]], *, detail: bool = False)
         for signal in _record_quality_signals(record):
             _collect(group, "signals", signal)
     rows = []
-    for group in sorted(groups.values(), key=lambda item: item["detail_key"]):
-        key = group["detail_key"]
-        row = _finalize_group(group)
+    for group, key, row in _finalized_groups(groups):
         row["lane"] = key[0]
         row["profile"] = key[1] if detail else _joined(group, "profiles")
         if detail:
@@ -1365,13 +1352,7 @@ def _native_supervision_detail_rows(records: list[dict[str, Any]]) -> list[dict[
         hard_runtime = state["planned_runtime_seconds_hard"]
         rows.append(
             {
-                "state_id": state["state_id"],
-                "bead_id": state["bead_id"],
-                "dispatch_id": state["dispatch_id"],
-                "lane": state["lane"],
-                "model": state["model"],
-                "status": state["status"],
-                "decision": state["decision"],
+                **{field: state[field] for field in ("state_id", "bead_id", "dispatch_id", "lane", "model", "status", "decision")},
                 "calls": f"{_present(observed_calls)}/{_present(threshold_calls)}/{_present(hard_calls)}",
                 "runtime": f"{_present(observed_runtime)}/{_present(threshold_runtime)}/{_present(hard_runtime)}",
                 "compactions": state["compactions"],
@@ -1541,6 +1522,11 @@ def _workerbee_delegation_detail_rows(records: list[dict[str, Any]], *, include_
 
 def _workerbee_fields(record: dict[str, Any], kind: str) -> dict[str, Any]:
     return {field: record.get(f"workerbee_{kind}_{field}") for field in ("mode", "model", "lanes")}
+
+
+def _workerbee_record_fields(record: dict[str, Any]) -> dict[str, Any]:
+    return {f"workerbee_{kind}_{field}": value for kind in ("planned", "actual")
+            for field, value in _workerbee_from_record(record, kind).items()}
 
 
 def _workerbee_from_record(record: dict[str, Any], kind: str) -> dict[str, Any]:

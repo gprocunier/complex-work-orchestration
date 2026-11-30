@@ -20,6 +20,14 @@ def _launcher_argv(launcher, arguments, command):
     return [launcher, '--args', str(arguments), '--', *command]
 
 
+def namespace_options(launcher: str, readonly: tuple[str, ...], block: int, info: int) -> list[str]:
+    argv = [launcher, '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
+            '--clearenv', '--block-fd', str(block), '--info-fd', str(info)]
+    for path in readonly:
+        argv.extend(('--ro-bind', path, path))
+    return argv
+
+
 def _namespace_info_bytes(descriptor, *, startup_deadline: float | None = None):
     """Read the one closed startup-info stream under one total budget."""
     deadline, raw = time.monotonic() + 5, bytearray()

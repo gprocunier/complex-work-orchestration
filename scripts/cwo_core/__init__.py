@@ -5,7 +5,7 @@ does not re-export symbols.
 """
 
 __all__ = [
-    "release_effect_routes",
+    "accepted_tool_library", "release_effect_routes",
     "atomic_spawn",
     "ownership_producer",
     "maintenance_image",

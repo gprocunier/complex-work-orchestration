@@ -124,12 +124,14 @@ def _qualification_login_homes() -> tuple[Path, ...]:
     return tuple(managed_login_home(slot) for slot in (1, 2, 3))
 
 
-def _require_login_location(home: Path, qualification_homes: Iterable[Path]) -> None:
-    roots = [_controller_home() / '.codex', *qualification_homes]
+def primary_login_homes() -> tuple[Path, ...]:
+    roots = (_controller_home() / '.codex',)
     ambient = os.environ.get('CODEX_HOME')
-    if ambient:
-        roots.append(Path(ambient).expanduser())
-    for root in roots:
+    return (*roots, Path(ambient).expanduser()) if ambient else roots
+
+
+def _require_login_location(home: Path, qualification_homes: Iterable[Path]) -> None:
+    for root in (*primary_login_homes(), *qualification_homes):
         _need(not _login_overlap(home, root.absolute()) and not _login_overlap(home, root.resolve()),
               'The worker login must be separate from the primary Codex home and all qualification homes.')
 

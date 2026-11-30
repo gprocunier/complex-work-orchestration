@@ -252,6 +252,70 @@ python3 "$CWO/scripts/cwo.py" review-findings --pool-id "$pool_id" --bead "$bead
 `review_mode: lead` is the default and lets the independent lead record the
 review. For `review_mode: hand`, accept from a separate foreground terminal.
 
+## Build and run a tool
+
+For a known read-only procedure with three or more dependent commands,
+repeated parsing, or many similar inputs, keep the build and run under the
+same epic. Terra medium writes the complete script at the assigned path.
+Make the run depend on the accepted build. One-off lookups stay with Luna.
+For open-ended diagnosis, start with a Luna findings report and plan the
+tool once the steps become repeatable. Record the reason in the plan and
+approval if the lead overrides the split.
+The script can contain up to 8 KiB of UTF-8 text.
+
+Pass the procedure facts to `route_work.py` or `scaffold_workgraph.py` with
+`--tool-procedure procedure.json`. For example, a three-step inventory count
+can return its answer directly from the host.
+
+```json
+{
+  "known": true,
+  "dependent_steps": 3,
+  "handoff": {
+    "purpose": "count inventory entries",
+    "path": "tools/count_inventory.py",
+    "self_check": {"argv": ["--self-check"], "stdout": "2\n"},
+    "argv": ["inventory.txt"],
+    "result": "host",
+    "command_count_cap": 2
+  }
+}
+```
+
+Set `known` to `false` for exploration. Supply `repeated_parsing` or
+`repeated_inputs` when either makes a tool worthwhile with fewer steps.
+The starting threshold of three dependent steps comes from the sizing policy.
+
+Review the script path, sample input and expected output, command budget,
+and mode together. The run uses the accepted script digest in the read-only,
+networkless sandbox. It compares the sample output before running on project
+inputs and stops on a changed script or failed check.
+
+For a new script, add `tool_handoff` to the single whole-file assignment
+in `authorize_pool`. Give the build an `output_path` equal to the handoff
+path. Put the dependent task and its baseline in `tool_run`, with
+`amendments` when applicable. Make the run Bead depend on the build Bead.
+Run the returned `cwo delegate-pool` command. Copy the delivered script
+to the approved path as an uncommitted candidate in the original project.
+Review and accept that candidate through ordinary independent review,
+then use the returned `cwo run-tool --build` command from the project.
+
+Use the host when the output itself is the answer, such as a list, count or
+table. Use a Luna findings report when the result needs interpretation. The
+report includes the sample check and cites the run output. In both modes,
+compare at least one result with its source before accepting the work.
+
+Check the project-local tool library for the purpose before scheduling a
+build. The controller stores entries in `accepted-tools/` under its
+protected host-state directory, keyed by project and Beads database.
+Each accepted entry retains the script digest, sample check and producing
+assignment. For reuse, include the matching `tool_handoff` in
+one `findings-report` assignment with the same command cap. The approval
+shows the retained script digest. A direct-answer approval returns
+`cwo run-tool --approval`. An interpretation approval returns
+`cwo delegate-pool`. An edited copy needs fresh acceptance before use.
+Retire an obsolete entry with `cwo run-tool --retire PURPOSE` from the project.
+
 ## Review and accept the deliveries
 
 A successful report has `accepted: true`. The host has validated the outputs

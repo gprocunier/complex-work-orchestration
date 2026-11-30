@@ -21,6 +21,7 @@ from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core.policy_schema import strict_json_loads
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
+from cwo_core.supervision.registered_findings_commands import verify_tool_receipt
 from cwo_core.worker_findings import verify_findings_receipt, verify_findings_wire_proofs
 from registered_delegation_entry import protected_controller_store
 from registered_native_pool_client import validate_structure
@@ -130,6 +131,8 @@ def _retain_child(approved: approval.ApprovedOrdinaryPool, admission: PoolAdmiss
             "approval_file_sha256": sha256(approved._raw).hexdigest(), "review_mode": child.review_mode,
             "command_count_cap": child.command_count_cap, "origin": {**transaction, **origin},
             "receipt": worker.get("findings_receipt")}
+    if "script_sha256" in (getattr(child, "tool_handoff", None) or {}):
+        body.update(tool_handoff=child.tool_handoff, tool_run_receipt=worker.get("tool_run_receipt"))
     _verify_retained_evidence(body)
     raw = approval.encode(body)
     approval.require(len(raw) <= _MAX_BYTES, "The retained findings review exceeds its byte limit.")
@@ -224,6 +227,8 @@ def _verify_retained_evidence(artifact: dict[str, Any]) -> None:
     receipt = artifact["receipt"]
     verify_findings_receipt(receipt, command_budget=artifact["command_count_cap"])
     verify_findings_wire_proofs(origin["wire_proofs"], receipt["transcript"])
+    if "tool_handoff" in artifact:
+        verify_tool_receipt(artifact.get("tool_run_receipt"), artifact["tool_handoff"], receipt)
 
 
 def _reviewer(mode: str) -> tuple[str, str]:
