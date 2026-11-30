@@ -6,6 +6,7 @@
 
 ### Tests
 
+- Stabilize the running finite-tool empty-poll witness and retain its original refusal reason on failure.
 - Report productive close phase timings when the signed three-worker shared-accounting test fails.
 
 ## 1.52.0 - 2026-11-29
