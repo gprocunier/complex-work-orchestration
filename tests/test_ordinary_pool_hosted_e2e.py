@@ -661,9 +661,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, 3, stack, patch_slots=(1, 2, 3))
             self._observe_overlapping_patch_staging(fixture, stack)
-            exit_code, raw, errors = fixture.submit()
-            self.assertEqual((exit_code, errors), (0, ""), (raw, errors))
-            report = json.loads(raw)
+            report = self._submit_settling_cohort(fixture)
             self._assert_shared_settlement(fixture, 3, report)
             workers = report["validation"]["worker_observations"]
             request_digests = set()
