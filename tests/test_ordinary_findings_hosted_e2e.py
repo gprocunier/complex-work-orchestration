@@ -15,6 +15,7 @@ from tests.ordinary_pool_test_helpers import _PEER, _pool_test_directory
 from registered_findings_review import review_findings
 import registered_host_tool
 from cwo_core import accepted_tool_library, requirement_baseline
+from cwo_core.model_identities import resolve_model
 from cwo_core.policy import load_policy
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision.registered_pool import ORDINARY_POOL_MODE
@@ -59,12 +60,13 @@ _PEER_RESULT = """
 
 
 class _HostedFindingsFixture(pool._HostedPoolFixture):
-    def __init__(self, root, size, stack, *, refuse_write=False, scripted=False, providerless=False, bad_check=False):
+    def __init__(self, root, size, stack, *, refuse_write=False, scripted=False, providerless=False, bad_check=False,
+                 model=None):
         self.refuse_write = refuse_write
         self.scripted = scripted
         self.providerless = providerless
         self.bad_check = bad_check
-        super().__init__(root, size, stack, sparse_admission=True)
+        super().__init__(root, size, stack, sparse_admission=True, model=model)
 
     def _assignments(self, size, model):
         source = self.project / _SOURCE
@@ -96,6 +98,8 @@ class _HostedFindingsFixture(pool._HostedPoolFixture):
         args = {'epic_id': pool._EPIC, 'assignments': assignments}
         if not self.providerless:
             args.update(model=model, effort='high', service_tier='default')
+        if model == resolve_model('sol'):
+            args['escalation_reason'] = 'Compare workers on the same read-only assignment.'
         return args, items
 
     def _inert_appserver(self):
@@ -191,6 +195,9 @@ class HostedOrdinaryFindingsTests(unittest.TestCase):
     def test_signed_two_workers_calibrate_before_original_findings(self):
         self._accepted_width(2)
 
+    def test_signed_sol_high_delivers_host_attached_read_only_finding(self):
+        self._accepted_width(1, model=resolve_model('sol'))
+
     def test_signed_tool_run_retains_both_original_results_after_cleanup(self):
         with _pool_test_directory() as root, ExitStack() as stack:
             fixture = _HostedFindingsFixture(root, 1, stack, scripted=True)
@@ -250,15 +257,17 @@ class HostedOrdinaryFindingsTests(unittest.TestCase):
             self.assertIn('controller store is visible inside the child namespace', errors.getvalue())
             self.assertFalse((fixture.request_path.parent / 'tool-phase-check-intent.json').exists())
 
-    def _accepted_width(self, width):
+    def _accepted_width(self, width, model='gpt-6-luna'):
         with _pool_test_directory() as root, ExitStack() as stack:
-            fixture = _HostedFindingsFixture(root, width, stack)
+            fixture = _HostedFindingsFixture(root, width, stack, model=model)
+            if model == resolve_model('sol'):
+                self.assertEqual(fixture.scope['escalation_reason'], fixture.args['escalation_reason'])
             before = fixture.project_state()
             status, raw, errors = fixture.submit()
             self.assertEqual((status, errors), (0, ''), (raw, errors))
             report = json.loads(raw)
             self.assertEqual((report['state'], report['accepted']), ('ACCEPTED', True))
-            self.assertEqual(report['worker_selection'], {'model': 'gpt-6-luna', 'effort': 'high', 'service_tier': 'default'})
+            self.assertEqual(report['worker_selection'], {'model': model, 'effort': 'high', 'service_tier': 'default'})
             self.assertEqual(fixture.project_state(), before)
             accounting = report['ordinary_pool_accounting']
             self.assertEqual(accounting['aggregate']['charged']['sessions'], 1 if width == 1 else 2 * width)

@@ -179,6 +179,10 @@ For registered coding escalation, provide `effort` and a nonblank
 use Sol medium, then Sol high. The interactive lead uses Sol's separate
 default effort, which is high.
 
+For one direct registered findings assignment, the approval also accepts
+the exact configured Sol model at `high` with a nonblank
+`escalation_reason`. [Read-only findings](native-supervision-pools.md#review-read-only-findings)
+
 The routing choice uses Artificial Analysis Intelligence Index v5.0.2. Luna
 high costs about $0.073 per index task. Terra medium scores 34.5% on FrontierCode
 2.0 at $0.17 per index task. Sol medium scores 52 overall at $0.41 per task,

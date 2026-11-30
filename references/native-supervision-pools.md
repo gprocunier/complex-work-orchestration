@@ -152,7 +152,7 @@ the expected work. The pool uses one role, exact model and effort for the
 whole cohort and any concurrency calibration. Submit separate cohorts when assignments
 require different roles. Use the selected model in any explicit work plan.
 If you supply a `model`, use the exact configured ID. Set `effort` and
-`escalation_reason` for coding escalation. The service tier defaults to
+`escalation_reason` for an explicit worker escalation. The service tier defaults to
 `default`. The host checks the app-server settings and rollout for the same
 selection and records it in `worker_selection` in the final report.
 
@@ -218,9 +218,14 @@ refactored with the same validation rules.
 Give the lead one or more independent inspection tasks with their original
 baselines. For example, ask a worker to find where a named setting is read and
 cite the matching lines. Approve a `findings-report` assignment for each task.
-The form shows Luna high, the read-only tool profile, the command cap, and
+The form shows Luna high by default, the read-only tool profile, the command cap, and
 the absence of file changes. Use the returned `cwo delegate-pool` command
 from the same project.
+
+For a single direct findings assignment, you can explicitly select the
+configured Sol model with `effort` set to `high` and a nonblank
+`escalation_reason`. The approval binds that choice, the same read-only
+profile, and the same per-assignment command cap.
 
 The app server exposes `exec_command` and a single empty `write_stdin`
 readback per callback. Use literal arguments for `pwd`, `ls`, `cat`, `head`,

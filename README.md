@@ -79,7 +79,9 @@ Use the same pool approval for bounded repository inspection by Luna. Choose
 names the relevant command and quotes the observed value. The host attaches
 evidence from the original command result. The architect reviews the findings
 against the retained transcript, escalates material errors and assigns a
-narrow follow-up for any remaining gaps.
+narrow follow-up for any remaining gaps. For a matched baseline, you can
+explicitly select Sol high for one direct findings assignment with a recorded
+reason.
 [Read-only findings](references/native-supervision-pools.md#review-read-only-findings) · [Nine-run findings evaluation](references/evaluation-evidence.md#registered-luna-findings-trial)
 
 Use a small Terra-built tool or an accepted script when the answer must cover

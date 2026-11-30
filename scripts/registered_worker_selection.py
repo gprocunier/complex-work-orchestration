@@ -41,7 +41,7 @@ def assignment_work_kind(*, path: object, kind: str | None = None, output_mode: 
 
 
 def select_assignment_worker(work_role: str, *, model: str | None = None, effort: str | None = None,
-                             escalation_reason: str | None = None) -> tuple[str, str, str]:
+                             escalation_reason: str | None = None, allow_sol_findings: bool = False) -> tuple[str, str, str]:
     """Match an exact model and authorized effort to the required assignment role."""
     config = load_policy("model-roles", fresh=True)
     models = registered_worker_models(config=config)
@@ -54,6 +54,9 @@ def select_assignment_worker(work_role: str, *, model: str | None = None, effort
         raise ValueError("Supply a nonblank escalation reason of up to 1024 characters.")
     role, _ = models[model]
     effort = select_worker_effort(role, effort, escalation_reason=escalation_reason, config=config)
-    if role != work_role and (work_role, role) != ("terra", "sol"):
+    sol_escalation = (work_role, role) == ("terra", "sol") or (
+        allow_sol_findings and (work_role, role, effort) == ("luna", "sol", "high")
+    )
+    if role != work_role and not sol_escalation:
         raise ValueError(f"The selected model differs from the {work_role.capitalize()} role required by this assignment.")
     return role, model, effort

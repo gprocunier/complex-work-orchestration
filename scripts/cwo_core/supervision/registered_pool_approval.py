@@ -136,6 +136,21 @@ def record_execution_intent(approved: ApprovedOrdinaryPool, directory: PrivateDi
         manual_delivery._append(store, state, lock, **binding, subject_sha256=approved.binding_sha256)
 
 
+def is_direct_single_findings(children: object, *, paired: bool = False) -> bool:
+    """Identify a single worker reading the checkout without a tool handoff."""
+    if paired or type(children) is not list or len(children) != 1:
+        return False
+    child = children[0]
+    return (type(child) is dict and child.get("output_mode") == FINDINGS_REPORT
+            and not {"tool_handoff", "tool_run", "findings_follow_up"} & child.keys())
+
+
+def is_sol_high_findings(scope: dict, role: str | None) -> bool:
+    """Recognize the findings escalation after resolving the approved worker role."""
+    return (role == "sol" and scope.get("scope") == SINGLE_FINDINGS_SCOPE and scope["selection"][1] == "high"
+            and is_direct_single_findings(scope["children"], paired="paired_approval" in scope))
+
+
 def ordinary_assignment_budget(estimate: dict, *, command_count_cap: int | None = None) -> dict[str, int]:
     budget = contained_work_budget(estimate)
     if command_count_cap is not None:
@@ -359,7 +374,7 @@ def _verify_worker_scope(scope: dict) -> None:
     if scope["scope"] == SINGLE_PATCH_SCOPE:
         require(children[0].get("output_mode") in PATCH_OUTPUT_MODES, "Approve one contained patch.")
     elif scope["scope"] == SINGLE_FINDINGS_SCOPE or _has_findings(children):
-        _verify_findings_cohort(children, role, scope["selection"][1], (1,) if single else (2, 3))
+        _verify_findings_cohort(scope, role, (1,) if single else (2, 3))
     _verify_follow_up_scope(children, single=single, paired="paired_approval" in scope)
 
 
@@ -387,9 +402,11 @@ def _verify_single_scope(children: object, limits: object, productive_limits: ob
             "Approve one contained assignment and one productive session.")
 
 
-def _verify_findings_cohort(children: object, role: str | None, effort: str, widths: tuple[int, ...]) -> None:
-    require(role == "luna" and effort == "high" and type(children) is list and len(children) in widths,
-            "Approve a contained findings cohort with Luna high.")
+def _verify_findings_cohort(scope: dict, role: str | None, widths: tuple[int, ...]) -> None:
+    children = scope["children"]
+    require((role == "luna" and scope["selection"][1] == "high") or is_sol_high_findings(scope, role),
+            "Approve Luna high findings or one direct Sol high findings assignment.")
+    require(type(children) is list and len(children) in widths, "Approve an exact findings cohort width.")
     for child in children:
         require(type(child) is dict, "Approve an exact findings assignment.")
         require_findings_scope(child)

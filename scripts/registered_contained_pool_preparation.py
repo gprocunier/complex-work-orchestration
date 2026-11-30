@@ -17,7 +17,7 @@ import everyday_delegation
 import registered_contained_pool_host as pool
 from cwo_core.supervision.registered_pool_approval import (
     FINDINGS_REVIEW_MODES, HOST_TOOL_SCOPE, SINGLE_FINDINGS_SCOPE, SINGLE_PATCH_SCOPE, configured_pool_role,
-    require_findings_scope,
+    is_direct_single_findings, require_findings_scope,
 )
 from cwo_core.supervision.registered_n1_qualification import TIER
 from cwo_core import accepted_tool_library, manual_delivery, native_live_availability, outbound_screen
@@ -125,7 +125,7 @@ def _proposed_work_kind(assignment: dict) -> str:
     return assignment_work_kind(path=assignment.get("output_path"), kind=assignment.get("work_kind"), output_mode=mode)
 
 
-def _proposal(args, *, providerless: bool = False):
+def _proposal(args, *, providerless: bool = False, paired: bool = False):
     schema = TOOL["inputSchema"]
     pool.require(type(args) is dict and set(schema["required"]) <= args.keys() <= schema["properties"].keys(),
                  "Supply the original epic and ordered assignments with optional worker selection.")
@@ -148,7 +148,8 @@ def _proposal(args, *, providerless: bool = False):
     work_roles = {worker_role_for_work_kind(kind) for kind in kinds}
     pool.require(len(work_roles) == 1, "Use separate pools for Luna and Terra assignments.")
     _, model, effort = select_assignment_worker(work_roles.pop(), model=args.get("model"), effort=args.get("effort"),
-                                                escalation_reason=args.get("escalation_reason"))
+                                                escalation_reason=args.get("escalation_reason"),
+                                                allow_sol_findings=is_direct_single_findings(assignments, paired=paired))
     tier = args.get("service_tier", TIER)
     pool.require(tier == TIER, "Use the default service tier for registered pools.")
     return epic, (model, effort, tier), assignments
@@ -451,7 +452,8 @@ def _manifest(root, project, database, epic, selection, assignments, claim: Bead
                  for index, (row, mount) in enumerate(zip(assignments, mounts), 1)])
     runtime, host = _phase_inputs(root, integration, None if providerless else selection[0], paired_scope)
     if not providerless and assignments[0].get("output_mode") == FINDINGS_REPORT:
-        pool.require("model_catalog" in host, "A findings report requires a pinned bundled Luna model catalog.")
+        pool.require("model_catalog" in host,
+                     "A findings report requires a pinned bundled catalog for its worker model.")
     now = datetime.now(timezone.utc)
     manifest = {"scope": scope,
             "pool_id": root.name, "root_identity": pool.directory_identity(root),
@@ -500,7 +502,7 @@ def _check_paired_preparation(row: dict, database: dict, scope: dict | None) -> 
 def prepare_pool(project, args, *, checkout_source: Path | None = None, paired_scope: dict | None = None) -> Iterator[PendingOrdinaryPool]:
     native_live_availability.require_registered_contained_pool_live()
     providerless = _host_tool_proposal(args)
-    epic, selection, proposals = _proposal(args, providerless=providerless)
+    epic, selection, proposals = _proposal(args, providerless=providerless, paired=paired_scope is not None)
     project = pool.project_root(project)
     database = pool.database_coordinates(project)
     digest, run = manual_delivery.project_beads(project)
