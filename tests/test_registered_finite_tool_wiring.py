@@ -1466,8 +1466,13 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
         case = self.fixture.case(archive_schedule='settled', finite_tool_mode='captured-host-tools',
                                  poll_empty_running=True, no_fake_scheduler=True)
         factory = self.fixture.factory(case)
-        with patch.object(family, 'RpcProcess', DynamicRpcProcess), self._positive_finite_completion(case):
-            result = factory.run()
+        try:
+            with (patch.object(family, 'RpcProcess', DynamicRpcProcess),
+                  self._positive_finite_completion(case), _fixture_poll_ticket_clock(factory)):
+                result = factory.run()
+        except family.runtime.native.OfflineHostError as failure:
+            _note_original_poll_refusal(factory, failure)
+            raise
         self.assertEqual(result['attempt']['outcome'], 'completed')
         self.assertEqual(case.poll_observation, {'stdout': '', 'running': True})
         self.assertEqual(case.poll_state, 'running')
