@@ -200,7 +200,6 @@ ALLOWED_IMPORTS = {
         "codex_tool_surface",
         "native_canary_contracts",
         "native_pool_contracts",
-        "native_session",
         "native_session_boundary",
         "native_tool_isolation",
         "native_worker_contracts",

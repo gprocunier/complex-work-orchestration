@@ -155,16 +155,9 @@ from cwo_core.supervision.session_evidence import (  # noqa: E402
     CALIBRATION_READ_RECOVERY_POLICY as CALIBRATION_READ_RECOVERY_POLICY,
     CALIBRATION_READ_RECOVERY_TELEMETRY_FIELDS as CALIBRATION_READ_RECOVERY_TELEMETRY_FIELDS,
     CALIBRATION_READ_RECOVERY_TELEMETRY_TYPE as CALIBRATION_READ_RECOVERY_TELEMETRY_TYPE,
-    DESCRIPTOR_CAPTURE_ATTEMPT_MAX as DESCRIPTOR_CAPTURE_ATTEMPT_MAX,
-    DESCRIPTOR_CAPTURE_RETRY_GAP_SECONDS as DESCRIPTOR_CAPTURE_RETRY_GAP_SECONDS,
     EXACT_TOOL_TRACE_STEP_FIELDS as EXACT_TOOL_TRACE_STEP_FIELDS,
     PENDING_EXEC_SESSION as PENDING_EXEC_SESSION,
-    PreAttestationSessionBoundaryTracker as PreAttestationSessionBoundaryTracker,
     READ_ONLY_COMMAND_AUTHORITY_STEP_FIELDS as READ_ONLY_COMMAND_AUTHORITY_STEP_FIELDS,
-    STARTUP_SCAFFOLD_RECORD_TYPES as STARTUP_SCAFFOLD_RECORD_TYPES,
-    STARTUP_SCAFFOLD_SESSION_META_FIELDS as STARTUP_SCAFFOLD_SESSION_META_FIELDS,
-    STARTUP_SCAFFOLD_TASK_STARTED_FIELDS as STARTUP_SCAFFOLD_TASK_STARTED_FIELDS,
-    STARTUP_SCAFFOLD_TOP_LEVEL_FIELDS as STARTUP_SCAFFOLD_TOP_LEVEL_FIELDS,
     DIRECT_PENDING_EXEC_RESULT_PATTERN,
     READ_ONLY_SHELL_META,
     bind_tool_receipt_workdirs,
@@ -175,8 +168,6 @@ from cwo_core.supervision.session_evidence import (  # noqa: E402
     normalize_read_only_command_authority,
     parse_read_only_command_tokens,
     require_positive_read_only_command,
-    strict_session_json_object_pairs,
-    parse_strict_session_json_record,
     project_tool_receipt,
     require_trusted_session_workdir,
     trusted_tool_authority_receipts,
@@ -184,7 +175,6 @@ from cwo_core.supervision.session_evidence import (  # noqa: E402
     captured_session_boundary_summary as captured_session_boundary_summary,
     domain_sha256 as domain_sha256,
     final_message_hash_and_match as final_message_hash_and_match,
-    privacy_safe_notification_shape as privacy_safe_notification_shape,
     seal_calibration_read_recovery_telemetry as seal_calibration_read_recovery_telemetry,
     session_boundary_summary as session_boundary_summary,
     trusted_tool_evidence_summary as trusted_tool_evidence_summary,
@@ -192,7 +182,6 @@ from cwo_core.supervision.session_evidence import (  # noqa: E402
     turn_items as turn_items,
     turn_status as turn_status,
     validate_calibration_read_recovery_telemetry as validate_calibration_read_recovery_telemetry,
-    validate_startup_scaffold_records as validate_startup_scaffold_records,
 )
 from cwo_core.supervision.transport.app_server import (  # noqa: E402
     AMBIGUOUS_TURN_DISCOVERY_POLL_SECONDS as AMBIGUOUS_TURN_DISCOVERY_POLL_SECONDS,
@@ -421,8 +410,6 @@ _normalize_expected_tool_trace = normalize_expected_tool_trace
 _normalize_read_only_command_authority = normalize_read_only_command_authority
 _read_only_command_tokens = parse_read_only_command_tokens
 _require_positive_read_only_command = require_positive_read_only_command
-_strict_json_object_pairs = strict_session_json_object_pairs
-_strict_session_json_record = parse_strict_session_json_record
 _tool_receipt_projection = project_tool_receipt
 _trusted_session_workdir_binding = require_trusted_session_workdir
 _trusted_tool_authority_receipts = trusted_tool_authority_receipts

@@ -107,9 +107,10 @@ verification grants no launch authority.
 
 The original standalone calibration and activation executor are archived at
 `v1.48.0` (`7b2f3db802d7b1d1c4c555960d65d2502220f93b`). The offline
-suite replays the original fake launch and recovery witnesses with the exact
-post-Stage-2 campaign facade and source at
-`bd458b84e9ab1ef7161fe43f555c11f6ebac8c41`.
+suite replays the original fake launch, startup scaffold and recovery witnesses
+with the exact post-Stage-2 campaign facade and source at
+`bd458b84e9ab1ef7161fe43f555c11f6ebac8c41`. Current session evidence still
+validates and seals calibration read-recovery telemetry.
 [Archived calibration source](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/scripts/cwo_core/supervision/calibration.py) · [Archived activation procedure](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/references/native-supervision-pools.md#temporary-audited-tool-boundary).
 
 ## Registered single-worker production

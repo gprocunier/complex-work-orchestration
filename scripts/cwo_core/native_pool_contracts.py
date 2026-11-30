@@ -240,12 +240,6 @@ POOL_CONTRACT_FIELDS_V1 = set(packaged_schema_fields(POOL_CONTRACT_SCHEMA, _CONT
 POOL_CONTRACT_FIELDS_V1_LEGACY = POOL_CONTRACT_FIELDS_V1 - {"completion_policy"}
 POOL_CONTRACT_FIELDS_V2 = set(packaged_schema_fields(ADMITTED_POOL_CONTRACT_SCHEMA, _ADMITTED_CONTRACT_SCHEMA_SHA256))
 
-# Compatibility aliases retain the v1 public constants used by historical
-# readers and tests. Productive admission selects the explicit v2 sets.
-CHILD_CONTRACT_FIELDS = CHILD_CONTRACT_FIELDS_V1
-POOL_CONTRACT_FIELDS = POOL_CONTRACT_FIELDS_V1
-
-
 _ADMISSION_RENDER_BINDINGS = {
     "packet_binding_sha256": (
         "child_id", "packet_id", "packet_sha256", "candidate_sha256",

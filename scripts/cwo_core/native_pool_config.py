@@ -97,9 +97,6 @@ RENDER_CHILD_ADMISSION_FIELDS = {
     "admitted_child_sha256",
 }
 
-# Historical import aliases remain the v1 inspection surface.
-RENDER_REQUEST_FIELDS = RENDER_REQUEST_FIELDS_V1
-RENDER_CHILD_FIELDS = RENDER_CHILD_FIELDS_V1
 # Preserve the render request's diagnostic order for aggregate budget mismatches.
 _BUDGET_FIELDS = {
     "tool_calls",
