@@ -363,9 +363,11 @@ def _verify_worker_scope(scope: dict) -> None:
     _verify_follow_up_scope(children, single=single, paired="paired_approval" in scope)
 
 
-def _verify_follow_up_scope(children: list[dict], *, single: bool, paired: bool) -> None:
+def _verify_follow_up_scope(children: object, *, single: bool, paired: bool) -> None:
+    if not isinstance(children, list):
+        return
     for child in children:
-        if "findings_follow_up" not in child:
+        if not isinstance(child, dict) or "findings_follow_up" not in child:
             continue
         follow_up = child["findings_follow_up"]
         require(single and type(follow_up) is dict and follow_up.get("attempt") in (1, 2),
