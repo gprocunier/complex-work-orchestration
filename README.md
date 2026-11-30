@@ -94,6 +94,8 @@ direct answer or ask Luna to interpret the output.
 
 In a repeat on the same fixtures, both fresh builds passed offline checks
 and both direct reports were withheld. [Results before and after the Native repair](references/evaluation-evidence.md#findings-and-tool-build-rerun-after-the-native-repair) · [Accepted pins tool follow-up](references/evaluation-evidence.md#accepted-pins-tool-follow-up)
+The accepted tools ran on both fixtures, with a verified CI report and matching offline replay.
+[Protected tool results](references/evaluation-evidence.md#protected-runs-on-the-accepted-ci-and-pins-tools)
 
 The matched Sol baseline reports per-case coverage, commands, time and usage.
 [Luna and Sol comparison](references/evaluation-evidence.md#sol-high-baseline-on-read-only-findings)

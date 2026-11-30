@@ -190,6 +190,42 @@ offline run byte for byte. Replay took 0.172 seconds including fixture setup.
 The protected attempt yielded no output for a byte comparison or a factual
 score.
 
+## Protected runs on the accepted CI and pins tools
+
+Both tools had independent hand acceptance. Fresh protected approvals
+picked Luna high at the default tier and preserved the original fixtures,
+questions and two-command tool scope. The runtime included the launcher
+repair. Both workers requested the self-check and production command, and
+the host confirmed cleanup. [Tested revision](https://github.com/gprocunier/complex-work-orchestration/tree/59c1e4a59f828c8e54913b499c8001ec4e7a4581) · [Launcher repair](https://github.com/gprocunier/complex-work-orchestration/pull/371)
+
+| Task and route | Correct required facts | Sufficient callback citations | Facts in a verified review | Material false claims observed | Dispatch seconds | Estimated usage with approvals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Saved CI, direct | 5/6 | 3/6 | 0/6 | 0 | 52.046 | $0.0355755 |
+| Saved CI, built tool | 6/6 | 6/6 | 6/6 | 0 | 112.841 | $0.1099393 |
+| Deployed pins, direct | 7/7 | 7/7 | 0/7 | 0 | 58.047 | $0.0139322 |
+| Deployed pins, built tool | 7/7 | 4/7 | 0/7 | 0 | 135.267 | $0.2121587 |
+
+The CI report reached pending review with all six required facts and
+host-attached evidence. Its cited log supplies the cache-failure cause and
+skipped publish status. The pins report gave all seven correct facts. Three
+lock citations joined nonadjacent lines and failed exact quote matching.
+One finding supplied three references. The approved cap was two per finding,
+so the host withheld the report. The pins scores use the retained raw report and
+callback results.
+
+Every protected command exited zero. Both complete stdout digests matched
+the fresh networkless, read-only replay. CI returned 423 sample bytes and
+482 fixture bytes. Pins returned 364 sample bytes and 506 fixture bytes.
+
+Built-arm dispatch times and list-rate usage estimates include the Terra
+build and all interpretation attempts. The pins total includes the first
+contained attempt, 16.781 seconds and $0.0567819. The repaired interpretation
+dispatches took 57.992 seconds for CI and 54.276 for pins. Their worker and
+approval estimates were $0.0419613 and $0.0704620. Dispatch times exclude the
+intervening hand review and approval time. These are two frozen tasks and
+one measured interpretation per tool after repair.
+[First-stage comparison](#findings-and-tool-build-rerun-after-the-native-repair) · [First pins attempt](#accepted-pins-tool-follow-up)
+
 ## Sol high baseline on read-only findings
 
 Eleven Sol high runs repeated the nine Luna findings cases and the two
