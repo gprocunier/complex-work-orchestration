@@ -233,7 +233,9 @@ Registered single-worker and contained pool approvals show the selected role and
 effort and bind the exact configured model. The provider registry classifies host
 Codex as `host-internal`. Generated output still requires evidence checks.
 See [reasoning effort routing](references/native-supervision.md#reasoning-effort-routing).
-[Model roles and second opinions](references/model-roles-and-second-opinions.md) covers panel selection, disclosure and finding dispositions.
+See [model roles and second opinions](references/model-roles-and-second-opinions.md)
+for the dated capability measurements, trial results and when to ask for
+independent review.
 Users with Daybreak Blue access may add the optional `cyber_fallback` role and
 mark authorized security work in a private file outside the lead and worker
 write roots. A structured provider refusal can then make one fully charged

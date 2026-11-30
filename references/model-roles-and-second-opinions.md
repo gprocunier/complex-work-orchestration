@@ -8,14 +8,78 @@ of routine delegation.
 | Work | Selection |
 | --- | --- |
 | Architecture, finding dispositions and acceptance | Sol high |
-| Code, patches and whole-file output | Terra medium |
+| Code, patches, whole-file output, interface, visual and computer-use work | Terra medium |
 | Coding escalation with a recorded reason | Terra high, then Sol medium, then Sol high |
 | Tool calls, parsing and structured extraction | Luna high |
 
-The dated capability tiers and their scores live in
-`policy/model-roles.yaml`. Sol high in the plain fanout arms passed every task
-in the measured coding comparisons on November 28 and 29, 2026. CWO uses it as
-the architecture reference. [Room booking](evaluation-evidence.md#configured-role-coding-comparison) · [Workshop usage](evaluation-evidence.md#isolated-workshop-coding-comparison) · [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5/) · [Neon and Astra comparison](https://artificialanalysis.ai/models/comparisons/gemini-4-neon-vs-gpt-6-2-astra)
+## Build and run a tool
+
+Keep one-off lookups with Luna. For open-ended diagnosis, ask Luna for a
+findings report first. For a known read-only procedure with at least three
+dependent commands, repeated parsing or many similar inputs, reuse a suitable
+accepted tool or assign Terra a small script with a self-check. Make the run
+depend on the accepted build. The read-only host checks the exact script and
+sample output before running on project inputs.
+
+Use the host when the output itself is the answer. Ask Luna for a findings
+report when the output needs interpretation. In either case, check at least
+one result against its source before acceptance. Record the reason in the
+plan and approval when the lead overrides the split.
+[Build and run a tool](native-supervision-pools.md#build-and-run-a-tool)
+
+## Why CWO chooses models by task
+
+The [model-role policy](../policy/model-roles.yaml) records CWO’s capability
+tiers and scores from the Artificial Analysis Intelligence Index v5.0.2 as
+measured on November 29, 2026. Sol high sets CWO’s architecture benchmark.
+The plain Sol groups passed every task in the November 28 and 29 room-booking
+and workshop comparisons. CWO uses GLM-5.3 as its coding floor. Terra medium
+and high clear it, and Luna high falls in the tool-use tier.
+[Index methodology](https://artificialanalysis.ai/evaluations/artificial-analysis-intelligence-index) · [Room booking](evaluation-evidence.md#configured-role-coding-comparison) · [Workshop usage](evaluation-evidence.md#isolated-workshop-coding-comparison)
+
+Sol medium scored higher overall than Terra xhigh at a similar measured cost
+per index task, $0.41 versus $0.40. CWO escalates code work from Terra high to
+Sol medium, then Sol high.
+[Recorded cost comparison](native-supervision.md#reasoning-effort-routing) · [Artificial Analysis model comparison](https://artificialanalysis.ai/models/comparisons/gpt-6-2-sol-vs-gpt-6-1-terra)
+
+### What the trials showed
+
+In the November 29 room-booking reruns, Luna settled two of six writes with
+model-written diffs. The other four failed hunk-count checks. Terra and Luna
+each settled six of six writes with complete-file output. All three
+integrated candidates from each model passed the frozen checks. All independent
+review criteria passed in three Terra runs and two Luna runs. The two Luna
+formats ran on different source revisions. Independent review
+and a later probe uncovered an empty-booking defect in two Luna whole-file
+cells. The operator accepted five scoped Luna deliveries and held four.
+CWO assigns coding to Terra and checks the delivered change against the
+requirements.
+[Room-booking reruns and acceptance](evaluation-evidence.md#room-booking-comparison-with-luna-whole-file-output)
+
+On November 29, nine registered read-only Luna runs covered settings reads,
+saved CI triage and deployed dependency pins. Workers returned 38 of 51
+required facts, with exact citations for 28. The host validated two reports.
+Both supported their diagnoses of search errors and answered none of the
+requested settings questions. Command refusals and citation mismatches are
+recorded separately in the trial. Observed usage at the trial’s list rates
+was $0.5019 including $0.0222 for workers and $0.4797 for lead approval.
+[Registered read-only findings trial](evaluation-evidence.md#registered-luna-findings-trial)
+
+On November 30, 2026 UTC, a paired trial used the same saved CI and deployed
+dependency-pin fixtures for direct Luna findings and fresh Terra builds. The
+direct CI run had zero launched commands and returned none of the six
+requested facts. The direct pins run returned six of seven facts, with
+none supported by an exact citation. The host withheld both reports.
+
+The CI tool passed the sample and failed on the full saved log. A fresh
+offline replay matched the original offline output bytes and exit status in
+both phases. The pins tool was rejected at write screening. Neither
+build reached Luna interpretation or protected replay. The four starts cost
+an estimated $0.2349 at the trial's list rates, including foreground
+approvals. Dispatches took 26.8 to 82.4 seconds, measured through host
+settlement and excluding approval, independent review and offline replay.
+End-to-end built-tool accuracy and cost remain unmeasured.
+[Paired tool trial](evaluation-evidence.md#direct-findings-and-fresh-tool-builds)
 
 ## Choose a second-opinion panel
 
@@ -37,10 +101,12 @@ outside providers that need approval and any named second pass. For an
 eligible Astra selection, use `dispatch_work.py --second-opinion-critic astra`
 with the original sized workload. The existing Codex critic host binds the
 approved executor, model and effort to the captured return.
-Sol, Astra and ChatGPT Pro are in the OpenAI provider family. Astra and Pro
-add depth within that family. Opus and Neon add Anthropic and Google review.
-A qualified Neon return enters primary synthesis under the same evidence and
-adjudication rules as qualified Anthropic and OpenAI returns.
+Count provider families to track which reviews may bring different assumptions.
+Sol, Astra and ChatGPT Pro are in the OpenAI family. Astra and Pro add depth
+within that family. Opus and Neon add Anthropic and Google review. A qualified
+Neon return enters primary synthesis under the same evidence and adjudication
+rules as qualified Anthropic and OpenAI returns.
+[Neon and Astra comparison](https://artificialanalysis.ai/models/comparisons/gemini-4-neon-vs-gpt-6-2-astra)
 
 Name each outside provider in the approval before sending any material.
 Use the same revision, requirements and acceptance criteria for all reviewers.
