@@ -156,7 +156,7 @@ three units or six reads warn; four or eleven require replanning.
 - Beads hook display: `references/codex-beads-hooks.md`
 - Incident response and quarantine: `references/incident-response-playbook.md`
 - Red Hat expert catalog: `references/redhat-expert-catalog.md`
-- Publishable workflow pages: `docs/workflows.html`, `docs/local-workers.html`
+- [Workflow](docs/workflows.html), [local-worker](docs/local-workers.html) pages from `docs/src/`.
 
 `policy/` is the machine-readable control plane; `templates/`, `experts/`,
 `schemas/`, and `examples/` provide reusable artifacts.

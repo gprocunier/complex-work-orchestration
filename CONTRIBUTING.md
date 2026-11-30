@@ -56,11 +56,20 @@ behavioral details in their existing operator references. Do not rewrite
 historical qualification evidence, agent instructions, policy prompts, or
 archived examples merely to match current narrative language.
 
-`scripts/generate_site.py` generates the shared shell and navigation while
-preserving separately authored HTML page bodies. It is **not** a Markdown-to-site
-pipeline. Change the appropriate body, then regenerate the shell. The site
-validator imports the shell inventory; safety, privacy, source-link and reader
-journey checks remain independently tested.
+Edit the matching `docs/src/<page>.md` file and regenerate with
+`python3 scripts/generate_site.py --write`. Keep the quoted title and description
+at the top. Use Markdown for prose and retain HTML where layout, landmarks,
+diagram markup or labelled code boxes require it. Keep the original section
+IDs when editing headings. A heading can carry an explicit `{#id}`; a paragraph
+can carry a single `{.class}`. Put any Markdown inside an HTML layout wrapper
+on its own lines with blank lines around it. Use a `~~~{=html}` fence for
+figures or other raw blocks that require exact markup.
+
+The generator uses Node.js 20 or later and the checked-in Markdown renderer.
+It renders the shared shell and navigation, and builds the section search
+index offline. Commit the Markdown and regenerated page and index together.
+The site validator imports the shared inventory and checks the rendered pages
+for safety, privacy, source links and reader journeys.
 
 All public pages use the same `page-shell` container and shared header/footer.
 Article pages place a `page-intro`, native `contents` disclosure and `doc-content`
@@ -68,17 +77,19 @@ article in one `reading-layout`. Keep contents open in source so links remain
 available without JavaScript; the shared script sets desktop/mobile defaults.
 Do not add a narrower per-page wrapper or cap the whole article to a text measure.
 
-The shared shell also owns parent-navigation metadata. `docs/site.js` only sets
-responsive defaults for native local-contents disclosures; navigation remains
-usable without JavaScript. There are no remote scripts or assets. A bounded
-`generate_site.py --write --pages PAGE...` updates explicit page shells; the
-ordinary `--check` still checks the complete inventory.
+The shared shell also owns parent-navigation metadata. Navigation and article
+contents remain usable without JavaScript. Search loads its local index on the
+first query and works with a local copy of the site. A bounded
+`generate_site.py --write --pages PAGE...` updates the selected pages and the
+site-wide index. Run the ordinary `--check` before committing to verify every
+source, page and the index.
 
 ## Diagram source and rendering
 
 Author workflow diagrams in `docs/diagrams/flows.json`; the stdlib-only
 `scripts/generate_diagrams.py --write` renders static SVG assets and updates the
-marked figures in their HTML pages. Sequence geometry and the hook decision
+marked figures in their Markdown sources. Run the site generator afterward.
+Sequence geometry and the hook decision
 layout live in that helper. Use real SVG nodes, arrowheads and decision branches,
 not preformatted ASCII or CSS text-card grids. Existing Mermaid in Markdown
 references remains valid diagram source.
@@ -143,8 +154,8 @@ archived evidence or machine/agent contracts merely to change their voice.
 Use focused checks while authoring:
 
 ```bash
-python3 scripts/generate_site.py --write
 python3 scripts/generate_diagrams.py --write
+python3 scripts/generate_site.py --write
 python3 scripts/generate_site.py --check
 python3 scripts/generate_diagrams.py --check
 python3 scripts/validate_site.py
@@ -199,7 +210,8 @@ python3 scripts/preview_site.py --port 8765
 
 Open `http://127.0.0.1:8765/complex-work-orchestration/`. Inspect desktop and narrow
 mobile, keyboard focus/skip link, heading order, navigation, code wrapping,
-diagrams and text equivalents, zoom/reflow, retained routes and fragments.
+diagrams and text equivalents, search focus and result links, zoom/reflow,
+retained routes and fragments.
 Keep screenshots and a concise result record outside publishable content.
 Limited automated checks do not establish accessibility conformance.
 
