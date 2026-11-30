@@ -60,7 +60,7 @@ meter totaled **$1.3929**. [Claude Opus 5.5 rates](https://www.anthropic.com/cla
 The numbered-source Luna rerun settled two of six writes and had one candidate
 pass all seven checks. This three-cell rerun changed both the output format
 and the coding role. Its result measures the combined path on this fixture.
-[Numbered-source rerun](#room-booking-rerun-with-numbered-source)
+[Numbered-source rerun](#room-booking-rerun-with-numbered-source) · [Post-cutoff operator acceptance](#post-cutoff-operator-acceptance)
 
 ## Room-booking rerun with numbered source
 
@@ -125,6 +125,15 @@ totaled **$1.2453**. [Claude Opus 5.5 rates](https://www.anthropic.com/claude-op
 This is one fixture with three fresh runs on a revision that changes both
 patch guidance and refusal reporting. Four hunk-count refusals remained
 with source line numbers in the prompts.
+[Post-cutoff operator acceptance](#post-cutoff-operator-acceptance)
+
+## Post-cutoff operator acceptance
+
+The operator accepted the service, store and integrated delivery for each of
+the three whole-file cells and for numbered-source cell B2. All 12 receipts
+matched the posted candidates, requirement baselines and delivery Beads.
+All 12 delivery closures were verified. The four pool-parent epics remain
+open. These acceptances occurred after both measured cutoffs.
 
 ## CWO-only room-booking rerun
 
