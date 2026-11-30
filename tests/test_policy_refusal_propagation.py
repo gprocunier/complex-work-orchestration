@@ -50,7 +50,7 @@ class PolicyRefusalPropagationTests(unittest.TestCase):
 
     def test_synthesis_default_preserves_schema_refusal(self) -> None:
         with malformed_policy("executor-registry"):
-            self.assertEqual(returns.executor_default_synthesis_use(KEY), "salvage-only")
+            self.assertIsNone(returns.executor_default_synthesis_use(KEY))
         with self.invalid_executor():
             self.assert_schema_refused(lambda: returns.executor_default_synthesis_use(KEY))
 
@@ -64,7 +64,9 @@ class PolicyRefusalPropagationTests(unittest.TestCase):
             "provider_family": "openai",
             "hard_disqualifiers": [],
         }
-        with malformed_policy("executor-registry"):
+        with malformed_policy("executor-registry", lambda document: document["executors"][KEY].update(
+            default_synthesis_use="salvage-only"
+        )):
             self.assertEqual(returns.recommend_synthesis_use(**kwargs), "salvage-only")
         with self.invalid_executor():
             self.assert_schema_refused(lambda: returns.recommend_synthesis_use(**kwargs))
@@ -75,7 +77,7 @@ class PolicyRefusalPropagationTests(unittest.TestCase):
             decision = returns.make_acceptance_decision(text, executor=KEY)
             self.assertEqual(decision["executor"], KEY)
             self.assertEqual(decision["verdict"], "accept")
-            self.assertEqual(decision["recommended_synthesis_use"], "salvage-only")
+            self.assertEqual(decision["recommended_synthesis_use"], "primary")
             self.assertIs(decision["execution_permitted"], False)
         with self.invalid_executor():
             self.assert_schema_refused(lambda: returns.make_acceptance_decision(text, executor=KEY))
@@ -94,7 +96,7 @@ class PolicyRefusalPropagationTests(unittest.TestCase):
             entry = routing.executor_registry_entry(KEY)
             self.assertEqual(entry["key"], KEY)
             self.assertIs(entry["external"], True)
-            self.assertEqual(entry["default_synthesis_use"], "salvage-only")
+            self.assertNotIn("default_synthesis_use", entry)
         with self.invalid_executor():
             self.assert_schema_refused(lambda: routing.executor_registry_entry(KEY))
 
@@ -193,19 +195,19 @@ class PolicyLookupFailureCategoryTests(unittest.TestCase):
 
     def test_missing_registry_is_not_an_unknown_executor(self) -> None:
         with malformed_policy("executor-registry") as directory:
-            self.assertEqual(returns.executor_default_synthesis_use(KEY), "salvage-only")
+            self.assertIsNone(returns.executor_default_synthesis_use(KEY))
             (directory / "executor-registry.yaml").unlink()
             self.assert_lookup_refusal(KEY)
 
     def test_malformed_json_is_not_an_unknown_executor(self) -> None:
         with malformed_policy("executor-registry") as directory:
-            self.assertEqual(returns.executor_default_synthesis_use(KEY), "salvage-only")
+            self.assertIsNone(returns.executor_default_synthesis_use(KEY))
             (directory / "executor-registry.yaml").write_text("{", encoding="utf-8")
             self.assert_lookup_refusal(KEY)
 
     def test_alias_cycle_is_not_an_unknown_executor(self) -> None:
         with malformed_policy("executor-registry"):
-            self.assertEqual(returns.executor_default_synthesis_use(KEY), "salvage-only")
+            self.assertIsNone(returns.executor_default_synthesis_use(KEY))
         def cycle(document: dict[str, Any]) -> None:
             document["aliases"].update({"offline-cycle-a": "offline-cycle-b", "offline-cycle-b": "offline-cycle-a"})
         with malformed_policy("executor-registry", cycle):
@@ -213,7 +215,7 @@ class PolicyLookupFailureCategoryTests(unittest.TestCase):
 
     def test_dangling_alias_is_not_an_unknown_executor(self) -> None:
         with malformed_policy("executor-registry"):
-            self.assertEqual(returns.executor_default_synthesis_use(KEY), "salvage-only")
+            self.assertIsNone(returns.executor_default_synthesis_use(KEY))
         def dangling(document: dict[str, Any]) -> None:
             document["aliases"]["offline-dangling-alias"] = UNKNOWN
         with malformed_policy("executor-registry", dangling):

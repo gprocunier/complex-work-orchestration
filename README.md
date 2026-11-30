@@ -36,7 +36,7 @@ responses and tool requests as untrusted.
   configured vLLM endpoint after workload admission and evaluate the reply.
   [Dispatch readiness](references/run-readiness.md#dispatch-readiness)
   · [Local model dispatch](references/local-inference.md#dispatch)
-  · [Desktop workflow for ChatGPT Pro](references/chatgpt-pro-browser.md).
+  · [Chrome plugin workflow for ChatGPT Pro](references/chatgpt-pro-browser.md).
 - **Connects registered single-worker dispatch to hand review.** The installed
   launcher uses Codex's foreground approval for an exact registered assignment.
   The controller retains that approval so `cwo delegate` can deliver the
@@ -219,6 +219,7 @@ Registered single-worker and contained pool approvals show the selected role and
 effort and bind the exact configured model. The provider registry classifies host
 Codex as `host-internal`. Generated output still requires evidence checks.
 See [reasoning effort routing](references/native-supervision.md#reasoning-effort-routing).
+[Model roles and second opinions](references/model-roles-and-second-opinions.md) covers panel selection, disclosure and finding dispositions.
 Users with Daybreak Blue access may add the optional `cyber_fallback` role and
 mark authorized security work in a private file outside the lead and worker
 write roots. A structured provider refusal can then make one fully charged
@@ -404,9 +405,9 @@ are instructions. The lead session uses the host's tool permissions and sandbox.
   original host-captured dispatch evidence. Other same-account records remain
   subject to the lead's host permissions.
   [Threat model](references/security-threat-model.md#trust-on-the-supervisor-host)
-- **ChatGPT Pro browser review runs from the ChatGPT desktop app.** The
-  architect thread uses `@Chrome` in the paired profile with the operator
-  present. [Desktop Chrome workflow](references/chatgpt-pro-browser.md)
+- **Approved ChatGPT Pro reviews can run unattended.** The architect uses
+  `@Chrome` in the paired profile from Codex CLI or the ChatGPT desktop app.
+  [Chrome plugin workflow](references/chatgpt-pro-browser.md)
 - **Local calls require opt-in and a configured endpoint.**
   `dispatch_work.py --execute-local` requires original host workload admission
   and records the result as advisory evidence for review and adjudication.
@@ -491,7 +492,7 @@ its mechanism and limit. [Understand these limits](https://gprocunier.github.io/
 - **Operator continuation packet:** the handoff block every closeout includes,
   from `templates/operator-handoff-packet.md`.
 - **Model roles** include Sol for leadership, adjudication and coding escalation,
-  Astra for unresolved architecture review, Luna for tool calls and parsing, and
+  Astra for second opinions, Luna for tool calls and parsing, and
   Terra for code writing and interface, visual and computer-use work.
   Spark appears in historical records.
 

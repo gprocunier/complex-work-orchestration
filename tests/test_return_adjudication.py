@@ -17,7 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from cwo_core.synthesis import evaluate_synthesis_inputs  # noqa: E402
+from cwo_core.synthesis import evaluate_synthesis_inputs, synthesis_policy  # noqa: E402
 
 CANDIDATE = "commit:" + "a" * 40 + " tree:" + "b" * 40
 OTHER_CANDIDATE = "commit:" + "c" * 40 + " tree:" + "d" * 40
@@ -161,11 +161,11 @@ class CallerClaimsGrantNothingTests(unittest.TestCase):
               "hold_reasons": ["peer-review-pending"]},
              [{"lane": "chatgpt", "provider_camp": "openai", "disposition": "accepted"}],
              "open-risk", "blocked", None),
-            ("test_role_labels_cannot_upgrade_a_salvage_only_provider",
+            ("test_role_labels_cannot_authorize_an_explicit_gemini_primary_request",
              {"lane": "gemini", "provider_camp": "google", "disposition": "accepted", "synthesis_use": "primary",
               "reason": "architect upgraded one evaluated finding"},
              [{"lane": "opus", "provider_camp": "anthropic", "disposition": "accepted"}],
-             "salvage-only", "blocked", None),
+             "unknown", "blocked", None),
             ("test_role_labels_cannot_promote_a_recommended_primary_return",
              {"lane": "opus", "disposition": "accepted", "recommended_synthesis_use": "primary"},
              [{"lane": "chatgpt", "disposition": "accepted"}], None, "blocked", None),
@@ -452,9 +452,9 @@ class BoundAdjudicationTests(unittest.TestCase):
         self.assertEqual(lane(result, "chatgpt")["synthesis_use"], "primary")
         self.assertEqual(result["status"], "partial")
 
-    def test_bound_acceptance_upgrades_a_salvage_only_provider(self) -> None:
+    def test_bound_acceptance_upgrades_an_evaluated_salvage_return(self) -> None:
         records = [*PEERS, dispatch("d-gemini", "gemini_architecture_critic")]
-        entry = returned("gemini", "d-gemini", synthesis_use="primary")
+        entry = returned("gemini", "d-gemini", synthesis_use="primary", recommended_synthesis_use="salvage-only")
         record = adjudication("adj-g", "d-gemini", findings=("finding:cipher-mode",))
         result = run([entry, returned("opus", "d-opus")], records, [record])
         self.assertEqual(lane(result, "gemini")["synthesis_use"], "primary")
@@ -533,12 +533,15 @@ class DispatchProvenanceTests(unittest.TestCase):
         records = [
             dispatch("d-chatgpt", "chatgpt_pro_browser_master_reviewer"),
             dispatch("d-codex", "codex_architecture_critic"),
+            dispatch("d-astra", "codex_astra_architecture_critic"),
             dispatch("d-worker", "internal_worker"),
         ]
-        inputs = [returned("chatgpt", "d-chatgpt"), returned("codex", "d-codex"), returned("worker", "d-worker")]
+        inputs = [returned(lane, f"d-{lane}") for lane in ("chatgpt", "codex", "astra", "worker")]
         zero = self.zero(inputs, records)["zero_trust_consensus"]
         self.assertEqual(zero["independent_trust_domains"], ["openai"])
         self.assertEqual(zero["consensus_status"], "blocked")
+        included = {item["lane"] for item in zero["trust_domain_summaries"] if item["included_for_independence"]}
+        self.assertEqual(included, {"chatgpt", "codex", "astra", "worker"})
         local = [dispatch("d-a", "openshift_ai_vllm_worker"), dispatch("d-b", "local_openai_compatible_worker")]
         zero = self.zero([returned("a", "d-a"), returned("b", "d-b")], local)["zero_trust_consensus"]
         self.assertEqual(zero["independent_trust_domains"], ["local"])
@@ -595,11 +598,13 @@ class DispatchProvenanceTests(unittest.TestCase):
         self.assertEqual(summary["source_field"], "unbound")
         self.assertEqual(zero["independent_trust_domain_count"], 1)
 
-    def test_salvage_only_rule_follows_the_dispatch_family(self) -> None:
+    def test_explicit_legacy_salvage_policy_follows_the_dispatch_family(self) -> None:
         records = [*PEERS, dispatch("d-gemini", "gemini_architecture_critic")]
+        legacy_policy = {**synthesis_policy(), "salvage_only_provider_camps": ["google"]}
         for fields in ({}, {"provider_camp": "openai"}, {"provider_camp": "anthropic", "provider_family": "anthropic"}):
             with self.subTest(fields=fields):
-                result = run([returned("gemini", "d-gemini", **fields), returned("opus", "d-opus")], records)
+                result = run([returned("gemini", "d-gemini", **fields), returned("opus", "d-opus")], records,
+                             policy=legacy_policy)
                 self.assertEqual(lane(result, "gemini")["synthesis_use"], "salvage-only")
                 self.assertEqual(result["status"], "blocked")
 
@@ -705,12 +710,13 @@ class ConflictingProvenanceTests(unittest.TestCase):
                 self.assertNotEqual(lane(accepted, "x")["synthesis_use"], "primary")
                 self.assertEqual(accepted["status"], "blocked")
 
-    def test_salvage_label_on_any_provider_field_adds_the_restriction(self) -> None:
+    def test_label_on_any_provider_field_matches_an_explicit_legacy_restriction(self) -> None:
+        legacy_policy = {**synthesis_policy(), "salvage_only_provider_camps": ["google"]}
         for labels in ({"provider_family": "google"}, {"trust_domain": "google"}, {"provider_camp": "Google"}):
             with self.subTest(labels=labels):
                 result = evaluate_synthesis_inputs(
                     [{"lane": "gemini", "disposition": "accepted", **labels},
-                     {"lane": "opus", "disposition": "accepted"}]
+                     {"lane": "opus", "disposition": "accepted"}], policy=legacy_policy
                 )
                 self.assertEqual(result["input_summaries"][0]["synthesis_use"], "salvage-only")
                 self.assertEqual(result["status"], "blocked")
@@ -1138,8 +1144,7 @@ class AttemptedBindingFailureTests(unittest.TestCase):
         self.assertEqual(subject["dispatch_binding"]["state"], "failed")
 
     def test_valid_paths_are_ready_or_restricted(self) -> None:
-        # Controls for the cases below: each subject is primary (or, for
-        # Gemini, salvage-only) when its binding is valid.
+        # Controls for the cases below: each subject is primary when its binding is valid.
         valid = run([accepted_unheld("subject", "d-subject"), control_input()],
                     [CONTROL, dispatch("d-subject", "codex_architecture_critic")])
         self.assertEqual(valid["status"], "ready")
@@ -1151,8 +1156,8 @@ class AttemptedBindingFailureTests(unittest.TestCase):
         self.assertEqual(accepted["status"], "ready")
         gemini = run([accepted_unheld("subject", "d-subject"), control_input()],
                      [CONTROL, dispatch("d-subject", "gemini_architecture_critic")])
-        self.assertEqual(lane(gemini, "subject")["synthesis_use"], "salvage-only")
-        self.assertEqual(gemini["status"], "blocked")
+        self.assertEqual(lane(gemini, "subject")["synthesis_use"], "primary")
+        self.assertEqual(gemini["status"], "ready")
 
     def test_failed_gemini_binding_is_not_primary(self) -> None:
         # Reviewer reproduction: provider_family [], version 1.0 or a
@@ -2932,11 +2937,12 @@ class UnresolvedProvenanceConsensusTests(unittest.TestCase):
                                              peers_external=peers_external)
                         self.assert_unresolved(result)
 
-    def test_a_readable_salvage_only_provider_is_excluded(self) -> None:
-        # Control: a registered salvage-only provider is a resolved, readable reason to exclude the lane.
+    def test_a_recorded_salvage_evaluation_is_excluded(self) -> None:
+        # Control: a salvage-only recommendation is a resolved reason to exclude the lane.
         records = copy.deepcopy(DISSENT_RECORDS) + [dispatch("d-gemini", "gemini_architecture_critic")]
-        result = dissent_run(returned("gemini", "d-gemini", external=False, zero_trust_claims=[AUTH, OTHER_CIPHER]),
-                             records)
+        entry = returned("gemini", "d-gemini", external=False, zero_trust_claims=[AUTH, OTHER_CIPHER],
+                         recommended_synthesis_use="salvage-only")
+        result = dissent_run(entry, records)
         self.assertEqual(lane(result, "gemini")["synthesis_use"], "salvage-only")
         self.assertEqual(lane(result, "gemini")["unresolved_data"], [])
         self.assertEqual(result["status"], "ready")
@@ -3360,7 +3366,7 @@ FIELD_TABLE = (
     field_row("input", "external", False, (True, False), (None, "", " ", {}, [], 0, 1, "true", "false"),
               "external-input block", "read both ways (r4)"),
     *(field_row("input", field, False, ("openai", "anthropic", "google", "local"), TEXT_MALFORMED + (["openai"],),
-                "salvage-only provider rule, trust domain",
+                "trust domain or explicit legacy camp restriction",
                 "never primary (r5); r7 keeps its claims unresolved under required consensus")
       for field in ("provider_camp", "provider_family", "trust_domain")),
     field_row("input", "dispatch_id", True, (OWN_DISPATCH, "d-unrecorded"),

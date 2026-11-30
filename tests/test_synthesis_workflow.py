@@ -399,7 +399,9 @@ class SynthesisWorkflowTests(unittest.TestCase):
         self.assertEqual(self.store.audit_events(), before)
 
     def test_recorded_salvage_input_can_request_primary_use_after_peer_review(self):
-        (codex, gemini), (codex_decision, gemini_decision) = self._panel(gemini=True)
+        with patch("cwo_core.returns.executor_default_synthesis_use",
+                   side_effect=lambda executor: "salvage-only" if executor == "gemini_architecture_critic" else None):
+            (codex, gemini), (codex_decision, gemini_decision) = self._panel(gemini=True)
         before = self.store.audit_events()
         baseline = self._synthesize([codex, gemini], [codex_decision, gemini_decision])
         self.assertEqual(baseline["salvage_input_count"], 1)
@@ -414,7 +416,8 @@ class SynthesisWorkflowTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 blocked = self._synthesize([codex, requested], decisions)
                 self.assertEqual(blocked["status"], "blocked")
-                self.assertEqual(blocked["salvage_inputs"][0]["requested_synthesis_use"], "primary")
+                self.assertEqual(blocked["input_summaries"][1]["requested_synthesis_use"], "primary")
+                self.assertEqual(blocked["input_summaries"][1]["recommended_synthesis_use"], "salvage-only")
                 self.assertEqual(blocked["zero_trust_consensus"]["comparable_claim_count"], 0)
 
         result = self._synthesize([codex, requested], [codex_decision, gemini_decision])

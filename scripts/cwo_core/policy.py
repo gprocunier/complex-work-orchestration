@@ -21,6 +21,7 @@ RISK_ORDER = ["low", "medium", "high", "critical"]
 
 CLAUDE_CRITIC_EXECUTOR = "claude_architecture_critic"
 GEMINI_CRITIC_EXECUTOR = "gemini_architecture_critic"
+ASTRA_CRITIC_EXECUTOR = "codex_astra_architecture_critic"
 GLM_COMPACT_CRITIC_EXECUTOR = "rhoai_glm_compact_architecture_critic"
 GLM_CRITIC_V1_CONTRACT = "cwo-glm-critic-v1"
 GLM_CRITIC_V2_CONTRACT = "cwo-glm-critic-v2"
@@ -188,6 +189,7 @@ def executor_config(executor_key: str, registry: dict[str, Any] | None = None) -
 _EXECUTOR_CODEX_MODELS = {
     "frontier_architect": ("sol", "Codex Sol main architect"),
     "codex_architecture_critic": ("sol", "Codex Sol architecture critic"),
+    ASTRA_CRITIC_EXECUTOR: ("astra", "Codex Astra architecture critic"),
     "internal_worker_luna": ("luna", "Codex Luna operative worker"),
     "internal_worker_terra": ("terra", "Codex Terra operative worker"),
     "internal_worker_sol": ("sol", "Sol escalation worker"),

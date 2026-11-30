@@ -266,7 +266,7 @@ is still recorded for auditability.
 A final-plan review is a separate assignment with its own question, allowed
 material and required evidence. If the user makes a named review a prerequisite,
 keep dependent implementation blocked until that requirement is met or explicitly
-changed by the operator. See [desktop Chrome review](chatgpt-pro-browser.md)
+changed by the operator. See [Chrome plugin review](chatgpt-pro-browser.md)
 for the ChatGPT Pro workflow and its availability.
 
 Local-worker language such as `vLLM`, `local worker`, or `OpenShift AI` asks for
@@ -455,12 +455,13 @@ xhigh for high-risk review when building the packet. Pair Claude and Neon for
 reviews of security boundaries, containment or untrusted inputs. See the
 [Gemini critic variants](external-contracting.md#gemini-critic-variants) for
 the packet builder flag.
-Gemini/Agy critique is salvage-only by default.
-It can contribute ideas, missing-case prompts, and risk notes, but it does not count toward
-`minimum_usable_inputs` for synthesis readiness. A Gemini/Agy return needs
-concrete evidence, evaluator acceptance, and an explicit architect upgrade
-before a specific finding is treated as primary synthesis evidence. The return
-evaluator exposes `evidence_quality_score`, evidence-quality signal categories,
+A second-opinion request selects a panel by consequence. Astra can add depth
+on escalation or request. A qualified Neon return can count toward
+`minimum_usable_inputs` under the same evidence and adjudication rules as other
+critic returns. Approve each outside provider before dispatch.
+[Second opinions](model-roles-and-second-opinions.md#choose-a-second-opinion-panel)
+
+The return evaluator exposes `evidence_quality_score`, evidence-quality signal categories,
 and the acceptance decision's advisory `recommended_synthesis_use` so noisy or
 generic returns are visible. Synthesis remains authoritative for primary,
 salvage-only, open-risk, rejected, quarantined, and readiness classification.

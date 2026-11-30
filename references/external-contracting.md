@@ -356,10 +356,10 @@ The returned critique is evidence for the architect. Accepted concerns become
 new Beads only after evaluation, required peer review, and architect
 adjudication. Any further review of the amended plan needs a defined question,
 explicit permission and its own allowance; it is not an automatic extra call.
-Gemini/Agy critique is salvage-only by default. It can contribute alternate
-framing, risk notes, and follow-up questions, but it does not count toward
-model-synthesis `minimum_usable_inputs` unless the architect explicitly
-upgrades a specific evaluated finding.
+Qualified Neon findings can count toward `minimum_usable_inputs` under the
+same evidence, screening and adjudication rules as qualified Claude and Codex
+findings. The architect records each material finding's disposition.
+[Second-opinion panels](model-roles-and-second-opinions.md#choose-a-second-opinion-panel)
 
 ### Review the revised plan
 
@@ -388,7 +388,7 @@ and record the lead's decision before creating implementation work. A review
 does not authorize release, deployment, wider disclosure or extra paid calls.
 
 For a ChatGPT Pro review through a paired Chrome profile, see the
-[desktop workflow and availability](chatgpt-pro-browser.md).
+[Chrome plugin workflow and availability](chatgpt-pro-browser.md).
 
 Use these adjudication dispositions for contractor critique findings:
 
@@ -785,7 +785,7 @@ python3 scripts/build_contractor_packet.py \
    `build_contractor_packet.py` records a quota-reservation `packet_built`
    event that links the dispatch ID, Bead, packet hash and protected approval
    reference. `dispatch_work.py --packet`, `generate_manual_dispatch_prompt.py
-   --packet`, and desktop Chrome request preparation check the matching build
+   --packet`, and Chrome plugin request preparation check the matching build
    event, resolve the current approval through the protected host, and screen the
    exact export. Return normalization and evaluation continue to check the
    historical build event. `record_audit_event.py` refuses to write that event
@@ -794,10 +794,11 @@ python3 scripts/build_contractor_packet.py \
    `result_class: nonproduction-rehearsal` inside the packet hash and production
    consumers refuse them.
 
-   In the [desktop Chrome workflow](chatgpt-pro-browser.md), the architect
-   thread in the ChatGPT desktop app sends the screened request through
-   `@Chrome` with the operator present. It records the sender-confirmed model
-   picker label and reads the completed reply from the page for evaluation.
+   In the [Chrome plugin workflow](chatgpt-pro-browser.md), the architect
+   thread in Codex CLI or the ChatGPT desktop app sends the approved, screened
+   request once through `@Chrome`. It may run unattended within the approved
+   count. It records the confirmed model picker label and reads the completed
+   reply from the page for evaluation.
 
    When the chosen CLI supports a prompt-file or stdin-safe mode, prefer that
    over putting large prompts in process arguments. If the CLI only accepts

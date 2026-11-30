@@ -2,8 +2,34 @@
   "version": 1,
   "roles": {
     "sol": {"current": "gpt-6.2-sol", "previous": "gpt-6.1-sol", "selection": "explicit", "reviewer_rank": 1, "reasoning_effort": "high", "escalation_reasoning_effort": "xhigh", "worker_reasoning_effort": "medium", "worker_escalation_reasoning_effort": "high", "service_tier": "default", "purpose": "Architecture, adjudication and recorded coding escalation"},
-    "astra": {"current": "gpt-6.2-astra", "previous": "gpt-6-astra", "selection": "explicit", "reviewer_rank": 2, "purpose": "Independent architecture review"},
+    "astra": {"current": "gpt-6.2-astra", "previous": "gpt-6-astra", "selection": "explicit", "reviewer_rank": 2, "purpose": "Second-opinion critic on request or escalation"},
     "luna": {"current": "gpt-6-luna", "previous": "gpt-5.6-luna", "selection": "explicit", "reasoning_effort": "high", "purpose": "Tool calls, command output parsing and structured extraction; no code writing"},
     "terra": {"current": "gpt-6.1-terra", "previous": "gpt-5.6-terra", "selection": "explicit", "reasoning_effort": "medium", "escalation_reasoning_effort": "high", "purpose": "All code writing and patch or whole-file output; interface, visual and computer-use work"}
+  },
+  "capability_tiers": {
+    "measured_on": "2026-11-29",
+    "benchmark": "Artificial Analysis Intelligence Index v5.0.2",
+    "source": "https://artificialanalysis.ai/articles/artificial-analysis-intelligence-index-v5/",
+    "architect": {"anchor": 55, "sol_high": 55, "sol_medium": 52},
+    "code": {"floor": 32, "floor_model": "GLM-5.3", "terra_medium": 38, "terra_high": 43},
+    "tool": {"upper_bound_exclusive": 32, "luna_high": 21}
+  },
+  "second_opinions": {
+    "lead": "frontier_architect",
+    "depth_critic": "codex_astra_architecture_critic",
+    "depth_reasoning_effort": "high",
+    "outside_critics": ["claude_architecture_critic", "gemini_architecture_critic"],
+    "release_critics": ["codex_astra_architecture_critic", "gemini_architecture_critic", "claude_architecture_critic", "chatgpt_pro_browser_master_reviewer"],
+    "outside_families": {"ordinary": 1, "consequential": 2, "release-blocking": 2},
+    "provider_terms": {
+      "codex_astra_architecture_critic": ["astra"],
+      "gemini_architecture_critic": ["gemini", "agy", "antigravity"],
+      "claude_architecture_critic": ["claude", "opus", "anthropic"],
+      "chatgpt_pro_browser_master_reviewer": ["chatgpt pro", "chatgpt 6 pro"]
+    },
+    "second_pass_jobs": {"dispute": "settle-disputed-finding", "release": "audit-synthesis-for-lost-objections"},
+    "release_triggers": ["release blocking", "release blocker", "disputed high severity"],
+    "consequential_triggers": ["approval handling", "approval boundary", "evidence integrity", "dispatch", "persistence", "acceptance semantics", "security boundary", "security boundaries", "custody", "screening", "egress", "competing viable architectures", "material costs"],
+    "depth_triggers": ["escalate", "escalation", "deep review", "competing viable architectures", "material costs"]
   }
 }

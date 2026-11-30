@@ -378,9 +378,8 @@ def _decide_lane(item: SynthesisInput, binding: Binding, resolution: Resolution,
     explicit = item.explicit_use.value if item.explicit_use.valid else None
     recommended = item.recommended_use.value if item.recommended_use.valid else None
     requested = explicit or recommended
-    # The salvage-only provider rule applies when any caller provider label
-    # or the dispatch-derived family names a salvage-only provider; a label
-    # can add the restriction but never remove it.
+    # An explicitly configured camp restriction can match caller labels or
+    # bound provenance. Caller labels cannot override bound provenance.
     derived_family = binding.provider_family if binding.provenance_known else None
     salvage_provider = bool(item.provider_labels & config.salvage_only_camps) or derived_family in config.salvage_only_camps
     use_hold_resolved_by = None
@@ -579,9 +578,8 @@ def evaluate_synthesis_inputs(
     """Apply synthesis disposition policy to independently evaluated model returns.
 
     Every argument is parsed once by ``cwo_core.synthesis_inputs``; nothing
-    below reads a raw record. Provider identity for independence counting and
-    the salvage-only provider rule comes from each return's bound dispatch
-    record (see ``cwo_core.adjudication``). Primary use of a
+    below reads a raw record. Independence counting uses each return's bound
+    dispatch record (see ``cwo_core.adjudication``). Primary use of a
     recommended-primary return and clearing of an adjudication hold need an
     adjudication record bound to the same dispatch, return digest, exact
     ``candidate`` and ``scope``; role labels on the input are reported and

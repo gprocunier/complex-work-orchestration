@@ -186,12 +186,24 @@ class ProviderPolicyTests(unittest.TestCase):
         self.assertEqual(executor["provider_key"], "openai_manual")
         self.assertTrue(executor["external"])
         self.assertEqual(executor["dispatch_mode"], "browser_automation")
+        self.assertFalse(executor["manual_dispatch_required"])
+        self.assertTrue(executor["explicit_opt_in_required"])
         self.assertEqual(executor["codex_pickup"], "forbidden")
         self.assertEqual(executor["critique_mode"], "master-plan-review")
         self.assertFalse(executor["supports_repo_read"])
         self.assertFalse(executor["supports_repo_write"])
         self.assertIn("master-plan-review", executor["allowed_task_classes"])
         self.assertIn("chatgpt_pro_browser_master_reviewer", controls["allowed_external_executors"])
+
+    def test_chatgpt_browser_review_is_eligible_unattended_with_opt_in(self) -> None:
+        text = "Use ChatGPT Pro as a master plan reviewer for the final execution plan."
+        for allowed in (False, True):
+            with self.subTest(allowed=allowed):
+                route = classify_work(text, external_ok=allowed, share_boundary="redacted-packet", unattended=True)
+                self.assertIs(route["blocking_review_active"], allowed)
+                if allowed:
+                    self.assertEqual(route["recommended_executor"], "chatgpt_pro_browser_master_reviewer")
+                    self.assertTrue(route["peer_review_required"])
 
     def test_executor_aliases_resolve_historical_keys_to_role_keys(self) -> None:
         registry = load_policy("executor-registry")
@@ -255,11 +267,10 @@ class ProviderPolicyTests(unittest.TestCase):
         self.assertEqual(provenance["provenance_class"], "external-contractor")
         self.assertEqual(provenance["provenance_warnings"], [])
 
-    def test_default_synthesis_use_resolves_historical_executor_alias(self) -> None:
-        self.assertEqual(
-            executor_default_synthesis_use("gemini_3_1_pro_preview_agy"),
-            "salvage-only",
-        )
+    def test_historical_gemini_alias_has_no_provider_wide_salvage_default(self) -> None:
+        alias = "gemini_3_1_pro_preview_agy"
+        self.assertEqual(return_provenance(executor=alias)["provider_key"], "google_gemini_manual")
+        self.assertIsNone(executor_default_synthesis_use(alias))
 
     def test_internal_executor_metadata_contract_variants(self) -> None:
         variants = (

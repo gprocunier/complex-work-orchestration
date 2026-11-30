@@ -259,7 +259,7 @@ class DispatchTests(unittest.TestCase):
         panel_entry = next(entry for entry in route["model_synthesis"]["recommended_panel"]
                            if entry["executor"] == "gemini_architecture_critic")
         self.assertEqual(panel_entry["effort"], effort)
-        self.assertEqual(panel_entry["synthesis_use"], "salvage-only")
+        self.assertNotIn("synthesis_use", panel_entry)
 
         packet = build_packet(
             bead_id="cwo-arch-1",

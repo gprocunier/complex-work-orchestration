@@ -106,9 +106,9 @@
 
           <section id="critics">
             <h2>Second-opinion critics from separate provider camps</h2>
-            <p>After the lead drafts a plan, critics give a second line of review: each one reviews the same initial proposal separately, and the lead then synthesizes and adjudicates. The <a href="https://github.com/gprocunier/complex-work-orchestration/blob/main/policy/synthesis-policy.yaml">synthesis policy</a> groups reviewers into provider camps (Codex, Anthropic, Google, OpenAI and local) and lists a default panel. The executor IDs below come from the <a href="https://github.com/gprocunier/complex-work-orchestration/blob/main/policy/executor-registry.yaml">executor registry</a>. Each critic’s model and effort are configuration there, not fixed by CWO.</p>
+            <p>Give each critic the same proposal and capture the assessments independently. The lead then compares and adjudicates the findings. <a href="./reference.html#second-opinions">Choose reviewers by consequence</a>. The <a href="https://github.com/gprocunier/complex-work-orchestration/blob/main/policy/synthesis-policy.yaml">synthesis policy</a> defines evidence eligibility. The <a href="https://github.com/gprocunier/complex-work-orchestration/blob/main/policy/executor-registry.yaml">executor registry</a> and model roles policy define identities and effort for the available routes.</p>
             <table class="data-table">
-              <caption>Default critic panel</caption>
+              <caption>Available review routes</caption>
               <thead>
                 <tr>
                   <th scope="col">Camp</th>
@@ -119,7 +119,7 @@
               <tbody>
                 <tr>
                   <th scope="row">Codex</th>
-                  <td><code>frontier_architect</code> (synthesis owner) and an internal Codex review worker</td>
+                  <td><code>frontier_architect</code> (synthesis owner) and an internal Codex review worker, including Astra on escalation or request</td>
                   <td>The lead owns synthesis. A saved Codex architecture critique can be included in the synthesis report with its exact digest and an advisory hold.</td>
                 </tr>
                 <tr>
@@ -130,7 +130,7 @@
                 <tr>
                   <th scope="row">Google</th>
                   <td><code>gemini_architecture_critic</code></td>
-                  <td>Gemini 4 Neon at high effort by default. Select Neon xhigh for high-risk review. Antigravity (<code>agy</code>) runs in plan mode from the configured trusted directory. Use a directory without checkout contents for a redacted packet. Findings are salvage-only by default.</td>
+                  <td>Gemini 4 Neon at high effort by default. Select Neon xhigh for high-risk review. Antigravity (<code>agy</code>) runs in plan mode from the configured trusted directory. Use a directory without checkout contents for a redacted packet. Qualified findings can count as primary evidence under the shared synthesis rules.</td>
                 </tr>
                 <tr>
                   <th scope="row">Local</th>
@@ -140,7 +140,7 @@
                 <tr>
                   <th scope="row">OpenAI</th>
                   <td>ChatGPT Pro reviewer</td>
-                  <td>A master-plan review through the <a href="./external-contracting.html#chatgpt-pro">ChatGPT Pro desktop app with <code>@Chrome</code></a>. See the <a href="https://github.com/gprocunier/complex-work-orchestration/blob/main/references/chatgpt-pro-browser.md">desktop workflow</a>. Codex and ChatGPT Pro share the OpenAI provider family.</td>
+                  <td>A master-plan review through the <a href="./external-contracting.html#chatgpt-pro">Chrome plugin in Codex CLI or the ChatGPT desktop app</a>. See the <a href="https://github.com/gprocunier/complex-work-orchestration/blob/main/references/chatgpt-pro-browser.md">Chrome plugin workflow</a>. Sol, Astra and ChatGPT Pro share the OpenAI provider family.</td>
                 </tr>
               </tbody>
             </table>
@@ -169,7 +169,7 @@
               <strong>Salvage-only means useful but limited.</strong>
               A return may provide wording ideas, alternate framing, or risk
               prompts without counting toward the minimum usable primary inputs.
-              The configured provider-camp policy treats Google/Gemini architecture critique this way. To count an accepted, unheld salvage-only return as primary, request <code>"synthesis_use": "primary"</code> for it and supply an accepting adjudication bound to its dispatch, return digest, exact candidate and scope, with evidence for the accepted findings. Finish any required peer review first. The helper applies the rule when the return's <code>provider_camp</code>, <code>provider_family</code> or <code>trust_domain</code>, or the provider family derived from its dispatch record, is Google; a label alone cannot remove it. A return whose dispatch record has unknown or conflicting provenance is never a primary input.
+              Evidence quality and applicable holds determine eligibility across providers. To count an accepted, unheld salvage-only return as primary, request <code>"synthesis_use": "primary"</code> for it and supply an accepting adjudication bound to its dispatch, return digest, exact candidate and scope, with evidence for the accepted findings. Finish any required peer review first. The helper checks the declared provider against the dispatch record. A return whose dispatch record has unknown or conflicting provenance is never a primary input.
             </div>
             <p>A <strong>boundary-tainted</strong> review used material or actions outside its approved assignment, for example claiming to inspect files that were not shared. Do not blend it into accepted evidence. Reject it or isolate it for review before deciding whether any finding is usable.</p>
             <p>Keep disclosed provider-policy limits with the review. If provider conflict requires peer review, hold implementation until that review and the lead’s decision are recorded. The evaluator marks this <code>implementation_blocked</code>; a pending review is not the same as a substantively unsafe return. See <a href="./malpractice-sabotage.html#provider-policy">provider-policy handling</a>.</p>

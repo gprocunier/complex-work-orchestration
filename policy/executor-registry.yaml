@@ -95,6 +95,33 @@
       "codex_pickup": "forbidden",
       "critique_mode": "architect-design-second-opinion"
     },
+    "codex_astra_architecture_critic": {
+      "display_name": "Codex Astra second-opinion critic",
+      "role": "architecture-critic",
+      "model_role": "architecture-counter-review",
+      "provider_key": "internal_codex",
+      "venue": "codex-review-lane",
+      "dispatch_mode": "main_thread_review",
+      "access_profile": "codex-review-lane",
+      "external": false,
+      "capabilities": ["architecture-review", "general-review", "domain-review", "repo-review", "coding-quality", "synthesis-input", "long-context-review"],
+      "allowed_task_classes": ["architecture-review", "general-review", "domain-review", "repo-review", "coding-quality"],
+      "supports_web": false,
+      "supports_shell": false,
+      "supports_repo_read": true,
+      "supports_repo_write": false,
+      "privacy_class": "internal",
+      "max_risk": "critical",
+      "max_data_sensitivity": "restricted",
+      "cost_tier": "high",
+      "latency_tier": "medium",
+      "manual_dispatch_required": false,
+      "explicit_opt_in_required": false,
+      "acceptance_required": true,
+      "architect_review_required": true,
+      "codex_pickup": "forbidden",
+      "critique_mode": "architect-design-second-opinion"
+    },
     "internal_worker": {
       "display_name": "Codex 5.3 Spark workerbee",
       "role": "workerbee",
@@ -616,7 +643,7 @@
       "codex_pickup": "forbidden"
     },
     "chatgpt_pro_browser_master_reviewer": {
-      "display_name": "ChatGPT Pro desktop Chrome reviewer",
+      "display_name": "ChatGPT Pro Chrome plugin reviewer",
       "role": "outside-contractor",
       "provider_key": "openai_manual",
       "venue": "chatgpt-pro-browser",
@@ -634,14 +661,16 @@
       "max_data_sensitivity": "redacted",
       "cost_tier": "high",
       "latency_tier": "very-high",
-      "manual_dispatch_required": true,
+      "manual_dispatch_required": false,
       "explicit_opt_in_required": true,
       "acceptance_required": true,
       "architect_review_required": true,
       "codex_pickup": "forbidden",
       "critique_mode": "master-plan-review",
       "transport": {
-        "kind": "chatgpt-desktop-chrome",
+        "kind": "chatgpt-chrome-plugin",
+        "plugin": "chrome@openai-bundled",
+        "surfaces": ["codex-cli", "chatgpt-desktop"],
         "default_model_label": "Pro"
       }
     },
@@ -725,8 +754,6 @@
       "acceptance_required": true,
       "architect_review_required": true,
       "codex_pickup": "forbidden",
-      "default_synthesis_use": "salvage-only",
-      "synthesis_use_rationale": "Gemini/Agy reviews are useful as a second-opinion idea source, but are treated as salvage-only unless the architect explicitly upgrades a specific evaluated finding.",
       "transport": {
         "kind": "manual-cli",
         "default_command": "gemini -p",
@@ -758,8 +785,6 @@
       "architect_review_required": true,
       "codex_pickup": "forbidden",
       "critique_mode": "architect-design-second-opinion",
-      "default_synthesis_use": "salvage-only",
-      "synthesis_use_rationale": "Gemini/Agy reviews are useful as a second-opinion idea source, but are treated as salvage-only unless the architect explicitly upgrades a specific evaluated finding.",
       "transport": {
         "kind": "manual-cli",
         "model": "gemini-4-neon-high",

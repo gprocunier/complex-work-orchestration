@@ -191,8 +191,9 @@ class FrontDoorTests(unittest.TestCase):
         self.assertIn("The activation preview is offline.", preview)
         self.assertIn("It supports key generation, preparation, approval and dry-run validation.", preview)
         self.assertIn("The live preview and standalone native callback calibration are retired.", preview)
-        self.assertIn("ChatGPT Pro browser review runs from the ChatGPT desktop app", limits)
-        self.assertIn("`@Chrome` in the paired profile with the operator present", limits)
+        for surface in ("Codex CLI", "ChatGPT desktop app", "`@Chrome`"):
+            self.assertIn(surface, limits)
+        self.assertNotIn("with the operator present", limits)
         reference = (ROOT / "references/external-contracting.md").read_text(encoding="utf-8")
         self.assertIn("Legacy CDP dispatch and browser share-link ingestion remain held",
                       " ".join(reference.split()))

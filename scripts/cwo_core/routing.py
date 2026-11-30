@@ -28,6 +28,7 @@ from .risk_features import (
     registered_assessment,
 )
 from .policy import (
+    ASTRA_CRITIC_EXECUTOR,
     CLAUDE_CRITIC_EXECUTOR,
     GEMINI_CRITIC_EXECUTOR,
     UnknownExecutorError,
@@ -64,6 +65,7 @@ from .routing_signals import (
     explicit_openai_deep_research_requested,
     inferred_work_kind,
     requested_architecture_critic_executor_keys,
+    second_opinion_intent,
 )
 from .synthesis import (
     model_synthesis_intent_conflicts,
@@ -71,7 +73,7 @@ from .synthesis import (
     zero_trust_route_requirement,
 )
 from .types import RouteName, RouteResult
-from .util import rank_allows, rank_max, term_hits
+from .util import provider_term_intent, rank_allows, rank_max, term_hits
 from .work_sizing import estimate_worker_role, validate_work_kind, worker_role_for_work_kind
 
 
@@ -168,7 +170,7 @@ CHATGPT_MASTER_REVIEW_EXECUTOR = "chatgpt_pro_browser_master_reviewer"
 CHATGPT_MASTER_REVIEW_JOB = "contract-jd-master-plan-review"
 CHATGPT_MASTER_REVIEW_FAILURE_BEHAVIOR = "stop-before-implementation-unless-explicit-operator-waiver"
 CHATGPT_MASTER_REVIEW_REQUIRED_EVIDENCE = [
-    "screened request sent via @Chrome in the ChatGPT desktop app with the operator present and the sender-confirmed Pro model picker label recorded",
+    "screened request sent once via @Chrome from Codex CLI or ChatGPT desktop after approval, with the sender-confirmed Pro model picker label recorded",
     "private reply text from the completed assistant message linked to the posted request ID and original packet",
     "contractor return evaluated before use",
     "Codex architect adjudication recorded before implementation",
@@ -1048,7 +1050,7 @@ def score_executors(
         if executor.get("cost_tier") in ["low", "medium"]:
             score += scoring.get("cost_fit", 2)
         is_architecture_review_task = task_class == "architecture-review"
-        if key == CODEX_ARCHITECTURE_CRITIC_EXECUTOR:
+        if key in (CODEX_ARCHITECTURE_CRITIC_EXECUTOR, ASTRA_CRITIC_EXECUTOR):
             score -= 100
             reasons.append("reserved for explicit architecture counter-review lanes")
         if is_architecture_review_task and key == "gemini_architecture_critic" and explicit_gemini_architect_critique_requested(text):
@@ -1173,11 +1175,61 @@ def select_executor_for_expert(
     }
 
 
+def _second_opinion_panel(text: str, task_class: str) -> dict[str, Any]:
+    policy = load_policy("model-roles").get("second_opinions")
+    intent = second_opinion_intent(text, task_class, policy) if policy else None
+    if not intent:
+        return {}
+    consequence, reasons, depth = intent
+    second_pass = consequence == "release-blocking"
+    required_families = policy["outside_families"][consequence]
+    eligible = _second_opinion_executors(text, consequence, depth, policy)
+    lead = policy["lead"]
+    lead_family = provider_metadata_for_executor(executor_registry_entry(lead))["provider_family"]
+    members = [_second_opinion_member(key, lead_family, policy) for key in eligible]
+    independent_families = len({row["provider_family"] for row in members if row["independent"]})
+    job = policy["second_pass_jobs"]["dispute" if "disputed high severity" in reasons else "release"]
+    return {"second_opinion_panel": {
+        "lead_executor": lead, "consequence": consequence, "trigger_reasons": reasons, "members": members,
+        "independent_family_count": independent_families,
+        "required_independent_families": required_families, "second_pass_required": second_pass,
+        "second_pass_job": job if second_pass else None, "second_pass_approval_required": second_pass,
+        "complete": independent_families >= required_families
+        and (not second_pass or len(eligible) == len(policy["release_critics"])),
+        "dispatch_authorized": False,
+    }}
+
+
+def _second_opinion_executors(text: str, consequence: str, depth: bool, policy: dict[str, Any]) -> list[str]:
+    intents = {key: provider_term_intent(text, terms) for key, terms in policy["provider_terms"].items()}
+    if consequence == "release-blocking":
+        return [key for key in policy["release_critics"] if not intents[key][1]]
+    outside = [key for key in policy["outside_critics"] if not intents[key][1]]
+    selected = sorted(outside, key=lambda key: not intents[key][0])[:policy["outside_families"][consequence]]
+    pro = CHATGPT_MASTER_REVIEW_EXECUTOR
+    depth_key = pro if consequence == "consequential" and intents[pro] == (True, False) else policy["depth_critic"]
+    if (depth or intents[depth_key][0]) and not intents[depth_key][1]:
+        selected.append(depth_key)
+    return selected
+
+
+def _second_opinion_member(key: str, lead_family: str, policy: dict[str, Any]) -> dict[str, Any]:
+    executor = executor_config(key)
+    provider = provider_metadata_for_executor(executor)
+    family = provider["provider_family"]
+    transport = executor.get("transport", {})
+    model = executor.get("model_label") or transport.get("model") or transport.get("default_model_label")
+    return {"executor": key, "model": model, "provider_key": provider["provider_key"],
+            "provider_family": family, "approval_required": executor["external"], "independent": family != lead_family,
+            "reasoning_effort": policy["depth_reasoning_effort"] if key == policy["depth_critic"] else None}
+
+
 def _critic_route_record(
     route: str,
     recommended_executor: str | None,
     requested_critic_keys: Sequence[str],
     architecture_critic_contracts: list[dict[str, Any]],
+    panel: dict[str, Any],
 ) -> dict[str, Any]:
     return {
         "route_type": "cwo-critic-route",
@@ -1186,6 +1238,7 @@ def _critic_route_record(
         "contracts": architecture_critic_contracts,
         "evidence_only": True,
         "may_change_operative_route": False,
+        **panel,
     }
 
 
@@ -1605,7 +1658,8 @@ def classify_work(
         **authority_arguments,
     )
     critic_route = _critic_route_record(
-        route, recommended_executor, requested_critic_keys, architecture_critic_contracts
+        route, recommended_executor, requested_critic_keys, architecture_critic_contracts,
+        _second_opinion_panel(text, task_class),
     )
     peer_review_route = _peer_review_route_record(peer_required, peer_review_count, peer_policy)
 

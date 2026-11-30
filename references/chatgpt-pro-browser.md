@@ -1,12 +1,10 @@
-# ChatGPT Pro review in desktop Chrome
+# ChatGPT Pro review through the Chrome plugin
 
-Run the architect's Codex thread in the ChatGPT desktop app. The thread uses
-`@Chrome` in the Chrome profile paired through the
-[ChatGPT extension](https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg).
-With the operator present and the review authorized, the thread prepares the
-request, drives the browser and evaluates the reply without a manual transfer.
-Browser access belongs to the desktop app session. Keep its private browser
-connection inside the app.
+Run the architect's thread in Codex CLI or the ChatGPT desktop app. Use
+`@Chrome` from the `chrome@openai-bundled` plugin with the configured Chrome
+profile paired through the ChatGPT extension. An authorized review can run
+unattended. The thread prepares the request, sends it once and evaluates the
+captured reply. [ChatGPT extension](https://chromewebstore.google.com/detail/chatgpt/hehggadaopoacecdllhhajmbjkdcmajg)
 
 1. [Build an approved browser reviewer packet](external-contracting.md#dispatch-flow)
    within the assignment's sharing boundary. From the CWO directory, use the
@@ -17,8 +15,8 @@ connection inside the app.
    Include 50 UTF-8 bytes for the generated request ID line by reserving
    at least `50 * tokens_per_utf8_byte_upper` in
    `additional_input_tokens_upper`.
-   Create a private run directory that the desktop thread can
-   write to and keep that review's files there.
+   Confirm the approval names the reviewer and covers the planned count.
+   Keep the review's files in one private run directory writable by the thread.
    [Dispatch readiness](run-readiness.md#dispatch-readiness)
 
    ```bash
@@ -29,9 +27,9 @@ connection inside the app.
    ```
 
 2. Use `@Chrome` to open a fresh ChatGPT chat in the paired Chrome profile.
-   Select Pro and record the exact label shown in the model picker. With the
-   operator present, send the screened request once, including its CWO request
-   ID line. Read `request_id` from the posted user message.
+   Select Pro and record the exact label shown in the model picker. Send the
+   approved, screened request once, including its CWO request ID line. Read
+   `request_id` from the posted user message.
 3. Wait for the assistant to finish. Use `@Chrome` to read the visible message text
    of the completed reply and save the text as UTF-8 in `$run_dir/reply.txt`.
    Evaluate the file with the original packet, the posted `request_id` and

@@ -317,9 +317,11 @@ be compared and are listed in `unresolved_claims`, which blocks required
 consensus. Aliases normalize local OpenAI-compatible and
 OpenShift AI vLLM workers to a local trust domain.
 
-The salvage-only provider rule applies when the input's `provider_camp`,
-`provider_family` or `trust_domain`, or the dispatch-derived family, names a
-salvage-only provider. A label can add the restriction but cannot remove it.
+If policy explicitly configures a salvage-only provider, the rule applies
+when the input's `provider_camp`, `provider_family` or `trust_domain`, or the
+dispatch-derived family, matches. The shipped policy evaluates Google,
+Anthropic and OpenAI returns under the same eligibility rules. Sol, Astra and
+ChatGPT Pro count as one OpenAI family. [Second-opinion panels](model-roles-and-second-opinions.md#choose-a-second-opinion-panel)
 
 ## Adjudication
 

@@ -32,7 +32,7 @@ protected approvals and review evidence. [Threat model](references/security-thre
 - For local model calls, require `--local-ok`, an explicitly configured endpoint
   and original workload admission. Review and adjudicate the captured advisory
   return before implementation. [Local model dispatch](references/local-inference.md#dispatch).
-- Size native work first. Luna high handles tools and parsing. Terra medium handles code, patches, whole files, interfaces, visuals and computer use. Record coding escalation to Terra high, Sol medium or Sol high. Sol leads architecture and adjudication. Astra reviews unresolved architecture.
+- Size native work first. Luna high handles tools and parsing. Terra medium handles code, patches, whole files, interfaces, visuals and computer use. Record coding escalation to Terra high, Sol medium or Sol high. Sol leads architecture and adjudication. Astra gives second opinions.
 - Default mode is conservative. Explicit coach requests present coach options before plan creation unless execution was requested; Plan mode asks only questions that change execution.
 - Keep model names and versions in policy and use executor aliases from `policy/executor-registry.yaml` in plans and docs.
 
@@ -168,7 +168,7 @@ Outside packets require opt-in, one primary `contract-jd-*` label, guard labels,
 provider metadata, redaction, validation, audit and [sizing](references/run-readiness.md#dispatch-readiness).
 [Screen packets and returns](references/external-contracting.md#return-screening), normalize returns and get architect adjudication.
 Choose [Gemini effort](references/external-contracting.md#gemini-critic-variants) before packet preparation.
-Pair Claude and Neon for security, containment or untrusted inputs. Gemini defaults to salvage-only.
+Choose [second opinions](references/model-roles-and-second-opinions.md) by consequence. Approve outside providers before sending.
 
 ```bash
 python3 scripts/build_contractor_packet.py --bead <id> --executor <executor> --share-boundary redacted-packet --opt-in-record="$APPROVAL_REF" --format json --output contractor-packet.json
@@ -179,7 +179,7 @@ python3 scripts/evaluate_return.py --bead <id> --file contractor-return.md
 
 Required plan reviews block pending approved route, model, settings, return evidence,
 evaluation and adjudication unless the operator revises requirements.
-Use [ChatGPT Pro desktop review](references/chatgpt-pro-browser.md). Local inference requires `--local-ok`.
+Use [ChatGPT Pro review](references/chatgpt-pro-browser.md). Local inference requires `--local-ok`.
 Reserve `--prefer-local` for low-risk local reviews.
 
 Registered approvals bind model and effort. Stop on missing or mismatched attestation.

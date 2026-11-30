@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a screened request and receive visible reply text from desktop Chrome."""
+"""Prepare a screened request and receive visible reply text through the Chrome plugin."""
 from __future__ import annotations
 
 import argparse
@@ -35,7 +35,7 @@ def require_desktop_reply_source(packet):
     if packet.get("executor") == EXECUTOR_KEY:
         dispatch = _find_dispatch(configured_store(), packet)
         if dispatch and _is_desktop_preparation(dispatch):
-            raise SystemExit("a prepared desktop browser return requires --browser-reply")
+            raise SystemExit("a prepared browser return requires --browser-reply")
 
 
 def _resume_request(path, dispatch, request_id, workload_path):
@@ -144,7 +144,7 @@ def record_desktop_reply(dispatch_id, raw, args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Prepare an exact screened packet request for desktop @Chrome.")
+    parser = argparse.ArgumentParser(description="Prepare an exact screened packet request for @Chrome in Codex CLI or ChatGPT desktop.")
     parser.add_argument("--packet", required=True, help="Production ChatGPT browser contractor packet.")
     parser.add_argument("--workload", help="Whole-route sizing JSON and selected node for the browser request.")
     args = parser.parse_args()

@@ -21,7 +21,6 @@
     "quarantine": ["quarantined", "boundary-tainted"],
     "partial_only": ["missing", "empty", "timed-out"]
   },
-  "salvage_only_provider_camps": ["google"],
   "adjudication_authority": {
     "rule_id": "synthesis-input-adjudication",
     "description": "An adjudication record bound to the dispatch, return digest, exact candidate and scope may accept, accept with changes, reject or quarantine one evaluated return for synthesis use. Role labels on inputs grant nothing.",
@@ -149,8 +148,7 @@
       "role": "architecture-critic",
       "provider_camp": "google",
       "effort": "configured",
-      "external": true,
-      "synthesis_use": "salvage-only"
+      "external": true
     },
     {
       "executor": "chatgpt_pro_browser_master_reviewer",

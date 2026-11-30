@@ -153,7 +153,7 @@ SEMANTIC_ROUTES = {
 
 AVAILABILITY_SUBJECTS = {
     "Configured local model dispatch": r"(?:configured )?local(?: model| vllm| review| endpoint)? dispatch",
-    "ChatGPT Pro desktop review": r"chatgpt pro(?: desktop| browser)? review|(?:desktop )?browser review",
+    "ChatGPT Pro browser review": r"chatgpt pro(?: desktop| browser)? review|(?:desktop )?browser review",
     "Legacy browser live transport": (
         r"(?:legacy )?cdp(?: browser)? transport|legacy browser (?:send and share )?transport|share url or html intake"
     ),

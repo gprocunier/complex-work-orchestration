@@ -1,9 +1,11 @@
 """Offline witnesses for the original Codex critic and peer-review completion bridges."""
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 from copy import deepcopy
 from dataclasses import replace
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import sys
@@ -29,10 +31,10 @@ from cwo_core.host_return_intake import record_received_return  # noqa: E402
 from cwo_core.model_identities import resolve_model  # noqa: E402
 from cwo_core.outbound_screen import OutboundRefused  # noqa: E402
 from cwo_core.peer_review import pending_evaluation_sha256  # noqa: E402
-from cwo_core.policy import configured_gemini_critic  # noqa: E402
+from cwo_core.policy import ASTRA_CRITIC_EXECUTOR, configured_gemini_critic  # noqa: E402
 from cwo_core.returns import make_acceptance_decision  # noqa: E402
 from cwo_core.routing import classify_work  # noqa: E402
-from dispatch_work import record_route_preparation  # noqa: E402
+from dispatch_work import main as dispatch_main, record_route_preparation  # noqa: E402
 from tests.test_route_feasibility_preparation import bind, planner, record, work_sizing  # noqa: E402
 
 
@@ -40,13 +42,14 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-def planned_critic(text, *, bead_id="test-critic", effort="xhigh", model=None, extra_inputs=20_000, output=2048):
+def planned_critic(text, *, bead_id="test-critic", effort="xhigh", model=None,
+                   extra_inputs=20_000, output=2048, executor="codex_architecture_critic"):
     """Produce a real, synthetic route bound to the embedding host's source prompt."""
     route = record(tiny=True)
     route["parent_id"] = bead_id
     node, = route["nodes"]
     model = model or resolve_model("sol")
-    node["execution"].update(executor="codex_architecture_critic", provider="internal_codex",
+    node["execution"].update(executor=executor, provider="internal_codex",
                              model=model, effort=effort, output_tokens_upper=output)
     node.update(prompt=text, wrappers=[], attachments=[], sources=[], additional_input_tokens_upper=extra_inputs)
     source = node["estimate_source"]
@@ -76,7 +79,9 @@ def response(role, kind, text, **payload):
 
 
 class OriginalCodexProcess:
-    def __init__(self, root, request, final, *, session="019a0000-0000-7000-8000-000000000001", effort="xhigh"):
+    def __init__(self, root, request, final, *, session="019a0000-0000-7000-8000-000000000001",
+                 effort="xhigh", model=None):
+        model = model or resolve_model("sol")
         self.session = session
         self.turn = "019a0000-0000-7000-8000-000000000009"
         self.request, self.final = request, final
@@ -92,10 +97,10 @@ class OriginalCodexProcess:
             response("developer", "input_text", "Runtime setup"),
             response("user", "input_text", "<environment_context>\n<shell>bash</shell>\n</environment_context>"),
             rollout_row("world_state"),
-            rollout_row("turn_context", turn_id=self.turn, root_turn_id=self.turn, model=resolve_model("sol"),
+            rollout_row("turn_context", turn_id=self.turn, root_turn_id=self.turn, model=model,
                         effort=effort, sandbox_policy={"type": "read-only"}),
             event("thread_settings_applied", thread_id=session,
-                  thread_settings=dict(model=resolve_model("sol"), model_provider_id="openai",
+                  thread_settings=dict(model=model, model_provider_id="openai",
                                        reasoning_effort=effort, service_tier="default")),
             response("user", "input_text", request.decode("utf-8")),
             event("item_completed", thread_id=session, turn_id=self.turn,
@@ -155,6 +160,32 @@ class CodexCriticCaptureTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "workload"):
                 record_route_preparation(args, route, task, "unsized", None, None)
         self.assertEqual(self.store.find("dispatch", dispatch_id="unsized"), [])
+
+    def test_cli_prepares_and_captures_exact_astra_critic(self):
+        task = "Get a second opinion on this architecture decision."
+        model = resolve_model("astra")
+        workload = self.root / "astra-workload.json"
+        workload.write_text(json.dumps(planned_critic(task, model=model, effort="high",
+                                                      executor=ASTRA_CRITIC_EXECUTOR)), encoding="utf-8")
+        argv = ["dispatch_work.py", "--second-opinion-critic", "astra", "--workload", str(workload),
+                "--dispatch-id", "astra", "--bead", "test-critic", "--json", task]
+        stdout = StringIO()
+        with patch.object(sys, "argv", argv), patch("dispatch_work.record_audit_event"), redirect_stdout(stdout):
+            dispatch_main()
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(report["route"]["recommended_executor"], ASTRA_CRITIC_EXECUTOR)
+        prepared = self.store.require_dispatch("astra")
+        self.assertEqual(prepared["evaluation_metadata"]["dispatch_workload"]["execution"]["model"], model)
+        wrong = OriginalCodexProcess(self.root, task.encode(), "wrong model", effort="high")
+        with self.assertRaises(CWOPolicyError):
+            record_codex_critic_completion(self.store, "astra", request=task.encode(), **wrong.inputs())
+        original = OriginalCodexProcess(self.root, task.encode(), "exact Astra return", model=model, effort="high")
+        result = record_codex_critic_completion(self.store, "astra", request=task.encode(), **original.inputs())
+        self.assertEqual(result.final, b"exact Astra return")
+        observed = self.store.require_dispatch("astra")
+        self.assertEqual((observed["executor"], observed["model_id"], observed["reasoning_effort"]),
+                         (ASTRA_CRITIC_EXECUTOR, model, "high"))
+        self.assertEqual(self.store.get(result.return_record_sha256)["capture_provenance"], "host-capture-v1")
 
     def test_internal_critic_requires_bounded_sizing_and_exact_screened_input(self):
         launch = []

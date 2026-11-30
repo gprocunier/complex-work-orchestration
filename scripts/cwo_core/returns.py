@@ -315,6 +315,7 @@ def recommend_synthesis_use(
     hard_disqualifiers: list[str],
     local_dispatch_incomplete: bool = False,
 ) -> str:
+    """Recommend use from the evaluated return and any executor-specific restriction."""
     thresholds = evidence_quality_thresholds()
     default_use = executor_default_synthesis_use(executor)
     if boundary_status == "boundary-tainted" or verdict == "quarantine":
@@ -325,8 +326,6 @@ def recommend_synthesis_use(
         return "salvage-only"
     if default_use in {"salvage-only", "open-risk", "partial-only"}:
         return default_use
-    if provider_family == "google" and verdict in {"accept", "partial-accept"}:
-        return "salvage-only"
     if evidence_quality_score < thresholds["reject_below"]:
         return "reject"
     if evidence_quality_score < thresholds["salvage"]:
