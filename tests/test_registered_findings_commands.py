@@ -26,6 +26,7 @@ from cwo_core.supervision.transport.app_server import _WorkerWire
 from cwo_core.supervision.transport.errors import OfflineHostError
 from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests
 from cwo_core.supervision.transport.registered_tool_observations import FINITE_TOOL_NAMESPACE, QualifiedToolEvidence
+from tests.ordinary_pool_test_helpers import _pool_test_directory
 
 
 class FindingsCommandTests(unittest.TestCase):
@@ -92,7 +93,7 @@ class FindingsCommandTests(unittest.TestCase):
 
     @unittest.skipUnless(Path('/usr/bin/bwrap').is_file(), 'Bubblewrap is required for the findings command witness')
     def test_pwd_ls_and_wrapper_use_original_read_only_lifetime(self):
-        with TemporaryDirectory() as root:
+        with _pool_test_directory() as root:
             worktree = Path(root).resolve()
             (worktree / '.git').mkdir()
             (worktree / 'README.md').write_text('known value\n', encoding='utf-8')
