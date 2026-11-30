@@ -83,6 +83,9 @@ script and a known sample before handling project inputs. Let the host return a
 direct answer or ask Luna to interpret the output.
 [Build and run a tool](references/native-supervision-pools.md#build-and-run-a-tool)
 
+On two matched fixture tasks, both direct reports were withheld and neither
+fresh build produced an accepted script. [First-stage comparison](references/evaluation-evidence.md#direct-findings-and-fresh-tool-builds)
+
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
 same settings in plain Codex for a like-for-like comparison. Cyber fallback is opt-in.

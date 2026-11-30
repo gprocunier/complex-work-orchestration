@@ -6,6 +6,7 @@
 - Resume findings review after ordinary Beads claim release across views that show or omit comments. Verify the original baseline comments in the review.
 - Publish the [nine-run Luna findings comparison](references/evaluation-evidence.md#registered-luna-findings-trial) with factual coverage, exact citations, command refusals, cost and review outcomes.
 - Record five Luna whole-file deliveries closed after the cutoff and four held due to the empty-booking defect. [Operator acceptance](references/evaluation-evidence.md#luna-whole-file-operator-acceptance)
+- Publish first-stage direct findings and fresh tool build outcomes for two matched fixtures. [Comparison](references/evaluation-evidence.md#direct-findings-and-fresh-tool-builds)
 
 ### Tests
 

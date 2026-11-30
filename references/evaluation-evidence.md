@@ -42,6 +42,54 @@ approval usage was **$0.4797**, including one setup refusal and its follow-up.
 Dispatch time runs from the native request through host settlement.
 [Read-only findings workflow](native-supervision-pools.md#review-read-only-findings) · [OpenAI model rates](https://developers.openai.com/api/docs/pricing)
 
+## Direct findings and fresh tool builds
+
+Four protected first-stage runs reused the exact synthetic saved CI and
+deployed-pin fixtures and questions from the findings trial. Each route ran
+once per task on Codex CLI 0.172.0 in separate clean checkouts. All four
+teardowns were confirmed. Direct findings used Luna high, fresh builds used
+Terra medium, and each foreground approval used Sol high. All ran at the
+default tier. [Tested revision](https://github.com/gprocunier/complex-work-orchestration/tree/130d1280ca14c4c6ffb5a4881391f11fa90340f3)
+
+| Task | Route | First-stage result | Dispatch seconds | List cost including approval |
+| --- | --- | --- | ---: | ---: |
+| Saved CI | Direct findings | 0/6 raw facts, 0/6 with exact support, report withheld | 26.823 | $0.0376503 |
+| Deployed pins | Direct findings | 6/7 raw facts, 0/7 with exact support, report withheld | 82.372 | $0.0395603 |
+| Saved CI | Fresh tool build | Write settled, script held at independent review | 59.736 | $0.0887400 |
+| Deployed pins | Fresh tool build | Proposed write rejected, no delivery | 54.993 | $0.0689450 |
+
+The direct CI run requested a shell wrapper, `pwd` and `ls`. The host
+refused all three requests and launched no commands. The direct pins run
+launched all five requested commands. Six of its nine citations matched
+exactly. Three exceeded the 512-byte excerpts in the command replies. Two
+copied full output, and one extended the excerpt with edits. The pin-change
+answer addressed only the relay range. The question required both declared
+ranges. No material false claims were observed.
+[Read-only findings workflow](native-supervision-pools.md#review-read-only-findings)
+
+Independent review ran the exact CI script offline with the approved arguments
+and pinned interpreter and launcher in a network-isolated, fixture-only
+snapshot. The sample matched the expected 423 stdout bytes and exited 0. The
+productive fixture exited 1 with empty stdout. The parser required exactly one
+middle record and rejected a unit log with two additional context lines around
+the failure line. A fresh offline repeat matched both phases' stdout and
+stderr bytes and exit states.
+
+The pins build proposed one write. The protected callback reported an invalid
+patch and created no delivery. Offline readback of the exact 7,104-byte
+callback parsed as Python. The offline replacement screen reproduced a single
+assignment finding.
+
+Neither build produced an accepted script. Across these two tasks, there were
+zero interpretation starts and zero protected interpretation or replay
+results. End-to-end built-tool cost and accuracy remain unmeasured.
+[Build and run workflow](native-supervision-pools.md#build-and-run-a-tool)
+
+Dispatch time runs from host request through settlement. The first-stage usage
+estimate at the same list rates was **$0.2349**, including $0.0381804 for worker
+usage and $0.1967152 for foreground approvals.
+[OpenAI model rates](https://developers.openai.com/api/docs/pricing)
+
 ## Room-booking comparison with Luna whole-file output
 
 Three fresh CWO cells repeated the frozen room-booking task with Sol leads and
