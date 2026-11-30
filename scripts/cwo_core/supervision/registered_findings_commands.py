@@ -185,10 +185,10 @@ def registrations() -> list[dict[str, object]]:
             'items': {'type': 'string', 'maxLength': MAX_COMMAND_BYTES}}
     command = _registration(
         EXEC_COMMAND, {'argv': argv},
-        'Inspect the assigned checkout with literal argv: pwd, ls, cat, head, tail, wc, sha256sum, grep, rg, find, '
-        'git log/show/diff/status/ls-files/blame/rev-parse, jq, or printf with one literal delimiter. '
-        'Use checkout-relative paths. A sh or bash -c/-lc wrapper may combine '
-        'up to four of these commands with ;, && or | in one call. Wait for the reply before another tool call.',
+        'Inspect the checkout with literal argv and relative paths using pwd, ls, cat, head, tail, wc, sha256sum, grep, rg, find, '
+        f'git log/show/diff/status/ls-files/blame/rev-parse, jq, or printf. Keep output within {MAX_OUTPUT_BYTES:,} bytes. '
+        "rg honors ignore files. List with `rg --files --hidden DIR` or search with one pattern using `rg -n --hidden 'foo|bar' DIR`. "
+        'Use sh or bash -c/-lc to combine up to four commands with ;, && or |. Wait for the reply before another tool call.',
     )
     poll = _registration(WRITE_STDIN,
                          {'call_id': {'type': 'string', 'maxLength': 128}, 'chars': {'type': 'string', 'const': ''}},

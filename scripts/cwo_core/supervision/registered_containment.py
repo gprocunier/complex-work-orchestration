@@ -127,6 +127,8 @@ print('validated')
 class RetainedNamespace:
     """One blocked namespace child, independently inspected before its gate opens."""
 
+    _settle_observed_exit = False
+
     def __init__(self, factory, *, validator=False, role=None):
         self.factory = factory
         self.role = role or ('validator' if validator else 'appserver')
@@ -324,7 +326,8 @@ class RetainedNamespace:
             backend = _PipeBackend((read_gate, write_info, arguments, *network_fds))
             self.controller = owned.LinuxOwnedChildController(self.factory.spec['launcher'])
             self.controller._backend = backend
-            self.controller._engine = owned._LinuxEngine(backend, self.factory.spec['launcher'])
+            self.controller._engine = owned._LinuxEngine(backend, self.factory.spec['launcher'],
+                                                        settle_observed_exit=self._settle_observed_exit)
             result = self.controller.spawn_owned(
                 self.factory.operation_id + {'appserver': '-transport', 'tool': '-tool',
                                              'validator': '-validation'}[self.role],

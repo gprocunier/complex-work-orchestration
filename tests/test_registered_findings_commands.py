@@ -33,7 +33,10 @@ class FindingsCommandTests(unittest.TestCase):
     def test_named_profile_registers_the_exact_read_only_callbacks(self):
         selectors = config.thread_start_selectors('/fixture', ('gpt-6-luna', 'high', 'default'), findings_mode=True)
         self.assertEqual(selectors['permissions'], config.PROFILE)
-        self.assertEqual([tool['name'] for tool in selectors['dynamicTools'][0]['tools']], list(findings.TOOLS))
+        command, poll = selectors['dynamicTools'][0]['tools']
+        self.assertEqual([command['name'], poll['name']], list(findings.TOOLS))
+        self.assertIn('rg --files --hidden DIR', command['description'])
+        self.assertIn("rg -n --hidden 'foo|bar' DIR", command['description'])
         with self.assertRaises(config.PoolContainmentError):
             config.thread_start_selectors('/fixture', ('gpt-6-luna', 'high', 'default'), findings_mode=True, patch_mode=True)
 
@@ -63,6 +66,43 @@ class FindingsCommandTests(unittest.TestCase):
                            'sh -c "pwd"', 'pwd; pwd; pwd; pwd; pwd', 'ls ' + 'd ' * 32):
                 with self.subTest(source=source), self.assertRaises(findings.FindingsCommandRefused):
                     findings.command_arguments({'argv': ['sh', '-c', source]}, worktree)
+
+    def test_historical_settings_searches_refuse_unsupported_options(self):
+        cases = (
+            ['sh', '-c', 'rg --files --hidden --no-ignore fixtures/settings && '
+             'rg -n --hidden --no-ignore -C 5 -e digest_cards -e digestCards fixtures/settings'],
+            ['rg', '--hidden', '--no-ignore', '-n', '-C', '8', '-F', 'digest_cards', 'fixtures/settings'],
+            ['sh', '-c', 'rg --files --hidden --no-ignore fixtures/settings && '
+             "rg -n --hidden --no-ignore -C 5 'digest_cards|digestCards' fixtures/settings"],
+        )
+        with TemporaryDirectory() as root:
+            worktree = Path(root).resolve()
+            for argv in cases:
+                with self.subTest(argv=argv), self.assertRaisesRegex(findings.FindingsCommandRefused, 'Unapproved read-only'):
+                    findings.command_arguments({'argv': argv}, worktree)
+
+    @unittest.skipUnless(Path('/usr/bin/rg').is_file(), 'ripgrep is required for the Settings inspection fixture')
+    def test_settings_search_and_listing_keep_ignore_rules(self):
+        with TemporaryDirectory() as root:
+            worktree = Path(root).resolve()
+            fixture = worktree / 'fixtures/settings'
+            fixture.mkdir(parents=True)
+            (fixture / '.ignore').write_text('/.ignore\n/ignored.txt\n', encoding='utf-8')
+            (fixture / '.visible.txt').write_text('digest_cards\ndigestCards\n', encoding='utf-8')
+            (fixture / 'ignored.txt').write_text('digest_cards\n', encoding='utf-8')
+            matches = b'fixtures/settings/.visible.txt:1:digest_cards\nfixtures/settings/.visible.txt:2:digestCards\n'
+            cases = (
+                (['rg', '-n', '--hidden', 'digest_cards|digestCards', 'fixtures/settings'], matches),
+                (['sh', '-c', 'rg --files --hidden fixtures/settings && '
+                  "rg -n --hidden 'digest_cards|digestCards' fixtures/settings"], b'fixtures/settings/.visible.txt\n' + matches),
+            )
+            for argv, output in cases:
+                with self.subTest(argv=argv):
+                    command = findings.command_arguments({'argv': argv}, worktree)
+                    result = subprocess.run(findings.bootstrap_command(sys.executable, list(command.argv)), cwd=worktree,
+                                            env={'LC_ALL': 'C.UTF-8'}, input=b'1', capture_output=True, timeout=5)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (0, b'cwo-boundary-ready\n' + output, b''))
 
     def test_wrapper_passes_quoted_punctuation_as_literal_arguments(self):
         with TemporaryDirectory() as root:
@@ -111,6 +151,11 @@ class FindingsCommandTests(unittest.TestCase):
                                                  require_current=Mock(), release_gate=lambda gate: gate())
                     result = lifetime.execute(command, f'inspect-{index}')
                     self.assertEqual((result.exit_code, result.output), (0, expected))
+                    self.assertEqual(lifetime.termination['outcome'], 'already-exited')
+                    self.assertEqual(lifetime.termination['signals'], [])
+                    self.assertIs(lifetime.termination['child_exit_confirmed'], True)
+                    self.assertIs(lifetime.termination['child_reaped'], True)
+                    self.assertIsNone(lifetime.namespace_handle)
             observations = [call.args[1] for call in factory.record.call_args_list
                             if call.args[0] == 'findings-command-contained']
             self.assertEqual(len(observations), len(cases))

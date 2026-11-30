@@ -236,6 +236,12 @@ or pipes. Use literal `printf` for a short delimiter. The wrapper counts as
 one callback. Each callback has a five-second limit and returns up to 1,024
 bytes of screened UTF-8.
 
+Use `rg --files --hidden fixtures/settings` to list files and
+`rg -n --hidden 'digest_cards|digestCards' fixtures/settings` to search for
+either name. Search and listing respect ignore files. CWO refuses
+`--no-ignore`. Keep each read small enough to fit the reply limit. Use `head`
+or `tail` with a checkout-relative path when you need surrounding lines.
+
 In the default version 2 report, give each claim `low`, `medium` or `high`
 confidence. In its evidence list, name the command with `call_id` or a
 one-based `sequence` and give a `quote` from its output. For matching
@@ -486,7 +492,9 @@ For findings, the host grants no writer authority. It checks the exact
 read-only callback and reserves it against the approved command ceiling before
 launch. The command process receives the assigned checkout as read-only and
 has no provider relay or login mount. Its screened reply is recorded under
-the original worker turn and retained through cleanup.
+the original worker turn. The host retires the command after it verifies
+cleanup, including when it refuses the output. A refusal still prevents the
+turn from delivering a verified report.
 
 Before opening the writer gate, the host verifies the original thread start,
 acknowledged turn and owned rollout for each pending callback. It charges the

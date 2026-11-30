@@ -557,12 +557,14 @@ class _FindingsLifetime(_PoolLifetime):
     """Prepare the credential-free command mount and replace the input gate with EOF."""
 
     readonly = True
+    _settle_observed_exit = True
 
     def __init__(self, worker: PoolWorkerContainment | SimpleNamespace, role: str, command: Sequence[str], *,
                  startup_deadline: float, require_current: Callable[[], None],
                  release_gate: Callable[[Callable[[], None]], None]):
         super().__init__(worker, role, command, startup_deadline=startup_deadline)
         self._check, self._release_readonly_gate = require_current, release_gate
+        self.cleanup_complete = False
 
     def _preflight_tool_launch(self, tool_call: object, deadline: object, tool_decision: object) -> None:
         self.require_current_findings()
@@ -594,6 +596,7 @@ class _FindingsLifetime(_PoolLifetime):
             code, output = findings.read_command_output(process, deadline, self.require_current_findings)
         finally:
             _settle_lifetime(self)
+            self.cleanup_complete = self.contained and self.termination_recorded
         return findings.screened_result(call_id, command, code, output)
 
 
@@ -892,8 +895,11 @@ class PoolWorkerContainment:
                                          require_current=lambda: wire.require_current_findings(pending),
                                          release_gate=release)
             self._findings_lifetime = lifetime
-            result = lifetime.execute(command, call_id)
-            self._findings_lifetime = None
+            try:
+                result = lifetime.execute(command, call_id)
+            finally:
+                if lifetime.cleanup_complete:
+                    self._findings_lifetime = None
             if self.pinned_tool is not None:
                 self.pinned_tool.observe(result)
             return result
@@ -906,6 +912,8 @@ class PoolWorkerContainment:
     def _settle_findings_command(self) -> None:
         lifetime = self._findings_lifetime
         self._settle(lifetime)
+        require(lifetime is None or (lifetime.contained and lifetime.termination_recorded),
+                'The original findings command cleanup is unresolved.')
         self._findings_lifetime = None
 
     @staticmethod
