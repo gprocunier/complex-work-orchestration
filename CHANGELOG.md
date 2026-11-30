@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Tests
+
+- Report productive close phase timings when the signed three-worker shared-accounting test fails.
+
 ## 1.52.0 - 2026-11-29
 
 - Select second-opinion panels by consequence and add Astra on request or escalation. Qualified Neon findings now count as primary under the shared evidence rules, reflecting current critic capability. Approved ChatGPT Pro reviews can run unattended from Codex CLI or the ChatGPT desktop app through the Chrome plugin.

@@ -749,7 +749,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
     def _exercise_cohort(self, size, **settings):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, size, stack, **settings)
-            self._assert_settled(fixture, size, self._submit_settling_cohort(fixture, observe_close=size == 2))
+            self._assert_settled(fixture, size, self._submit_settling_cohort(fixture))
 
     def test_malformed_patch_retains_original_refusal_through_cleanup(self):
         cases = (("+1 @@", "+1,2 @@", "hunk-count"), ("-Original", "-Changed", "hunk-context"))
