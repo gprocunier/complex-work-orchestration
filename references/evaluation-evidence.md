@@ -1,5 +1,47 @@
 # Evaluation evidence
 
+## Registered Luna findings trial
+
+Nine fresh single-worker runs repeated three fixture tasks on November 29,
+2026. Each used Luna high at the default tier, Codex CLI 0.172.0 and
+the registered read-only findings route. The tasks covered settings reads,
+saved CI triage and deployed dependency pins. They used command caps of one,
+six and seven, respectively. Each task ran three times on the same source
+and committed fixtures. All nine checkouts remained clean and every worker
+had confirmed cleanup. [Tested revision](https://github.com/gprocunier/complex-work-orchestration/tree/a0138fbd27066e349eeb15fa8b5311e11a430498)
+
+| Task | Raw correct facts | Correct facts with exact supporting citations | Host-validated reports | Review handoffs at cutoff | Dispatch seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Settings reads | 0/12 | 0/12 | 2/3 | 0/3 | 21.0–42.4 |
+| Saved CI triage | 18/18 | 16/18 | 0/3 | 0/3 | 66.3–79.2 |
+| Deployed pins | 20/21 | 12/21 | 0/3 | 0/3 | 73.7–94.2 |
+| Total | 38/51 | 28/51 | 2/9 | 0/9 | 21.0–94.2 |
+
+The raw-response score includes reports the host withheld. No material false
+claims were observed. Forty-four of 58 citations matched the original
+replies exactly. The other citations shortened or changed excerpts. One
+true diagnostic carried an empty citation array.
+
+The workers made 48 command requests. The host recorded 37 contained command
+launches, and 12 requests received refusal replies. The rejected requests
+included `pwd`, `ls`, and shell wrappers, which the registered command list
+does not admit. Seven turns had a refused request and produced no verified
+findings transcript, including two CI turns whose submitted citations all
+matched. The other two turns returned backed search-error diagnoses that
+answered none of the required settings questions. Both reached claim release
+and hit a Beads comment-view mismatch before review.
+
+After the measured cutoff, the claim-release fix recovered both exact
+diagnostic reports for review. Their receipt digests matched the original
+host records. Both remain pending because they contain none of the
+requested settings facts. [Claim-release fix](https://github.com/gprocunier/complex-work-orchestration/pull/351)
+
+Observed usage at the same list rates as the room-booking trial was
+**$0.5019** across nine runs. Worker usage was **$0.0222**, and Sol foreground
+approval usage was **$0.4797**, including one setup refusal and its follow-up.
+Dispatch time runs from the native request through host settlement.
+[Read-only findings workflow](native-supervision-pools.md#review-read-only-findings) · [OpenAI model rates](https://developers.openai.com/api/docs/pricing)
+
 ## Room-booking comparison with Luna whole-file output
 
 Three fresh CWO cells repeated the frozen room-booking task with Sol leads and
