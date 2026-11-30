@@ -8,6 +8,7 @@
 - Default new registered single-worker and pool patch approvals to whole-file output. The worker returns up to 64 KiB of complete updated text for one assigned file. The host derives the patch from up to 8 KiB of approved source and uses the existing checked writer. Explicit unified-diff mode remains available.
 - Publish the [room-booking rerun with numbered source](references/evaluation-evidence.md#room-booking-rerun-with-numbered-source) with settled writer outputs, hunk-count refusals, independent review and reconstruction.
 - Record [post-cutoff operator acceptance](references/evaluation-evidence.md#post-cutoff-operator-acceptance) and verified closure of nine whole-file and three numbered-source room-booking deliveries.
+- Compare [Luna whole-file output](references/evaluation-evidence.md#room-booking-comparison-with-luna-whole-file-output) with the earlier room-booking reruns and record the empty-booking defect found in independent review.
 - Number the approved source lines in contained pool patch turns and include the checked writer's refusal reason in the pool report.
 - Publish the [CWO-only room-booking rerun](references/evaluation-evidence.md#cwo-only-room-booking-rerun) with writer outcomes, bounded patch replay, candidate checks, estimated costs and record reconstruction.
 - Explain exact hunk construction in contained pool patch turns and retain malformed patch refusals before app-server cleanup. Renew approvals bound to earlier installed sources before dispatch.
