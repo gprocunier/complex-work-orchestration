@@ -230,6 +230,8 @@ corresponding library argument). The same validated profile governs rendered
 instructions and host enforcement. Removing a tool is never proof that shell
 writes or network effects are prevented; retain the actual enforced sandbox.
 Generic precommit and qualification turns use their no-tools profile.
+The [signed single-worker host qualification](native-live-route-holds.md#registered-single-worker-host-qualification)
+resolves its model and effort from the configured worker role.
 
 Registered `findings-report` assignments use the two read-only callbacks in
 the retained contained worker. The host counts commands before launch,

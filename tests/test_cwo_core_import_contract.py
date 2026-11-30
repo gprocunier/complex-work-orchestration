@@ -136,7 +136,7 @@ ALLOWED_IMPORTS = {
     },
     "supervision.registered_n1_qualification": {
         "codex_protocol_capabilities", "host_records", "maintenance_authority", "model_identities",
-        "native_session_boundary", "supervision", "supervision.registered_schema_probe",
+        "native_session_boundary", "policy", "supervision", "supervision.registered_schema_probe",
         "supervision.transport.registered_tool_observations",
     },
     "supervision.registered_containment": {

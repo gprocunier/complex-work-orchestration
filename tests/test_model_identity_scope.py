@@ -74,6 +74,7 @@ class LintUnitTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         (self.root / "policy").mkdir()
         (self.root / "scripts").mkdir()
+        shutil.copyfile(ROOT / "policy" / "model-profiles.yaml", self.root / "policy" / "model-profiles.yaml")
         self.native = copy.deepcopy(NATIVE)
         self.register = copy.deepcopy(REGISTER)
         self.roles = json.loads((ROOT / "policy" / "model-roles.yaml").read_text(encoding="utf-8"))
@@ -121,19 +122,31 @@ class LintUnitTests(unittest.TestCase):
         (self.root / "scripts" / "new_default.py").write_text(f'DEFAULT = "{SPARK}"\n', encoding="utf-8")
         self.assert_error(f"unclassified model identity '{SPARK}' in scripts/new_default.py")
 
-    def test_qualification_pin_does_not_exempt_the_same_model_in_another_path(self) -> None:
-        register = json.loads((ROOT / "policy" / "model-identity-scope.yaml").read_text(encoding="utf-8"))
-        declaration = next(entry for entry in register["source_literals"]
-                           if entry["path"] == "scripts/cwo_core/supervision/registered_n1_qualification.py")
-        self.assertEqual((declaration["class"], declaration["literal"], declaration["count"]),
-                         ("qualification-pin", "gpt-6.2-sol", 1))
-        self.register["source_literals"].append(declaration)
-        declared_source = self.root / declaration["path"]
+    def test_retired_qualification_pin_is_rejected_in_its_former_path(self) -> None:
+        relative = "scripts/cwo_core/supervision/registered_n1_qualification.py"
+        declared_source = self.root / relative
         declared_source.parent.mkdir(parents=True)
         declared_source.write_text('MODEL = "gpt-6.2-sol"\n', encoding="utf-8")
+        self.assertEqual(self.errors(), [f"unclassified model identity 'gpt-6.2-sol' in {relative} (1 occurrence)"])
+
+    def test_new_reserved_and_configured_runtime_literals_are_rejected(self) -> None:
+        path = self.root / "scripts" / "defaults.py"
+        for literal in (
+            "GPT-Reserve", "codex-auto-review", "claude-opus-5-5", "gemini-4-neon-high",
+            "glm-5.3-bf16", "RedHatAI/Qwen2.5-Coder-32B-Instruct-FP8-dynamic",
+        ):
+            with self.subTest(literal=literal):
+                path.write_text(f'MODEL = "{literal}"\n', encoding="utf-8")
+                self.assert_error(f"unclassified model identity '{literal.lower()}' in scripts/defaults.py")
+
+    def test_source_literals_allow_reserved_recognition_and_non_model_labels(self) -> None:
+        declarations = self.root / "scripts" / "cwo_core" / "model_identities.py"
+        declarations.parent.mkdir()
+        declarations.write_text('RESERVED = {"gpt-reserve", "codex-auto-review"}\n', encoding="utf-8")
+        path = self.root / "scripts" / "routes.py"
+        path.write_text('VENUE = "gemini-cli-or-google-ai-studio"\nTOOL = "claude-code"\n'
+                        'ROUTE = "glm-5.3-bf16-primary-architect"\n', encoding="utf-8")
         self.assertEqual(self.errors(), [])
-        (self.root / "scripts" / "new_default.py").write_text('MODEL = "gpt-6.2-sol"\n', encoding="utf-8")
-        self.assertEqual(self.errors(), ["unclassified model identity 'gpt-6.2-sol' in scripts/new_default.py (1 occurrence)"])
 
     def test_case_and_prefix_variants_are_identities(self) -> None:
         (self.root / "scripts" / "variant.py").write_text('A = "GPT-5.3-Codex-Spark"\nB = "_gpt-5.6-luna-max"\n', encoding="utf-8")

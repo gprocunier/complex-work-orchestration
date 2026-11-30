@@ -277,6 +277,7 @@
     "maintenance_authority",
     "model_identities",
     "native_session_boundary",
+    "policy",
     "supervision",
     "supervision.registered_schema_probe",
     "supervision.transport.registered_tool_observations"

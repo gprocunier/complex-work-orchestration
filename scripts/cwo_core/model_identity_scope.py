@@ -1,39 +1,7 @@
-"""Scoped lint for model-identity literals in current runtime code and current policy.
+"""Exact-count model identity lint for scripts/ and policy/*.yaml.
 
-Scope. The lint reads every file under ``scripts/`` (current runtime code) and
-every ``policy/*.yaml`` document (current policy) except the register itself
-and ``policy/model-roles.yaml``, the authority for configured model identities.
-The latter is checked by its closed schema and role validator. The exact native
-preferred-model field can mirror the configured Luna model. The lint does not read archived or historical
-records: ``schemas/`` (versioned record contracts, including frozen const
-identities), ``tests/`` and their fixtures, ``calibration/``, ``docs/``,
-``references/``, ``examples/`` and ``CHANGELOG.md``. A historical record is
-never rewritten to satisfy this lint.
-
-Classification. Every literal the lint finds must be classified by the register:
-policy literals by file and JSON pointer (the longest registered pointer that
-contains the finding), source literals by path and literal. Each entry pins the
-exact count of each literal, so a new literal, a removed literal and an edited
-frozen literal all fail until the register is changed in review. Classes:
-
-- ``historical``: a record contract or section the code or policy itself marks
-  historical, or a file whose blob is bound by historical evidence; frozen;
-- ``unadjudicated``: a pre-existing literal whose current or historical role
-  this lint does not decide; frozen until a later change adjudicates it;
-- ``detection-term``: text-classification vocabulary, not an identity;
-- ``nonoperative``: a binding that names a model archived task-selected
-  routing marks historical-nonoperative. The binding is kept as
-  recorded and its consumers resolve it through the model refusal rule
-  (``operative_routing.nonoperative_model_refusal``), which refuses it without
-  substituting another model. May name only such models.
-- ``qualification-pin``: an exact source literal used by a separately
-  authorized, bounded qualification run. The classification is scoped to
-  the declared source path and occurrence count.
-
-The register grants nothing. No runtime consumer reads it, and classifying a
-literal never makes a model selectable, dispatchable, qualified or cleared.
-The lint matches ``gpt-`` identities only (case-insensitive); other model
-families and spellings without the hyphen are outside it.
+The authority-free register preserves historical literals and recognition vocabulary.
+The source scan also covers configured profile aliases and publisher model IDs.
 """
 
 from __future__ import annotations
@@ -48,18 +16,25 @@ from .model_identities import validate_model_role_config
 from .policy import load_json_compatible_yaml
 from .policy_schema import policy_document_errors
 
-
-IDENTITY_PATTERN = re.compile(r"(?<![a-z0-9])gpt-[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+)*", re.IGNORECASE)
+_MODEL_VERSION = r"[0-9]+(?:\.[0-9]+)*(?:-[a-z0-9]+)*"
+IDENTITY_PATTERN = re.compile(rf"(?<![a-z0-9])gpt-{_MODEL_VERSION}", re.IGNORECASE)
+SOURCE_IDENTITY_PATTERN = re.compile(
+    rf"(?<![a-z0-9])(?:(?:gpt-|claude-(?:(?:opus|sonnet|haiku|instant)-)?|gemini-){_MODEL_VERSION}"
+    r"|(?:gpt-(?:reserve)|codex-(?:auto-review))(?![a-z0-9-]))", re.IGNORECASE,
+)
+SOURCE_PATTERN_BY_PATH = {
+    "scripts/cwo_core/model_identities.py": IDENTITY_PATTERN,
+    "scripts/cwo_core/policy.py": IDENTITY_PATTERN,
+}
 REGISTER_FILE = "model-identity-scope.yaml"
 ROLE_POLICY_FILE = "model-roles.yaml"
 NATIVE_POLICY_FILE = "native-worker-execution.yaml"
 SOURCE_ROOT = "scripts"
 POLICY_ROOT = "policy"
-OUT_OF_SCOPE = ("schemas", "tests", "calibration", "docs", "references", "examples", "CHANGELOG.md")
 
 
-def find_identities(text: str) -> list[str]:
-    return [match.lower() for match in IDENTITY_PATTERN.findall(text)]
+def find_identities(text: str, pattern: re.Pattern[str] = IDENTITY_PATTERN) -> list[str]:
+    return [match.lower() for match in pattern.findall(text)]
 
 
 def _escape(segment: str) -> str:
@@ -125,10 +100,10 @@ def _source_files(root: Path, errors: list[str]) -> list[Path]:
     return sorted(files)
 
 
-def _lint_policy_errors(register: dict[str, Any], roles: dict[str, Any]) -> list[str]:
+def _lint_policy_errors(register: dict[str, Any], roles: dict[str, Any], profiles: dict[str, Any]) -> list[str]:
     errors = [
         f"policy/{filename}: {error}"
-        for filename, document in ((REGISTER_FILE, register), (ROLE_POLICY_FILE, roles))
+        for filename, document in ((REGISTER_FILE, register), (ROLE_POLICY_FILE, roles), ("model-profiles.yaml", profiles))
         for error in policy_document_errors(filename, document)
     ]
     if errors:
@@ -140,6 +115,13 @@ def _lint_policy_errors(register: dict[str, Any], roles: dict[str, Any]) -> list
     return []
 
 
+def _source_pattern(profiles: dict[str, Any]) -> re.Pattern[str]:
+    identities = {profile[field] for profile in profiles.values()
+                  for field in ("model_alias", "huggingface_model_id") if profile[field]}
+    entries = [rf"(?<![\w./-]){re.escape(literal)}(?![\w./-])" for literal in sorted(identities)]
+    return re.compile("|".join([*entries, SOURCE_IDENTITY_PATTERN.pattern]), re.IGNORECASE)
+
+
 def lint_model_identities(repo_root: Path) -> list[str]:
     """Errors for unclassified, miscounted or misclassified model identities in scope."""
     root = Path(repo_root)
@@ -149,7 +131,8 @@ def lint_model_identities(repo_root: Path) -> list[str]:
         register = load_json_compatible_yaml(policy_dir / REGISTER_FILE)
         roles = load_json_compatible_yaml(policy_dir / ROLE_POLICY_FILE)
         native = load_json_compatible_yaml(policy_dir / NATIVE_POLICY_FILE)
-        schema_errors = _lint_policy_errors(register, roles)
+        profiles = load_json_compatible_yaml(policy_dir / "model-profiles.yaml")
+        schema_errors = _lint_policy_errors(register, roles, profiles)
     except SystemExit as exc:
         return [f"model identity lint cannot load policy: {exc}"]
     if schema_errors:
@@ -185,7 +168,7 @@ def lint_model_identities(repo_root: Path) -> list[str]:
         if not (policy_dir / key[0]).is_file() or key[0] in (REGISTER_FILE, ROLE_POLICY_FILE):
             errors.append(f"model identity register names a policy file that is not scanned: {label}")
             continue
-        errors.extend(_count_errors(label, entry, found[key], nonoperative))
+        errors.extend(_count_errors(label, entry, found[key], nonoperative, IDENTITY_PATTERN))
 
     sources: dict[tuple[str, str], dict[str, Any]] = {}
     for entry in register["source_literals"]:
@@ -194,6 +177,7 @@ def lint_model_identities(repo_root: Path) -> list[str]:
             errors.append(f"model identity register repeats source literal {entry['literal']!r} in {entry['path']}")
         sources[key] = entry
     observed: dict[tuple[str, str], int] = {}
+    source_pattern = _source_pattern(profiles["profiles"])
     for path in _source_files(root / SOURCE_ROOT, errors):
         relative = path.relative_to(root).as_posix()
         try:
@@ -201,7 +185,8 @@ def lint_model_identities(repo_root: Path) -> list[str]:
         except (OSError, UnicodeDecodeError) as exc:
             errors.append(f"model identity lint cannot read {relative} as UTF-8: {exc}")
             continue
-        for literal in find_identities(text):
+        pattern = SOURCE_PATTERN_BY_PATH.get(relative, source_pattern)
+        for literal in find_identities(text, pattern):
             observed[(relative, literal)] = observed.get((relative, literal), 0) + 1
     for (relative, literal), count in sorted(observed.items()):
         if (relative, literal) not in sources:
@@ -211,7 +196,9 @@ def lint_model_identities(repo_root: Path) -> list[str]:
         if not relative.startswith(SOURCE_ROOT + "/"):
             errors.append(f"model identity register names a source outside {SOURCE_ROOT}/: {label}")
             continue
-        errors.extend(_count_errors(label, {**entry, "literals": {literal: entry["count"]}}, {literal: observed.get((relative, literal), 0)}, nonoperative))
+        declared = {**entry, "literals": {literal: entry["count"]}}
+        actual = {literal: observed.get((relative, literal), 0)}
+        errors.extend(_count_errors(label, declared, actual, nonoperative, source_pattern))
     return errors
 
 
@@ -223,11 +210,12 @@ def _nonoperative_models(native: dict[str, Any]) -> set[str]:
     return {model for model, role in roles.items() if role == "historical-nonoperative"}
 
 
-def _count_errors(label: str, entry: dict[str, Any], counts: dict[str, int], nonoperative: set[str]) -> list[str]:
+def _count_errors(label: str, entry: dict[str, Any], counts: dict[str, int], nonoperative: set[str],
+                  pattern: re.Pattern[str]) -> list[str]:
     errors: list[str] = []
     declared: dict[str, int] = entry["literals"]
     for literal in sorted(set(declared) | set(counts)):
-        if not IDENTITY_PATTERN.fullmatch(literal) or literal != literal.lower():
+        if not pattern.fullmatch(literal) or literal != literal.lower():
             errors.append(f"{label}: register literal {literal!r} is not a normalized identity")
             continue
         expected, actual = declared.get(literal, 0), counts.get(literal, 0)

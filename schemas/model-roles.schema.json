@@ -8,6 +8,7 @@
   "required": ["version", "roles"],
   "properties": {
     "version": {"type": "integer", "const": 1},
+    "qualification": {"enum": ["luna", "terra"]},
     "findings_quality": {
       "type": "object",
       "additionalProperties": false,

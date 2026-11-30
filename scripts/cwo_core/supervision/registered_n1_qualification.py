@@ -21,15 +21,12 @@ from cwo_core import host_records
 from cwo_core.codex_protocol_capabilities import CapabilityError, check_codex_capabilities
 from cwo_core.supervision import registered_schema_probe as schema
 from cwo_core import maintenance_authority as authority
-from cwo_core import native_session_boundary
-from cwo_core.model_identities import MODEL_ROLES
+from cwo_core import model_identities, native_session_boundary, policy
 from cwo_core.supervision.transport.registered_tool_observations import FINITE_TOOL_NAMESPACE
 
 CAMPAIGN = 'native-single-worker-host-qualification'
 START_LIMIT = 20
 _PERMIT_VERSION = 2
-MODEL = 'gpt-6.2-sol'
-EFFORT = 'xhigh'
 TIER = 'default'
 PROVIDER = 'openai'
 APPROVAL_POLICY = 'never'
@@ -54,21 +51,30 @@ def _need(condition, message):
         raise QualificationError(message)
 
 
-def select_run_model(role):
-    """Resolve one qualification role without changing normal model policy."""
-    _need(role in MODEL_ROLES, 'Unknown qualification model role.')
-    return {'model': MODEL, 'effort': EFFORT, 'service_tier': TIER, 'provider': PROVIDER}
+def _model_selection(model_override: dict[str, str] | None = None) -> dict[str, str]:
+    config = policy.load_policy('model-roles', fresh=True)
+    selection = {'campaign': CAMPAIGN, 'service_tier': TIER, 'provider': PROVIDER}
+    if model_override is None:
+        role = config.get('qualification')
+        _need(role in model_identities.WORKER_ROLES, 'Qualification requires a configured worker role.')
+        return dict(selection, role=role, model=model_identities.resolve_model(role, config=config),
+                    effort=model_identities.worker_efforts(role, config=config)[0])
+    _need(type(model_override) is dict and set(model_override) == {'model', 'effort', 'reason'},
+          'Qualification override requires an exact model, effort and recorded reason.')
+    model, effort, reason = (model_override[key] for key in ('model', 'effort', 'reason'))
+    role = model_identities.role_for_model(model, config=config, include_previous=True)
+    _need(role in model_identities.OPERATIVE_ROLES and type(reason) is str and reason.strip(),
+          'Qualification override requires an exact worker model and recorded reason.')
+    allowed = model_identities.worker_efforts(role, config=config)
+    _need(type(effort) is str and (effort in allowed or (role == 'sol'
+          and effort == config['roles'][role].get('escalation_reasoning_effort'))),
+          'Qualification override effort is unavailable for this model role.')
+    return dict(selection, role=role, model=model, effort=effort, override_reason=reason)
 
 
-def _model_selection():
-    return {**select_run_model('sol'),
-            'roles': {role: select_run_model(role)['model'] for role in MODEL_ROLES},
-            'campaign': CAMPAIGN}
-
-
-def bind_model_selection(spec, *, managed_login=False):
+def bind_model_selection(spec, *, managed_login=False, model_override: dict[str, str] | None = None):
     """Build the qualification spec before preparing admission and signing the operation."""
-    selection = _model_selection()
+    selection = _model_selection(model_override)
     bound = copy.deepcopy(spec)
     bound.update({key: selection[key] for key in ('model', 'effort', 'provider')})
     bound[MODEL_SELECTION] = selection
@@ -382,8 +388,12 @@ def pool_worker_login_mount(home: Path, state: Path, homes: tuple[Path, ...]) ->
 
 
 def require_model_selection(spec, plan, operation):
-    selection = _model_selection()
-    _need(spec.get(MODEL_SELECTION) == selection
+    recorded = spec.get(MODEL_SELECTION)
+    _need(type(recorded) is dict, 'Exact qualification model selection is required.')
+    override = {'model': recorded.get('model'), 'effort': recorded.get('effort'),
+                'reason': recorded['override_reason']} if 'override_reason' in recorded else None
+    selection = _model_selection(override)
+    _need(recorded == selection
           and all(spec.get(key) == selection[key] for key in ('model', 'effort', 'provider')),
           'Exact qualification model, provider, effort, tier and role routing are required.')
     _need(len(plan['children']) == plan['required_session_count'] == 1
@@ -418,7 +428,7 @@ def require_executable_schema(executable, digest):
         raise QualificationError(str(exc)) from exc
 
 
-def check_thread_model(params, response, *, reasoning_effort=EFFORT):
+def check_thread_model(params, response, *, reasoning_effort):
     _need(all(params.get(key) == value for key, value in thread_selectors().items())
           and response.get('reasoningEffort') == reasoning_effort and response.get('serviceTier') == TIER,
           'Actual registered live reasoning effort or service tier differs.')

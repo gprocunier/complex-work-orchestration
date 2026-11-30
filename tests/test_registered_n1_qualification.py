@@ -23,6 +23,7 @@ from cwo_core.codex_protocol_capabilities import CapabilityError
 from cwo_core import model_identities
 from cwo_core.maintenance_authority import MaintenanceAuthorityError, canonical_authority_sha256
 from cwo_core.outbound_screen import OutboundRefused
+from cwo_core.policy import load_policy
 from cwo_core.supervision import registered_containment as containment
 from cwo_core.supervision.transport.app_server import AppServer
 from tests.historical_campaign_launcher import pinned_git
@@ -101,18 +102,38 @@ class CampaignTests(unittest.TestCase):
         with self.assertRaises(qualification.QualificationError):
             qualification._campaign_start(self.record(2))
 
-    def test_run_local_model_mapping_keeps_normal_roles_and_rejects_unknown_roles(self):
-        original = {role: model_identities.resolve_model(role) for role in model_identities.MODEL_ROLES}
-        for role in original:
-            self.assertEqual(qualification.select_run_model(role),
-                {'model': 'gpt-6.2-sol', 'effort': 'xhigh', 'service_tier': 'default', 'provider': 'openai'})
-        self.assertEqual({role: model_identities.resolve_model(role) for role in original}, original)
-        with self.assertRaisesRegex(qualification.QualificationError, 'role'):
-            qualification.select_run_model('EXAMPLE-unknown')
-        with self.assertRaises(ValueError):
-            model_identities.resolve_model('astra', config={'version': 1, 'roles': {
-                role: {'current': 'gpt-6.2-sol', 'selection': 'explicit'} for role in original}})
+    def test_model_selection_uses_policy_role_effort_and_exact_id(self):
+        policy = load_policy('model-roles')
+        self.assertEqual(policy.get('qualification'), 'luna')
+        self.assertEqual(qualification.bind_model_selection({})[qualification.MODEL_SELECTION],
+            {'role': 'luna', 'model': model_identities.resolve_model('luna'), 'effort': 'high',
+             'service_tier': 'default', 'provider': 'openai', 'campaign': qualification.CAMPAIGN})
+        policy['qualification'] = 'terra'
+        policy['roles']['terra']['pin'] = model_identities.previous_model('terra')
+        with patch('cwo_core.policy.load_policy', return_value=policy):
+            bound = qualification.bind_model_selection({})
+        self.assertEqual(bound['model'], policy['roles']['terra']['pin'])
+        self.assertEqual(bound['effort'], 'medium')
+        self.assertEqual(bound[qualification.MODEL_SELECTION]['role'], 'terra')
+        for invalid in ('sol', 'astra', None, ['luna']):
+            with self.subTest(role=invalid), self.assertRaisesRegex(ValueError, 'qualification'):
+                model_identities.validate_model_role_config(dict(policy, qualification=invalid))
+        del policy['qualification']
+        model_identities.validate_model_role_config(policy)
 
+    def test_run_local_pin_requires_a_reason_and_leaves_default_policy_unchanged(self):
+        spec = {'model': model_identities.resolve_model('sol'), 'effort': 'xhigh'}
+        default = qualification.bind_model_selection(spec)
+        self.assertNotEqual(default['model'], spec['model'])
+        override = {**spec, 'reason': 'Repeat the original development measurement'}
+        selected = qualification.bind_model_selection(spec, model_override=override)
+        self.assertEqual(selected[qualification.MODEL_SELECTION]['override_reason'], override['reason'])
+        self.assertEqual((selected['model'], selected['effort']), (spec['model'], 'xhigh'))
+        self.assertEqual(qualification.bind_model_selection(spec), default)
+        for invalid in (spec, {**override, 'reason': '  '}, {**override, 'model': 'sol'},
+                        {**override, 'model': model_identities.resolve_model('terra')}):
+            with self.subTest(override=invalid), self.assertRaises(qualification.QualificationError):
+                qualification.bind_model_selection(spec, model_override=invalid)
 
     def test_managed_login_lease_is_exclusive_and_requires_original_release(self):
         first = qualification.claim_managed_login()
@@ -740,7 +761,13 @@ class FactoryQualificationTests(unittest.TestCase):
     def test_registered_startup_retains_timestamped_notifications_and_stops_before_turn(self):
         from cwo_core.supervision.transport import app_server
 
-        case, _login = self.managed_case(no_fake_scheduler=True)
+        override = {'model': model_identities.resolve_model('sol'), 'effort': 'xhigh',
+                    'reason': 'Repeat the original development measurement'}
+        case, _login = self.managed_case(no_fake_scheduler=True, qualification_model_override=override)
+        tampered = case.capability.bound_plan()
+        tampered['registered_n1'][qualification.MODEL_SELECTION]['override_reason'] = 'Changed after signing'
+        with self.assertRaisesRegex(MaintenanceAuthorityError, 'capability-plan-mismatch'):
+            case.capability.revalidate(plan=tampered)
         factory = self.fixture.factory(case)
         timestamp = 1795442406000
         remote_control = {'method': 'remoteControl/status/changed', 'params': {'status': 'disabled'},
@@ -773,9 +800,13 @@ class FactoryQualificationTests(unittest.TestCase):
         self.assertIn(remote_control, events)
         started, = [notification for notification in events if notification['method'] == 'thread/started']
         self.assertEqual(started['emittedAtMs'], timestamp + 1)
-        stages = [json.loads(path.read_bytes())['stage'] for path in
-                  (factory.records / 'transport-observations').glob('observation-*.json')]
-        self.assertIn('qualification-dispatch', stages)
-        self.assertIn('finite-tool-catalog', stages)
+        observations = [json.loads(path.read_bytes()) for path in
+                        (factory.records / 'transport-observations').glob('observation-*.json')]
+        dispatch, = [row['observation'] for row in observations if row['stage'] == 'qualification-dispatch']
+        self.assertEqual(dispatch['operation_sha256'], case.capability.operation_sha256)
+        self.assertEqual(dispatch['selection']['override_reason'], override['reason'])
+        self.assertEqual(dispatch['actual_readback']['model'], override['model'])
+        self.assertEqual(dispatch['actual_readback']['reasoningEffort'], override['effort'])
+        self.assertIn('finite-tool-catalog', [row['stage'] for row in observations])
         self.assertNotIn('turn/start', self.fixture.spawned[0].methods)
         self.assertTrue(factory.server.lifetime.contained)

@@ -94,9 +94,11 @@ def _validate_cyber_fallback(entry: Any, sol: Mapping[str, Any]) -> None:
 
 def validate_model_role_config(config: Any) -> None:
     if (not isinstance(config, Mapping)
-            or not {"version", "roles"} <= set(config) <= {"version", "roles", "capability_tiers", "second_opinions", "findings_quality"}
+            or not {"version", "roles"} <= set(config) <= {"version", "roles", "capability_tiers", "second_opinions", "findings_quality", "qualification"}
             or type(config["version"]) is not int or config["version"] != 1):
         raise ValueError("model-roles policy version or fields are invalid")
+    if "qualification" in config and config["qualification"] not in WORKER_ROLES:
+        raise ValueError("model-roles qualification requires a named worker role")
     roles = config["roles"]
     permitted = set(MODEL_ROLES) | {CYBER_FALLBACK_ROLE}
     if not isinstance(roles, Mapping) or not set(MODEL_ROLES) <= set(roles) <= permitted:

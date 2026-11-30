@@ -1475,7 +1475,9 @@ class FactoryTests(unittest.TestCase):
         live_profile = is_qualification or is_production
         managed_login = changes.pop('managed_login', False)
         if is_qualification:
-            spec = runtime.qualification.bind_model_selection(spec, managed_login=managed_login)
+            override = changes.pop('qualification_model_override', None)
+            options = {} if override is None else {'model_override': override}
+            spec = runtime.qualification.bind_model_selection(spec, managed_login=managed_login, **options)
         if is_production:
             spec.update(production_live=True, provider=runtime.qualification.PROVIDER,
                         model=changes.pop('production_model', resolve_model('luna')),

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Select the registered single-worker host qualification model and effort from worker role policy. Bind any explicit development override and its reason to the signed operation.
 - Show supported repository searches in the read-only findings tool and retire the original command after verified cleanup, including when its output is refused.
 - Record the [accepted pins tool follow-up](references/evaluation-evidence.md#accepted-pins-tool-follow-up) with the protected stop, offline replay and observed usage.
 - Run accepted read-only Python tools up to the documented 8 KiB limit through the contained self-check and productive run.
