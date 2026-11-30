@@ -25,7 +25,7 @@ true diagnostic carried an empty citation array.
 The workers made 48 command requests. The host recorded 37 contained command
 launches, and 12 requests received refusal replies. The rejected requests
 included `pwd`, `ls`, and shell wrappers, which the registered command list
-does not admit. Seven turns had a refused request and produced no verified
+did not admit on that revision. Seven turns had a refused request and produced no verified
 findings transcript, including two CI turns whose submitted citations all
 matched. The other two turns returned backed search-error diagnoses that
 answered none of the required settings questions. Both reached claim release
@@ -89,6 +89,77 @@ Dispatch time runs from host request through settlement. The first-stage usage
 estimate at the same list rates was **$0.2349**, including $0.0381804 for worker
 usage and $0.1967152 for foreground approvals.
 [OpenAI model rates](https://developers.openai.com/api/docs/pricing)
+
+## Findings and tool-build rerun after the Native repair
+
+On November 30, 2026, the same fixture tasks ran on the Native findings
+repair with Codex CLI 0.172.0 and the original model roles, efforts, default
+tier and command caps. The worker checkouts used the same fixture commit.
+[Tested revision](https://github.com/gprocunier/complex-work-orchestration/tree/01a785becdac5849c5653fb3908aa28280c767b8) · [Native repair](https://github.com/gprocunier/complex-work-orchestration/pull/363)
+
+### Registered Luna findings
+
+| Measure | Original | Rerun |
+| --- | ---: | ---: |
+| Correct required facts in retained raw responses | 38/51 | 45/51 |
+| Correct facts with sufficient cited support | 28/51 | 36/51 |
+| Sufficiently supported facts in verified host receipts | 0/51 | 23/51 |
+| Reports with verified receipts | 2/9 | 5/9 |
+| Reports pending review at settlement | 0/9 | 5/9 |
+| Material false claims | 0 | 0 |
+| Command requests / launches / refusals | 48 / 37 / 12 | 38 / 33 / 5 |
+| Estimated worker and approval usage | $0.5019 | $0.3530 |
+
+Two settings repeats each returned and supported all four required facts.
+A third returned a correct search diagnostic after both requests were
+refused. Supported facts in the saved-CI repeats fell from 16/18 to 13/18.
+Several excerpts omitted the successful prerequisite needed to establish
+which job alone blocked publication. Supported pins facts rose from 12/21
+to 15/21. Four rerun reports were withheld after command refusals. All nine
+rerun worker cleanups were confirmed.
+
+The rubric checks whether each cited excerpt supports the fact, including
+digest-checked callback evidence retained when the host withheld the report.
+The 23 supported facts in verified rerun receipts are included in the 36
+supported facts. Two original diagnostics reached pending review later
+through a separate readback repair and contained no required facts. The cost
+uses the original list rates. The rerun used $0.0178 in worker usage and
+$0.3352 in Sol foreground approvals. These nine paired runs measure the
+combined effect of the runtime changes and differences in worker choices.
+
+### Direct findings and fresh tool builds
+
+The two direct reports returned 12/13 required facts with sufficient
+callback evidence for 10/13. The original pair returned 6/13 facts with
+sufficient exact citations for 0/13. Neither rerun report reached review.
+The CI worker used `pwd` and a bounded wrapper successfully, then hit a
+five-command wrapper refusal and exhausted its command cap before reading
+the bundle log. The pins worker recovered its reads after a six-command
+wrapper refusal. The transcript checks withheld both reports after the
+refused callbacks. No material false claims were observed.
+
+| Task | Route | Rerun first-stage result | Dispatch seconds | Estimated usage with approval |
+| --- | --- | --- | ---: | ---: |
+| Saved CI | Direct findings | 5/6 raw, 3/6 supported by retained callbacks, report withheld | 52.046 | $0.0355755 |
+| Deployed pins | Direct findings | 7/7 raw and callback-supported, report withheld | 58.047 | $0.0139322 |
+| Saved CI | Fresh tool build | Settled write, sample and frozen input passed offline | 54.849 | $0.0679780 |
+| Deployed pins | Fresh tool build | Settled write, sample and frozen input passed offline | 64.210 | $0.0849148 |
+
+Both Terra builds settled. In independent read-only, network-isolated
+checks, the CI script matched 423 expected sample bytes and returned
+482 bytes on the frozen input. It read the unit failure correctly despite
+the extra context lines. The pins script matched 364 sample bytes and
+returned 506 bytes on the frozen input. Its output matched the selected
+profiles, lock contents and both manifest ranges. Each script reproduced
+both phases' stdout, stderr and exit status in a second offline run.
+
+Both built tools still required independent hand acceptance. The pins
+candidate reached pending acceptance. The CI candidate's review record
+was rejected because its reference was posted with surrounding text.
+Neither built arm started Luna interpretation or protected replay. The
+first-stage estimate was **$0.2024**, compared with **$0.2349** originally.
+It includes four worker turns and their foreground approvals. End-to-end
+built-tool accuracy, cost and protected replay remain unmeasured.
 
 ## Room-booking comparison with Luna whole-file output
 

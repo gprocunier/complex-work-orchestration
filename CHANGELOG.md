@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Publish the [findings and tool-build rerun](references/evaluation-evidence.md#findings-and-tool-build-rerun-after-the-native-repair) with matched fact coverage, report disposition, offline checks and usage estimates.
 - Attach evidence to findings from the retained command output, support common read-only inspection commands and bounded wrappers, and recognize ordinary Python source in fresh tool screening.
 - Explain [how CWO matches model roles to work](docs/explanation.html#why-model-choice) with a responsive workflow diagram and text alternative, plus [current assignments and second-opinion steps](docs/reference.html#model-choice).
 

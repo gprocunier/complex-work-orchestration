@@ -85,8 +85,8 @@ script and a known sample before handling project inputs. Let the host return a
 direct answer or ask Luna to interpret the output.
 [Build and run a tool](references/native-supervision-pools.md#build-and-run-a-tool)
 
-On two matched fixture tasks, both direct reports were withheld and neither
-fresh build produced an accepted script. [First-stage comparison](references/evaluation-evidence.md#direct-findings-and-fresh-tool-builds)
+In a repeat on the same fixtures, both fresh builds passed offline checks
+and both direct reports were withheld. [Results before and after the Native repair](references/evaluation-evidence.md#findings-and-tool-build-rerun-after-the-native-repair)
 
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
