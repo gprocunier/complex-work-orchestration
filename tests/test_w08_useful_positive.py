@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import offline_native_adjudication as native  # noqa: E402
+from tests import offline_native_adjudication as native  # noqa: E402
 import offline_artifact_validation as validation  # noqa: E402
 import prepare_delivery_closure as closure  # noqa: E402
 import prepare_hold_clearance as clearance  # noqa: E402

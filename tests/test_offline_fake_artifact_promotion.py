@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import offline_fake_artifact_promotion as PROMOTION  # noqa: E402
+from tests import offline_fake_artifact_promotion as PROMOTION  # noqa: E402
 import offline_artifact_validation as VALIDATION  # noqa: E402
 import offline_n1_host as HOST  # noqa: E402
 import test_offline_artifact_validation as FIXTURE  # noqa: E402
