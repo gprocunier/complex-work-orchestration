@@ -16,10 +16,14 @@ from uuid import uuid4
 import everyday_delegation
 import registered_contained_pool_host as pool
 from cwo_core.supervision.registered_pool_approval import (
-    FINDINGS_REVIEW_MODES, HOST_TOOL_SCOPE, SINGLE_FINDINGS_SCOPE, SINGLE_PATCH_SCOPE, configured_pool_role, require_findings_scope,
+    FINDINGS_REVIEW_MODES, HOST_TOOL_SCOPE, SINGLE_FINDINGS_SCOPE, SINGLE_PATCH_SCOPE, configured_pool_role,
+    require_findings_scope,
 )
 from cwo_core.supervision.registered_n1_qualification import TIER
 from cwo_core import accepted_tool_library, manual_delivery, native_live_availability, outbound_screen
+from cwo_core.findings_follow_up import (
+    findings_follow_up_run_task, render_findings_follow_up_task, requires_complete_findings, validate_follow_up_approval,
+)
 from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_contracts import canonical_sha256
@@ -51,6 +55,18 @@ _CALIBRATION_SECONDS = 180
 _SETUP_SECONDS = 300
 HOST_RUN_SECONDS = 120
 
+_FOLLOW_UP_ITEM = {
+    "type": "object",
+    "properties": {"kind": {"enum": ["unbacked", "missing", "completeness"]},
+                   "item": {"type": "string"}, "finding_number": {"type": "integer", "minimum": 1}},
+    "required": ["kind", "item"], "additionalProperties": False,
+}
+_FOLLOW_UP_PROPERTIES = {
+    **{f"{role}_{field}": {"type": "string"} for role in ("original", "source")
+       for field in ("pool_id", "bead_id", "review_sha256")},
+    "items": {"type": "array", "minItems": 1, "items": _FOLLOW_UP_ITEM},
+    "attempt": {"type": "integer", "enum": [1, 2]},
+}
 _ASSIGNMENT_PROPERTIES = {
     "task": {"type": "string"},
     "baseline": {"type": "string"},
@@ -66,6 +82,11 @@ _ASSIGNMENT_PROPERTIES = {
     "work_kind": WORK_KIND_FIELD,
     "tool_handoff": {"type": "object", "description": "Approved build/run purpose, path, sample check, arguments, result, and command cap."},
     "tool_run": {"type": "object", "description": "Paired run assignment with its own task, baseline and optional amendments."},
+    "findings_follow_up": {
+        "type": "object", "description": "Exact follow-up binding returned by the protected findings review planner.",
+        "properties": {**_FOLLOW_UP_PROPERTIES, "second_reason": {"type": "string"}},
+        "required": sorted(_FOLLOW_UP_PROPERTIES), "additionalProperties": False,
+    },
 }
 _ASSIGNMENT_REQUIRED = {"task", "baseline"}
 _ASSIGNMENT_MODES = [
@@ -115,8 +136,8 @@ def _proposal(args, *, providerless: bool = False):
     kinds = [_proposed_work_kind(assignment) for assignment in assignments]
     findings_count = sum(row.get("output_mode") == FINDINGS_REPORT for row in assignments)
     pool.require(findings_count in (0, len(assignments)), "Use separate pools for findings reports and file changes.")
-    pool.require(len(assignments) == 1 or not any("tool_handoff" in row for row in assignments),
-                 "A tool handoff requires one registered assignment per phase.")
+    pool.require(len(assignments) == 1 or not any({"tool_handoff", "findings_follow_up"} & row.keys() for row in assignments),
+                 "A tool handoff or findings follow-up requires one registered assignment per phase.")
     if len(assignments) == 1 and not findings_count:
         pool.require(type(assignments[0]) is dict and "output_text" not in assignments[0],
                      "A single contained assignment requires a patch to an existing file.")
@@ -182,6 +203,24 @@ def _baseline_chain(project: Path, proposal: dict) -> dict:
     return everyday_delegation._baseline(project / proposal['baseline'], [project / path for path in amendments])[2]
 
 
+def require_current_findings_follow_up(project: Path, row: dict) -> dict | None:
+    """Resolve the signed follow-up scope against the current retained review."""
+    if "findings_follow_up" not in row:
+        return None
+    from registered_findings_review import review_findings
+
+    follow_up = row["findings_follow_up"]
+    tool_build = row.get("new_output") is True
+    pool.require(tool_build or (row.get("output_mode") == FINDINGS_REPORT and "tool_handoff" not in row),
+                 "Use a direct findings assignment or a paired build-the-tool assignment for these retained gaps.")
+    plan = validate_follow_up_approval(project, follow_up, bead_id=row["bead_id"], task=row["task"],
+                                       output_mode="build-the-tool" if tool_build else FINDINGS_REPORT, read_review=review_findings)
+    if tool_build:
+        pool.require(row["tool_run"]["task"] == findings_follow_up_run_task(follow_up["items"]),
+                     "The paired run must use the exact planned findings follow-up task.")
+    return plan
+
+
 def _assignment(project, proposal, run, claim, database: str, *, providerless: bool = False, epic: str = ''):
     pool.require(type(proposal) is dict and _ASSIGNMENT_REQUIRED <= set(proposal) <= set(_ASSIGNMENT_PROPERTIES),
                  "Each assignment needs the original task, baseline and output mode or path.")
@@ -189,6 +228,9 @@ def _assignment(project, proposal, run, claim, database: str, *, providerless: b
     _text(task)
     pool.require(bool(task.strip()), "The original lead task is required.")
     output = _assignment_output(proposal, task, project, database, providerless=providerless)
+    if output.get("output_mode") == FINDINGS_REPORT and requires_complete_findings(task):
+        pool.require("script_sha256" in output.get("tool_handoff", {}),
+                     "A complete answer requires build-the-tool and its verified tool run.")
     chain = _baseline_chain(project, proposal)
     bead_id = chain["bead_id"]
     pool.require(_IDENTITY.fullmatch(bead_id) is not None, "The requirement baseline needs the exact Bead ID.")
@@ -203,6 +245,9 @@ def _assignment(project, proposal, run, claim, database: str, *, providerless: b
         row['tool_run'] = _paired_run(project, proposal.get('tool_run'), run, claim, epic, bead_id, row['tool_handoff'])
     else:
         pool.require('tool_run' not in proposal, 'Only a tool build may approve a dependent run.')
+    if "findings_follow_up" in proposal:
+        row["findings_follow_up"] = proposal["findings_follow_up"]
+        require_current_findings_follow_up(project, row)
     return row
 
 
@@ -307,13 +352,13 @@ def _findings_prompt(row: dict) -> str:
                         f'and then with {{"argv": ["{path}"]}}. The host appends the approved arguments. '
                         'Include the self-check result and cite both original results. ')
     return (
-        f"Approved task: {row['task']}\n"
+        f"Approved task: {render_findings_follow_up_task(row['task'], row.get('findings_follow_up'))}\n"
         f"Inspect the assigned checkout. Launch up to {row['command_count_cap']} read-only commands with {instructions}"
         'Each command completes in its tool response. `cwo_finite.write_stdin` reads that result back with '
         '{"call_id": "the original call ID", "chars": ""}. '
         "Leave all project files unchanged.\n"
         f"Return exactly one final JSON object in at most {row['report_max_bytes']} UTF-8 bytes, without Markdown. "
-        'The object has fields "version": 2 and "findings": an array of objects. Each finding has a "claim" string, '
+        'The object has fields "version": 2 and "findings": an array of objects. Report one fact per finding. Each has a "claim" string, '
         'a "confidence" of "low", "medium", or "high", and an "evidence" array. For each citation, '
         'give {"call_id": "the command result call ID", "quote": "the value in its output"} '
         'or {"sequence": 1, "quote": "the value in its output"} for the first command. '
@@ -331,7 +376,7 @@ def _bind_output(worktree: Path, row: dict, marker: str) -> dict:
     path = row["write_path"]
     if row.get('new_output') is True:
         require_absent_pool_target(worktree, path)
-        prompt = render_pool_new_file_prompt(row['task'], path, marker, row['tool_handoff'])
+        prompt = render_pool_new_file_prompt(row['task'], path, marker, row['tool_handoff'], follow_up=row.get('findings_follow_up'))
         outbound_screen.require_clean(prompt, surface='registered pool new-file prompt')
         return {**row, 'prompt': prompt}
     if (mode := row.get("output_mode")) in PATCH_OUTPUT_MODES:
@@ -443,9 +488,12 @@ def _host_tool_proposal(args: object) -> bool:
 def _check_paired_preparation(row: dict, database: dict, scope: dict | None) -> None:
     if scope is None:
         return
-    paired = scope['children'][0]['tool_run']
+    build = scope['children'][0]
+    paired = build['tool_run']
     pool.require(database == scope['database'] and all(row[key] == paired[key] for key in ('baseline_sha256', 'bead_projection_sha256')),
                  'The original paired run Bead or database changed before preparation.')
+    if 'findings_follow_up' in build:
+        row['findings_follow_up'] = build['findings_follow_up']
 
 
 @contextmanager

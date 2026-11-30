@@ -82,6 +82,7 @@ POLICY_SCHEMAS = {'acceptance-policy.yaml': 'acceptance-policy.schema.json',
  'routing-policy.yaml': 'routing-policy.schema.json',
  'share-boundaries.yaml': 'share-boundaries.schema.json',
  'synthesis-policy.yaml': 'synthesis-policy.schema.json',
+ 'telemetry-fields.yaml': 'telemetry-fields.schema.json',
  'zero-trust-consensus-policy.yaml': 'zero-trust-consensus-policy.schema.json'}
 
 # The validation boundary each policy file actually has. Kinds:
@@ -180,6 +181,7 @@ POLICY_VALIDATION_BOUNDARIES = {
         "declared flags and lists do not grant disclosure, repository, patch or execution authority",
     ),
     "synthesis-policy.yaml": ("schema", "schemas/synthesis-policy.schema.json"),
+    "telemetry-fields.yaml": ("schema", "schemas/telemetry-fields.schema.json"),
     "zero-trust-consensus-policy.yaml": (
         "schema",
         'schemas/zero-trust-consensus-policy.schema.json validates current configuration shape at load; consensus remains opt-in/informational; provider provenance, domain counting and adjudication checks remain additional contracts',

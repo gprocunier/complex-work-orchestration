@@ -8,6 +8,19 @@
   "required": ["version", "roles"],
   "properties": {
     "version": {"type": "integer", "const": 1},
+    "findings_quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision_owner", "material_false_claim_limit", "material_false_claim_disposition", "backed_facts_target_percent", "backed_facts_source", "complete_answer_route"],
+      "properties": {
+        "decision_owner": {"const": "architect"},
+        "material_false_claim_limit": {"type": "integer", "const": 0},
+        "material_false_claim_disposition": {"const": "refuse-and-escalate"},
+        "backed_facts_target_percent": {"type": "integer", "const": 85},
+        "backed_facts_source": {"const": "retained-command-output"},
+        "complete_answer_route": {"const": "build-the-tool"}
+      }
+    },
     "capability_tiers": {
       "type": "object",
       "additionalProperties": false,

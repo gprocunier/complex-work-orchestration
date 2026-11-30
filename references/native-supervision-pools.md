@@ -236,10 +236,14 @@ confidence. In its evidence list, name the command with `call_id` or a
 one-based `sequence` and give a `quote` from its output. For matching
 references, the host attaches the original command, output digest and an
 excerpt of up to 512 bytes. A missing command or a quote absent from the
-output leaves the claim unbacked. The lead can review it alongside the
-backed claims. Retained deliveries include the original report, command
-transcript and exit codes. Older version 1 exact-citation receipts remain
-readable.
+output leaves the claim unbacked. CWO records how many reported facts have
+support in the retained output and flags reports below the 85 percent target.
+The architect checks whether the matching output supports each claim and
+identifies required items the report omitted. When the architect records a
+material false claim, CWO refuses the report and records an escalation.
+Retained deliveries include the original report, command transcript and exit
+codes.
+Older version 1 exact-citation receipts remain readable.
 
 For an accepted script, cite both the self-check and the productive run. An
 empty quote can match a command that produced no output.
@@ -258,14 +262,38 @@ python3 "$CWO/scripts/cwo.py" review-findings --pool-id "$pool_id" --bead "$bead
 python3 "$CWO/scripts/cwo.py" review-findings --pool-id "$pool_id" --bead "$bead" --accept-sha256 "$review_sha256"
 ```
 
+The first command shows provisional evidence coverage and any proposed
+follow-up. Record the architect's assessment against that same digest with
+`--assessment assessment.json` on the second command. All four assessment
+fields are optional.
+
+| Field | What to record |
+| --- | --- |
+| `material_false_claims` | One-based finding numbers for claims that are materially false. A nonempty list records refusal and escalation and leaves the Bead open. |
+| `unsupported_findings` | One-based finding numbers for claims the cited output does not substantiate. |
+| `missing_items` | Required items that the report did not address. |
+| `completeness_items` | Required items that need complete coverage. These also count as gaps. |
+
+A result below the evidence target is flagged. The review's `follow_up`
+proposal covers the unbacked or missing items. Use its `task` and
+`findings_follow_up` in a separate assignment with a new Bead and baseline.
+For a direct findings follow-up, use the command cap in `tool_plan`. For
+complete coverage, use the checked tool workflow and set the dependent
+assignment's task to `run_task`. The foreground approval shows the original
+report and the items under review. One follow-up is proposed by default. If
+a gap remains, read that follow-up's review with `--follow-up-reason` to
+include the reason for a second assignment in its approval.
+
 `review_mode: lead` is the default and lets the independent lead record the
-review. For `review_mode: hand`, accept from a separate foreground terminal.
+review. For `review_mode: hand`, review from a separate foreground terminal.
 
 ## Build and run a tool
 
-For a known read-only procedure with three or more dependent commands,
-repeated parsing, or many similar inputs, keep the build and run under the
-same epic. Terra medium writes the complete script at the assigned path.
+Use this workflow when the answer requires complete coverage, such as every
+occurrence, version or caller. For a known read-only procedure with three or
+more dependent commands, repeated parsing or many similar inputs, use the
+same workflow. Keep the build and run under the same epic. Terra medium writes
+the complete script at the assigned path.
 Make the run depend on the accepted build. One-off lookups stay with Luna.
 For open-ended diagnosis, start with a Luna findings report and plan the
 tool once the steps become repeatable. Record the reason in the plan and
@@ -280,6 +308,7 @@ can return its answer directly from the host.
 {
   "known": true,
   "dependent_steps": 3,
+  "completeness_required": true,
   "handoff": {
     "purpose": "count inventory entries",
     "path": "tools/count_inventory.py",
@@ -292,8 +321,10 @@ can return its answer directly from the host.
 ```
 
 Set `known` to `false` for exploration. Supply `repeated_parsing` or
-`repeated_inputs` when either makes a tool worthwhile with fewer steps.
-The starting threshold of three dependent steps comes from the sizing policy.
+`repeated_inputs` when either makes a tool worthwhile with fewer steps. Set
+`completeness_required` to `true` when the answer needs exhaustive coverage.
+The planner then chooses a checked tool regardless of the step count. The
+starting threshold of three dependent steps comes from the sizing policy.
 
 Review the script path, sample input and expected output, command budget,
 and mode together. The run uses the accepted script digest in the read-only,

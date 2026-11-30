@@ -696,6 +696,8 @@ def _content_tasks(task: Callable[..., dict[str, Any]], route: dict[str, Any],
         item["design"] = json.dumps(plan.get("handoff", assignment), ensure_ascii=False)
         if lane == "tool-explore":
             item["acceptance"] = "Record evidence and propose building a tool once the procedure is known and repeatable."
+        if lane == "tool-build" and plan.get("handoff_required"):
+            item["description"] = "Record the read-only tool purpose, path, sample check, and approved inputs before dispatch."
         content.append(item)
     return content
 

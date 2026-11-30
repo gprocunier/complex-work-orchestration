@@ -1,6 +1,8 @@
 """Offline, isolated findings delivery and exact review through the host audit."""
 
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 import json
 from pathlib import Path
 import sys
@@ -77,7 +79,8 @@ class FindingsReviewTests(unittest.TestCase):
         approval_file.chmod(0o600)
         receipt = _receipt() if receipt is None else receipt
         child = SimpleNamespace(findings_report=True, bead_id=_BEAD, worker_id="worker-1",
-                                baseline_sha256=_BASELINE, review_mode=mode, command_count_cap=receipt["command_budget"])
+                                baseline_sha256=_BASELINE, review_mode=mode, command_count_cap=receipt["command_budget"],
+                                findings_follow_up=None)
         approved = SimpleNamespace(root=root, project=self.project, pool_id=pool_id, _raw=raw,
                                    children={child.worker_id: child}, binding_sha256="e" * 64, require_current=Mock())
         post = canonical_admission_sha256(self.task)
@@ -143,6 +146,74 @@ class FindingsReviewTests(unittest.TestCase):
             self._delivery(release=False)
         self.assertEqual([row["event_type"] for row in self.store.audit_events()], ["findings_review_prepared"])
         with self.assertRaisesRegex(ValueError, "release could not be confirmed"):
+            review.review_findings(self.project, "approved-pool", _BEAD)
+
+    def test_material_false_claim_refuses_report_and_records_escalation(self):
+        original = _receipt()
+        report = original["report"]
+        report["findings"][0]["claim"] = "The example does not exist."
+        contradicted = validate_findings_report(approval.encode(report), original["transcript"], command_budget=1)
+        _, handoff = self._delivery(receipt=contradicted)
+        digest = handoff["findings"][0]["review_sha256"]
+        preview = review.review_findings(self.project, "approved-pool", _BEAD)
+        self.assertTrue(preview["quality"]["meets_backed_target"])
+        self.assertNotIn("assessment_event", preview)
+        assessment = Path(self.enterContext(TemporaryDirectory())) / "assessment.json"
+        assessment.write_text('{"material_false_claims": [1]}', encoding="utf-8")
+        with redirect_stdout(StringIO()) as output:
+            status = review.main(["--pool-id", "approved-pool", "--bead", _BEAD, "--accept-sha256", digest,
+                                  "--assessment", str(assessment)])
+        self.assertEqual(status, 1)
+        result = json.loads(output.getvalue())
+        self.assertEqual((result["state"], result["disposition"]), ("refused", "escalate"))
+        self.assertEqual(result["quality"]["material_false_claims"], [1])
+        self.assertEqual(result["quality"]["backed_facts"], 0)
+        self.assertIsNone(result["follow_up"])
+        self.assertEqual(self.task["status"], "in_progress")
+        self.assertFalse(self.close_calls)
+        self.assertEqual(review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=digest), result)
+        with self.assertRaisesRegex(ValueError, "assessment was already recorded"):
+            review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=digest, assessment={})
+        event = self.store.audit_events()[-1]
+        self.assertEqual(event["event_type"], "findings_review_refused")
+        self.assertEqual(event["event_hash"], result["assessment_event"])
+        self.assertEqual(event["findings_disposition"], "escalate")
+
+    def test_below_target_and_missing_items_propose_an_exact_follow_up(self):
+        original = _receipt()
+        report = original["report"]
+        report["findings"].append({"claim": "The flag defaults to true.", "confidence": "low", "evidence": []})
+        receipt = validate_findings_report(approval.encode(report), original["transcript"], command_budget=1)
+        _, handoff = self._delivery(receipt=receipt)
+        digest = handoff["findings"][0]["review_sha256"]
+        preview = review.review_findings(self.project, "approved-pool", _BEAD)
+        unbacked = {"kind": "unbacked", "finding_number": 2, "item": "The flag defaults to true."}
+        self.assertEqual(preview["quality"]["backed_fraction"], 0.5)
+        self.assertEqual(preview["quality"]["backed_target_percent"], 85)
+        self.assertFalse(preview["quality"]["meets_backed_target"])
+        self.assertEqual(preview["follow_up"]["findings_follow_up"]["items"], [unbacked])
+        preliminary = preview["follow_up"]["findings_follow_up"]
+        review.require_current_dispatch_review(self.store.audit_events(), _DATABASE, preliminary,
+                                               pending_event=preview["pending_event"], decision_event=None)
+        result = review.review_findings(self.project, "approved-pool", _BEAD, accept_sha256=digest,
+                                        assessment={"missing_items": ["Which release introduced the flag?"]})
+        self.assertEqual(result["state"], "closed")
+        self.assertFalse(result["quality"]["meets_backed_target"])
+        proposal = result["follow_up"]["findings_follow_up"]
+        self.assertEqual(proposal["original_review_sha256"], digest)
+        self.assertEqual(proposal["items"], [unbacked, {"kind": "missing", "item": "Which release introduced the flag?"}])
+        readback = review.review_findings(self.project, "approved-pool", _BEAD)
+        self.assertEqual(readback["quality"], result["quality"])
+        self.assertEqual(readback["follow_up"], result["follow_up"])
+        with self.assertRaisesRegex(ValueError, "review decision changed"):
+            review.require_current_dispatch_review(self.store.audit_events(), _DATABASE, preliminary,
+                                                   pending_event=preview["pending_event"], decision_event=None)
+        review.require_current_dispatch_review(self.store.audit_events(), _DATABASE, proposal,
+                                               pending_event=result["pending_event"], decision_event=result["acceptance_event"])
+        event = self.store.require_audit_event("findings_review_accepted", findings_review_sha256=digest)
+        assessment = self.pool_state / "approved-pool" / f"findings-assessment-{event['findings_assessment_sha256']}.json"
+        assessment.write_bytes(b"{}")
+        with self.assertRaisesRegex(ValueError, "differs from its host audit receipt"):
             review.review_findings(self.project, "approved-pool", _BEAD)
 
     def test_host_attached_report_can_expand_past_the_legacy_artifact_bound(self):

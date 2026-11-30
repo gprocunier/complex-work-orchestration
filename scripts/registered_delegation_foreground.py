@@ -265,6 +265,23 @@ def _tool_rows(child: dict) -> list[str]:
             'The host returns the result.' if handoff['result'] == 'host' else 'Luna high interprets the result in a findings report.']
 
 
+def _follow_up_rows(child: dict) -> list[str]:
+    follow_up = child.get("findings_follow_up")
+    if follow_up is None:
+        return []
+    rows = [f"Follow-up attempt {follow_up['attempt']} for original findings report from "
+            f"Bead {json.dumps(follow_up['original_bead_id'])} in pool {follow_up['original_pool_id']}.",
+            f"Original findings review SHA-256 {follow_up['original_review_sha256']}"]
+    if follow_up["attempt"] == 2:
+        rows.extend((f"Source review from Bead {json.dumps(follow_up['source_bead_id'])} in "
+                     f"pool {follow_up['source_pool_id']}, SHA-256 {follow_up['source_review_sha256']}.",
+                     f"Reason for a second follow-up {json.dumps(follow_up['second_reason'], ensure_ascii=False)}"))
+    for item in follow_up["items"]:
+        label = f"Unbacked finding {item['finding_number']}" if item["kind"] == "unbacked" else f"{item['kind'].capitalize()} gap"
+        rows.append(f"{label} {json.dumps(item['item'], ensure_ascii=False)}")
+    return rows
+
+
 def _pool_prompt(pending):
     scope = json.loads(pending.manifest)
     limits = scope["productive_limits"]
@@ -279,7 +296,12 @@ def _pool_prompt(pending):
     width = len(scope["children"])
     findings = scope["children"][0].get("output_mode") == FINDINGS_REPORT
     if width == 1:
-        subject = "this registered single-worker findings assignment" if findings else "this registered single-worker patch"
+        if findings:
+            subject = "this registered single-worker findings assignment"
+        elif scope["children"][0].get("findings_follow_up"):
+            subject = "this build-the-tool follow-up"
+        else:
+            subject = "this registered single-worker patch"
     else:
         subject = f"this contained pool of {width} registered Codex workers"
     rows = [
@@ -299,6 +321,7 @@ def _pool_prompt(pending):
     rows.append(f"Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.")
     for child in scope["children"]:
         rows.extend((f"Bead {json.dumps(child['bead_id'])}", f"Task {json.dumps(child['task'])}"))
+        rows.extend(_follow_up_rows(child))
         if child.get('new_output') is True:
             paired = child['tool_run']
             rows.extend((f"Build the absent file {json.dumps(child['write_path'])} as a whole-file output.",

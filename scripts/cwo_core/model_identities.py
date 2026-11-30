@@ -94,7 +94,7 @@ def _validate_cyber_fallback(entry: Any, sol: Mapping[str, Any]) -> None:
 
 def validate_model_role_config(config: Any) -> None:
     if (not isinstance(config, Mapping)
-            or not {"version", "roles"} <= set(config) <= {"version", "roles", "capability_tiers", "second_opinions"}
+            or not {"version", "roles"} <= set(config) <= {"version", "roles", "capability_tiers", "second_opinions", "findings_quality"}
             or type(config["version"]) is not int or config["version"] != 1):
         raise ValueError("model-roles policy version or fields are invalid")
     roles = config["roles"]

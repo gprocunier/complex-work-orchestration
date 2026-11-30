@@ -55,91 +55,6 @@ SERIAL_TEST_FILES = frozenset(
         "test_stage_completion.py",  # Writes temporary evidence under the source root.
     }
 )
-# Measured case seconds for costly, currently parallel families.
-# Scores use byte-equivalent units so unmeasured files retain the existing
-# byte-size floor. These hints affect packing only, never discovery or skips.
-MEASURED_TEST_SECONDS = {
-    'test_activation_closure_containment.py': 12.839,
-    'test_argparse_screening.py': 11.871,
-    'test_authoritative_artifact_requirement.py': 22.6,
-    'test_beads_dash_id_safety.py': 104.854,
-    'test_candidate_identity.py': 13.221,
-    'test_code_health.py': 29.378,
-    'test_codex_protocol_fact_metadata.py': 50.976,
-    'test_combined_review_binding_preparation.py': 80.039,
-    'test_continue_sprint.py': 51.682,
-    'test_executor_registry_schema.py': 10.096,
-    'test_expert_registry_schema.py': 41.133,
-    'test_final_review_binding_preparation.py': 11.407,
-    'test_guarded_artifact_target.py': 70.259,
-    'test_install_dependency_closure.py': 19.943,
-    'test_install_projection.py': 97.04,
-    'test_install_record_verification.py': 105.255,
-    'test_install_script.py': 32.433,
-    'test_installed_baseline_compatibility.py': 26.451,
-    'test_installed_checked_consumers.py': 35.004,
-    'test_installed_combined_review_consumers.py': 166.402,
-    'test_installed_final_review_consumers.py': 173.619,
-    'test_installed_graph_consumers.py': 41.905,
-    'test_installed_in_thread_plan_consumers.py': 271.882,
-    'test_installed_numeric_compatibility.py': 19.13,
-    'test_installed_numeric_rollback.py': 22.426,
-    'test_installed_route_ledger_consumers.py': 69.677,
-    'test_installed_server_frame_consumers.py': 63.621,
-    'test_local_admission_preparation.py': 21.009,
-    'test_maintenance_native_runtime.py': 28.673,
-    'test_maintenance_qualification.py': 22.945,
-    'test_maintenance_route_fit.py': 10.165,
-    'test_mixed_delivery_closure.py': 50.499,
-    'test_native_activation_preview.py': 104.308,
-    'test_native_artifact_delivery_closure.py': 257.253,
-    'test_native_pool_admission.py': 13.116,
-    'test_native_pool_phase1_certification.py': 86.785,
-    'test_native_precommit_packet.py': 21.071,
-    'test_native_retry_supervision.py': 35.218,
-    'test_native_worker_execution_policy_schema.py': 121.018,
-    'test_native_worker_planning.py': 30.731,
-    'test_offline_admitted_n1.py': 111.912,
-    'test_offline_artifact_validation.py': 19.865,
-    'test_offline_closure_client.py': 62.051,
-    'test_offline_delivery_closure.py': 49.099,
-    'test_offline_fake_artifact_promotion.py': 214.638,
-    'test_offline_host_crash_matrix.py': 12.077,
-    'test_offline_native_adjudication.py': 214.085,
-    'test_offline_profile_input.py': 44.988,
-    'test_outbound_screen.py': 388.443,
-    'test_policy_schema.py': 115.888,
-    'test_post_move_campaign_gate.py': 10.08,
-    'test_production_closure.py': 91.938,
-    'test_prompt_coach.py': 11.644,
-    'test_provider_registry_schema.py': 19.225,
-    'test_qualified_closure.py': 156.843,
-    'test_qualified_n1_host.py': 24.362,
-    'test_qualified_review_dispatch.py': 29.233,
-    'test_qualified_risk_use.py': 109.071,
-    'test_registered_finite_input.py': 81.567,
-    # Measured case sum; reserve this newly dominant family.
-    'test_registered_finite_tool_wiring.py': 661.994,
-    'test_registered_n1_factory.py': 57.237,
-    'test_registered_n1_workflow.py': 303.58,
-    'test_registered_native_pool_host.py': 419.709,
-    'test_registered_server_requests.py': 123.676,
-    'test_retirement_delivery_closure.py': 15.236,
-    'test_return_adjudication.py': 17.922,
-    'test_routing_risk_features.py': 97.446,
-    'test_run_admitted_native_pool_transaction.py': 89.886,
-    'test_run_native_pool_live_canaries.py': 42.223,
-    'test_source_hold_clearance.py': 14.571,
-    'test_source_risk_narrowing.py': 42.798,
-    'test_supervise_native_worker.py': 45.644,
-    'test_supervision_transport.py': 13.37,
-    'test_turn_observations.py': 13.996,
-    'test_w08_useful_positive.py': 77.583,
-    'test_w20_affected_contract_w13.py': 18.366,
-    'test_workflow_adjudication.py': 176.171,
-    'test_workspace_inert_inspection.py': 48.711,
-}
-
 RESULT_PATTERN = re.compile(r"Ran\s+(\d+)\s+tests?\s+in\s+([0-9.]+)s")
 CASE_DURATION_PATTERN = re.compile(
     r"^\s*([0-9]+(?:\.[0-9]+)?)s\s+.*\(((?:tests\.)?test_[A-Za-z0-9_]+)\.[A-Za-z0-9_.]+\)\s*$"
@@ -183,31 +98,36 @@ def discover_test_files(start_directory: Path, pattern: str) -> list[Path]:
     )
 
 
-def _estimated_bytes(path: Path) -> int:
+def _estimated_bytes(path: Path, module_seconds: dict[str, float] | None = None) -> int:
     """Return a comparable work score with the original byte-size floor."""
-    measured = round(MEASURED_TEST_SECONDS.get(path.name, 0.0) * 10_000)
+    if module_seconds is None:
+        module_seconds = _cost_hints()["module_seconds"]
+    measured = round(module_seconds.get(path.name, 0.0) * 10_000)
     return max(path.stat().st_size, measured)
 
 
-def build_shards(paths: list[Path], workers: int) -> list[Shard]:
+def build_shards(paths: list[Path], workers: int, *, module_seconds: dict[str, float] | None = None) -> list[Shard]:
     """Reserve dedicated families, then balance measured work and size floors."""
     if workers < 1:
         raise ValueError("workers must be a positive integer")
     if not paths:
         return []
+    if module_seconds is None:
+        module_seconds = _cost_hints()["module_seconds"]
+    scores = {path: _estimated_bytes(path, module_seconds) for path in paths}
     shards = [Shard(index=index, paths=[]) for index in range(min(workers, len(paths)))]
-    weighted = sorted(paths, key=lambda path: (-_estimated_bytes(path), path.as_posix()))
+    weighted = sorted(paths, key=lambda path: (-scores[path], path.as_posix()))
     dedicated = [path for path in weighted if path.name in DEDICATED_PARALLEL_TEST_FILES]
     reserved = dedicated[:max(0, len(shards) - 1)]
     for shard, path in zip(shards, reserved):
         shard.paths.append(path)
-        shard.estimated_bytes = _estimated_bytes(path)
+        shard.estimated_bytes = scores[path]
         weighted.remove(path)
     shared = shards[len(reserved):]
     for path in weighted:
         target = min(shared, key=lambda shard: (shard.estimated_bytes, shard.index))
         target.paths.append(path)
-        target.estimated_bytes += _estimated_bytes(path)
+        target.estimated_bytes += scores[path]
     for shard in shards:
         shard.paths.sort(key=lambda path: path.as_posix())
     return shards
@@ -281,7 +201,7 @@ def discover_methods(paths: list[Path], working_directory: Path,
 
 def _cost_hints() -> dict[str, dict[str, float]]:
     hints = json.loads(COST_FILE.read_text(encoding="utf-8"))
-    for values in (hints["case_seconds"], hints["fixture_seconds"]):
+    for values in (hints["case_seconds"], hints["fixture_seconds"], hints.setdefault("module_seconds", {})):
         if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                for value in values.values()):
             raise ValueError("unittest cost hints must be finite nonnegative seconds")
@@ -289,7 +209,7 @@ def _cost_hints() -> dict[str, dict[str, float]]:
 
 
 def _method_shards(path: Path, methods: list[str], hints: dict) -> list[Shard]:
-    fallback = max(1.0, MEASURED_TEST_SECONDS.get(path.name, 0.0) / max(1, len(methods)))
+    fallback = max(1.0, hints["module_seconds"].get(path.name, 0.0) / max(1, len(methods)))
     overhead = hints["fixture_seconds"].get(path.name, 5.0)
     shards, selected, seconds = [], [], overhead
     for method in methods:
@@ -310,7 +230,9 @@ def _method_shards(path: Path, methods: list[str], hints: dict) -> list[Shard]:
 def build_work_units(paths: list[Path], workers: int, methods: dict[Path, list[str]],
                      hints: dict) -> list[Shard]:
     """Pack every discovered method exactly once; other files retain file shards."""
-    units = build_shards([path for path in paths if path not in methods], workers)
+    if "module_seconds" not in hints:
+        hints = {**hints, "module_seconds": _cost_hints()["module_seconds"]}
+    units = build_shards([path for path in paths if path not in methods], workers, module_seconds=hints["module_seconds"])
     for path in sorted(methods):
         units.extend(_method_shards(path, methods[path], hints))
     units.sort(key=lambda unit: (-unit.estimated_bytes, tuple(map(str, unit.paths)),
@@ -347,10 +269,11 @@ def _selected_work_units(paths: list[Path], args: argparse.Namespace,
         working_directory, start_directory,
     )
     # Plan for all hosted CPUs before selecting a job; default 0/1 is unchanged.
-    units = build_work_units(parallel_paths, args.workers * args.shard_count, methods, _cost_hints())
+    hints = _cost_hints()
+    units = build_work_units(parallel_paths, args.workers * args.shard_count, methods, hints)
     for path in paths:
         if path.name in SERIAL_TEST_FILES:
-            units.append(Shard(len(units), [path], _estimated_bytes(path), serial=True))
+            units.append(Shard(len(units), [path], _estimated_bytes(path, hints["module_seconds"]), serial=True))
     selected = partition_work_units(units, args.shard_count)[args.shard_index]
     if not selected:
         raise ValueError("no workunits assigned to shard; reduce --shard-count")

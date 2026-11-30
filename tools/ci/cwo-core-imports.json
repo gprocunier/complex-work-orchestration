@@ -217,7 +217,9 @@
   "supervision.registered_pool_approval": [
     "beads",
     "beads_ready_set",
+    "host_records",
     "invocation_ledger",
+    "manual_delivery",
     "model_identities",
     "native_authority",
     "native_live_availability",
@@ -315,6 +317,7 @@
   "protocol_frames": [],
   "native_pool_qualification_errors": [],
   "native_pool_qualification_patch": [
+    "findings_follow_up",
     "native_pool_qualification_errors",
     "native_tool_isolation",
     "worker_patch",
@@ -388,6 +391,7 @@
   "routing": [
     "access_profiles",
     "errors",
+    "findings_follow_up",
     "harness",
     "model_identities",
     "native_containment",
@@ -400,6 +404,12 @@
     "types",
     "util",
     "work_sizing"
+  ],
+  "findings_follow_up": [
+    "native_authority",
+    "util",
+    "work_sizing",
+    "worker_findings"
   ],
   "reasoning_effort": [
     "policy",
@@ -653,6 +663,7 @@
     "epic_convergence",
     "peer_review",
     "peer_review_identity",
+    "policy",
     "util"
   ],
   "audit": [

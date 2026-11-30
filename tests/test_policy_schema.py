@@ -45,6 +45,7 @@ SCHEMA_POLICIES = ('qualification-target', 'contracting-controls',
  'execution-environments',
  'model-profiles',
  'model-roles',
+ 'telemetry-fields',
  'access-profiles',
  'native-worker-execution')
 

@@ -61,6 +61,7 @@
       "references/native-pool-capacity-migration.md",
       "references/native-supervision-pools.md",
       "references/native-supervision-pools.md#build-and-run-a-tool",
+      "references/native-supervision-pools.md#review-read-only-findings",
       "references/native-supervision.md",
       "references/native-supervision.md#reasoning-effort-routing",
       "references/pre-dispatch-readiness.md",

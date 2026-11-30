@@ -202,12 +202,15 @@ class PendingOrdinaryPool:
 def retain_approved_pool(pending: PendingOrdinaryPool, request_id: str) -> Path:
     """Store one signed cohort after the existing local foreground adopted it."""
     import registered_contained_pool_host as pool
+    from registered_contained_pool_preparation import require_current_findings_follow_up
 
     pool.require(type(pending) is PendingOrdinaryPool, "The original pool preparation is required.")
     manifest = manual_delivery.projection(pending.manifest.decode(), "prepared pool")
     project = Path(manifest["project"])
     database = pool.database_coordinates(project)
     pool.require(database == manifest["database"], "The project Beads database changed during approval.")
+    if "paired_approval" not in manifest:
+        require_current_findings_follow_up(project, manifest["children"][0])
     store = pool._protected_store(project)
     key = _project_key(store, project, database["sha256"])
     directive = authority.sign_controller_directive(verification_key=key, actor_id=pool.actor(),

@@ -75,13 +75,15 @@ for standing approval for `cwo delegate`.
 Use the same pool approval for bounded repository inspection by Luna. Choose
 `findings-report` and approve a command count for each worker. The worker
 names the relevant command and quotes the observed value. The host attaches
-evidence from the original command result. After claim release, the lead
-reviews the findings against the retained transcript.
+evidence from the original command result. The architect reviews the findings
+against the retained transcript, escalates material errors and assigns a
+narrow follow-up for any remaining gaps.
 [Read-only findings](references/native-supervision-pools.md#review-read-only-findings) · [Nine-run findings evaluation](references/evaluation-evidence.md#registered-luna-findings-trial)
 
-For a known procedure with several dependent commands or repeated parsing, plan
-a small Terra-built tool or reuse an accepted script. The run checks the exact
-script and a known sample before handling project inputs. Let the host return a
+Use a small Terra-built tool or an accepted script when the answer must cover
+every occurrence, version or caller. Use the same workflow for several
+dependent commands or repeated parsing. The run checks the exact script and
+a known sample before handling project inputs. Let the host return a
 direct answer or ask Luna to interpret the output.
 [Build and run a tool](references/native-supervision-pools.md#build-and-run-a-tool)
 

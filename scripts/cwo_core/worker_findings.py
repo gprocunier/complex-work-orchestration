@@ -19,6 +19,7 @@ MAX_COMMAND_BYTES = 1_024
 MAX_OUTPUT_BYTES = 1_024
 MAX_EVIDENCE_EXCERPT_BYTES = 512
 MAX_FINDINGS = 32
+MAX_FINDINGS_ASSESSMENT_BYTES = 16_384
 
 _MAX_CLAIM_BYTES = 2_048
 _CALL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -28,6 +29,7 @@ _CITATION_FIELDS = frozenset({"call_id", "command", "output_sha256", "excerpt"})
 _TRANSCRIPT_FIELDS = _CITATION_FIELDS | {"exit_code"}
 _WIRE_DIGESTS = ("request_sha256", "reply_sha256", "completion_sha256")
 _WIRE_FIELDS = frozenset({"call_id", "tool", "request_id", *_WIRE_DIGESTS})
+_ASSESSMENT_FIELDS = frozenset({"material_false_claims", "unsupported_findings", "missing_items", "completeness_items"})
 
 
 class FindingsReportError(ValueError):
@@ -211,6 +213,54 @@ def verify_findings_receipt(receipt: object, *, command_budget: int) -> None:
     expected = validate_findings_report(receipt["report_text"], receipt["transcript"], command_budget=command_budget)
     if receipt != expected or canonical_json_bytes(receipt) != canonical_json_bytes(expected):
         raise FindingsReportError("Findings receipt differs from its report or transcript.")
+
+
+def _assessment_numbers(assessment: dict[str, Any], field: str, count: int) -> set[int]:
+    values = assessment.get(field, [])
+    if (type(values) is not list or len(values) > count
+            or any(type(value) is not int or not 1 <= value <= count for value in values)
+            or len(set(values)) != len(values)):
+        raise FindingsReportError("Findings assessment requires unique, one-based report finding numbers.")
+    return set(values)
+
+
+def _missing_gaps(assessment: dict[str, Any], field: str, kind: str) -> list[dict[str, Any]]:
+    values = assessment.get(field, [])
+    if (type(values) is not list or len(values) > MAX_FINDINGS
+            or not all(_bounded_text(value, _MAX_CLAIM_BYTES) for value in values)
+            or len(set(values)) != len(values)):
+        raise FindingsReportError("Findings assessment requires bounded, distinct gap descriptions.")
+    return [{"kind": kind, "item": value} for value in values]
+
+
+def assess_findings(receipt: dict[str, Any], assessment: object, *, backed_target_percent: int) -> dict[str, Any]:
+    """Count evidence in a verified host receipt and apply the architect's adjudication."""
+    if assessment is None:
+        assessment = {}
+    if type(assessment) is not dict or assessment.keys() - _ASSESSMENT_FIELDS:
+        raise FindingsReportError("Findings assessment fields are invalid.")
+    findings = receipt["report"]["findings"]
+    reported = len(findings)
+    false_claims = _assessment_numbers(assessment, "material_false_claims", reported)
+    unsupported = _assessment_numbers(assessment, "unsupported_findings", reported) | false_claims
+    missing = _missing_gaps(assessment, "missing_items", "missing")
+    completeness = _missing_gaps(assessment, "completeness_items", "completeness")
+    raw = canonical_json_bytes(assessment)
+    if len(raw) > MAX_FINDINGS_ASSESSMENT_BYTES:
+        raise FindingsReportError("Findings assessment exceeds its byte limit.")
+    try:
+        require_clean(raw, surface="architect findings assessment", content_type="application/json")
+    except OutboundRefused:
+        raise FindingsReportError("Findings assessment failed screening.") from None
+    unbacked = [{"kind": "unbacked", "finding_number": number, "item": finding["claim"]}
+                for number, finding in enumerate(findings, 1)
+                if number in unsupported or not finding["evidence"]]
+    backed = reported - len(unbacked)
+    return {"reported_facts": reported, "backed_facts": backed,
+            "backed_fraction": backed / reported if reported else None,
+            "backed_target_percent": backed_target_percent,
+            "meets_backed_target": bool(reported) and 100 * backed >= backed_target_percent * reported,
+            "material_false_claims": sorted(false_claims), "gaps": [*unbacked, *missing, *completeness]}
 
 
 def _wire_proof_ids(proof: Any) -> tuple[str, tuple[type, int | str]]:
