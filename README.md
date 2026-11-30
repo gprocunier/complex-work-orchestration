@@ -268,6 +268,9 @@ Luna high also settled all six writes with whole-file output. Independent
 review identified an empty-booking defect outside the frozen checks. A
 replay found it in six of seven passing candidates. [Three-way comparison](references/evaluation-evidence.md#room-booking-comparison-with-luna-whole-file-output)
 
+Operator acceptance closed five Luna whole-file deliveries after the measured
+cutoff. Four remain held due to the empty-booking defect. [Luna whole-file operator acceptance](references/evaluation-evidence.md#luna-whole-file-operator-acceptance)
+
 Two earlier comparisons used Sol for leads and workers in both workflows.
 The workshop run measured decisions, elapsed time and token use. The paired
 print-preview runs also measured what a fresh session retained and how long
