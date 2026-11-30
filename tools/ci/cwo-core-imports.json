@@ -1235,6 +1235,7 @@
   "types": [],
   "supervision.registered_findings_commands": [
     "outbound_screen",
+    "ownership_producer",
     "supervision.registered_containment_observations",
     "supervision.transport.protocol_pipes",
     "worker_findings"

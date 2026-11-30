@@ -161,6 +161,35 @@ first-stage estimate was **$0.2024**, compared with **$0.2349** originally.
 It includes four worker turns and their foreground approvals. End-to-end
 built-tool accuracy, cost and protected replay remain unmeasured.
 
+## Accepted pins tool follow-up
+
+After the first-stage cutoff, the original pins tool passed independent hand
+acceptance. On November 30, 2026, a fresh protected approval used the same
+accepted script, fixture, question and two-command cap. Luna high ran at the
+default tier with Codex CLI 0.172.0. The saved-CI tool was pending hand
+acceptance at this follow-up cutoff. [Tested revision](https://github.com/gprocunier/complex-work-orchestration/tree/61c57f1aa60b78d26624a1be88ecb40ad47dd673) · [First-stage comparison](#findings-and-tool-build-rerun-after-the-native-repair)
+
+| Pins route | Correct and supported required facts | Material false claims | Dispatch seconds | Estimated usage with approval |
+| --- | --- | --- | ---: | ---: |
+| Direct Luna findings | 7/7 in the raw report, 7/7 supported by retained callbacks. The host withheld the report. | 0 observed | 58.047 | $0.0139322 |
+| Terra tool build | Interpretation pending at the first-stage cutoff | Unscored | 64.210 | $0.0849148 |
+| Luna interpretation of the accepted tool | Unscored. No report or command result was retained. | Unscored | 16.781 | $0.0567819 |
+
+Luna requested the self-check. The host recorded a transport failure in
+the findings callback before returning a command result. It contained the
+run, confirmed cleanup and verified that the worktrees were clean. The
+interpretation estimate includes $0.0005143 in observed worker usage and
+$0.0562676 for fresh approval. The combined build and interpretation attempt
+cost an estimated $0.1416967. The host reserved the full signed allowance
+for reconciliation. Dispatch time is request through settlement.
+
+A fresh read-only, network-isolated offline replay used the accepted script
+and original fixture. Both commands exited zero. The 364-byte sample and
+506-byte fixture output, along with both stderr streams, matched the earlier
+offline run byte for byte. Replay took 0.172 seconds including fixture setup.
+The protected attempt yielded no output for a byte comparison or a factual
+score.
+
 ## Sol high baseline on read-only findings
 
 Eleven Sol high runs repeated the nine Luna findings cases and the two

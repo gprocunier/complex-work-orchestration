@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Show supported repository searches in the read-only findings tool and retire the original command after verified cleanup, including when its output is refused.
+- Record the [accepted pins tool follow-up](references/evaluation-evidence.md#accepted-pins-tool-follow-up) with the protected stop, offline replay and observed usage.
+- Run accepted read-only Python tools up to the documented 8 KiB limit through the contained self-check and productive run.
 - Compare Luna high and Sol high on 11 matched read-only findings cases, including fact coverage, commands, timing and usage. [Comparison](references/evaluation-evidence.md#sol-high-baseline-on-read-only-findings)
 - Read a candidate reference on its own line anywhere in a Beads comment. Refuse malformed, inline, foreign or multiple candidate references in a comment.
 - Record evidence coverage in [findings reviews](references/native-supervision-pools.md#review-read-only-findings), refuse material false claims, link follow-up approvals to the original report and plan complete answers as checked tools.

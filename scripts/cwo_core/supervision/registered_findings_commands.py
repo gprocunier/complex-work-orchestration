@@ -17,6 +17,7 @@ from subprocess import TimeoutExpired
 from typing import TYPE_CHECKING
 
 from cwo_core.outbound_screen import require_clean
+from cwo_core.ownership_producer import MAX_TEXT_BYTES
 from cwo_core.worker_findings import MAX_COMMAND_BYTES, MAX_EVIDENCE_EXCERPT_BYTES, MAX_OUTPUT_BYTES as MAX_OUTPUT_BYTES
 
 if TYPE_CHECKING:
@@ -71,8 +72,9 @@ os.closerange(3, maximum if maximum > 0 else 2147483647)
 os.execv(sys.argv[1], sys.argv[1:])
 """
 _TOOL = """import base64, sys
-source = base64.b64decode(sys.argv.pop(1), validate=True)
-sys.argv.pop(0)
+source_end = 2 + int(sys.argv[1])
+source = base64.b64decode(''.join(sys.argv[2:source_end]), validate=True)
+del sys.argv[:source_end]
 path = sys.argv[0]
 exec(compile(source, path, 'exec'), {'__name__': '__main__', '__file__': path})
 """
@@ -126,7 +128,10 @@ class PinnedTool:
         self._argv = (tuple(scope['self_check']['argv']), tuple(scope['argv']))
         self._stdout = scope['self_check']['stdout']
         self._release = release
-        self._source = b64encode(source).decode('ascii')
+        encoded = b64encode(source).decode('ascii')
+        # The ownership producer bounds each launcher argument independently.
+        self._source_parts = tuple(encoded[start:start + MAX_TEXT_BYTES]
+                                   for start in range(0, len(encoded), MAX_TEXT_BYTES))
         self._observations: list[FindingsCommandResult] = []
         self._refused = False
 
@@ -146,7 +151,8 @@ class PinnedTool:
         approved = self.arguments('check' if step == 0 else 'run')
         _require(not self._refused and step < 2 and arguments == approved,
                  'Use the approved tool self-check and run in order.')
-        argv = (interpreter, '-I', '-S', '-B', '-c', _TOOL, self._source, self._path, *self._argv[step])
+        argv = (interpreter, '-I', '-S', '-B', '-c', _TOOL, str(len(self._source_parts)), *self._source_parts,
+                self._path, *self._argv[step])
         return FindingsCommand(argv, shell_display(approved['argv']), scripted=True)
 
     def observe(self, observation: FindingsCommandResult) -> None:
@@ -327,14 +333,17 @@ def _git_argv(args: list[str], worktree: Path) -> list[str]:
             subcommand, *no_helpers, *args[1:]]
 
 
+_COMMAND_RESOLVERS = {'git': _git_argv, 'ls': _ls_argv, 'find': _find_argv, 'jq': _jq_argv}
+
+
 def _resolve_argv(argv: list[str], worktree: Path, *, piped: bool = False) -> tuple[str, ...]:
     name, *args = argv
-    if name in _READERS:
+    if name in _COMMAND_RESOLVERS:
+        selected = _COMMAND_RESOLVERS[name](args, worktree)
+    elif name in _READERS:
         selected = _reader_argv(name, args, worktree, piped=piped)
     elif name in {'grep', 'rg'}:
         selected = _search_argv(name, args, worktree, piped=piped)
-    elif name == 'git':
-        selected = _git_argv(args, worktree)
     elif name == 'pwd':
         _require(args in ([], ['-P'], ['-L']), 'Unapproved read-only pwd option.')
         selected = args
@@ -342,12 +351,6 @@ def _resolve_argv(argv: list[str], worktree: Path, *, piped: bool = False) -> tu
         _require(len(args) == 1 and len(args[0].encode('utf-8')) <= 128 and re.fullmatch(r'(?:[^%\\]|\\n)+', args[0]),
                  'printf requires one short literal delimiter and allows only newline escapes.')
         selected = ['%b', *args]
-    elif name == 'ls':
-        selected = _ls_argv(args, worktree)
-    elif name == 'find':
-        selected = _find_argv(args, worktree)
-    elif name == 'jq':
-        selected = _jq_argv(args, worktree)
     else:
         raise FindingsCommandRefused('Unapproved read-only executable.')
     return (f'/usr/bin/{name}', *selected)
@@ -374,9 +377,7 @@ def _shell_commands(source: str) -> Iterator[tuple[list[str], str | None]]:
 
 def _render_shell_stage(argv: tuple[str, ...]) -> str:
     literal = shell_display(argv)
-    if argv[0] == '/usr/bin/jq':
-        return f'(ulimit -v {_JQ_ADDRESS_KIB} && exec {literal})'
-    return literal
+    return f'(ulimit -v {_JQ_ADDRESS_KIB} && exec {literal})' if argv[0] == '/usr/bin/jq' else literal
 
 
 def _shell_argv(args: list[str], worktree: Path) -> tuple[str, ...]:
@@ -426,9 +427,7 @@ def checked_call_id(call_id: object) -> str:
 
 
 def canonical_call_id(raw: str) -> str:
-    if _ID.fullmatch(raw) is not None:
-        return raw
-    return 'cwo-' + sha256(raw.encode('utf-8')).hexdigest()
+    return raw if _ID.fullmatch(raw) is not None else 'cwo-' + sha256(raw.encode('utf-8')).hexdigest()
 
 
 def bootstrap_command(validator: str, argv: list[str], *, scripted: bool = False) -> list[str]:

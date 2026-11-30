@@ -652,7 +652,7 @@
     "scripts/cwo_core/supervision/offline_profile_adapter.py": "1143810e5365b8bf5042bb0574b7ae20356e4b97adc0485928bb879b1f1f4150",
     "scripts/cwo_core/supervision/registered_containment.py": "a313bf6e7e592988afea7921a1ed7416dc75f005d0f4966c3280192927d98a76",
     "scripts/cwo_core/supervision/registered_containment_observations.py": "a29fbceb10a0fe4403e123497f8941ddb627f26c6f78c3e47323e97bc79ea3c7",
-    "scripts/cwo_core/supervision/registered_findings_commands.py": "86575658bd687b4e5bbc844259be6f3a01e1926117733ec749eebef7cc4e7cc3",
+    "scripts/cwo_core/supervision/registered_findings_commands.py": "c2d9e5a5e5a0377d31b4afbc8ab48a5c34060395c800a0dc4fc0eef57adea20b",
     "scripts/cwo_core/supervision/registered_finite_input.py": "fdc9a2381b0285717105cecd275dabf92c879d4fabf6b548952bd04a56721ffa",
     "scripts/cwo_core/supervision/registered_finite_tool_calls.py": "80f90f8dbfbadba63e879f8990b4a48e19321e1d51f6401b2229b67e0a8a8b92",
     "scripts/cwo_core/supervision/registered_host_roots.py": "25d8a8132c9abb08b45c3f4c3d5708f225ed5e912453bc686b9ab19e13c4ce87",
