@@ -97,6 +97,13 @@ across two source revisions. The whole-file comparison holds the output format a
 writer model and effort. Review findings and run costs describe these three
 cells per setup. [Numbered-source rerun](#room-booking-rerun-with-numbered-source) · [Terra whole-file rerun](#room-booking-rerun-with-whole-file-output) · [OpenAI model rates](https://developers.openai.com/api/docs/pricing)
 
+### Luna whole-file operator acceptance
+
+After the measured cutoff, the operator accepted the B1 and B2 store
+deliveries and the B3 service, store and integrated deliveries. The recorded
+acceptances closed those five deliveries. The four service and integrated
+deliveries in B1 and B2 remain held due to the empty-booking defect.
+
 ## Room-booking rerun with whole-file output
 
 Three fresh CWO cells repeated the frozen room-booking fixture on November 29,
