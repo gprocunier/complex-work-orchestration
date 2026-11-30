@@ -6,6 +6,7 @@ The installed inventory is small; generated data is only written to evidence/.
 from __future__ import annotations
 
 import ast
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from functools import lru_cache
 import hashlib
 import json
@@ -141,8 +142,7 @@ def _inventory_records(value, separator):
 
 def _inventory_sections(value, separator=b",\n\n"):
     rows = []
-    for key in sorted(value):
-        item = value[key]
+    for key, item in sorted(value.items()):
         # Coverage groups contain independent exclusion entries and hit rows.
         raw = (_inventory_sections(item, separator) if key == "primitive_coverage"
                else _inventory_records(item, separator))
@@ -155,7 +155,8 @@ def inventory_bytes(value):
     compact_rows = "record_spacing" in value
     need(not compact_rows or value["record_spacing"] == "single-newline-v1", "inventory record spacing refused")
     expanded = _string_layout(value, compact=False, prune=True)
-    bindings = _source_binding_layout(_witness_layout(expanded, compact=True), compact=True)
+    rows = _route_layout(_witness_layout(expanded, compact=True), compact=True)
+    bindings = _source_binding_layout(rows, compact=True)
     points = _point_digest_layout(bindings, compact=True)
     hits = _hit_digest_layout(points, compact=True)
     sections = _string_layout(hits, compact=True, prune=True)
@@ -173,8 +174,7 @@ def _point_digest_layout(value, *, compact):
     shared = set(value.get("shared_strings", {}).values())
     points = {key: _point_digest_row(row, shared, compact=compact) for key, row in table.items()}
     result = {**value, "points": points}
-    if not compact:
-        need(len(encoded(result)) <= MAX_FILE, "decoded inventory string budget exceeded by point digests")
+    need(compact or len(encoded(result)) <= MAX_FILE, "decoded inventory string budget exceeded by point digests")
     return result
 
 
@@ -189,9 +189,7 @@ def _point_digest_row(row, shared, *, compact):
 
 def _inventory_sha256(value, shared, *, compact, scope):
     sha = _sha256_hex(value, True, scope)
-    if compact and sha not in shared:
-        return _sha256_base64(bytes.fromhex(sha))
-    return sha
+    return _sha256_base64(bytes.fromhex(sha)) if compact and sha not in shared else sha
 
 
 def _hit_digest_layout(value, *, compact):
@@ -208,8 +206,7 @@ def _hit_digest_layout(value, *, compact):
     rows = [[*row[:6], _inventory_sha256(row[6], shared, compact=compact, scope="primitive hit"), row[7]]
             for row in hits]
     result = {**value, "primitive_coverage": {**coverage, "hits": rows}}
-    if not compact:
-        need(len(encoded(result)) <= MAX_FILE, "decoded inventory string budget exceeded by primitive hit digests")
+    need(compact or len(encoded(result)) <= MAX_FILE, "decoded inventory string budget exceeded by primitive hit digests")
     return result
 
 
@@ -228,12 +225,12 @@ def _source_binding_identity(row, columns, compact_digests):
 
 def _source_binding_layout(value, *, compact):
     if "source_binding_columns" not in value:
-        return _literal_source_binding_layout(value)
+        need(not {"source_binding_path_keys", "source_binding_digest_encoding"}.intersection(value),
+             "source binding encodings require declared identity columns")
+        return value
     columns = value["source_binding_columns"]
     need(columns == ["sha256", "mode", "size"], "source binding columns refused")
-    # Resolve the binding keys before adapting the independent identity rows.
-    bindings = _source_binding_paths(value, compact=False)
-    identities = _source_binding_rows(value, bindings, columns, compact=compact)
+    identities = _source_binding_rows(value, _source_binding_paths(value, compact=False), columns, compact=compact)
     if compact:
         identities["source_bindings"] = _source_binding_paths(identities, compact=True)
     return identities
@@ -1387,7 +1384,7 @@ def inventory(root):
     data, _identity = read_file(root, INVENTORY, MAX_INVENTORY)
     stored = json.loads(data)
     points = _point_digest_layout(_string_layout(stored, compact=False), compact=False)
-    value = _hit_digest_layout(points, compact=False)
+    value = _route_layout(_hit_digest_layout(points, compact=False), compact=False)
     need(value["schema"] == "compact-release-routes-v1", "inventory schema refused")
     ids = [route["id"] for route in value["routes"]]
     need(ids and len(ids) == len(set(ids)), "missing or duplicate routes")
@@ -1407,16 +1404,15 @@ def _table_point(value, key):
 
 
 def _table_witness(value, key):
-    witness = dict(value["witnesses"][key])
-    witness["body"] = _table_point(value, witness["body"])
-    witness["support"] = [_table_point(value, key) for key in witness.get("support", [])]
-    return witness
+    witness = value["witnesses"][key]
+    return {**witness, "body": _table_point(value, witness["body"]),
+            "support": [_table_point(value, point) for point in witness.get("support", [])]}
 
 
 def _routes(value):
     """Expand only explicit shared inventory references; no inferred edges."""
     expanded = _string_layout(value, compact=False, prune=True)
-    value = _witness_layout(_point_digest_layout(expanded, compact=False), compact=False)
+    value = _route_layout(_witness_layout(_point_digest_layout(expanded, compact=False), compact=False), compact=False)
     if "contracts" not in value:
         return value["routes"]
     rows = []
@@ -1602,10 +1598,30 @@ def _witness_layout(value, *, compact):
                                    for key, row in table.items()}}
 
 
-def _literal_source_binding_layout(value):
-    fields = {"source_binding_path_keys", "source_binding_digest_encoding"}
-    need(not fields.intersection(value), "source binding encodings require declared identity columns")
-    return value
+def _route_row(row, columns, *, compact):
+    if type(row) is list:
+        need(row and type(row[0]) is int and 0 < row[0] < (1 << len(columns)), "route column mask refused")
+        fields = [name for index, name in enumerate(columns) if row[0] & (1 << index)]
+        need(len(fields) == len(row) - 1, "route column row width refused")
+        row = dict(zip(fields, row[1:], strict=True))
+    need(type(row) is dict and row and row.keys() <= set(columns), "route fields outside declared columns")
+    if compact:
+        mask = sum(1 << index for index, name in enumerate(columns) if name in row)
+        return [mask, *(row[name] for name in columns if name in row)]
+    return row
+
+
+def _route_layout(value, *, compact):
+    if "route_columns" not in value:
+        return value
+    columns = value["route_columns"]
+    need(type(columns) is list and 1 <= len(columns) <= 32
+         and all(type(name) is str and re.fullmatch(r"[a-z][a-z0-9_]{0,31}", name) for name in columns)
+         and columns == sorted(set(columns)), "route columns refused")
+    need(type(value.get("routes")) is list, "route column rows required")
+    result = {**value, "routes": [_route_row(row, columns, compact=compact) for row in value["routes"]]}
+    need(compact or len(encoded(result)) <= MAX_FILE, "decoded inventory string budget exceeded by route columns")
+    return result
 
 
 def _binding_literal_path(path):
@@ -1640,13 +1656,13 @@ def _source_binding_paths(value, *, compact):
         return dict(bindings)
     paths = _binding_path_table(value)
     need(len(bindings) <= MAX_FILES, "source binding path count exceeded")
-    expanded, delta = {}, 0
+    expanded = {}
     for key, row in bindings.items():
         path = _binding_path(key, paths)
         need(path not in expanded, "duplicate decoded source binding path")
         expanded[path] = row
-        delta += len(encoded(path)) - len(encoded(key))
-    need(len(encoded(value)) + delta <= MAX_FILE, "decoded inventory string budget exceeded by source binding paths")
+    need(len(encoded({**value, "source_bindings": expanded})) <= MAX_FILE,
+         "decoded inventory string budget exceeded by source binding paths")
     if not compact:
         return expanded
     aliases = {path: f"@{index}" for index, path in enumerate(paths)}
@@ -1654,14 +1670,10 @@ def _source_binding_paths(value, *, compact):
 
 
 def _sha256_base64(data):
-    from base64 import urlsafe_b64encode
-
     return urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
 def _sha256_hex(value, compact_digests, scope):
-    from base64 import urlsafe_b64decode
-
     if type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None:
         return value
     need(compact_digests and type(value) is str and re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is not None,
@@ -1685,6 +1697,6 @@ def _source_binding_rows(value, bindings, columns, *, compact):
             if compact:
                 identity["sha256"] = _sha256_base64(bytes.fromhex(identity["sha256"]))
         rows[path] = [identity[key] for key in columns] if compact else identity
-    if compact_digests:
-        need(len(encoded(expanded)) + delta <= MAX_FILE, "decoded inventory string budget exceeded by source binding digests")
+    need(not compact_digests or len(encoded(expanded)) + delta <= MAX_FILE,
+         "decoded inventory string budget exceeded by source binding digests")
     return {**value, "source_bindings": rows}

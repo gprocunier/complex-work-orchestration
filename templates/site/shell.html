@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta
+      name="description"
+      content="$description"
+    >
+    <title>$title</title>
+    <link rel="icon" href="$favicon">
+    <meta name="color-scheme" content="light dark">
+    <script src="./theme.js"></script>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./shiki.css">
+    <script src="./site.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <nav class="top-nav" aria-label="Primary">
+        <a class="brand" href="./index.html" aria-label="Complex Work Orchestration home">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span>Complex Work Orchestration</span>
+        </a>
+        <details class="site-menu" open><summary>Menu</summary><div class="nav-links">
+$primary_nav
+        </div></details>
+        $theme_control
+      </nav>
+    </header>
+
+$main
+
+    <footer class="site-footer">
+      <div class="page-shell footer-grid"><div><strong>Complex Work Orchestration</strong><p>Dependent tasks, saved decisions, checked results.</p></div>$footer_groups</div>
+    </footer>
+  </body>
+</html>

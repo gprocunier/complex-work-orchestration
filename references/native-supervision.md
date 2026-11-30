@@ -31,6 +31,10 @@ checks it before releasing the isolated writer. In explicit `unified-diff`
 mode, the worker gets numbered source and returns the patch. The pool report
 includes the checked writer's refusal reason. [Assignment and disclosure](native-supervision-pools.md#start-an-approved-cohort).
 
+For a known repeatable read-only procedure, approve the
+[tool build and run together](native-supervision-pools.md#build-and-run-a-tool).
+The run binds the independently accepted script and checks a sample first.
+
 Estimate the whole assignment before selecting a worker. Use `work_kind` in
 the version 2 native work estimate under `fit_inputs.work_estimate`, or pass
 `--work-kind` to `route_work.py` when planning. Use `code`, `patch`, or

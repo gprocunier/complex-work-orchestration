@@ -6,15 +6,17 @@ from collections.abc import Mapping
 from copy import deepcopy
 from fnmatch import fnmatch
 from math import isfinite
+from pathlib import Path
 from typing import Any
 
-from cwo_core.model_identities import SPARK_MODEL, operative_models
+from cwo_core.model_identities import SPARK_MODEL, operative_models, select_worker_effort
 from cwo_core.policy import load_policy
 from cwo_core.native_authority import (
     OPERATOR_APPROVAL_FIELDS,
     OPERATOR_REQUIRED_CHANGE_TYPES,
     AuthorityProvenanceError,
     OperatorApprovalVerifier,
+    ProtectedChangeAssessment,
     VerifiedAuthority,
     assess_operator_required_changes,
     canonical_authority_sha256,
@@ -381,7 +383,7 @@ def _protected_surface_groups(work_sizing: Mapping[str, Any]) -> Mapping[str, li
     return normalized
 
 
-def _validate_command_entry(command: Any, idx: int) -> tuple[list[str], int]:
+def _validate_command_entry(command: Any, idx: int) -> list[str]:
     command_payload = _ensure_mapping_exact(
         command,
         path=f"task_profile.commands[{idx}]",
@@ -393,7 +395,7 @@ def _validate_command_entry(command: Any, idx: int) -> tuple[list[str], int]:
             raise ValueError(
                 f"malformed source payload: task_profile.commands[{idx}].argv[{arg_idx}] must be a string"
             )
-    return argv, len(argv)
+    return argv
 
 
 def _is_read_only_command(argv: list[str]) -> bool:
@@ -465,17 +467,9 @@ def _validate_task_profile(task_profile: Any) -> dict[str, Any] | None:
         return None
 
     payload = _ensure_mapping(task_profile, label="task_profile")
-    required_keys = {
-        "task_class",
-        "declared_outcome_count",
-        "command_count",
-        "check_count",
-        "focused_test_count",
-        "full_suite_count",
-        "read_context_count",
-        "source_mutation_count",
-        "commands",
-    }
+    count_fields = ("declared_outcome_count", "command_count", "check_count", "focused_test_count",
+                    "full_suite_count", "read_context_count", "source_mutation_count")
+    required_keys = {"task_class", "commands", *count_fields}
     optional_keys = {"source_mutation_paths", "architect_literal_patch", "execution_contract"}
     payload_keys = set(payload.keys())
     if missing := sorted(required_keys - payload_keys):
@@ -485,18 +479,13 @@ def _validate_task_profile(task_profile: Any) -> dict[str, Any] | None:
     payload = dict(payload)
 
     _ensure_nonempty_str(payload["task_class"], path="task_profile.task_class")
-    _ensure_int(payload["declared_outcome_count"], path="task_profile.declared_outcome_count", minimum=0)
-    _ensure_int(payload["command_count"], path="task_profile.command_count", minimum=0)
-    _ensure_int(payload["check_count"], path="task_profile.check_count", minimum=0)
-    _ensure_int(payload["focused_test_count"], path="task_profile.focused_test_count", minimum=0)
-    _ensure_int(payload["full_suite_count"], path="task_profile.full_suite_count", minimum=0)
-    _ensure_int(payload["read_context_count"], path="task_profile.read_context_count", minimum=0)
-    _ensure_int(payload["source_mutation_count"], path="task_profile.source_mutation_count", minimum=0)
+    for name in count_fields:
+        _ensure_int(payload[name], path=f"task_profile.{name}", minimum=0)
 
     commands = _ensure_list(payload["commands"], path="task_profile.commands")
     normalized_commands: list[list[str]] = []
     for idx, command in enumerate(commands):
-        argv, _ = _validate_command_entry(command, idx)
+        argv = _validate_command_entry(command, idx)
         if not argv:
             raise ValueError(f"malformed source payload: task_profile.commands[{idx}].argv cannot be empty")
         normalized_commands.append(argv)
@@ -906,6 +895,108 @@ def validate_work_kind(payload: Mapping[str, Any]) -> None:
             raise ValueError("work_kind tool-call or parsing conflicts with a declared write or code output")
 
 
+def _normalize_tool_arguments(value: Any, maximum: int) -> list[str]:
+    argv = _ensure_list(value, path="tool_handoff argv")
+    if (len(argv) > 32 or any(type(arg) is not str or (arg and not arg.isprintable()) for arg in argv)
+            or len(json.dumps(argv, ensure_ascii=False).encode()) > maximum):
+        raise ValueError("Supply bounded literal tool arguments.")
+    return argv
+
+
+def _tool_label(value: Any, maximum: int) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and value.isprintable() and len(value.encode()) <= maximum
+
+
+def normalize_tool_handoff(value: Any) -> dict[str, Any]:
+    """Validate the shared build/run scope before planning or approval."""
+    from .native_pool_qualification_patch import pool_patch_path
+    from .worker_findings import MAX_COMMAND_BYTES, MAX_COMMAND_COUNT, MAX_OUTPUT_BYTES
+
+    handoff = dict(_ensure_mapping(value, label="tool_handoff"))
+    required = {"purpose", "path", "self_check", "argv", "result", "command_count_cap"}
+    if not required <= handoff.keys() <= required | {"override_reason"}:
+        raise ValueError("Supply the exact tool handoff fields.")
+    path = handoff["path"]
+    if not pool_patch_path(path) or not path.endswith(".py") or len(path) + len(" --self-check") > MAX_COMMAND_BYTES:
+        raise ValueError("Supply a bounded project-relative Python script path.")
+    for field in ("purpose", "override_reason"):
+        if field in handoff and not _tool_label(handoff[field], MAX_COMMAND_BYTES):
+            raise ValueError(f"Invalid tool handoff {field}.")
+    check = _ensure_mapping_exact(handoff["self_check"], path="tool_handoff.self_check", required_fields=("argv", "stdout"))
+    for row in (handoff, check):
+        row["argv"] = _normalize_tool_arguments(row["argv"], MAX_COMMAND_BYTES)
+    stdout = check["stdout"]
+    if type(stdout) is not str or "\0" in stdout or len(stdout.encode()) > MAX_OUTPUT_BYTES:
+        raise ValueError("Supply bounded UTF-8 expected self-check output.")
+    if handoff["result"] not in ("host", "findings"):
+        raise ValueError("Choose host or findings for the tool result.")
+    direct = "override_reason" in handoff
+    _ensure_int(handoff["command_count_cap"], path="tool_handoff.command_count_cap",
+                minimum=1 if direct else 2, maximum=MAX_COMMAND_COUNT if direct else 2)
+    return {**handoff, "self_check": check}
+
+
+def _tool_assignment(lane: str, kind: str | None, output: str, budget: int | None = None) -> dict[str, Any]:
+    row: dict[str, Any] = {"lane": lane, "output_mode": output}
+    if role := worker_role_for_work_kind(kind):
+        row.update(work_kind=kind, worker_model_role=role, worker_reasoning_effort=select_worker_effort(role))
+    if budget is not None:
+        row["command_count_cap"] = budget
+    return row
+
+
+def size_tool_procedure(value: Any, work_kind: str, *, project: Path | None = None) -> dict[str, Any]:
+    """Project ordinary read-only procedure facts into ordered assignments."""
+    from .worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT
+
+    facts = _ensure_mapping(value, label="tool procedure")
+    required = {"known", "dependent_steps"}
+    flags = ("repeated_parsing", "repeated_inputs")
+    if not required <= facts.keys() <= required | {*flags, "handoff", "command_count_cap"} or any(
+        type(facts.get(flag, False)) is not bool for flag in ("known", *flags)
+    ):
+        raise ValueError("Supply known, dependent_steps and optional boolean repeat facts for the tool procedure.")
+    steps = _ensure_int(facts["dependent_steps"], path="tool procedure dependent_steps")
+    handoff = normalize_tool_handoff(facts["handoff"]) if "handoff" in facts else None
+    cap = _ensure_int(facts.get("command_count_cap", min(MAX_COMMAND_COUNT, max(1, steps))),
+                      path="tool procedure command_count_cap", minimum=1, maximum=MAX_COMMAND_COUNT)
+    if not facts["known"]:
+        if handoff:
+            raise ValueError("Explore the unknown procedure before supplying a tool handoff.")
+        return {"decision": "explore", "assignments": [_tool_assignment("tool-explore", work_kind, FINDINGS_REPORT, cap)]}
+    threshold = _ensure_int(_load_work_sizing_policy(None).get("tool_procedure_min_dependent_steps"),
+                            path="tool_procedure_min_dependent_steps", minimum=2)
+    if steps < threshold and not any(facts.get(flag) for flag in flags):
+        return {"decision": "single", "assignments": [_tool_assignment("tool-direct", work_kind, FINDINGS_REPORT, cap)]}
+    if handoff is None:
+        raise ValueError("Supply a tool handoff for the known multi-step procedure.")
+    budget = handoff["command_count_cap"]
+    if "command_count_cap" in facts and cap != budget:
+        raise ValueError("The procedure and tool handoff command budgets must agree.")
+    return _size_tool_handoff(handoff, work_kind, project)
+
+
+def _size_tool_handoff(handoff: dict[str, Any], work_kind: str, project: Path | None) -> dict[str, Any]:
+    from .worker_findings import FINDINGS_REPORT
+
+    budget = handoff["command_count_cap"]
+    if "override_reason" in handoff:
+        return {"decision": "override", "handoff": handoff,
+                "assignments": [_tool_assignment("tool-direct", work_kind, FINDINGS_REPORT, budget)]}
+    run = (_tool_assignment("tool-run", None, "stdout", budget) if handoff["result"] == "host"
+           else _tool_assignment("tool-run", work_kind, FINDINGS_REPORT, budget))
+    if project is not None:
+        from .accepted_tool_library import lookup_tool
+
+        record = lookup_tool(project, handoff["purpose"])
+        if record and all(record.get(key) == handoff[key] for key in ("path", "argv", "self_check")):
+            return {"decision": "reuse", "handoff": handoff, "assignments": [run],
+                    "script_sha256": record["script_sha256"], "build_assignment": record["build_assignment"]}
+    run["depends_on_lanes"] = ["tool-build"]
+    return {"decision": "build", "handoff": handoff,
+            "assignments": [_tool_assignment("tool-build", "whole-file", "whole-file"), run]}
+
+
 def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
     estimate_contract_version = _ensure_int(
         payload.get("estimate_contract_version", 1),
@@ -1005,9 +1096,8 @@ def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
         # frozen; never normalize or relax comparison of historical hashes.
         estimate_payload["read_to_mutation_ratio"] = int(ratio) if ratio.is_integer() else ratio
 
-    for pm_key in ("pm_estimate", "domain_expert_estimate"):
-        if payload.get(pm_key) is not None:
-            _ensure_estimate_mapping(payload.get(pm_key), path=pm_key)
+    comparisons = {key: _ensure_estimate_mapping(payload[key], path=key) if payload.get(key) is not None else None
+                   for key in ("pm_estimate", "domain_expert_estimate")}
 
     if estimate_contract_version == 2:
         if payload.get("pm_estimate") is None or payload.get("domain_expert_estimate") is None:
@@ -1029,12 +1119,7 @@ def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
         "scores": scores,
         "estimate_contract_version": int(estimate_contract_version),
         "semantic_estimate": semantic_payload if semantic_payload is not None else None,
-        "pm_estimate": _ensure_estimate_mapping(payload.get("pm_estimate"), path="pm_estimate") if payload.get("pm_estimate") else None,
-        "domain_expert_estimate": (
-            _ensure_estimate_mapping(payload.get("domain_expert_estimate"), path="domain_expert_estimate")
-            if payload.get("domain_expert_estimate")
-            else None
-        ),
+        **comparisons,
         "task_profile": task_profile,
     }
 
@@ -1106,7 +1191,7 @@ def _evaluate_v2_route(
     estimates: Mapping[str, Any],
     semantic_payload: dict[str, Any] | None,
     semantic_policy: Mapping[str, Any],
-) -> tuple[str, list[str], dict[str, int], dict[str, Any], int, dict[str, str]]:
+) -> tuple[str, list[str], dict[str, int], dict[str, Any], dict[str, str]]:
     reasons: list[str] = []
     if semantic_payload is None:
         reasons.append("semantic-authority-uncertainty")
@@ -1115,7 +1200,6 @@ def _evaluate_v2_route(
             reasons,
             {},
             {"pm_estimate_delta": None, "domain_estimate_delta": None},
-            _route_priority("architect"),
             {"authority_route": "architect", "operative_route": "split"},
         )
 
@@ -1161,7 +1245,6 @@ def _evaluate_v2_route(
         reasons,
         semantic_scores,
         {"pm_estimate_delta": None, "domain_estimate_delta": None},
-        route_priority,
         {"authority_route": authority_route, "operative_route": operative_route},
     )
 
@@ -1208,7 +1291,6 @@ def evaluate_work_estimate(payload: Any, policy: Mapping[str, Any] | None = None
             semantic_reasons,
             semantic_scores,
             variance_metrics,
-            semantic_priority,
             route_axes,
         ) = _evaluate_v2_route(
             source=source,
@@ -1403,8 +1485,7 @@ def is_read_only_work_estimate(value: Any) -> bool:
         return False
     commands = profile.get("commands")
     return (type(commands) is list and all(type(record) is dict and set(record) == {"argv"}
-        and record["argv"] in (["git", "status", "--short"], ["git", "diff", "--check"])
-        for record in commands))
+        and _is_read_only_command(record["argv"]) for record in commands))
 
 
 def validate_work_estimate(
@@ -1478,9 +1559,8 @@ def canonical_work_estimate_sha256(work_estimate: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _refinement_operator_policy(
-    policy: Mapping[str, Any] | None,
-) -> tuple[Mapping[str, Any], list[str]]:
+def _assess_refinement(parent: Mapping[str, Any], candidate: Mapping[str, Any], parent_digest: str,
+                       policy: Mapping[str, Any] | None) -> ProtectedChangeAssessment:
     work_sizing = _load_work_sizing_policy(policy)
     replanning = _foundation_policy_section(work_sizing, "autonomous_replanning")
     configured = _ensure_list(
@@ -1497,7 +1577,13 @@ def _refinement_operator_policy(
             "malformed policy: operator_required_for must contain every supported "
             "protected change category exactly once"
         )
-    return work_sizing, list(configured)
+    return assess_operator_required_changes(
+        parent, candidate, operator_required_for=list(configured), profile="native-work-estimate-refinement",
+        identity=protected_change_identity(
+            artifact_type="cwo-native-work-estimate-refinement", artifact_id=parent_digest,
+            work_unit_id=candidate["work_unit_id"], bead_id=candidate["bead_id"], packet_id=None,
+        ),
+    )
 
 
 def build_work_estimate_refinement(
@@ -1556,21 +1642,8 @@ def build_work_estimate_refinement(
     candidate = evaluate_work_estimate(source, policy=policy)
     candidate["parent_estimate_sha256"] = canonical_work_estimate_sha256(parent)
     candidate["refinement_authority"] = refinement_authority.serialize()
-    _, operator_required_for = _refinement_operator_policy(policy)
     try:
-        assessment = assess_operator_required_changes(
-            parent,
-            candidate,
-            operator_required_for=operator_required_for,
-            profile="native-work-estimate-refinement",
-            identity=protected_change_identity(
-                artifact_type="cwo-native-work-estimate-refinement",
-                artifact_id=candidate["parent_estimate_sha256"],
-                work_unit_id=candidate["work_unit_id"],
-                bead_id=candidate["bead_id"],
-                packet_id=None,
-            ),
-        )
+        assessment = _assess_refinement(parent, candidate, candidate["parent_estimate_sha256"], policy)
     except AuthorityProvenanceError as exc:
         raise ValueError(str(exc)) from exc
     protected_changes = list(assessment.required_change_types)
@@ -1685,20 +1758,7 @@ def validate_work_estimate_refinement(
         return errors
 
     try:
-        _, operator_required_for = _refinement_operator_policy(policy)
-        assessment = assess_operator_required_changes(
-            parent,
-            candidate,
-            operator_required_for=operator_required_for,
-            profile="native-work-estimate-refinement",
-            identity=protected_change_identity(
-                artifact_type="cwo-native-work-estimate-refinement",
-                artifact_id=canonical_work_estimate_sha256(parent),
-                work_unit_id=candidate["work_unit_id"],
-                bead_id=candidate["bead_id"],
-                packet_id=None,
-            ),
-        )
+        assessment = _assess_refinement(parent, candidate, canonical_work_estimate_sha256(parent), policy)
         protected_changes = list(assessment.required_change_types)
         if protected_changes:
             if type(operator_approval_verifier) is not OperatorApprovalVerifier:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -16,7 +17,7 @@ from subprocess import TimeoutExpired
 from typing import TYPE_CHECKING
 
 from cwo_core.outbound_screen import require_clean
-from cwo_core.worker_findings import MAX_COMMAND_BYTES, MAX_EVIDENCE_EXCERPT_BYTES
+from cwo_core.worker_findings import MAX_COMMAND_BYTES, MAX_EVIDENCE_EXCERPT_BYTES, MAX_OUTPUT_BYTES as MAX_OUTPUT_BYTES
 
 if TYPE_CHECKING:
     from .transport.protocol_pipes import ProtocolPipeChild
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 EXEC_COMMAND = 'exec_command'
 WRITE_STDIN = 'write_stdin'
 TOOLS = (EXEC_COMMAND, WRITE_STDIN)
-MAX_OUTPUT_BYTES = 1024
+MAX_TOOL_BYTES = 8192
 COMMAND_SECONDS = 5
 _MAX_ARGUMENTS = 32
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}')
@@ -47,10 +48,17 @@ read_end, write_end = os.pipe()
 os.close(write_end)
 os.dup2(read_end, 0)
 os.close(read_end)
-os.dup2(1, 2)
+if sys.argv.pop(1) == 'merge':
+    os.dup2(1, 2)
 _, maximum = resource.getrlimit(resource.RLIMIT_NOFILE)
 os.closerange(3, maximum if maximum > 0 else 2147483647)
 os.execv(sys.argv[1], sys.argv[1:])
+"""
+_TOOL = """import base64, sys
+source = base64.b64decode(sys.argv.pop(1), validate=True)
+sys.argv.pop(0)
+path = sys.argv[0]
+exec(compile(source, path, 'exec'), {'__name__': '__main__', '__file__': path})
 """
 
 
@@ -67,6 +75,7 @@ def _require(condition: bool, reason: str) -> None:
 class FindingsCommand:
     argv: tuple[str, ...]
     display: str
+    scripted: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,8 +92,75 @@ class FindingsCommandResult:
                 'output_sha256': self.output_sha256, 'excerpt': excerpt}
 
     def reply(self) -> bytes:
-        return json.dumps({**self.transcript_row(), 'output': self.output}, ensure_ascii=False,
-                          separators=(',', ':')).encode('utf-8')
+        return json.dumps(self.observation(), ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+
+    def observation(self) -> dict[str, str | int]:
+        return {**self.transcript_row(), 'output': self.output}
+
+
+class PinnedTool:
+    """One accepted byte snapshot and at most one successful check and run."""
+
+    def __init__(self, scope: dict, source: bytes, *, release: Callable[[Callable[[], None]], None] | None = None):
+        _require(type(source) is bytes and 0 < len(source) <= MAX_TOOL_BYTES,
+                 'The accepted tool exceeds its script byte bound.')
+        self._digest = sha256(source).hexdigest()
+        _require(self._digest == scope['script_sha256'], 'The accepted tool digest changed.')
+        self._path, self.result = scope['path'], scope['result']
+        self._argv = (tuple(scope['self_check']['argv']), tuple(scope['argv']))
+        self._stdout = scope['self_check']['stdout']
+        self._release = release
+        self._source = b64encode(source).decode('ascii')
+        self._observations: list[FindingsCommandResult] = []
+        self._refused = False
+
+    def arguments(self, phase: str) -> dict[str, list[str]]:
+        return _tool_arguments(self._path, phase)
+
+    def release(self, gate: Callable[[], None]) -> None:
+        if self._release is None:
+            raise FindingsCommandRefused('The original scripted callback approval is missing.')
+        try:
+            self._release(gate)
+        except (OSError, ValueError) as refusal:
+            raise FindingsCommandRefused('The approved tool gate was refused.') from refusal
+
+    def command(self, arguments: object, interpreter: str) -> FindingsCommand:
+        step = len(self._observations)
+        approved = self.arguments('check' if step == 0 else 'run')
+        _require(not self._refused and step < 2 and arguments == approved,
+                 'Use the approved tool self-check and run in order.')
+        argv = (interpreter, '-I', '-S', '-B', '-c', _TOOL, self._source, self._path, *self._argv[step])
+        return FindingsCommand(argv, shell_display(approved['argv']), scripted=True)
+
+    def observe(self, observation: FindingsCommandResult) -> None:
+        check = not self._observations
+        self._refused = observation.exit_code != 0 or (check and observation.output != self._stdout)
+        _require(not self._refused, 'The tool self-check failed.' if check else 'The accepted tool run failed.')
+        self._observations.append(observation)
+
+    def receipt(self) -> dict:
+        _require(len(self._observations) == 2 and not self._refused, 'The accepted tool did not complete.')
+        return {'script_sha256': self._digest, 'observations': [row.observation() for row in self._observations]}
+
+
+def _tool_arguments(path: str, phase: str) -> dict[str, list[str]]:
+    return {'argv': [path, '--self-check'] if phase == 'check' else [path]}
+
+
+def verify_tool_receipt(evidence: object, scope: dict, report: dict) -> None:
+    _require(type(evidence) is dict and evidence.keys() == {'script_sha256', 'observations'}
+             and evidence['script_sha256'] == scope['script_sha256'], 'The approved tool receipt changed.')
+    rows, transcript = evidence['observations'], report['transcript']
+    _require(type(rows) is list and len(rows) == len(transcript) == 2, 'The approved tool must complete both phases.')
+    cited = {citation['call_id'] for finding in report['report']['findings'] for citation in finding['evidence']}
+    for phase, row, observed in zip(('check', 'run'), rows, transcript, strict=True):
+        display = shell_display(_tool_arguments(scope['path'], phase)['argv'])
+        _require(type(row) is dict and type(row.get('output')) is str, 'The raw tool output is missing.')
+        result = screened_result(observed['call_id'], FindingsCommand((), display), 0, row['output'].encode('utf-8'))
+        _require(row == result.observation() and result.transcript_row() == observed and result.call_id in cited,
+                 'The report must cite the original self-check and tool output.')
+    _require(rows[0]['output'] == scope['self_check']['stdout'], 'The tool self-check did not match its approved output.')
 
 
 def registrations() -> list[dict[str, object]]:
@@ -185,16 +261,15 @@ def canonical_call_id(raw: str) -> str:
     return 'cwo-' + sha256(raw.encode('utf-8')).hexdigest()
 
 
-def bootstrap_command(validator: str, argv: list[str]) -> list[str]:
-    return [validator, '-I', '-S', '-c', _BOOTSTRAP, *argv]
+def bootstrap_command(validator: str, argv: list[str], *, scripted: bool = False) -> list[str]:
+    return [validator, '-I', '-S', '-c', _BOOTSTRAP, 'separate' if scripted else 'merge', *argv]
 
 
 def readonly_launch_args(launcher: str, validator: str, worker: str, runtime: tuple[str, ...],
                          block: int, info: int) -> list[str]:
-    argv = [launcher, '--unshare-all', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
-            '--clearenv', '--block-fd', str(block), '--info-fd', str(info)]
-    for directory in (*runtime, validator, worker, worker + '/.git'):
-        argv.extend(('--ro-bind', directory, directory))
+    from .registered_containment_observations import namespace_options
+
+    argv = namespace_options(launcher, (*runtime, validator, worker, worker + '/.git'), block, info)
     return [*argv, '--symlink', 'usr/bin', '/bin', '--chdir', worker,
             '--setenv', 'HOME', '/nonexistent', '--setenv', 'LC_ALL', 'C.UTF-8',
             '--setenv', 'PATH', '/usr/bin:/bin', '--setenv', 'GIT_CONFIG_NOSYSTEM', '1',
@@ -204,8 +279,8 @@ def readonly_launch_args(launcher: str, validator: str, worker: str, runtime: tu
 
 def read_command_output(process: ProtocolPipeChild, deadline: float,
                         require_current: Callable[[], None]) -> tuple[int, bytes]:
-    """Read merged command output and require an exit before exposing any bytes."""
-    output = bytearray()
+    """Read approved output and require an exit before exposing any bytes."""
+    output, stderr_bytes = bytearray(), 0
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout.fileno(), selectors.EVENT_READ, output)
         selector.register(process.stderr.fileno(), selectors.EVENT_READ, None)
@@ -214,13 +289,14 @@ def read_command_output(process: ProtocolPipeChild, deadline: float,
             remaining = deadline - monotonic()
             _require(remaining > 0, 'Read-only command deadline exceeded.')
             for key, _ in selector.select(min(remaining, .05)):
-                chunk = os.read(key.fd, MAX_OUTPUT_BYTES - len(output) + 1)
+                chunk = os.read(key.fd, MAX_OUTPUT_BYTES - len(output) - stderr_bytes + 1)
                 if not chunk:
                     selector.unregister(key.fd)
-                else:
-                    _require(key.data is output, 'Read-only command launcher emitted a diagnostic.')
+                elif key.data is output:
                     output.extend(chunk)
-                    _require(len(output) <= MAX_OUTPUT_BYTES, 'Read-only command output exceeds its byte limit.')
+                else:
+                    stderr_bytes += len(chunk)
+                _require(len(output) + stderr_bytes <= MAX_OUTPUT_BYTES, 'Read-only command output exceeds its byte limit.')
     require_current()
     remaining = deadline - monotonic()
     _require(remaining > 0, 'Read-only command deadline exceeded.')
@@ -229,6 +305,7 @@ def read_command_output(process: ProtocolPipeChild, deadline: float,
     except TimeoutExpired:
         raise FindingsCommandRefused('Read-only command deadline exceeded.') from None
     _require(type(code) is int, 'Read-only command exit is unresolved.')
+    _require(not stderr_bytes, 'Read-only command emitted a diagnostic on stderr.')
     return code, bytes(output)
 
 

@@ -12,6 +12,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 
 ALLOWED_IMPORTS = {
+    "accepted_tool_library": {
+        "audit", "beads", "host_records", "manual_delivery", "native_pool_qualification_patch",
+        "private_artifact", "supervision.registered_findings_commands", "supervision.registered_pool_approval",
+    },
     "local_http_admission": {
         "host_records", "invocation_ledger", "local_invocation", "offline_admission",
         "offline_admission_receipt", "packets", "return_advisory",
@@ -95,7 +99,7 @@ ALLOWED_IMPORTS = {
         "supervision.registered_pool_containment", "workspace_capture",
     },
     "supervision.registered_pool_containment": {
-        "host_records", "maintenance_authority", "native_live_availability",
+        "host_records", "maintenance_authority", "native_live_availability", "native_pool_admission",
         "native_pool_qualification_patch", "native_tool_isolation", "outbound_screen", "supervision",
         "supervision.offline_host_files", "supervision.registered_containment",
         "supervision.registered_host_roots", "supervision.registered_n1_qualification",
@@ -114,15 +118,18 @@ ALLOWED_IMPORTS = {
         "supervision.registered_pool_qualification_capability",
         "supervision.registered_worker_login_config", "worker_patch", "beads_ready_set", "native_tool_isolation", "worker_findings",
     },
-    "supervision.registered_findings_commands": {"outbound_screen", "supervision.transport.protocol_pipes", "worker_findings"},
+    "supervision.registered_findings_commands": {
+        "outbound_screen", "supervision.registered_containment_observations",
+        "supervision.transport.protocol_pipes", "worker_findings",
+    },
     "supervision.registered_pool": {
-        "beads", "native_control", "native_live_availability", "native_pool_admission",
+        "accepted_tool_library", "beads", "native_control", "native_live_availability", "native_pool_admission",
         "native_pool_config", "native_pool_contracts", "native_pool_deferred_attestation",
         "native_pool_deferred_context", "native_pool_leases", "native_pool_preflight",
         "native_pool_qualification_errors", "native_pool_qualification_evidence",
         "native_pool_qualification_stage", "native_pool_qualification_tasks", "native_pool_transaction",
         "native_pool_workspace", "native_session_boundary", "native_tool_isolation", "policy_schema",
-        "supervision.registered_host_roots", "supervision.registered_pool_configuration",
+        "supervision.registered_findings_commands", "supervision.registered_host_roots", "supervision.registered_pool_configuration",
         "supervision.registered_pool_containment", "supervision.registered_pool_qualification_capability",
         "supervision.transport", "supervision.transport.app_server", "supervision.transport.private_io",
         "supervision.transport.registered_requests", "supervision.transport.registered_tool_observations", "worker_patch", "worker_findings",
@@ -390,7 +397,7 @@ ALLOWED_IMPORTS = {
     "typed_artifact_requirement": {"requirement_baseline"},
     "candidate_identity": {"git_store", "requirement_baseline", "workspace_capture"},
     "closure_checks": {"requirement_baseline"},
-    "manual_delivery": {"audit", "beads", "candidate_identity", "closure_checks", "host_records",
+    "manual_delivery": {"accepted_tool_library", "audit", "beads", "candidate_identity", "closure_checks", "host_records",
                         "process_identity", "requirement_baseline", "util"},
     "stage_evidence": set(),
     "stage_completion": {"stage_evidence", "checked_command", "native_pool_transaction"},
@@ -497,7 +504,8 @@ ALLOWED_IMPORTS = {
     "operative_routing": {"model_identities", "policy", "reasoning_effort", "work_sizing"},
     "execution_enhancement_metrics": set(),
     "execution_status_report": {"audit", "epic_convergence", "execution_enhancement_metrics", "model_identities", "paths"},
-    "work_sizing": {"model_identities", "checked_command", "model_identities", "native_authority", "native_containment", "native_precommit", "policy"},
+    "work_sizing": {"accepted_tool_library", "checked_command", "model_identities", "native_authority", "native_containment",
+                    "native_pool_qualification_patch", "native_precommit", "policy", "worker_findings"},
     "public_copy": set(),
     "errors": set(),
     "types": set(),

@@ -70,11 +70,16 @@ def _pool_homes(value) -> tuple[Path, ...]:
     return homes
 
 
-def read_pool_worker_login_homes() -> tuple[Path, ...]:
+def read_pool_worker_login_homes(*, required: bool = True) -> tuple[Path, ...]:
     """Read the protected pool roster separately from the existing single-worker setting."""
     try:
         with host_records.configured_store()._state() as directory:
-            value = host_records._parse(host_records._read_at(directory, _POOL_FILE, _MAX_BYTES))
+            try:
+                value = host_records._parse(host_records._read_at(directory, _POOL_FILE, _MAX_BYTES))
+            except FileNotFoundError:
+                if not required:
+                    return ()
+                raise
     except (OSError, host_records.HostRecordError) as exc:
         raise WorkerLoginConfigurationError("Configure the installed pool worker login roster first.") from exc
     if set(value) != {"version", "worker_login_homes"} or type(value["version"]) is not int or value["version"] != 1:

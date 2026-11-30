@@ -77,6 +77,12 @@ Use the same pool approval for bounded repository inspection by Luna. Choose
 release, the lead reviews the findings against the retained command transcript.
 [Read-only findings](references/native-supervision-pools.md#review-read-only-findings) · [Nine-run findings evaluation](references/evaluation-evidence.md#registered-luna-findings-trial)
 
+For a known procedure with several dependent commands or repeated parsing, plan
+a small Terra-built tool or reuse an accepted script. The run checks the exact
+script and a known sample before handling project inputs. Let the host return a
+direct answer or ask Luna to interpret the output.
+[Build and run a tool](references/native-supervision-pools.md#build-and-run-a-tool)
+
 Set the architect launcher's model, reasoning effort and service tier under the
 Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
 same settings in plain Codex for a like-for-like comparison. Cyber fallback is opt-in.

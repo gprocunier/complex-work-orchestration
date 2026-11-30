@@ -406,6 +406,32 @@ class ReleaseEffectRoutesTests(unittest.TestCase):
         self.assertGreaterEqual((R.MAX_INVENTORY - size) * 100, R.MAX_INVENTORY * 15,
                                 "installed route inventory must reserve at least 15% of its finite byte cap")
 
+    def test_sparse_route_columns_preserve_named_routes_and_effects(self):
+        root, _output, _review = self.example(compact=True)
+        path = root / R.INVENTORY
+        original, _identity = R.inventory(root)
+        trace = R.trace(root)
+        columns = sorted({key for row in original["routes"] for key in row})
+        compact = R.inventory_bytes({**original, "route_columns": columns})
+        path.write_bytes(compact)
+        stored = json.loads(compact)
+        self.assertTrue(all(type(row) is list and type(row[0]) is int for row in stored["routes"]))
+        loaded, _current = R.inventory(root)
+        self.assertEqual(loaded["routes"], original["routes"])
+        self.assertEqual(R.inventory_bytes(loaded), compact)
+        self.assertEqual(R._routes(stored), R._routes(original))
+        after = R.trace(root)
+        self.assertEqual(after["routes"], trace["routes"])
+        self.assertEqual(after["primitive_hits"], trace["primitive_hits"])
+
+    def test_sparse_route_columns_refuse_malformed_tables_and_masks(self):
+        for columns in ([], ["id", "id"], ["id", False], ["id", "authority"], [""]):
+            with self.subTest(columns=columns), self.assertRaisesRegex(R.Refused, "route columns refused"):
+                R._route_layout({"route_columns": columns, "routes": []}, compact=False)
+        for row in ([], [0], [True, "r"], [2, "r"], [1], [1, "r", "extra"], {"other": "r"}):
+            with self.subTest(row=row), self.assertRaisesRegex(R.Refused, "route column|route fields"):
+                R._route_layout({"route_columns": ["id"], "routes": [row]}, compact=False)
+
     def test_shared_inventory_strings_preserve_expanded_routes_and_full_identities(self):
         root, _output, _review = self.example(compact=True)
         expected = R.trace(root)

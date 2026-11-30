@@ -6,7 +6,7 @@ import json
 
 from cwo_core.coach import coach_orchestration_prompt
 from cwo_core.errors import CWOError
-from cwo_core.risk_features import add_risk_narrowing_arguments, refuse_risk_narrowing_arguments
+from cwo_core.risk_features import refuse_risk_narrowing_arguments
 from cwo_core.util import read_text_segments
 from cwo_core.waivers import add_waiver_reason_argument, require_waiver_reason
 
@@ -14,7 +14,9 @@ from routing_cli_options import (
     DISCLOSURE_ESCALATION_HELP,
     add_beads_context_depth_argument,
     add_operative_route_arguments,
+    add_routing_authority_arguments,
     add_task_routing_arguments,
+    print_operative_route,
     routing_options,
 )
 
@@ -32,38 +34,30 @@ def print_execution_availability(result: dict[str, object], *, prefix: str) -> N
         print(f"{prefix}Dispatch denied by: {', '.join(stops) or 'no authorized operative route'}")
 
 
+def _print_choices(heading: str, result: dict[str, object]) -> None:
+    if questions := result.get("interactive_questions"):
+        print(heading)
+        for item in questions:  # type: ignore[union-attr]
+            print(f"- {item.get('question')}")
+            for option in item.get("options", []):
+                print(f"  - {option.get('label')}: {option.get('description')}")
+
+
+def _print_lines(heading: str, rows: object, *, always: bool = False) -> None:
+    if rows or always:
+        print(heading)
+        for item in (rows if always else rows or []):  # type: ignore[union-attr]
+            print(f"- {item}")
+
+
 def print_human(result: dict[str, object]) -> None:
     print(f"Recommended orchestration: {result['recommended_orchestration_level']}")
     print(f"Beads tracking required: {result['beads_tracking_required']}")
 
-    operative = result.get("operative_route") if isinstance(result.get("operative_route"), dict) else {}
-    if operative:
-        print("\nOperative route:")
-        print(f"- Primary model: {operative.get('primary_model')}")
-        print(f"- Spark availability: {operative.get('availability_status')}")
-        print(f"- Selected model: {operative.get('selected_model') or 'none'}")
-        print(f"- Selection source: {operative.get('selection_source') or 'none'}")
-        print_execution_availability(result, prefix="- ")
-        if operative.get("stop_reason"):
-            print(f"- Stop reason: {operative.get('stop_reason')}")
-        fallback = operative.get("fallback") if isinstance(operative.get("fallback"), dict) else {}
-        if fallback.get("decision_required"):
-            print(f"- Recommended fallback: {fallback.get('recommended_model') or 'Wait for Spark'}")
-            print(f"- Recommendation reason: {fallback.get('recommendation_reason')}")
-            for candidate in fallback.get("candidates", []):
-                state = "eligible" if candidate.get("eligible") else "excluded"
-                reasons = candidate.get("inclusion_reasons") if candidate.get("eligible") else candidate.get("exclusion_reasons")
-                print(f"  - {candidate.get('model')}: {state}; {', '.join(str(item) for item in reasons or [])}")
+    print_operative_route(result.get("operative_route"), lambda _: print_execution_availability(result, prefix="- "))
 
-    print("\nRationale:")
-    for item in result.get("rationale", []):  # type: ignore[assignment]
-        print(f"- {item}")
-
-    warnings = result.get("warnings") or []
-    if warnings:
-        print("\nWarnings:")
-        for item in warnings:  # type: ignore[assignment]
-            print(f"- {item}")
+    _print_lines("\nRationale:", result.get("rationale", []), always=True)
+    _print_lines("\nWarnings:", result.get("warnings"))
 
     availability = result.get("execution_availability")
     if isinstance(availability, dict) and availability.get("summary"):
@@ -78,21 +72,9 @@ def print_human(result: dict[str, object]) -> None:
     else:
         print("- none")
 
-    interactive_questions = result.get("interactive_questions") or []
-    if interactive_questions:
-        print("\nInteractive choices:")
-        for item in interactive_questions:  # type: ignore[assignment]
-            print(f"- {item.get('question')}")
-            for option in item.get("options", []):
-                print(f"  - {option.get('label')}: {option.get('description')}")
-
-    print("\nEnabled levers:")
-    for item in result.get("enabled_levers", []):  # type: ignore[assignment]
-        print(f"- {item}")
-
-    print("\nDisabled levers:")
-    for item in result.get("disabled_levers", []):  # type: ignore[assignment]
-        print(f"- {item}")
+    _print_choices("\nInteractive choices:", result)
+    _print_lines("\nEnabled levers:", result.get("enabled_levers", []), always=True)
+    _print_lines("\nDisabled levers:", result.get("disabled_levers", []), always=True)
 
     print("\nRecommended launch prompt:")
     print(result["paste_ready_prompt"])
@@ -128,18 +110,8 @@ def print_brief(result: dict[str, object]) -> None:
     )
     if result.get("selection_before_plan_reason"):
         print(f"Gate reason: {result.get('selection_before_plan_reason')}")
-    interactive_questions = result.get("interactive_questions") or []
-    if interactive_questions:
-        print("Coach options:")
-        for item in interactive_questions:  # type: ignore[assignment]
-            print(f"- {item.get('question')}")
-            for option in item.get("options", []):
-                print(f"  - {option.get('label')}: {option.get('description')}")
-    warnings = result.get("warnings") or []
-    if warnings:
-        print("Warnings:")
-        for item in warnings:  # type: ignore[assignment]
-            print(f"- {item}")
+    _print_choices("Coach options:", result)
+    _print_lines("Warnings:", result.get("warnings"))
 
 
 def main() -> None:
@@ -163,8 +135,7 @@ def main() -> None:
     add_operative_route_arguments(parser)
     parser.add_argument("--brief", action="store_true", help="Print a compact human summary instead of the launch prompt.")
     add_waiver_reason_argument(parser)
-    parser.add_argument("--current-authority", help="Trusted task-fit and allocation evidence JSON for current routing.")
-    add_risk_narrowing_arguments(parser)
+    add_routing_authority_arguments(parser)
     args = parser.parse_args()
     refuse_risk_narrowing_arguments(args, source="coach_prompt.py")
     require_waiver_reason(args, ["allow_disclosure_escalation"])

@@ -89,6 +89,15 @@ bound to the original app-server request and reply. The lead can verify what
 the worker observed from the private retained transcript. Claims without
 citations are labeled unbacked. [Findings review](native-supervision-pools.md#review-read-only-findings)
 
+For a repeatable procedure, the trusted host binds the accepted script,
+sample, arguments and budget to the original approval. It runs a bounded
+snapshot of the script in the read-only command namespace against the
+controller's captured checkout. The sample must finish successfully and
+match the approved output before the host releases the productive command.
+Direct answers use the host without a provider session. Luna findings
+carry the original callback transcript and retained tool results.
+[Tool handoffs](native-supervision-pools.md#build-and-run-a-tool)
+
 **Provider-only network.** The registered app server uses a host relay for HTTPS
 to the allowlisted OpenAI service and authentication destinations. The relay
 checks the destination and TLS server name. The finite command, pool writer and

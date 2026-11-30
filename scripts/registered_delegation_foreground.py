@@ -251,11 +251,31 @@ def _findings_approval_rows(child: dict) -> tuple[str, ...]:
             review)
 
 
+def _tool_rows(child: dict) -> list[str]:
+    handoff = child.get('tool_handoff')
+    if handoff is None:
+        return []
+    if 'override_reason' in handoff:
+        return [f"Lead override {json.dumps(handoff['override_reason'])}"]
+    script = handoff.get('script_sha256', 'bind after independent build acceptance')
+    check = handoff['self_check']
+    return [f"Tool {json.dumps(handoff['purpose'])} at {json.dumps(handoff['path'])}. Script SHA-256 {script}.",
+            f"Self-check arguments {json.dumps(check['argv'])}. Expected stdout {json.dumps(check['stdout'])}.",
+            f"Run arguments {json.dumps(handoff['argv'])}. At most {handoff['command_count_cap']} commands.",
+            'The host returns the result.' if handoff['result'] == 'host' else 'Luna high interprets the result in a findings report.']
+
+
 def _pool_prompt(pending):
     scope = json.loads(pending.manifest)
     limits = scope["productive_limits"]
-    model, effort, tier = scope["selection"]
     expiry = datetime.fromtimestamp(scope["expires_at"], timezone.utc)
+    if scope.get('provider') == 'none':
+        host = scope['children'][0]
+        return '\n'.join(("Approve this read-only host tool run?", f"Project {json.dumps(scope['project'])}",
+                         f"Bead {json.dumps(host['bead_id'])}", f"Task {json.dumps(host['task'])}",
+                         *_tool_rows(host), f"Runtime budget {limits['runtime_seconds']} seconds.",
+                         f"Expires {expiry:%Y-%m-%d %H:%M:%S} UTC."))
+    model, effort, tier = scope["selection"]
     width = len(scope["children"])
     findings = scope["children"][0].get("output_mode") == FINDINGS_REPORT
     if width == 1:
@@ -279,6 +299,18 @@ def _pool_prompt(pending):
     rows.append(f"Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.")
     for child in scope["children"]:
         rows.extend((f"Bead {json.dumps(child['bead_id'])}", f"Task {json.dumps(child['task'])}"))
+        if child.get('new_output') is True:
+            paired = child['tool_run']
+            rows.extend((f"Build the absent file {json.dumps(child['write_path'])} as a whole-file output.",
+                         f"After independent acceptance, run Bead {json.dumps(paired['bead_id'])}.",
+                         f"Run task {json.dumps(paired['task'])}"))
+            if paired['selection']:
+                rows.append(_worker_line(*paired['selection']))
+            budget = paired['limits']
+            rows.append(f"Run budget {budget['sessions']} sessions, {budget['tool_calls']} tool calls, "
+                        f"{budget['runtime_seconds']} seconds. Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.")
+            rows.extend(_tool_rows(child))
+            continue
         if findings:
             rows.extend(_findings_approval_rows(child))
         elif preimage := child.get("patch_preimage_sha256"):
@@ -288,6 +320,7 @@ def _pool_prompt(pending):
         else:
             rows.extend((f"Fresh file {json.dumps(child['write_path'])}",
                          f"Exact contents {json.dumps(child['expected_utf8'])}"))
+        rows.extend(_tool_rows(child))
     if not findings:
         rows.append("Check each output before integration. Independent review is required before acceptance.")
     return "\n".join(rows)
@@ -302,9 +335,15 @@ def _authorize_pool(source, sink, project, message, elicitation):
         with prepare_pool(project, message["params"].get("arguments")) as pending:
             request_id = _ask_decision(source, sink, _pool_prompt(pending), message["id"])
             path = retain_approved_pool(pending, request_id)
-        command = shlex.join((sys.executable, str(Path(__file__).resolve().with_name("cwo.py")),
-                              "delegate-pool", "--pool-request", str(path)))
-        return _text(f"Pool approval retained. Run this command from the original project.\n{command}")
+        scope = json.loads(pending.manifest)
+        prefix = (sys.executable, str(Path(__file__).resolve().with_name('cwo.py')))
+        if scope.get('provider') == 'none':
+            command = shlex.join((*prefix, 'run-tool', '--approval', pending.root.name))
+        else:
+            command = shlex.join((*prefix, 'delegate-pool', '--pool-request', str(path)))
+        follow = ('\nAfter accepting and closing the build, run ' + shlex.join((*prefix, 'run-tool', '--build', pending.root.name))
+                  if scope['children'][0].get('new_output') else '')
+        return _text(f"Pool approval retained. Run this command from the original project.\n{command}{follow}")
     except (OSError, RuntimeError, ValueError, SystemExit) as failure:
         return _text(str(failure), error=True)
 

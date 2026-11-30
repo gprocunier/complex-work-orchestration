@@ -1,0 +1,881 @@
+{
+  "evidence-and-holds": {
+    "style": "guide",
+    "nodes": {
+      "return": {"title": "Check the returned answer", "details": ["Evidence + allowed actions", "Two separate results follow"]},
+      "evidence": {"title": "1 · Evidence disposition", "details": ["Usable, rejected or isolated", "Record reasons + risks"]},
+      "review": {"title": "2 · Required review status", "details": ["Process / peer review", "Pending or complete"]},
+      "both": {"title": "Lead checks both results", "details": ["Usable does not mean ready", "Required review must finish"]},
+      "isolated": {"title": "Keep unsafe evidence apart", "details": ["Resolve boundaries first", "Broader reuse is restricted"]},
+      "decision": {"title": "Record permitted changes", "details": ["Check evidence + authority", "Do not implement held advice"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 970,
+      "elements": [
+        {"from": "return", "to": "evidence", "path": "M 510,180 V 225 H 170 V 264"},
+        {"from": "return", "to": "review", "path": "M 510,180 V 225 H 850 V 264"},
+        {"from": "evidence", "to": "both", "path": "M 170,430 V 485 H 470 V 524"},
+        {"from": "review", "to": "both", "path": "M 850,430 V 485 H 550 V 524"},
+        {"from": "evidence", "to": "isolated", "path": "M 30,350 H 14 V 740 H 170 V 784"},
+        {"from": "both", "to": "decision", "path": "M 510,690 V 784"},
+        {"node": "return", "at": [510, 100]},
+        {"node": "evidence", "at": [170, 350]},
+        {"node": "review", "at": [850, 350]},
+        {"node": "both", "at": [510, 610]},
+        {"node": "isolated", "at": [170, 870]},
+        {"node": "decision", "at": [510, 870]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1480,
+      "elements": [
+        {"from": "return", "to": "evidence", "path": "M 180,180 V 254"},
+        {"from": "return", "to": "review", "path": "M 320,100 H 344 V 860 H 326"},
+        {"from": "evidence", "to": "both", "path": "M 40,340 H 16 V 1120 H 34"},
+        {"from": "review", "to": "both", "path": "M 180,940 V 1034"},
+        {"from": "evidence", "to": "isolated", "path": "M 180,420 V 514"},
+        {"from": "both", "to": "decision", "path": "M 180,1200 V 1294"},
+        {"node": "return", "at": [180, 100]},
+        {"node": "evidence", "at": [180, 340]},
+        {"node": "review", "at": [180, 860]},
+        {"node": "both", "at": [180, 1120]},
+        {"node": "isolated", "at": [180, 600]},
+        {"node": "decision", "at": [180, 1380]}
+      ]
+    }
+  },
+  "historical-contractors": {
+    "style": "guide",
+    "nodes": {
+      "lead": {"title": "Lead coordinates", "details": ["Architecture + work graph", "Limited scope per contractor"]},
+      "prepare": {"title": "Prepare briefs + branches", "details": ["Preparation is not a call", "Historical assignments below"]},
+      "antigravity": {"title": "Task: documentation", "details": ["Historical agy CLI work", "Separate docs patch branch"]},
+      "claude": {"title": "Task: Pages", "details": ["Historical claude CLI work", "Separate Pages patch branch"]},
+      "integrate": {"title": "Lead reviews + fixes", "details": ["Fix attribution + paths", "Prepare combined candidate"]},
+      "validate": {"title": "Lead validates", "details": ["Check the integrated result", "Not contractor confidence"]},
+      "publication": {"title": "Merge + publication", "details": ["Historical publication decision", "No new permission implied"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 1400,
+      "elements": [
+        {"from": "lead", "to": "prepare", "path": "M 510,180 V 254"},
+        {"from": "prepare", "to": "antigravity", "path": "M 510,420 V 460 H 170 V 494"},
+        {"from": "prepare", "to": "claude", "path": "M 510,420 V 460 H 850 V 494"},
+        {"from": "antigravity", "to": "integrate", "path": "M 170,660 V 700 H 470 V 734"},
+        {"from": "claude", "to": "integrate", "path": "M 850,660 V 700 H 550 V 734"},
+        {"from": "integrate", "to": "validate", "path": "M 510,900 V 974"},
+        {"from": "validate", "to": "publication", "path": "M 510,1140 V 1214"},
+        {"node": "lead", "at": [510, 100]},
+        {"node": "prepare", "at": [510, 340]},
+        {"node": "antigravity", "at": [170, 580]},
+        {"node": "claude", "at": [850, 580]},
+        {"node": "integrate", "at": [510, 820]},
+        {"node": "validate", "at": [510, 1060]},
+        {"node": "publication", "at": [510, 1300]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1640,
+      "elements": [
+        {"from": "lead", "to": "prepare", "path": "M 180,180 V 254"},
+        {"from": "prepare", "to": "antigravity", "path": "M 180,420 V 494"},
+        {"from": "prepare", "to": "claude", "path": "M 320,340 H 344 V 820 H 326"},
+        {"from": "antigravity", "to": "integrate", "path": "M 40,580 H 16 V 1060 H 34"},
+        {"from": "claude", "to": "integrate", "path": "M 180,900 V 974"},
+        {"from": "integrate", "to": "validate", "path": "M 180,1140 V 1214"},
+        {"from": "validate", "to": "publication", "path": "M 180,1380 V 1454"},
+        {"node": "lead", "at": [180, 100]},
+        {"node": "prepare", "at": [180, 340]},
+        {"node": "antigravity", "at": [180, 580]},
+        {"node": "claude", "at": [180, 820]},
+        {"node": "integrate", "at": [180, 1060]},
+        {"node": "validate", "at": [180, 1300]},
+        {"node": "publication", "at": [180, 1540]}
+      ]
+    }
+  },
+  "hook-delivery": {
+    "style": "guide",
+    "nodes": {
+      "inspect": {"title": "Inspect the installed client", "details": ["Preview configuration first", "Do not suppress context"]},
+      "support": {"title": "Display hint?", "details": ["Supported here?"], "shape": "decision"},
+      "quiet": {"title": "If supported · quiet option", "details": ["Keep Beads command intact", "Add presentation hint only"]},
+      "full": {"title": "If unsupported · full text", "details": ["Quiet attempt is rejected", "Keep full-context display"]},
+      "delivery": {"title": "Verify actual delivery", "details": ["Host observes full context", "Character count is not proof"]},
+      "adopt": {"title": "Adopt only after proof", "details": ["Full context still delivered", "Check relevant lifecycle"]},
+      "fallback": {"title": "If proof is missing or fails", "details": ["Keep full-context display", "Investigate before adoption"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 1230,
+      "elements": [
+        {"from": "inspect", "to": "support", "path": "M 510,180 V 254"},
+        {"from": "support", "to": "quiet", "path": "M 370,350 H 170 V 524"},
+        {"from": "support", "to": "full", "path": "M 650,350 H 850 V 524"},
+        {"from": "quiet", "to": "delivery", "path": "M 170,690 V 784"},
+        {"from": "delivery", "to": "adopt", "path": "M 170,950 V 1044"},
+        {"from": "delivery", "to": "fallback", "path": "M 310,870 H 850 V 1044"},
+        {"node": "inspect", "at": [510, 100]},
+        {"node": "support", "at": [510, 350]},
+        {"node": "quiet", "at": [170, 610]},
+        {"node": "full", "at": [850, 610]},
+        {"node": "delivery", "at": [170, 870]},
+        {"node": "adopt", "at": [170, 1130]},
+        {"node": "fallback", "at": [850, 1130]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1740,
+      "elements": [
+        {"from": "inspect", "to": "support", "path": "M 180,180 V 264"},
+        {"from": "support", "to": "quiet", "path": "M 180,450 V 534"},
+        {"from": "support", "to": "full", "path": "M 320,360 H 344 V 860 H 326"},
+        {"from": "quiet", "to": "delivery", "path": "M 40,620 H 16 V 1120 H 34"},
+        {"from": "delivery", "to": "adopt", "path": "M 180,1200 V 1294"},
+        {"from": "delivery", "to": "fallback", "path": "M 320,1120 H 344 V 1640 H 326"},
+        {"node": "inspect", "at": [180, 100]},
+        {"node": "support", "at": [180, 360]},
+        {"node": "quiet", "at": [180, 620]},
+        {"node": "full", "at": [180, 860]},
+        {"node": "delivery", "at": [180, 1120]},
+        {"node": "adopt", "at": [180, 1380]},
+        {"node": "fallback", "at": [180, 1640]}
+      ]
+    }
+  },
+  "local-review": {
+    "style": "guide",
+    "nodes": {
+      "question": {"title": "Approve question + route", "details": ["Allowed material + endpoint", "Explicit local opt-in"]},
+      "prepare": {"title": "Prepare the request", "details": ["Inspect profile + envelope", "No model call"]},
+      "checks": {"title": "Check before execution", "details": ["Apply this profile’s checks", "Proceed only if they pass"]},
+      "call": {"title": "Make one approved call", "details": ["Save actual dispatch JSON", "Not just prepared input"]},
+      "answer": {"title": "Check response usability", "details": ["Keep the raw answer", "Unusable is not success"]},
+      "mutation": {"title": "Compare the workspace", "details": ["Same attempt + saved report", "Inspect unexpected changes"]},
+      "normalize": {"title": "Package the answer", "details": ["Raw answer + mutation report", "Bundle is not evaluator input"]},
+      "evaluate": {"title": "Evaluate original records", "details": ["Raw answer + dispatch JSON", "Matching mutation report"]},
+      "lead": {"title": "Lead records decision", "details": ["Evidence + required reviews", "Only within granted scope"]},
+      "stop": {"title": "Stop and investigate", "details": ["Failed check, unusable reply", "or unexpected mutation"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 960,
+      "elements": [
+        {"from": "question", "to": "prepare", "path": "M 310,100 H 364"},
+        {"from": "prepare", "to": "checks", "path": "M 650,100 H 704"},
+        {"from": "checks", "to": "call", "path": "M 850,180 V 264"},
+        {"from": "call", "to": "answer", "path": "M 710,350 H 656"},
+        {"from": "answer", "to": "mutation", "path": "M 370,350 H 316"},
+        {"from": "mutation", "to": "normalize", "path": "M 170,430 V 514"},
+        {"from": "normalize", "to": "evaluate", "path": "M 310,600 H 364"},
+        {"from": "evaluate", "to": "lead", "path": "M 650,600 H 704"},
+        {"from": "checks", "to": "stop", "path": "M 990,100 H 1008 V 860 H 656"},
+        {"from": "answer", "to": "stop", "path": "M 510,430 V 475 H 1008 V 860 H 656"},
+        {"from": "mutation", "to": "stop", "path": "M 30,350 H 14 V 860 H 364"},
+        {"node": "question", "at": [170, 100]},
+        {"node": "prepare", "at": [510, 100]},
+        {"node": "checks", "at": [850, 100]},
+        {"node": "call", "at": [850, 350]},
+        {"node": "answer", "at": [510, 350]},
+        {"node": "mutation", "at": [170, 350]},
+        {"node": "normalize", "at": [170, 600]},
+        {"node": "evaluate", "at": [510, 600]},
+        {"node": "lead", "at": [850, 600]},
+        {"node": "stop", "at": [510, 860]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 2360,
+      "elements": [
+        {"from": "question", "to": "prepare", "path": "M 180,180 V 254"},
+        {"from": "prepare", "to": "checks", "path": "M 180,420 V 494"},
+        {"from": "checks", "to": "call", "path": "M 180,660 V 734"},
+        {"from": "call", "to": "answer", "path": "M 180,900 V 974"},
+        {"from": "answer", "to": "mutation", "path": "M 180,1140 V 1214"},
+        {"from": "mutation", "to": "normalize", "path": "M 180,1380 V 1454"},
+        {"from": "normalize", "to": "evaluate", "path": "M 180,1620 V 1694"},
+        {"from": "evaluate", "to": "lead", "path": "M 180,1860 V 1934"},
+        {"from": "checks", "to": "stop", "path": "M 320,580 H 344 V 2260 H 326"},
+        {"from": "answer", "to": "stop", "path": "M 40,1060 H 16 V 2260 H 34"},
+        {"from": "mutation", "to": "stop", "path": "M 320,1300 H 332 V 2160 H 220 V 2174"},
+        {"node": "question", "at": [180, 100]},
+        {"node": "prepare", "at": [180, 340]},
+        {"node": "checks", "at": [180, 580]},
+        {"node": "call", "at": [180, 820]},
+        {"node": "answer", "at": [180, 1060]},
+        {"node": "mutation", "at": [180, 1300]},
+        {"node": "normalize", "at": [180, 1540]},
+        {"node": "evaluate", "at": [180, 1780]},
+        {"node": "lead", "at": [180, 2020]},
+        {"node": "stop", "at": [180, 2260]}
+      ]
+    }
+  },
+  "scoped-work-graph": {
+    "style": "guide",
+    "nodes": {
+      "ended": {"title": "Task A · attempt ended", "details": ["Keep its failure evidence", "Do not resume this attempt"]},
+      "inspect": {"title": "Inspect what happened", "details": ["Stop, resources, files, use", "Keep failed / UNKNOWN facts"]},
+      "replacement": {"title": "A distinct replacement", "details": ["Only with new permission", "and a fresh allowance"]},
+      "accepted": {"title": "Task A accepted?", "details": ["Verify the replacement", "Do not assume acceptance"]},
+      "waiting": {"title": "Task B · must wait", "details": ["Depends on accepted A", "Failure is not acceptance"]},
+      "dependent": {"title": "Task B · may proceed", "details": ["Only after A is accepted", "and B passes its own checks"]},
+      "independent": {"title": "Task C · independent", "details": ["Does not need A’s result", "Still check stop scope"]},
+      "checks": {"title": "Check C’s own limits", "details": ["Permission + prerequisites", "Safety + shared capacity"]},
+      "continue": {"title": "Task C · may proceed", "details": ["Only if its checks pass", "No automatic parent stop"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 920,
+      "elements": [
+        {"from": "ended", "to": "inspect", "path": "M 170,180 V 254"},
+        {"from": "inspect", "to": "replacement", "path": "M 170,420 V 494"},
+        {"from": "replacement", "to": "accepted", "path": "M 170,660 V 734"},
+        {"from": "ended", "to": "waiting", "path": "M 310,100 H 510 V 254"},
+        {"from": "accepted", "to": "dependent", "path": "M 310,820 H 364"},
+        {"from": "waiting", "to": "dependent", "path": "M 510,420 V 734"},
+        {"from": "independent", "to": "checks", "path": "M 850,180 V 254"},
+        {"from": "checks", "to": "continue", "path": "M 850,420 V 494"},
+        {"node": "ended", "at": [170, 100]},
+        {"node": "inspect", "at": [170, 340]},
+        {"node": "replacement", "at": [170, 580]},
+        {"node": "accepted", "at": [170, 820]},
+        {"node": "waiting", "at": [510, 340]},
+        {"node": "dependent", "at": [510, 820]},
+        {"node": "independent", "at": [850, 100]},
+        {"node": "checks", "at": [850, 340]},
+        {"node": "continue", "at": [850, 580]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 2080,
+      "elements": [
+        {"from": "ended", "to": "inspect", "path": "M 180,180 V 234"},
+        {"from": "inspect", "to": "replacement", "path": "M 180,400 V 454"},
+        {"from": "replacement", "to": "accepted", "path": "M 180,620 V 674"},
+        {"from": "ended", "to": "waiting", "path": "M 320,100 H 344 V 1020 H 326"},
+        {"from": "accepted", "to": "dependent", "path": "M 40,760 H 16 V 1240 H 34"},
+        {"from": "waiting", "to": "dependent", "path": "M 180,1100 V 1154"},
+        {"from": "independent", "to": "checks", "path": "M 180,1620 V 1674"},
+        {"from": "checks", "to": "continue", "path": "M 180,1840 V 1894"},
+        {"node": "ended", "at": [180, 100]},
+        {"node": "inspect", "at": [180, 320]},
+        {"node": "replacement", "at": [180, 540]},
+        {"node": "accepted", "at": [180, 760]},
+        {"node": "waiting", "at": [180, 1020]},
+        {"node": "dependent", "at": [180, 1240]},
+        {"node": "independent", "at": [180, 1540]},
+        {"node": "checks", "at": [180, 1760]},
+        {"node": "continue", "at": [180, 1980]}
+      ]
+    }
+  },
+  "separate-reviews": {
+    "style": "guide",
+    "nodes": {
+      "plan": {"title": "Lead prepares the plan", "details": ["Scope + review questions", "Approved material only"]},
+      "review-a": {"title": "Reviewer A", "details": ["Separate bounded assignment", "Retain its original answer"]},
+      "evaluated-a": {"title": "Check A’s return", "details": ["Evidence, scope + holds", "Retain its evaluation"]},
+      "review-b": {"title": "Reviewer B", "details": ["Separate bounded assignment", "Retain its original answer"]},
+      "evaluated-b": {"title": "Check B’s return", "details": ["Evidence, scope + holds", "Retain its evaluation"]},
+      "compare": {"title": "Compare eligible findings", "details": ["Agreement + disagreement", "Keep excluded inputs apart"]},
+      "decision": {"title": "One lead decides", "details": ["Resolve material differences", "Record what changes + why"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 1160,
+      "elements": [
+        {"from": "plan", "to": "review-a", "path": "M 510,180 V 220 H 170 V 254"},
+        {"from": "plan", "to": "review-b", "path": "M 510,180 V 220 H 850 V 254"},
+        {"from": "review-a", "to": "evaluated-a", "path": "M 170,420 V 494"},
+        {"from": "review-b", "to": "evaluated-b", "path": "M 850,420 V 494"},
+        {"from": "evaluated-a", "to": "compare", "path": "M 170,660 V 700 H 470 V 734"},
+        {"from": "evaluated-b", "to": "compare", "path": "M 850,660 V 700 H 550 V 734"},
+        {"from": "compare", "to": "decision", "path": "M 510,900 V 974"},
+        {"node": "plan", "at": [510, 100]},
+        {"node": "review-a", "at": [170, 340]},
+        {"node": "evaluated-a", "at": [170, 580]},
+        {"node": "review-b", "at": [850, 340]},
+        {"node": "evaluated-b", "at": [850, 580]},
+        {"node": "compare", "at": [510, 820]},
+        {"node": "decision", "at": [510, 1060]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1640,
+      "elements": [
+        {"from": "plan", "to": "review-a", "path": "M 180,180 V 254"},
+        {"from": "plan", "to": "review-b", "path": "M 320,100 H 344 V 820 H 326"},
+        {"from": "review-a", "to": "evaluated-a", "path": "M 180,420 V 494"},
+        {"from": "review-b", "to": "evaluated-b", "path": "M 180,900 V 974"},
+        {"from": "evaluated-a", "to": "compare", "path": "M 40,580 H 16 V 1300 H 34"},
+        {"from": "evaluated-b", "to": "compare", "path": "M 180,1140 V 1214"},
+        {"from": "compare", "to": "decision", "path": "M 180,1380 V 1454"},
+        {"node": "plan", "at": [180, 100]},
+        {"node": "review-a", "at": [180, 340]},
+        {"node": "evaluated-a", "at": [180, 580]},
+        {"node": "review-b", "at": [180, 820]},
+        {"node": "evaluated-b", "at": [180, 1060]},
+        {"node": "compare", "at": [180, 1300]},
+        {"node": "decision", "at": [180, 1540]}
+      ]
+    }
+  },
+  "sharing-boundaries": {
+    "style": "guide",
+    "nodes": {
+      "records": {"title": "Project files + Beads", "details": ["Saved locally", "Not automatically private"]},
+      "client": {"title": "Agent client + tools", "details": ["Permissions control access", "Selected context may leave"]},
+      "provider": {"title": "Configured provider", "details": ["Ordinary agent context", "Check provider handling"]},
+      "outside": {"title": "Additional reviewer", "details": ["Extra opt-in required", "Only approved material"]},
+      "local": {"title": "Local/private endpoint", "details": ["Separate opt-in + checks", "Not an offline guarantee"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 750,
+      "elements": [
+        {"from": "records", "to": "client", "path": "M 510,180 V 254"},
+        {"from": "client", "to": "provider", "path": "M 510,420 V 475 H 170 V 564"},
+        {"from": "client", "to": "outside", "path": "M 510,420 V 564"},
+        {"from": "client", "to": "local", "path": "M 510,420 V 475 H 850 V 564"},
+        {"node": "records", "at": [510, 100]},
+        {"node": "client", "at": [510, 340]},
+        {"node": "provider", "at": [170, 650]},
+        {"node": "outside", "at": [510, 650]},
+        {"node": "local", "at": [850, 650]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1220,
+      "elements": [
+        {"from": "records", "to": "client", "path": "M 180,180 V 254"},
+        {"from": "client", "to": "provider", "path": "M 180,420 V 514"},
+        {"from": "client", "to": "outside", "path": "M 320,340 H 344 V 860 H 326"},
+        {"from": "client", "to": "local", "path": "M 40,340 H 16 V 1120 H 34"},
+        {"node": "records", "at": [180, 100]},
+        {"node": "client", "at": [180, 340]},
+        {"node": "provider", "at": [180, 600]},
+        {"node": "outside", "at": [180, 860]},
+        {"node": "local", "at": [180, 1120]}
+      ]
+    }
+  },
+  "source-count-groups": {
+    "style": "guide",
+    "nodes": {
+      "input": {"title": "Check each input first", "details": ["Use evaluated records", "Not model-name counting"]},
+      "cloud": {"title": "Provider A · one group", "details": ["Two eligible model reviews", "do not add a second group"]},
+      "local": {"title": "Local aliases · one group", "details": ["Eligible local/OpenShift", "names share default group"]},
+      "count": {"title": "Count eligible groups", "details": ["Checked eligible records", "Default minimum: two"]},
+      "compare": {"title": "Invoke claim comparison", "details": ["Only with required inputs", "Agreement is not truth"]},
+      "excluded": {"title": "Do not count these", "details": ["Unknown / conflicting data", "Unbound, held, non-primary"]}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 930,
+      "elements": [
+        {"from": "input", "to": "cloud", "path": "M 510,180 V 220 H 170 V 254"},
+        {"from": "input", "to": "local", "path": "M 510,180 V 220 H 850 V 254"},
+        {"from": "input", "to": "excluded", "path": "M 370,100 H 14 V 700 H 170 V 744"},
+        {"from": "cloud", "to": "count", "path": "M 170,420 V 470 H 470 V 504"},
+        {"from": "local", "to": "count", "path": "M 850,420 V 470 H 550 V 504"},
+        {"from": "count", "to": "compare", "path": "M 510,670 V 744"},
+        {"node": "input", "at": [510, 100]},
+        {"node": "cloud", "at": [170, 340]},
+        {"node": "local", "at": [850, 340]},
+        {"node": "count", "at": [510, 590]},
+        {"node": "compare", "at": [510, 830]},
+        {"node": "excluded", "at": [170, 830]}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1400,
+      "elements": [
+        {"from": "input", "to": "cloud", "path": "M 180,180 V 254"},
+        {"from": "input", "to": "local", "path": "M 40,100 H 16 V 580 H 34"},
+        {"from": "input", "to": "excluded", "path": "M 320,100 H 344 V 1300 H 326"},
+        {"from": "cloud", "to": "count", "path": "M 320,340 H 332 V 700 H 220 V 734"},
+        {"from": "local", "to": "count", "path": "M 180,660 V 734"},
+        {"from": "count", "to": "compare", "path": "M 180,900 V 974"},
+        {"node": "input", "at": [180, 100]},
+        {"node": "cloud", "at": [180, 340]},
+        {"node": "local", "at": [180, 580]},
+        {"node": "count", "at": [180, 820]},
+        {"node": "compare", "at": [180, 1060]},
+        {"node": "excluded", "at": [180, 1300]}
+      ]
+    }
+  },
+  "example-encoding": {
+    "style": "example",
+    "nodes": {
+      "input": {"title": "Missing link: café.md", "details": ["Diagnostic contains é"]},
+      "memory": {"title": "In-memory text stream", "details": ["Unescaped JSON is accepted", "No ASCII encoder tested"], "shape": "result"},
+      "process": {"title": "Real process · ASCII", "details": ["Unescaped JSON fails", "UnicodeEncodeError"]},
+      "escape": {"title": "Correct JSON escaping", "details": ["Transport uses \\u00e9", "ASCII stdout can emit it"]},
+      "test": {"title": "Added subprocess test", "details": ["Force ASCII stdout", "Check status + decoded text"]},
+      "consumer": {"title": "Consumer decodes JSON", "details": ["Original café.md preserved", "No diagnostic text is lost"], "shape": "result"}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 900,
+      "elements": [
+        {"label": "Verifies", "at": [510, 755]},
+        {"node": "input", "at": [510, 90]},
+        {"node": "memory", "at": [270, 320]},
+        {"node": "process", "at": [750, 320]},
+        {"node": "escape", "at": [750, 550]},
+        {"node": "test", "at": [270, 780]},
+        {"node": "consumer", "at": [750, 780]},
+        {"from": "input", "to": "memory", "path": "M 510,154 V 205 H 270 V 250"},
+        {"from": "input", "to": "process", "path": "M 510,154 V 205 H 750 V 250"},
+        {"from": "process", "to": "escape", "path": "M 750,384 V 480"},
+        {"from": "escape", "to": "consumer", "path": "M 750,614 V 710"},
+        {"from": "test", "to": "consumer", "path": "M 410,780 H 604"}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1300,
+      "elements": [
+        {"label": "Verifies", "at": [220, 1110]},
+        {"node": "input", "at": [180, 90]},
+        {"node": "memory", "at": [180, 300]},
+        {"node": "process", "at": [180, 530]},
+        {"node": "escape", "at": [180, 760]},
+        {"node": "test", "at": [180, 990]},
+        {"node": "consumer", "at": [180, 1220]},
+        {"from": "input", "to": "memory", "path": "M 180,154 V 230"},
+        {"from": "input", "to": "process", "path": "M 326,90 H 344 V 530 H 326"},
+        {"from": "process", "to": "escape", "path": "M 180,594 V 690"},
+        {"from": "escape", "to": "consumer", "path": "M 34,760 H 16 V 1220 H 34"},
+        {"from": "test", "to": "consumer", "path": "M 180,1054 V 1150"}
+      ]
+    }
+  },
+  "example-migration": {
+    "style": "example",
+    "nodes": {
+      "baseline": {"title": "Save one baseline", "details": ["Cases + compatibility", "Scoring + selection rule"], "shape": "store"},
+      "repair": {"title": "Repair the runner only", "details": ["Keep the saved baseline", "Recheck before execution"]},
+      "check": {"title": "Same saved rules?", "details": ["Invoke the check"], "shape": "decision", "height": 140},
+      "converter-a": {"title": "Converter A", "details": ["Use the same cases", "and the same rules"]},
+      "converter-b": {"title": "Converter B", "details": ["Use the same cases", "and the same rules"]},
+      "report": {"title": "Compare the results", "details": ["Apply the saved rule", "Neither may qualify"], "shape": "result"},
+      "separate": {"title": "Separate evaluation", "details": ["Do not continue old run", "Keep its original evidence"], "shape": "result"}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 900,
+      "elements": [
+        {"label": "If repair is needed", "at": [335, 215]},
+        {"label": "Yes · unchanged", "at": [610, 400]},
+        {"label": "Changed cases or rules", "at": [850, 195]},
+        {"node": "baseline", "at": [510, 90]},
+        {"node": "repair", "at": [170, 290]},
+        {"node": "check", "at": [510, 290]},
+        {"node": "converter-a", "at": [330, 560]},
+        {"node": "converter-b", "at": [690, 560]},
+        {"node": "report", "at": [510, 800]},
+        {"node": "separate", "at": [850, 290]},
+        {"from": "baseline", "to": "repair", "path": "M 510,154 V 185 H 170 V 220"},
+        {"from": "baseline", "to": "check", "path": "M 510,154 V 214"},
+        {"from": "repair", "to": "check", "path": "M 310,290 H 364"},
+        {"from": "check", "to": "converter-a", "path": "M 510,360 V 420 H 330 V 490"},
+        {"from": "check", "to": "converter-b", "path": "M 510,360 V 420 H 690 V 490"},
+        {"from": "converter-a", "to": "report", "path": "M 330,624 V 690 H 480 V 730"},
+        {"from": "converter-b", "to": "report", "path": "M 690,624 V 690 H 540 V 730"},
+        {"from": "check", "to": "separate", "path": "M 650,290 H 704"}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1510,
+      "elements": [
+        {"label": "Optional", "at": [247, 202], "size": 17},
+        {"label": "Yes", "at": [214, 653]},
+        {"label": "No", "at": [75, 626]},
+        {"label": "Changed cases or rules → new evaluation", "at": [180, 1320], "size": 15},
+        {"node": "baseline", "at": [180, 90]},
+        {"node": "repair", "at": [180, 300]},
+        {"node": "check", "at": [180, 530]},
+        {"node": "converter-a", "at": [180, 760]},
+        {"node": "converter-b", "at": [180, 970]},
+        {"node": "report", "at": [180, 1190]},
+        {"node": "separate", "at": [180, 1420]},
+        {"from": "baseline", "to": "repair", "path": "M 180,154 V 230"},
+        {"from": "baseline", "to": "check", "path": "M 34,90 H 16 V 530 H 34"},
+        {"from": "repair", "to": "check", "path": "M 180,364 V 454"},
+        {"from": "check", "to": "converter-a", "path": "M 180,600 V 690"},
+        {"from": "check", "to": "converter-b", "path": "M 326,530 H 344 V 970 H 326"},
+        {"from": "converter-a", "to": "report", "path": "M 34,760 H 16 V 1190 H 34"},
+        {"from": "converter-b", "to": "report", "path": "M 180,1034 V 1120"},
+        {"from": "check", "to": "separate", "path": "M 180,600 V 640 H 4 V 1420 H 34"}
+      ]
+    }
+  },
+  "example-recovery": {
+    "style": "example",
+    "nodes": {
+      "session-one": {"title": "Session 1 · fix validator", "details": ["Booleans are not ports", "Keep list-of-errors API"]},
+      "beads": {"title": "Beads task records", "details": ["Validator accepted", "Dependent CLI still waiting"], "shape": "store"},
+      "files": {"title": "Project files", "details": ["Code + tests", "HANDOFF.md + evidence"], "shape": "store"},
+      "session-two": {"title": "Session 2 · start fresh", "details": ["Read both saved records", "Check current code + tests"]},
+      "acceptance": {"title": "Acceptance verified?", "details": ["Current evidence?"], "shape": "decision", "height": 140},
+      "cli": {"title": "Add the CLI", "details": ["Preserve accepted behavior", "Then test the new command"], "shape": "result"},
+      "investigate": {"title": "Investigate first", "details": ["Missing or stale evidence", "Do not start the CLI yet"], "shape": "result"}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 880,
+      "elements": [
+        {"separator": [695, 30, 695, 395]},
+        {"label": "New conversation", "at": [850, 32]},
+        {"label": "Yes", "at": [790, 635]},
+        {"label": "No · recheck", "at": [455, 505]},
+        {"node": "session-one", "at": [170, 210]},
+        {"node": "beads", "at": [510, 100]},
+        {"node": "files", "at": [510, 340]},
+        {"node": "session-two", "at": [850, 210]},
+        {"node": "acceptance", "at": [850, 520]},
+        {"node": "cli", "at": [680, 770]},
+        {"node": "investigate", "at": [340, 770]},
+        {"from": "session-one", "to": "beads", "path": "M 310,210 H 340 V 100 H 364"},
+        {"from": "session-one", "to": "files", "path": "M 310,210 H 340 V 340 H 364"},
+        {"from": "beads", "to": "session-two", "path": "M 650,100 H 680 V 185 H 704"},
+        {"from": "files", "to": "session-two", "path": "M 650,340 H 680 V 235 H 704"},
+        {"from": "session-two", "to": "acceptance", "path": "M 850,274 V 444"},
+        {"from": "acceptance", "to": "cli", "path": "M 850,590 V 645 H 680 V 700"},
+        {"from": "acceptance", "to": "investigate", "path": "M 710,520 H 340 V 700"}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1450,
+      "elements": [
+        {"separator": [42, 615, 318, 615]},
+        {"label": "New conversation", "at": [100, 644], "size": 15},
+        {"label": "Yes", "at": [205, 1060]},
+        {"label": "No", "at": [316, 1050]},
+        {"node": "session-one", "at": [180, 90]},
+        {"node": "beads", "at": [180, 290]},
+        {"node": "files", "at": [180, 490]},
+        {"node": "session-two", "at": [180, 750]},
+        {"node": "acceptance", "at": [180, 950]},
+        {"node": "cli", "at": [180, 1170]},
+        {"node": "investigate", "at": [180, 1370]},
+        {"from": "session-one", "to": "beads", "path": "M 180,154 V 220"},
+        {"from": "session-one", "to": "files", "path": "M 326,90 H 344 V 490 H 326"},
+        {"from": "beads", "to": "session-two", "path": "M 34,290 H 16 V 750 H 34"},
+        {"from": "files", "to": "session-two", "path": "M 180,554 V 680"},
+        {"from": "session-two", "to": "acceptance", "path": "M 180,814 V 874"},
+        {"from": "acceptance", "to": "cli", "path": "M 180,1020 V 1100"},
+        {"from": "acceptance", "to": "investigate", "path": "M 326,950 H 344 V 1370 H 326"}
+      ]
+    }
+  },
+  "example-restore": {
+    "style": "example",
+    "nodes": {
+      "previous": {"title": "Previous values · 8080", "details": ["Saved in a Python object", "Not a backup file"]},
+      "stage": {"title": "Stage candidate · 8081", "details": ["Write staged.json"]},
+      "active": {"title": "Apply candidate · 8081", "details": ["Write active.json", "Temporary local file only"]},
+      "health": {"title": "Simulated health fails", "details": ["The fixture sets False", "No service is contacted"]},
+      "restore": {"title": "Restore previous values", "details": ["Serialize the saved object", "Write active.json again"]},
+      "verify": {"title": "Read back and compare", "details": ["Parsed JSON equals saved", "Port is 8080 again"], "shape": "result"}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 740,
+      "elements": [
+        {"label": "Use saved values", "at": [340, 420]},
+        {"node": "previous", "at": [170, 190]},
+        {"node": "stage", "at": [510, 90]},
+        {"node": "active", "at": [850, 190]},
+        {"node": "health", "at": [850, 440]},
+        {"node": "restore", "at": [510, 640]},
+        {"node": "verify", "at": [170, 640]},
+        {"from": "previous", "to": "stage", "path": "M 310,190 H 340 V 90 H 364"},
+        {"from": "stage", "to": "active", "path": "M 650,90 H 680 V 190 H 704"},
+        {"from": "active", "to": "health", "path": "M 850,254 V 370"},
+        {"from": "health", "to": "restore", "path": "M 850,504 V 550 H 555 V 570"},
+        {"from": "previous", "to": "restore", "path": "M 170,254 V 440 H 465 V 570"},
+        {"from": "restore", "to": "verify", "path": "M 370,640 H 316"}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1230,
+      "elements": [
+        {"node": "previous", "at": [180, 90]},
+        {"node": "stage", "at": [180, 300]},
+        {"node": "active", "at": [180, 510]},
+        {"node": "health", "at": [180, 720]},
+        {"node": "restore", "at": [180, 930]},
+        {"node": "verify", "at": [180, 1140]},
+        {"from": "previous", "to": "stage", "path": "M 180,154 V 230"},
+        {"from": "stage", "to": "active", "path": "M 180,364 V 440"},
+        {"from": "active", "to": "health", "path": "M 180,574 V 650"},
+        {"from": "health", "to": "restore", "path": "M 180,784 V 860"},
+        {"from": "previous", "to": "restore", "path": "M 34,90 H 16 V 930 H 34"},
+        {"from": "restore", "to": "verify", "path": "M 180,994 V 1070"}
+      ]
+    }
+  },
+  "example-retry": {
+    "style": "example",
+    "nodes": {
+      "post-replay-first": {"title": "Attempt 1", "details": ["Write effect 1; status 503"]},
+      "post-replay-second": {"title": "Attempt 2", "details": ["Write effect 2; status 200"]},
+      "post-replay-result": {"title": "Duplicate effect", "details": ["2 attempts · 2 effects"], "shape": "result", "height": 96},
+      "post-stop-first": {"title": "Attempt 1", "details": ["Write effect 1; status 503"]},
+      "post-stop-second": {"title": "Stop after failure", "details": ["No second attempt"]},
+      "post-stop-result": {"title": "Outcome still ambiguous", "details": ["1 attempt · 1 effect"], "shape": "result", "height": 96},
+      "get-first": {"title": "Attempt 1", "details": ["No write effect; status 503"]},
+      "get-second": {"title": "Attempt 2", "details": ["No write effect; status 200"]},
+      "get-result": {"title": "Read retry completes", "details": ["2 attempts · 0 write effects"], "shape": "result", "height": 96}
+    },
+    "wide": {
+      "width": 1020,
+      "height": 680,
+      "elements": [
+        {"label": "POST · retry after failure", "at": [510, 32], "size": 22},
+        {"node": "post-replay-first", "at": [170, 120]},
+        {"node": "post-replay-second", "at": [510, 120]},
+        {"node": "post-replay-result", "at": [850, 120]},
+        {"from": "post-replay-first", "to": "post-replay-second", "path": "M 310,120 H 364"},
+        {"from": "post-replay-second", "to": "post-replay-result", "path": "M 650,120 H 704"},
+        {"label": "POST · do not replay", "at": [510, 252], "size": 22},
+        {"node": "post-stop-first", "at": [170, 340]},
+        {"node": "post-stop-second", "at": [510, 340]},
+        {"node": "post-stop-result", "at": [850, 340]},
+        {"from": "post-stop-first", "to": "post-stop-second", "path": "M 310,340 H 364"},
+        {"from": "post-stop-second", "to": "post-stop-result", "path": "M 650,340 H 704"},
+        {"label": "GET · bounded retry", "at": [510, 472], "size": 22},
+        {"node": "get-first", "at": [170, 560]},
+        {"node": "get-second", "at": [510, 560]},
+        {"node": "get-result", "at": [850, 560]},
+        {"from": "get-first", "to": "get-second", "path": "M 310,560 H 364"},
+        {"from": "get-second", "to": "get-result", "path": "M 650,560 H 704"}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1510,
+      "elements": [
+        {"label": "POST · retry after failure", "at": [180, 26], "size": 19},
+        {"node": "post-replay-first", "at": [180, 110]},
+        {"node": "post-replay-second", "at": [180, 280]},
+        {"node": "post-replay-result", "at": [180, 440]},
+        {"from": "post-replay-first", "to": "post-replay-second", "path": "M 180,174 V 210"},
+        {"from": "post-replay-second", "to": "post-replay-result", "path": "M 180,344 V 386"},
+        {"label": "POST · do not replay", "at": [180, 526], "size": 19},
+        {"node": "post-stop-first", "at": [180, 610]},
+        {"node": "post-stop-second", "at": [180, 780]},
+        {"node": "post-stop-result", "at": [180, 940]},
+        {"from": "post-stop-first", "to": "post-stop-second", "path": "M 180,674 V 710"},
+        {"from": "post-stop-second", "to": "post-stop-result", "path": "M 180,844 V 886"},
+        {"label": "GET · bounded retry", "at": [180, 1026], "size": 19},
+        {"node": "get-first", "at": [180, 1110]},
+        {"node": "get-second", "at": [180, 1280]},
+        {"node": "get-result", "at": [180, 1440]},
+        {"from": "get-first", "to": "get-second", "path": "M 180,1174 V 1210"},
+        {"from": "get-second", "to": "get-result", "path": "M 180,1344 V 1386"}
+      ]
+    }
+  },
+  "hook-decision": {
+    "style": "standard",
+    "nodes": {
+      "symptom": {"title": "Visible context", "details": ["SessionStart output"], "shape": "terminal"},
+      "inspect": {"title": "Inspect support", "details": ["installed Codex build"]},
+      "support": {"title": "Display hint", "details": ["supported?"], "shape": "decision", "height": 140},
+      "quiet": {"title": "Quiet display", "details": ["hide terminal display"]},
+      "full": {"title": "Full-context display", "details": ["quiet not supported"]},
+      "preserve": {"title": "Keep model context", "details": ["Beads additionalContext"], "shape": "terminal"}
+    },
+    "wide": {
+      "width": 680,
+      "height": 980,
+      "elements": [
+        {"from": "symptom", "to": "inspect", "path": "M 340,136 V 198"},
+        {"from": "inspect", "to": "support", "path": "M 340,316 V 384"},
+        {"from": "support", "to": "quiet", "path": "M 220,460 H 160 V 618", "label": "Yes", "label_at": [154, 550]},
+        {"from": "support", "to": "full", "path": "M 460,460 H 520 V 618", "label": "No", "label_at": [545, 550]},
+        {"from": "quiet", "to": "preserve", "path": "M 160,736 V 790 H 340 V 838"},
+        {"from": "full", "to": "preserve", "path": "M 520,736 V 790 H 340 V 838"},
+        {"node": "symptom", "at": [340, 80]},
+        {"node": "inspect", "at": [340, 260]},
+        {"node": "support", "at": [340, 460], "width": 240},
+        {"node": "quiet", "at": [160, 680]},
+        {"node": "full", "at": [520, 680]},
+        {"node": "preserve", "at": [340, 900]}
+      ]
+    },
+    "narrow": {
+      "width": 320,
+      "height": 1140,
+      "elements": [
+        {"from": "symptom", "to": "inspect", "path": "M 160,136 V 198"},
+        {"from": "inspect", "to": "support", "path": "M 160,316 V 384"},
+        {"from": "support", "to": "quiet", "path": "M 160,530 V 618", "label": "Yes", "label_at": [185, 575]},
+        {"from": "support", "to": "full", "path": "M 280,460 H 307 V 860 H 296", "label": "No", "label_at": [294, 570]},
+        {"from": "quiet", "to": "preserve", "path": "M 30,680 H 13 V 1060 H 24"},
+        {"from": "full", "to": "preserve", "path": "M 160,916 V 998"},
+        {"node": "symptom", "at": [160, 80]},
+        {"node": "inspect", "at": [160, 260]},
+        {"node": "support", "at": [160, 460], "width": 240},
+        {"node": "quiet", "at": [160, 680]},
+        {"node": "full", "at": [160, 860]},
+        {"node": "preserve", "at": [160, 1060]}
+      ]
+    }
+  },
+  "durable-memory": {
+    "style": "standard",
+    "nodes": {
+      "session-a": {"title": "Session A", "details": ["save checked work"], "shape": "terminal", "height": 80},
+      "files": {"title": "Files", "details": ["and tests"], "height": 110},
+      "tasks": {"title": "Tasks", "details": ["decisions"], "height": 110},
+      "session-b": {"title": "Session B", "details": ["verify, then continue"], "shape": "terminal", "height": 80}
+    },
+    "wide": {
+      "width": 680,
+      "height": 450,
+      "elements": [
+        {"from": "session-a", "to": "files", "path": "M 340,100 V 130 H 170 V 159"},
+        {"from": "session-a", "to": "tasks", "path": "M 340,100 V 130 H 510 V 159"},
+        {"from": "files", "to": "session-b", "path": "M 170,275 V 310 H 340 V 344"},
+        {"from": "tasks", "to": "session-b", "path": "M 510,275 V 310 H 340 V 344"},
+        {"node": "session-a", "at": [340, 60], "width": 240},
+        {"node": "files", "at": [170, 220]},
+        {"node": "tasks", "at": [510, 220]},
+        {"node": "session-b", "at": [340, 390], "width": 240}
+      ]
+    },
+    "narrow": {
+      "width": 320,
+      "height": 450,
+      "elements": [
+        {"from": "session-a", "to": "files", "path": "M 160,100 V 130 H 80 V 159"},
+        {"from": "session-a", "to": "tasks", "path": "M 160,100 V 130 H 240 V 159"},
+        {"from": "files", "to": "session-b", "path": "M 80,275 V 310 H 160 V 344"},
+        {"from": "tasks", "to": "session-b", "path": "M 240,275 V 310 H 160 V 344"},
+        {"node": "session-a", "at": [160, 60], "width": 240},
+        {"node": "files", "at": [80, 220], "width": 136},
+        {"node": "tasks", "at": [240, 220], "width": 136},
+        {"node": "session-b", "at": [160, 390], "width": 240}
+      ]
+    }
+  },
+  "purpose-preserving": {
+    "style": "compact",
+    "nodes": {
+      "outcome": {"title": "Agreed result", "details": ["requirements + permissions"], "height": 64},
+      "build": {"title": "Build", "details": ["agreed task"], "height": 72},
+      "review": {"title": "Review", "details": ["check result"], "height": 72},
+      "evaluate": {"title": "Check findings", "details": ["inspect the evidence"], "height": 64},
+      "decision": {"title": "Lead decides", "details": ["accept?"], "shape": "decision", "height": 96},
+      "accepted": {"title": "Accepted", "details": ["checks pass"], "height": 72},
+      "held": {"title": "Still open", "details": ["questions"], "height": 72}
+    },
+    "wide": {
+      "width": 480,
+      "height": 550,
+      "elements": [
+        {"from": "outcome", "to": "build", "path": "M 240.0,82 V 102 H 120 V 118"},
+        {"from": "outcome", "to": "review", "path": "M 240.0,82 V 102 H 360 V 118"},
+        {"from": "build", "to": "evaluate", "path": "M 120,196 V 218"},
+        {"from": "review", "to": "evaluate", "path": "M 360,196 V 218"},
+        {"from": "evaluate", "to": "decision", "path": "M 240.0,288 V 314"},
+        {"from": "decision", "to": "accepted", "path": "M 240.0,416 V 438 H 120 V 456"},
+        {"from": "decision", "to": "held", "path": "M 240.0,416 V 438 H 360 V 456"},
+        {"node": "outcome", "at": [240.0, 50], "width": 448},
+        {"node": "build", "at": [120, 160], "width": 192},
+        {"node": "review", "at": [360, 160], "width": 192},
+        {"node": "evaluate", "at": [240.0, 256], "width": 448},
+        {"node": "decision", "at": [240.0, 368], "width": 248},
+        {"node": "accepted", "at": [120, 498], "width": 192},
+        {"node": "held", "at": [360, 498], "width": 192}
+      ]
+    },
+    "narrow": {
+      "width": 320,
+      "height": 550,
+      "elements": [
+        {"from": "outcome", "to": "build", "path": "M 160.0,82 V 102 H 84 V 118"},
+        {"from": "outcome", "to": "review", "path": "M 160.0,82 V 102 H 236 V 118"},
+        {"from": "build", "to": "evaluate", "path": "M 84,196 V 218"},
+        {"from": "review", "to": "evaluate", "path": "M 236,196 V 218"},
+        {"from": "evaluate", "to": "decision", "path": "M 160.0,288 V 314"},
+        {"from": "decision", "to": "accepted", "path": "M 160.0,416 V 438 H 84 V 456"},
+        {"from": "decision", "to": "held", "path": "M 160.0,416 V 438 H 236 V 456"},
+        {"node": "outcome", "at": [160.0, 50], "width": 288},
+        {"node": "build", "at": [84, 160], "width": 136},
+        {"node": "review", "at": [236, 160], "width": 136},
+        {"node": "evaluate", "at": [160.0, 256], "width": 288},
+        {"node": "decision", "at": [160.0, 368], "width": 248},
+        {"node": "accepted", "at": [84, 498], "width": 136},
+        {"node": "held", "at": [236, 498], "width": 136}
+      ]
+    }
+  },
+  "durable-recovery": {
+    "style": "memory",
+    "nodes": {
+      "work": {"title": "Working session", "details": ["Save decisions and evidence", "as the task progresses"], "height": 140},
+      "beads": {"title": "Beads task database", "details": ["Tasks and dependencies", "Decisions + next task", "Open work + evidence links"], "height": 140},
+      "files": {"title": "Files and evidence", "details": ["Code + tests + reports", "Handoff + source revision"], "height": 140},
+      "recover": {"title": "Recover context", "details": ["After compaction / restart", "Read saved tasks and links"], "height": 140},
+      "verify": {"title": "Verify current state", "details": ["Inspect files; rerun checks", "Confirm scope and limits"], "height": 140},
+      "continue": {"title": "Continue the work", "details": ["Only if still permitted", "Or record what blocks it"], "height": 140}
+    },
+    "wide": {
+      "width": 1120,
+      "height": 780,
+      "elements": [
+        {"from": "work", "to": "beads", "path": "M 320,210 H 360 V 115 H 404"},
+        {"from": "work", "to": "files", "path": "M 320,210 H 360 V 325 H 404"},
+        {"from": "beads", "to": "recover", "path": "M 710,115 H 760 V 180 H 794"},
+        {"from": "files", "to": "recover", "path": "M 710,325 H 760 V 240 H 794"},
+        {"from": "recover", "to": "verify", "path": "M 950,280 V 399"},
+        {"from": "verify", "to": "continue", "path": "M 950,545 V 619"},
+        {"node": "work", "at": [170, 210], "width": 300},
+        {"node": "beads", "at": [560, 115], "width": 300},
+        {"node": "files", "at": [560, 325], "width": 300},
+        {"node": "recover", "at": [950, 210], "width": 300},
+        {"node": "verify", "at": [950, 475], "width": 300},
+        {"node": "continue", "at": [950, 695], "width": 300},
+        {"panel": {"at": [20, 450], "width": 690, "height": 260, "text_at": [46, 495], "line_spacing": 42, "lines": ["What compaction changes", "The conversation may be summarized.", "Saved task records and project files stay outside it.", "Recovery uses those records—not assumed recall.", "Missing or stale records still need investigation."]}}
+      ]
+    },
+    "narrow": {
+      "width": 360,
+      "height": 1380,
+      "elements": [
+        {"from": "work", "to": "beads", "path": "M 180,160 V 244"},
+        {"from": "work", "to": "files", "path": "M 180,160 V 210 H 344 V 550 H 326"},
+        {"from": "beads", "to": "recover", "path": "M 40,320 H 16 V 820 H 34"},
+        {"from": "files", "to": "recover", "path": "M 180,620 V 744"},
+        {"from": "recover", "to": "verify", "path": "M 180,890 V 974"},
+        {"from": "verify", "to": "continue", "path": "M 180,1120 V 1204"},
+        {"node": "work", "at": [180, 90], "width": 280},
+        {"node": "beads", "at": [180, 320], "width": 280},
+        {"node": "files", "at": [180, 550], "width": 280},
+        {"node": "recover", "at": [180, 820], "width": 280},
+        {"node": "verify", "at": [180, 1050], "width": 280},
+        {"node": "continue", "at": [180, 1280], "width": 280}
+      ]
+    }
+  }
+}

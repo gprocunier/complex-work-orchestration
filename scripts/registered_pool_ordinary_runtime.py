@@ -42,6 +42,7 @@ from cwo_core.native_pool_transaction import (
     TRANSACTION_CALL_GRAPH_SHA256,
     AdmittedPoolLaunch,
     NativePoolTransactionError,
+    TransactionJournal,
     build_readiness_record,
     execution_authoritative_bead_sha256,
     seal_transaction_plan,
@@ -102,7 +103,6 @@ _BINDING_FIELDS = (
 )
 _BUDGET_PREFIX = approval._BUDGET_PREFIX
 _PATCH_DIGEST_FIELDS = ("patch_preimage_sha256", "request_sha256", "diff_sha256", "content_sha256")
-_PATCH_OBSERVATION_FIELDS = {*_PATCH_DIGEST_FIELDS, "path", "call_id"}
 
 
 def _packet_scope(child: OrdinaryPoolChild, estimate: dict) -> dict:
@@ -121,7 +121,7 @@ def build_registered_contained_pool_packet(child_id, child, work_estimate, selec
     scope = _packet_scope(child, work_estimate)
     prompt_preflight = scan_prompt_against_policy(child.prompt, scope["tool_policy"])
     _require(prompt_preflight["accepted"], "ordinary-prompt-refused")
-    _screen_worker_start(child.worktree, selection, patch_mode=child.patch_preimage_sha256 is not None,
+    _screen_worker_start(child.worktree, selection, patch_mode=child.patch_preimage_sha256 is not None or getattr(child, 'new_output', False),
                          whole_file=child.output_mode == WHOLE_FILE_OUTPUT, findings_mode=child.findings_report)
     packet = {
         "child_id": child_id, "packet_id": str(uuid4()), "lease_id": str(uuid4()),
@@ -376,20 +376,43 @@ def _original_patch_observation(child: OrdinaryPoolChild, worker: object) -> dic
     _require(type(observations) is list and all(type(row) is dict for row in observations),
              "ordinary-patch-writer-observations-required")
     output = [row.get("observation") for row in observations if row.get("stage") == "writer-output"]
-    _require(len(output) == 1 and type(output[0]) is dict and output[0].keys() == _PATCH_OBSERVATION_FIELDS,
+    _require(len(output) == 1 and type(output[0]) is dict,
              "ordinary-patch-writer-observation-required")
     receipt = output[0]
-    _require(receipt["path"] == child.write_path and receipt["patch_preimage_sha256"] == child.patch_preimage_sha256
-             and type(receipt["call_id"]) is str and bool(receipt["call_id"])
-             and all(type(receipt[key]) is str and re.fullmatch(r"[0-9a-f]{64}", receipt[key]) for key in _PATCH_DIGEST_FIELDS),
+    _require_writer_observation_fields(child, receipt)
+    _require(receipt["path"] == child.write_path and receipt.get("patch_preimage_sha256") == child.patch_preimage_sha256
+             and type(receipt["call_id"]) is str and bool(receipt["call_id"]),
              "ordinary-patch-writer-observation-drift")
     return receipt
+
+
+def _require_writer_observation_fields(child: OrdinaryPoolChild, receipt: dict) -> None:
+    digest_fields = ("request_sha256", "content_sha256") if getattr(child, 'new_output', False) else _PATCH_DIGEST_FIELDS
+    _require(receipt.keys() == {*digest_fields, "path", "call_id"}, "ordinary-patch-writer-observation-required")
+    _require(all(type(receipt[key]) is str and re.fullmatch(r"[0-9a-f]{64}", receipt[key]) for key in digest_fields),
+             "ordinary-patch-writer-observation-drift")
+
+
+def retain_tool_build(approved: approval.ApprovedOrdinaryPool, child: OrdinaryPoolChild, result: dict) -> str:
+    from cwo_core.accepted_tool_library import retain_build
+
+    journal = TransactionJournal(approved.root / _ORDINARY_MODE / 'control' / 'run.jsonl', result['transaction_id'])
+    events = journal.read()
+    _require(bool(events), 'The checked writer transaction journal is missing.')
+    terminal = events[-1]
+    validation = result['validation']
+    _require(result['state'] == 'ACCEPTED' and terminal['state'] == 'ACCEPTED'
+             and terminal['event_sha256'] == result['journal_last_event_sha256']
+             and terminal['details']['validation_sha256'] == canonical_sha256(validation),
+             'The checked writer transaction must be durably settled.')
+    observation = _original_patch_observation(child, validation['worker_observations'][child.worker_id])
+    return retain_build(approved, child, observation, terminal['event_sha256'])
 
 
 def _read_productive_output(child: OrdinaryPoolChild, workers: object) -> bool:
     if child.findings_report:
         return _verify_productive_findings(child, workers)
-    if child.patch_preimage_sha256 is None:
+    if child.patch_preimage_sha256 is None and not getattr(child, 'new_output', False):
         return _read_output(child)
     _require(type(workers) is dict, "ordinary-patch-worker-custody-lost")
     receipt = _original_patch_observation(child, workers.get(child.worker_id, {}))

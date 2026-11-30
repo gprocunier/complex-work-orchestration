@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -25,7 +26,7 @@ from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.native_tool_isolation import READ_ONLY_TOOL_PROFILE
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES
-from cwo_core.worker_patch import PATCH_OUTPUT_MODES, UNIFIED_DIFF_OUTPUT
+from cwo_core.worker_patch import PATCH_OUTPUT_MODES, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT
 from .registered_n1_qualification import TIER, pool_worker_login_mount, worker_login_state
 from .registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
 
@@ -33,6 +34,7 @@ PoolSignatureCheck = Callable[[], str]
 APPROVAL_SCOPE = "cwo-ordinary-contained-pool-v1"
 SINGLE_PATCH_SCOPE = "cwo-ordinary-contained-single-patch-v1"
 SINGLE_FINDINGS_SCOPE = "cwo-ordinary-contained-single-findings-v1"
+HOST_TOOL_SCOPE = 'cwo-ordinary-contained-host-tool-v1'
 SINGLE_WORKER_SCOPES = (SINGLE_PATCH_SCOPE, SINGLE_FINDINGS_SCOPE)
 FINDINGS_REVIEW_MODES = ("lead", "hand")
 _FINDINGS_FIELDS = {"command_count_cap", "tool_profile", "report_max_bytes", "review_mode"}
@@ -134,6 +136,9 @@ class OrdinaryPoolChild:
     command_count_cap: int | None = None
     report_max_bytes: int | None = None
     review_mode: str | None = None
+    new_output: bool = False
+    tool_handoff: dict | None = None
+    tool_run: dict | None = None
 
     @property
     def findings_report(self) -> bool:
@@ -145,7 +150,9 @@ class OrdinaryPoolChild:
 
     @classmethod
     def from_scope(cls, row):
-        if row.get("output_mode") == FINDINGS_REPORT:
+        if "new_output" in row:
+            _require_new_output(row)
+        elif row.get("output_mode") == FINDINGS_REPORT:
             require_findings_scope(row)
             row = {**row, "write_path": None, "expected_utf8": None}
         elif "output_mode" in row or "patch_preimage_sha256" in row:
@@ -158,6 +165,13 @@ class OrdinaryPoolChild:
             require(not _FINDINGS_FIELDS & row.keys(), "Findings settings require a findings report assignment.")
         paths = ("worktree", "login_home", "calibration_spool", "productive_spool")
         return cls(**{**row, **{key: Path(row[key]) for key in paths}, "login_identity": tuple(row["login_identity"])})
+
+
+def _require_new_output(row: dict) -> None:
+    require(row['new_output'] is True and row.get('output_mode') == WHOLE_FILE_OUTPUT
+            and row.get('expected_utf8') is None and 'patch_preimage_sha256' not in row
+            and pool_patch_path(row.get('write_path')) and type(row.get('tool_handoff')) is dict
+            and type(row.get('tool_run')) is dict, 'A new whole-file assignment requires one exact absent path.')
 
 
 class ApprovedOrdinaryPool:
@@ -241,6 +255,8 @@ class ApprovedOrdinaryPool:
         selected = self.login_homes
         require(homes[:len(selected)] == selected, "The configured pool worker logins changed.")
         _verify(*self._approval, self.ledger.current_time())
+        if 'paired_approval' in self._scope:
+            _require_paired_approval(self.root, self._scope['paired_approval'])
 
     def _before_claim(self, _attempt_actor, bead_id):
         self.require_current(resolve_database=True)
@@ -265,15 +281,38 @@ class ApprovedOrdinaryPool:
             require(_worktree_identity(child) == child.worktree_identity_sha256, "An approved worker worktree changed.")
 
 
+def _require_paired_approval(root: Path, binding: list) -> None:
+    name, identity, digest = binding
+    require(re.fullmatch(r'pool-[0-9]{12}-[0-9]{12}', name) and name != root.name,
+            'The original paired approval is required.')
+    with PrivateDirectory.open(root.with_name(name)) as directory:
+        require(directory_identity(directory.path) == identity
+                and sha256(directory.read(APPROVAL_FILE, max_bytes=APPROVAL_MAX_BYTES)).hexdigest() == digest,
+                'The original paired approval changed.')
+
+
 def _verify(scope: dict, directive: dict, signature: PoolSignatureCheck, now: float) -> None:
     require(type(scope) is dict and _SCOPE_FIELDS <= scope.keys()
-            <= _SCOPE_FIELDS | {"callback_implementation_sha256", "readiness", "escalation_reason"},
+            <= _SCOPE_FIELDS | {"callback_implementation_sha256", "readiness", "escalation_reason", "integration_head", "paired_approval"},
             "The original signed ordinary pool manifest is required.")
     authorized_scope = signature()
     issued_at = datetime.fromisoformat(directive["issued_at"])
     require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
             and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
             "The ordinary pool approval expired or does not authorize this cohort.")
+    (_verify_host_scope if scope['scope'] == HOST_TOOL_SCOPE else _verify_worker_scope)(scope)
+
+
+def _verify_host_scope(scope: dict) -> None:
+    children, limits = scope['children'], scope['limits']
+    require(type(children) is list and len(children) == 1 and limits == scope['productive_limits']
+            and limits['sessions'] == scope['calibration_seconds'] == 0 and scope['selection'] == []
+            and scope['provider'] == 'none' and scope['disclosure'] == 'local', 'Approve one local host tool run.')
+    require_findings_scope(children[0])
+    require(children[0]['tool_handoff']['result'] == 'host', 'A host tool sends no findings to a model.')
+
+
+def _verify_worker_scope(scope: dict) -> None:
     role = configured_pool_role(tuple(scope["selection"]), escalation_reason=scope.get("escalation_reason"))
     require(scope["scope"] in (APPROVAL_SCOPE, *SINGLE_WORKER_SCOPES) and role is not None
             and scope["provider"] == "openai" and scope["disclosure"] == "provider-only",
@@ -309,7 +348,7 @@ def _has_findings(children: object) -> bool:
 
 
 def _worktree_identity(child):
-    if child.patch_preimage_sha256 is not None:
+    if child.patch_preimage_sha256 is not None or getattr(child, 'new_output', False):
         require_patch_preimage(child)
     return canonical_authority_sha256(capture_workspace_snapshot(child.worktree, allowed_paths=child.write_paths)["identity"])
 

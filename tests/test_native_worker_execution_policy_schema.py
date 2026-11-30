@@ -77,7 +77,7 @@ def _type_cases(node):
     if not types:
         return
     primary = next(name for name in types if name != "null")
-    integral_sample = float(node.get("const", 1)) if primary == "integer" else 1.0
+    integral_sample = float(node.get("const", node.get("minimum", 1))) if primary == "integer" else 1.0
     wrong = {
         "object": (("array", []), ("string", "object"), ("boolean", True), ("integer", 7)),
         "array": (("object", {}), ("string", "array"), ("boolean", True), ("integer", 7)),
@@ -141,8 +141,14 @@ def _scalar_cases(node):
         "number": (-0.5, 0, 2.5),
         "boolean": (True, False),
     }
-    for replacement in controls[primary]:
-        yield repr(replacement), replacement, True, False
+    replacements = controls[primary]
+    if "minimum" in node:
+        replacements += (node["minimum"] - 1, node["minimum"])
+    for replacement in replacements:
+        expected = primary not in {"integer", "number"} or (
+            node.get("minimum", replacement) <= replacement <= node.get("maximum", replacement)
+        )
+        yield repr(replacement), replacement, expected, False
     if "null" in types:
         yield "nullable", None, True, False
 
@@ -215,6 +221,7 @@ class NativeWorkerExecutionPolicySchemaTests(unittest.TestCase):
         approved_roles = (*active, "selection", "approved_roles")
         expected_constraints = {
             ("version",): {"const"},
+            ("work_sizing", "tool_procedure_min_dependent_steps"): {"minimum"},
             (*active, "version"): {"const"},
             (*active, "historical_versions"): {"const"},
             approved_roles: {"minItems", "uniqueItems"},

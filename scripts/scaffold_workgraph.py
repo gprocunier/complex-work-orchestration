@@ -5,7 +5,7 @@ import argparse
 import json
 import re
 import sys
-from typing import Any
+from typing import Any, Callable
 
 from cwo_core.beads import (
     ProjectBeads,
@@ -25,7 +25,7 @@ from cwo_core.model_identities import LUNA_MODEL, SPARK_MODEL, resolve_model, ro
 from cwo_core.operative_routing import TASK_SELECTED_VERSION
 from cwo_core.policy import load_policy
 from cwo_core.review_inputs import review_description
-from cwo_core.risk_features import add_risk_narrowing_arguments, refuse_risk_narrowing_arguments
+from cwo_core.risk_features import refuse_risk_narrowing_arguments
 from cwo_core.routing import (
     classify_work,
     expert_covers,
@@ -56,7 +56,10 @@ from routing_cli_options import (
     add_operative_route_arguments,
     add_route_access_arguments,
     add_route_selection_arguments,
+    add_routing_authority_arguments,
+    add_tool_procedure_arguments,
     routing_options,
+    tool_procedure_options,
 )
 
 
@@ -339,39 +342,32 @@ def _lane_metadata(
     merged["critic_route"] = route.get("critic_route", {})
     merged["peer_review_route"] = route.get("peer_review_route", {})
     operative = route.get("operative_route") if isinstance(route.get("operative_route"), dict) else {}
+    for field in ("selected_model", "work_estimate_sha256", "policy_sha256"):
+        merged[f"operative_{field}"] = operative.get(field)
     if operative.get("version") in {3, TASK_SELECTED_VERSION}:
         role_routing = operative["version"] == TASK_SELECTED_VERSION
         merged.update({
             "operative_routing_version": operative["version"],
             "operative_dispatch_authorized": operative.get("dispatch_authorized") is True,
             "operative_primary_model": resolve_model("luna") if role_routing else LUNA_MODEL,
-            "operative_selected_model": operative.get("selected_model"),
             "operative_selection_source": "task-selected" if role_routing else "task-sized-qualified-luna-first",
             "operative_recommended_model": operative.get("selected_model"),
             "operative_recommended_executor": operative.get("selected_executor"),
-            "operative_work_estimate_sha256": operative.get("work_estimate_sha256"),
             "operative_fit_record_sha256": operative.get("fit_record_sha256"),
             "operative_qualification_sha256": operative.get("qualification_sha256"),
-            "operative_policy_sha256": operative.get("policy_sha256"),
             "operative_aggregate_budget": operative.get("aggregate_budget"),
             "operative_stop_reason": operative.get("stop_reason"),
         })
         return merged
     merged["operative_primary_model"] = operative.get("primary_model")
-    merged["operative_selected_model"] = operative.get("selected_model")
     merged["operative_selection_source"] = operative.get("selection_source")
     merged["operative_recommended_model"] = operative.get("recommended_model")
     merged["operative_recommended_executor"] = operative.get("recommended_executor")
-    merged["operative_work_estimate_sha256"] = operative.get("work_estimate_sha256")
     merged["operative_fallback_fit_sha256"] = operative.get("fallback_fit_sha256")
     merged["operative_capability_evidence_sha256"] = operative.get("capability_evidence_sha256")
-    merged["operative_policy_sha256"] = operative.get("policy_sha256")
     merged["operative_aggregate_budget"] = operative.get("aggregate_budget", {})
-    merged["operative_fallback_selection"] = (
-        operative.get("fallback", {}).get("selection")
-        if isinstance(operative.get("fallback"), dict)
-        else None
-    )
+    fallback = operative.get("fallback")
+    merged["operative_fallback_selection"] = fallback.get("selection") if isinstance(fallback, dict) else None
     fallback_selection = (
         merged["operative_fallback_selection"]
         if isinstance(merged["operative_fallback_selection"], dict)
@@ -683,6 +679,36 @@ def _with_architecture_design(item: dict[str, Any], enabled: bool) -> dict[str, 
     return item
 
 
+def _content_tasks(task: Callable[..., dict[str, Any]], route: dict[str, Any],
+                   prerequisites: list[str]) -> list[dict[str, Any]]:
+    if not (plan := route.get("tool_plan")):
+        return [task("implementation", "Implement", _lane_labels(route, "implementation", ["workerbee", "implementation"]),
+                     prerequisites), task("docs", "Docs", _lane_labels(route, "docs", ["docs"]), ["implementation"])]
+    actions = {"tool-build": "Build the tool", "tool-run": "Run the tool",
+               "tool-explore": "Explore the procedure", "tool-direct": "Run read-only commands"}
+    content = []
+    for assignment in plan["assignments"]:
+        lane = assignment["lane"]
+        item = task(lane, actions[lane], ["tool-work"], assignment.get("depends_on_lanes", prerequisites))
+        item["metadata"] = {**assignment, "inspect_only": lane != "tool-build", "dependency_semantics_version": 1,
+                            "ready_set_admission_required": "worker_model_role" in assignment,
+                            "closure_pressure": route["closure_pressure"]}
+        item["design"] = json.dumps(plan.get("handoff", assignment), ensure_ascii=False)
+        if lane == "tool-explore":
+            item["acceptance"] = "Record evidence and propose building a tool once the procedure is known and repeatable."
+        content.append(item)
+    return content
+
+
+def _content_scope(route: dict[str, Any]) -> tuple[tuple[str, ...], dict, dict, dict | None]:
+    if not (plan := route.get("tool_plan")):
+        return CONTENT_LANES, route, {}, None
+    if reason := plan.get("blocked_reason"):
+        raise ValueError(f"Tool procedure blocked: {reason}")
+    lane_route = {**route, "operative_route": {}, "workerbee_planned_delegation": {}}
+    return (plan["assignments"][-1]["lane"],), lane_route, {"tool_plan": plan}, {"inspect_only": True}
+
+
 def planned_graph(
     title: str, route: dict[str, Any], scaffold_size: str = "full", *,
     review_context: str = "", architecture_design: bool = False,
@@ -694,6 +720,7 @@ def planned_graph(
     if not closure_pressure["allowed"]:
         raise ValueError(f"closure-pressure blocked: {closure_pressure['reason']}")
     route = {**route, "closure_pressure": closure_pressure}
+    content_lanes, lane_route, tool_metadata, validation_metadata = _content_scope(route)
     def task(
         lane: str, action: str, labels: list[str], depends_on: list[str] | None = None,
         *, metadata: dict[str, Any] | None = None,
@@ -701,7 +728,7 @@ def planned_graph(
         item: dict[str, Any] = {"title": f"{action}: {title}", "type": "task", "lane": lane, "labels": labels}
         if depends_on is not None:
             item["depends_on_lanes"] = depends_on
-        item.update(lane_fields(lane, route, metadata=metadata))
+        item.update(lane_fields(lane, lane_route, metadata=metadata))
         return item
 
     def dispatch_task(lane: str, action: str, depends_on: list[str], *extra_labels: str) -> dict[str, Any]:
@@ -758,7 +785,7 @@ def planned_graph(
             # the finished content, so it is dispatched, evaluated and
             # adjudicated after implementation and docs, before validation.
             final_acceptance_lanes.append(lane)
-            depends_on.extend(CONTENT_LANES)
+            depends_on.extend(content_lanes)
             if pickup_forbidden:
                 depends_on.append("final-dispatch")
                 final_dispatch_required = True
@@ -770,12 +797,12 @@ def planned_graph(
             elif metadata.get("validation_gate_required"):
                 editor_gate_lanes.append(lane)
                 validation_blocker_lanes.append(lane)
-                depends_on.extend(CONTENT_LANES)
+                depends_on.extend(content_lanes)
             elif expert.get("review_stage") in ["pre-implementation", "implementation-review"]:
                 implementation_blocker_lanes.append(lane)
             elif expert.get("review_stage") in FINAL_REVIEW_STAGES:
                 validation_blocker_lanes.append(lane)
-                depends_on.extend(CONTENT_LANES)
+                depends_on.extend(content_lanes)
 
         item = task(lane, expert["display_name"], expert_review_labels(expert, route), depends_on, metadata=metadata)
         item.update(expert_fields(expert, route))
@@ -806,6 +833,7 @@ def planned_graph(
                 "closure_pressure": closure_pressure,
                 "closure_pressure_active": bool(closure_pressure.get("active")),
                 "routine_repair_child_forbidden": bool(closure_pressure.get("active")),
+                **tool_metadata,
             },
             "skills": ["complex-work-orchestration", "architecture", "project-management", "beads", "validation"],
             "acceptance": "All lane work is complete, validated, evaluated, adjudicated, and ready for handoff.",
@@ -814,14 +842,10 @@ def planned_graph(
         },
         _with_architecture_design(task("architect", "Architect frame", ["architect", "framing"]), architecture_design),
         task("pm", "PM coordinate", ["pm", "coordination"]),
+        *_content_tasks(task, route, implementation_dependencies),
         task(
-            "implementation", "Implement", _lane_labels(route, "implementation", ["workerbee", "implementation"]),
-            implementation_dependencies,
-        ),
-        task("docs", "Docs", _lane_labels(route, "docs", ["docs"]), ["implementation"]),
-        task(
-            "validation", "Validate", _lane_labels(route, "validation", ["workerbee", "validation"]),
-            [*CONTENT_LANES, *validation_blocker_lanes],
+            "validation", "Validate", _lane_labels(lane_route, "validation", ["workerbee", "validation"]),
+            [*content_lanes, *validation_blocker_lanes], metadata=validation_metadata,
         ),
     ]
     final_check_lane = "validation"
@@ -829,24 +853,24 @@ def planned_graph(
         final_check_lane = "publish-sanitization"
         graph.append(task(
             final_check_lane, "Publish sanitization",
-            _lane_labels(route, final_check_lane, ["publish-sanitization", "public-artifact-review"]),
+            _lane_labels(lane_route, final_check_lane, ["publish-sanitization", "public-artifact-review"]),
             ["validation", *editor_gate_lanes], metadata={"inspect_only": True},
         ))
 
     graph.extend([
         task(
             "wrap-up-report", "Wrap-up report and handoff",
-            _lane_labels(route, "wrap-up-report", ["reporting", "wrap-up-status", "handoff"]),
+            _lane_labels(lane_route, "wrap-up-report", ["reporting", "wrap-up-status", "handoff"]),
             [final_check_lane], metadata={"inspect_only": True},
         ),
         task(
-            "dashboard-report", "Dashboard report", _lane_labels(route, "dashboard-report", ["reporting", "dashboard"]),
+            "dashboard-report", "Dashboard report", _lane_labels(lane_route, "dashboard-report", ["reporting", "dashboard"]),
             ["validation"],
         ),
     ])
     if final_acceptance_lanes:
         if final_dispatch_required:
-            graph.append(dispatch_task("final-dispatch", "Dispatch final reviews", list(CONTENT_LANES), "final-review"))
+            graph.append(dispatch_task("final-dispatch", "Dispatch final reviews", list(content_lanes), "final-review"))
         final_evaluation_dependencies = list(final_acceptance_lanes)
         if peer_review_required:
             graph.append(peer_review_task("final-peer-review", "Peer review final returns", list(final_acceptance_lanes), "final-review"))
@@ -1283,6 +1307,7 @@ def main() -> None:
         help="Shortcut for --scaffold-size tight.",
     )
     add_beads_context_depth_argument(parser)
+    add_tool_procedure_arguments(parser)
     parser.add_argument("--dry-run", action="store_true")
     add_operative_route_arguments(parser)
     parser.add_argument(
@@ -1307,8 +1332,7 @@ def main() -> None:
         help="Closure disposition required when closure-pressure is active.",
     )
     add_waiver_reason_argument(parser)
-    parser.add_argument("--current-authority", help="Trusted task-fit and allocation evidence JSON for current routing.")
-    add_risk_narrowing_arguments(parser)
+    add_routing_authority_arguments(parser)
     args = parser.parse_args()
     refuse_risk_narrowing_arguments(args, source="scaffold_workgraph.py")
     require_waiver_reason(args, ["allow_disclosure_escalation"])
@@ -1322,6 +1346,7 @@ def main() -> None:
         route = classify_work(
             context,
             text_segments=context_segments,
+            **tool_procedure_options(args),
             **routing_options(args),
         )
     except CWOError as exc:
@@ -1353,8 +1378,7 @@ def main() -> None:
     except ValueError as exc:
         raise SystemExit(str(exc))
     if args.dry_run:
-        rendered = _render_dry_run_workgraph(args.title, plan, args.format)
-        print(rendered, end="")
+        print(_render_dry_run_workgraph(args.title, plan, args.format), end="")
         return
     if args.format != "cwo":
         parser.error(

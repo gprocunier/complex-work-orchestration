@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import partial
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -167,7 +168,7 @@ class _PoolWorker:
 
     @property
     def patch_mode(self) -> bool:
-        return self._patch_preimage_sha256 is not None
+        return self._patch_preimage_sha256 is not None or self.task.get("new_output") is True
 
     @property
     def whole_file(self) -> bool:
@@ -183,7 +184,9 @@ class _PoolWorker:
             _require(expected is None and preimage is None and self.task["write_path"] is None,
                      "findings-writer-scope-refused")
             return None, None
-        if self.patch_mode:
+        if self.task.get("new_output") is True:
+            _require(expected is preimage is None and self.whole_file, "new-writer-task-invalid")
+        elif self.patch_mode:
             _require(expected is None and type(preimage) is str and re.fullmatch(r"[0-9a-f]{64}", preimage) is not None,
                      "patch-writer-task-invalid")
         else:
@@ -232,7 +235,7 @@ class _PoolWorker:
             worker_id=self.child_id, worktree=self.worktree, spool=self.spool, login_slot=self.login_slot,
             protected_roots=self.parent.protected_roots, write_path=self.task["write_path"],
             expected_utf8=expected_utf8, patch_preimage_sha256=patch_preimage_sha256,
-            whole_file=self.whole_file,
+            whole_file=self.whole_file, new_output=self.task.get("new_output") is True,
             require_effect=self.require_effect, peer_worktrees=self._peer_worktrees(),
             **self.parent.host_inputs, **findings_options,
         )
@@ -252,13 +255,21 @@ class _PoolWorker:
         self.limits.ack_session(self.child_id, self.thread_id)
         return self._startup
 
-    def _findings_options(self) -> dict[str, int]:
+    def _findings_options(self) -> dict[str, Any]:
         if not self.findings_mode:
             return {}
         cap = self.task.get("command_count_cap")
         _require(type(cap) is int and 1 <= cap <= MAX_COMMAND_COUNT and self.child["write_paths"] == [],
                  "findings-worker-scope-refused")
-        return {"findings_command_cap": cap}
+        options: dict[str, Any] = {"findings_command_cap": cap}
+        if (handoff := self.task.get("tool_handoff")) is not None:
+            from cwo_core.accepted_tool_library import load, release_if_current
+            from .registered_findings_commands import PinnedTool
+
+            approved = self.parent._ordinary
+            coordinates = approved.project, approved._scope["database"]["sha256"], handoff
+            options["pinned_tool"] = PinnedTool(handoff, load(*coordinates), release=partial(release_if_current, *coordinates))
+        return options
 
     def _peer_worktrees(self):
         return tuple(self.parent._worktree_for(key) for key in self.parent.tasks if key != self.child_id)
@@ -516,6 +527,8 @@ class _PoolWorker:
         return {"terminal": terminal, "boundary": boundary, "tools": self._observe_tools(rows), **result}
 
     def _findings_result(self, terminal_payload: Mapping[str, Any]) -> dict[str, Any]:
+        from .registered_findings_commands import FindingsCommandRefused, verify_tool_receipt
+
         report = terminal_payload.get("last_agent_message")
         with self.wire.requests.lock:
             if type(report) is not str or self.wire.marker != report:
@@ -525,11 +538,16 @@ class _PoolWorker:
                                                command_budget=self.task["command_count_cap"])
             proofs = self.wire.findings_wire_proofs()
             verify_findings_wire_proofs(proofs, receipt["transcript"])
-        except FindingsReportError as failure:
+            result = {"task_completed": True, "findings_receipt": receipt, "findings_wire_proofs": proofs}
+            if self.containment is not None and self.containment.pinned_tool is not None:
+                evidence = self.containment.pinned_tool.receipt()
+                verify_tool_receipt(evidence, self.task["tool_handoff"], receipt)
+                result["tool_run_receipt"] = evidence
+        except (FindingsReportError, FindingsCommandRefused) as failure:
             return {"findings_refusal": str(failure)}
         except PoolQualificationAdapterError:
             return {"findings_refusal": "Original findings command transcript could not be verified."}
-        return {"task_completed": True, "findings_receipt": receipt, "findings_wire_proofs": proofs}
+        return result
 
     def _verify_marker(self, terminal_payload):
         pending = self.wire._pending
@@ -1137,7 +1155,7 @@ class _PoolParent:
                   "thread_profile": profile,
                   "host": None if worker.containment is None else worker.containment.receipt()}
         result = worker._result or {}
-        for key in ("findings_receipt", "findings_refusal"):
+        for key in ("findings_receipt", "findings_refusal", "tool_run_receipt"):
             if key in result:
                 report[key] = deepcopy(result[key])
         if "findings_receipt" in result and report["wire_settled"]:

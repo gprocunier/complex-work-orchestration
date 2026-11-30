@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator, Sequence
 
-from cwo_core import manual_delivery, native_live_availability, workspace_capture
+from cwo_core import host_records, manual_delivery, native_live_availability, workspace_capture
 from cwo_core.beads_ready_set import (
     ADMISSION_METADATA_REQUIRED_FIELDS, ADMISSION_METADATA_VERSION, LEASE_SCOPE_TYPE, LEASE_SCOPE_VERSION,
     OrdinaryAdmissionDefaults, build_ready_set_evidence, canonical_json_sha256,
@@ -224,6 +224,19 @@ def _assignment_estimate(child: dict, model: str, admission: dict, policy: dict)
     return estimate
 
 
+def paired_findings_limits(bead: str, issue: dict, model: str, task: str, command_count_cap: int) -> dict:
+    policy = load_policy('native-worker-execution', fresh=True)
+    admission = _admission_metadata({'id': bead, 'raw': issue}, strict=True) or {}
+    row = {'bead_id': bead, 'task': task, 'output_mode': FINDINGS_REPORT,
+           'work_kind': 'tool-call'}
+    estimate = _assignment_estimate(row, model, admission, policy)
+    budget = approval.ordinary_assignment_budget(estimate, command_count_cap=command_count_cap)
+    aggregate = _aggregate_budget({bead: admission}, [budget])
+    require(aggregate['mutations'] == 0 and 0 < aggregate['tool_calls'] < MAX_UNITS
+            and 0 < aggregate['runtime_seconds'] <= MAX_UNITS, 'Supply a bounded read-only run allowance.')
+    return {'sessions': 1, **{field: aggregate[field] for field in ('tool_calls', 'runtime_seconds')}}
+
+
 def prepare_cohort(scope: dict, claim: BeadsClaimAdapter) -> tuple[dict, dict, dict, dict, dict]:
     assignments = tuple(_ready_assignments(scope, claim))
     model = scope["selection"][0]
@@ -330,6 +343,7 @@ class RegisteredContainedPoolHost:
         from registered_pool_ordinary_runtime import (
             build_registered_contained_pool_packet,
             require_ordinary_runtime_source,
+            retain_tool_build,
             run_registered_contained_pool,
         )
 
@@ -352,14 +366,16 @@ class RegisteredContainedPoolHost:
                         admission.claim_adapter.release_owned_for_review(bead_id, expected_pre_show_sha256=claim["post_show_sha256"])
                         handoff["released"].append(bead_id)
                         del handoff["unconfirmed"]
+                    for child in approved.children.values():
+                        if child.new_output:
+                            handoff["tool_build_sha256"] = retain_tool_build(approved, child, result)
             except (OSError, ValueError, SystemExit, native_live_availability.NativeLiveUnavailable) as exc:
                 handoff["error"] = str(exc)
                 result["accepted"] = False
         return {**result, "execution_route": CONTAINED_EXECUTION_ROUTE, "evidence_directory": str(approved.root)}
 
 
-def open_approved_pool(project, pool_id):
-    """Resolve caller IDs only within the installed controller's private store."""
+def read_pool_approval(project: Path, pool_id: str) -> tuple[Path, host_records.HostRecordStore, dict, bytes, approval.PoolSignatureCheck]:
     native_live_availability.require_registered_contained_pool_live()
     validate_structure({"version": 1, "mode": "validate-only", "pool_id": pool_id, "workers": ["pool"]})
     project = project_root(project)
@@ -376,5 +392,12 @@ def open_approved_pool(project, pool_id):
             and scope.get("database") == database,
             "The signed pool belongs to another project or Beads database.")
     signature = bind_pool_signature(store, project, database["sha256"], scope, envelope["directive"])
-    _verify(scope, envelope["directive"], signature, datetime.now().timestamp())
+    return root, store, envelope, raw, signature
+
+
+def open_approved_pool(project, pool_id):
+    """Resolve caller IDs only within the installed controller's private store."""
+    root, store, envelope, raw, signature = read_pool_approval(project, pool_id)
+    _verify(envelope['manifest'], envelope["directive"], signature, datetime.now().timestamp())
+    require(envelope['manifest']['scope'] != approval.HOST_TOOL_SCOPE, 'Run this approval through cwo run-tool.')
     return RegisteredContainedPoolHost(ApprovedOrdinaryPool(_ISSUER, root, store, envelope, raw, signature))

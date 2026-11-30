@@ -7,14 +7,14 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
 
+from cwo_core.policy_schema import strict_json_loads
 from cwo_core.public_copy import find_public_copy_issues
-from generate_site import PAGES, PRIMARY_NAV, FOOTER_NAV
+from generate_site import FOOTER_NAV, PAGES, PRIMARY_NAV, REPO_URL, SITE_TEMPLATES
 from site_code import without_token_spans
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 CLAIMS_REGISTER = ROOT / "references" / "claims-register.md"
-REPO_URL = "https://github.com/gprocunier/complex-work-orchestration"
 GITHUB_HOSTS = {"github.com", "www.github.com"}
 INCIDENT_PLAYBOOK_URL = f"{REPO_URL}/blob/main/references/incident-response-playbook.md"
 NATIVE_SUPERVISION_POOL_REFERENCE_URL = (
@@ -23,77 +23,11 @@ NATIVE_SUPERVISION_POOL_REFERENCE_URL = (
 NATIVE_SUPERVISION_REFERENCE_URL = (
     f"{REPO_URL}/blob/main/references/native-supervision.md"
 )
+SOURCE_LINKS = strict_json_loads((SITE_TEMPLATES / "source-links.json").read_text(encoding="utf-8"))
 SOURCE_BLOB_LINK_ALLOWLIST = {
-    INCIDENT_PLAYBOOK_URL,
-    NATIVE_SUPERVISION_REFERENCE_URL,
-    NATIVE_SUPERVISION_POOL_REFERENCE_URL,
-    f"{REPO_URL}/blob/main/LICENSE",
+    f"{REPO_URL}/blob/{revision}/{name}" for revision, names in SOURCE_LINKS["repository_blobs"].items() for name in names
 }
-SOURCE_BLOB_LINK_ALLOWLIST.update(
-    f"{REPO_URL}/blob/main/{name}" for name in (
-        "CONTRIBUTING.md", "SKILL.md", "SECURITY.md", "CHANGELOG.md",
-        "references/cwo-system-prompt.md",
-        "references/local-inference.md", "references/chatgpt-pro-browser.md", "references/zero-trust-consensus.md",
-        "references/execution-environments.md", "references/native-pool-capacity-migration.md",
-        "references/run-readiness.md", "references/security-threat-model.md", "references/claims-register.md",
-        "references/frozen-protocol-lock.md", "references/pre-dispatch-readiness.md",
-        "references/evaluation-evidence.md#workshop-handoff-comparison",
-        "policy/native-worker-execution.yaml", "policy/executor-registry.yaml",
-        "policy/access-profiles.yaml", "policy/execution-environments.yaml", "policy/synthesis-policy.yaml",
-        "scripts/manage_instruction_profile.py", "scripts/check_installed_skill.py",
-        "scripts/close_bead_with_summary.py", "references/external-contracting.md",
-        "examples/first-project/README.md",
-        "examples/first-project/VALIDATION.md", "examples/release-readiness/RECORD.md", "examples/release-readiness/HANDOFF.md",
-    )
-)
-SOURCE_BLOB_LINK_ALLOWLIST.add(
-    f"{REPO_URL}/blob/8e05b6cce4c4cf89325112f019fdd8c69a28ecff/examples/release-readiness/RECORD.md"
-)
-# Immutable implementation evidence for the positioning/reference slice.
-SOURCE_BLOB_LINK_ALLOWLIST.update(
-    f"{REPO_URL}/blob/8e05b6cce4c4cf89325112f019fdd8c69a28ecff/{name}"
-    for name in (
-        "scripts/cwo_core/frozen_protocol.py", "scripts/cwo_core/synthesis.py",
-        "scripts/cwo_core/native_pool_transaction.py", "tests/test_frozen_protocol.py",
-        "tests/test_zero_trust_consensus.py", "tests/test_local_dispatch.py",
-        "tests/test_model_synthesis.py",
-    )
-)
-SOURCE_LINK_PATTERNS = [
-    REPO_URL,
-    f"{REPO_URL}/blob/main/LICENSE",
-    INCIDENT_PLAYBOOK_URL,
-    NATIVE_SUPERVISION_REFERENCE_URL,
-    NATIVE_SUPERVISION_POOL_REFERENCE_URL,
-    "https://github.com/gprocunier/hello-world-contractor-demo",
-    "https://gprocunier.github.io/hello-world-contractor-demo/",
-    "https://github.com/gastownhall/beads",
-    "https://beads.gascity.com/",
-    "https://diataxis.fr/",
-    "https://www.anthropic.com/news/claude-fable-5-mythos-5",
-    "https://www.anthropic.com/system-cards",
-    "https://www-cdn.anthropic.com/2f9323abbcc4abe219577539efe19a623c9ca2bd/Claude%20Fable%205%20%26%20Claude%20Mythos%205%20System%20Card.pdf",
-]
-SOURCE_LINK_PATTERNS.extend(sorted(SOURCE_BLOB_LINK_ALLOWLIST))
-SOURCE_LINK_PATTERNS.extend([
-    "https://learn.chatgpt.com/docs/codex/cli",
-    "https://learn.chatgpt.com/docs/models",
-    "https://learn.chatgpt.com/docs/agent-configuration/subagents",
-    "https://learn.chatgpt.com/docs/config-file/config-reference",
-])
-# Exact primary sources for the dated ecosystem comparison; fragments are allowed.
-SOURCE_LINK_PATTERNS.extend([
-    'https://code.claude.com/docs/en/sub-agents',
-    'https://code.claude.com/docs/en/agent-teams',
-    'https://docs.opencode.ai/docs/providers/',
-    'https://docs.opencode.ai/docs/permissions/',
-    'https://docs.langchain.com/oss/python/deepagents/overview',
-    'https://learn.microsoft.com/en-us/agent-framework/overview/',
-    'https://docs.crewai.com/en/concepts/flows',
-    'https://openai.github.io/openai-agents-python/models/',
-    'https://openai.github.io/openai-agents-python/guardrails/',
-    'https://github.com/microsoft/autogen', 'https://docs.openhands.dev/sdk',
-])
+SOURCE_LINK_PATTERNS = [*SOURCE_LINKS["sources"], *sorted(SOURCE_BLOB_LINK_ALLOWLIST), *SOURCE_LINKS["documentation"]]
 # Shell/navigation inventory has one producer. Content safety stays independent.
 REQUIRED_PAGES = list(PAGES)
 PRIMARY_NAV_HREFS = [href for href, _ in PRIMARY_NAV]

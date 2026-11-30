@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .model_identities import (
@@ -742,27 +743,70 @@ def _candidate_exclusions(
     return exclusions
 
 
+@dataclass(frozen=True, slots=True)
+class _FitInputs:
+    evidence: Mapping[str, Any]
+    estimate: Mapping[str, Any]
+    cache: Mapping[str, Any]
+    classifications: Mapping[str, Any]
+    budget: Mapping[str, Any]
+    policy: Mapping[str, Any]
+    evaluated_at: str
+    risk: str
+    sensitivity: str
+
+    def eligibility(self, record: Mapping[str, Any], executor: Mapping[str, Any], model: str) -> dict[str, Any]:
+        return _candidate_eligibility(record, executor, model, self.policy, self.evaluated_at, self.risk, self.sensitivity)
+
+
+def _candidate_record(executor: str, model: str, display: str, rank: int, record: Mapping[str, Any],
+                      eligibility: Mapping[str, Any], inclusions: list[str], exclusions: list[str]) -> dict[str, Any]:
+    return {
+        "executor": executor, "model": model, "display_name": display,
+        "policy_rank": rank, "rank": rank, "task_fit": "compatible", "cache_strategy_valid": False,
+        "quota_domain": _string(record.get("quota_domain")) or None,
+        "cached_input_metering_domain": _string(record.get("cached_input_metering_domain")) or None,
+        "domain_independent": False,
+        **eligibility,
+        "headroom_sufficient": True,
+        "aggregate_budget_sufficient": True,
+        "eligible": not exclusions,
+        "model_evidence_sha256": _canonical_sha256(record),
+        "inclusion_reasons": inclusions,
+        "exclusion_reasons": list(dict.fromkeys(exclusions)),
+        "task_fit_warning": None,
+        "acknowledgement_required": False,
+    }
+
+
+def _seal_fit(descriptor: dict[str, Any], inputs: _FitInputs, estimate_sha: str, policy_sha: str,
+              policy_version: int, context: dict[str, Any], candidates: list[dict[str, Any]],
+              *, neutral_sha: str | None = None) -> dict[str, Any]:
+    fit = {**descriptor, "evaluated_at": inputs.evaluated_at, "work_estimate_sha256": estimate_sha}
+    if neutral_sha is not None:
+        fit["neutral_work_estimate_sha256"] = neutral_sha
+    fit.update(policy_version=policy_version, policy_sha256=policy_sha,
+               capability_evidence_sha256=_canonical_sha256(inputs.evidence),
+               aggregate_budget_sha256=_canonical_sha256(inputs.budget), context=context,
+               cache_profile=inputs.cache, classifications=inputs.classifications, candidates=candidates)
+    fit["fit_sha256"] = _canonical_sha256(fit)
+    return fit
+
+
 def _candidate_fit(
     *,
     executor_key: str,
     executor: Mapping[str, Any],
     model: str,
     base_rank: int,
-    evidence: Mapping[str, Any],
-    work_estimate: Mapping[str, Any],
-    cache_profile: Mapping[str, Any],
-    classifications: Mapping[str, Any],
-    aggregate_budget: Mapping[str, Any],
-    policy: Mapping[str, Any],
-    evaluated_at: str,
-    risk_level: str,
-    data_sensitivity: str,
+    inputs: _FitInputs,
 ) -> dict[str, Any]:
+    evidence, policy, classifications = inputs.evidence, inputs.policy, inputs.classifications
     record = _model_record(evidence, executor_key, model)
     inclusions: list[str] = []
     trusted_sources = set(_string_list(policy.get("trusted_evidence_sources")))
     record_source = _string(record.get("source")) or _string(evidence.get("source"))
-    eligibility = _candidate_eligibility(record, executor, model, policy, evaluated_at, risk_level, data_sensitivity)
+    eligibility = inputs.eligibility(record, executor, model)
 
     exclusions = _candidate_exclusions(record, executor, classifications, eligibility,
                                        trusted_source=record_source in trusted_sources)
@@ -779,16 +823,16 @@ def _candidate_fit(
         cache_strategy_valid = classifications.get("cache_heavy") is True
         domain_independent = _domain_independent(record, evidence, policy) if record else False
         remaining = record.get("remaining_input_tokens") if record else None
-        required = int(_mapping(work_estimate.get("estimates")).get("context_tokens_p90", 0))
+        required = int(_mapping(inputs.estimate.get("estimates")).get("context_tokens_p90", 0))
         headroom_sufficient = isinstance(remaining, int) and not isinstance(remaining, bool) and remaining >= required
-        aggregate_budget_sufficient = _aggregate_budget_covers(work_estimate, aggregate_budget)
+        aggregate_budget_sufficient = _aggregate_budget_covers(inputs.estimate, inputs.budget)
         if classifications.get("substantial") is not True:
             exclusions.append("gpt55-requires-substantial-work")
         if classifications.get("cache_heavy") is not True:
             exclusions.append("gpt55-requires-cache-heavy-work")
             if classifications.get("cache_evidence_fresh") is not True:
                 exclusions.append("cache-evidence-stale")
-            if cache_profile.get("source") == "trusted-session-telemetry" and cache_profile.get("same_work_lineage") is not True:
+            if inputs.cache.get("source") == "trusted-session-telemetry" and inputs.cache.get("same_work_lineage") is not True:
                 exclusions.append("cross-lineage-cache-telemetry-rejected")
         if not domain_independent:
             exclusions.append("gpt55-quota-or-metering-domain-independence-unproved")
@@ -816,26 +860,11 @@ def _candidate_fit(
             inclusions.append("terra-fit-for-non-luna-work" if task_fit == "preferred" else "terra-compatible-with-luna-fit-work")
         else:
             inclusions.append("luna-fit-work" if task_fit == "preferred" else "luna-retained-as-final-degraded-fallback")
-    return {
-        "executor": executor_key,
-        "model": model,
-        "display_name": _string(executor.get("display_name")) or executor_key,
-        "policy_rank": base_rank,
-        "rank": base_rank,
-        "task_fit": task_fit,
-        "cache_strategy_valid": cache_strategy_valid,
-        "quota_domain": _string(record.get("quota_domain")) or None,
-        "cached_input_metering_domain": _string(record.get("cached_input_metering_domain")) or None,
-        "domain_independent": domain_independent,
-        **eligibility,
-        "headroom_sufficient": headroom_sufficient,
-        "aggregate_budget_sufficient": aggregate_budget_sufficient,
-        "eligible": eligible,
-        "model_evidence_sha256": _canonical_sha256(record),
-        "inclusion_reasons": inclusions,
-        "exclusion_reasons": list(dict.fromkeys(exclusions)),
-        "task_fit_warning": warning,
-        "acknowledgement_required": acknowledgement_required,
+    return _candidate_record(executor_key, model, _string(executor.get("display_name")) or executor_key,
+                             base_rank, record, eligibility, inclusions, exclusions) | {
+        "task_fit": task_fit, "cache_strategy_valid": cache_strategy_valid, "domain_independent": domain_independent,
+        "headroom_sufficient": headroom_sufficient, "aggregate_budget_sufficient": aggregate_budget_sufficient,
+        "task_fit_warning": warning, "acknowledgement_required": acknowledgement_required,
     }
 
 
@@ -866,6 +895,7 @@ def build_operative_fallback_fit(
     _, _, approved_executors = _environment_contract(execution_environment, environments)
     ordered_models = _string_list(policy.get("ordered_recommendation"))
     executor_by_model = {_string(_mapping(registry.get(key)).get("model_label")): key for key in approved_executors}
+    inputs = _FitInputs(evidence, estimate, cache, classifications, budget, policy, evaluated, risk_level, data_sensitivity)
     candidates: list[dict[str, Any]] = []
     for base_rank, model in enumerate(ordered_models, start=1):
         executor_key = executor_by_model.get(model, "")
@@ -874,15 +904,7 @@ def build_operative_fallback_fit(
             executor=_mapping(registry.get(executor_key)),
             model=model,
             base_rank=base_rank,
-            evidence=evidence,
-            work_estimate=estimate,
-            cache_profile=cache,
-            classifications=classifications,
-            aggregate_budget=budget,
-            policy=policy,
-            evaluated_at=evaluated,
-            risk_level=risk_level,
-            data_sensitivity=data_sensitivity,
+            inputs=inputs,
         )
         candidates.append(candidate)
 
@@ -898,22 +920,8 @@ def build_operative_fallback_fit(
     for rank, candidate in enumerate(candidates, start=1):
         candidate["rank"] = rank
 
-    fit: dict[str, Any] = {
-        "fit_type": "cwo-operative-fallback-fit",
-        "version": 1,
-        "evaluated_at": evaluated,
-        "work_estimate_sha256": estimate_sha,
-        "policy_version": int(policy["version"]),
-        "policy_sha256": policy_sha,
-        "capability_evidence_sha256": _canonical_sha256(evidence),
-        "aggregate_budget_sha256": _canonical_sha256(budget),
-        "context": fit_context,
-        "cache_profile": cache,
-        "classifications": classifications,
-        "candidates": candidates,
-    }
-    fit["fit_sha256"] = _canonical_sha256(fit)
-    return fit
+    return _seal_fit({"fit_type": "cwo-operative-fallback-fit", "version": 1},
+                     inputs, estimate_sha, policy_sha, int(policy["version"]), fit_context, candidates)
 
 
 def validate_operative_fallback_fit(
@@ -1087,27 +1095,21 @@ def _task_selected_candidate_fit(
     role: str,
     version: int,
     base_rank: int,
-    evidence: Mapping[str, Any],
-    work_estimate: Mapping[str, Any],
-    classifications: Mapping[str, Any],
-    aggregate_budget: Mapping[str, Any],
-    policy: Mapping[str, Any],
-    evaluated_at: str,
-    risk_level: str,
-    data_sensitivity: str,
+    inputs: _FitInputs,
 ) -> dict[str, Any]:
     """Build inert fit evidence for an exact model under its operative role."""
+    evidence, policy, classifications = inputs.evidence, inputs.policy, inputs.classifications
     find_record = _exact_model_record if version == TASK_SELECTED_VERSION else _model_record
     record = find_record(evidence, executor_key, model)
     trusted_sources = set(_string_list(policy.get("trusted_evidence_sources")))
     record_source = _string(record.get("source")) or _string(evidence.get("source"))
-    eligibility = _candidate_eligibility(record, executor, model, policy, evaluated_at, risk_level, data_sensitivity)
-    required_headroom = int(_mapping(work_estimate.get("estimates")).get("context_tokens_p90", 0))
-    maintenance = aggregate_budget.get("mode") == "maintenance-unbounded"
+    eligibility = inputs.eligibility(record, executor, model)
+    required_headroom = int(_mapping(inputs.estimate.get("estimates")).get("context_tokens_p90", 0))
+    maintenance = inputs.budget.get("mode") == "maintenance-unbounded"
     if maintenance:
         headroom_sufficient = _maintenance_context_headroom_sufficient(
             record, model=model, required_input=required_headroom,
-            record_source=record_source, policy=policy, evaluated_at=evaluated_at,
+            record_source=record_source, policy=policy, evaluated_at=inputs.evaluated_at,
         )
     else:
         remaining = record.get("remaining_input_tokens") if record else None
@@ -1118,7 +1120,7 @@ def _task_selected_candidate_fit(
             and "context_headroom" not in record
             and "context_window_source" not in record
         )
-    aggregate_budget_sufficient = _task_selected_budget_covers(work_estimate, aggregate_budget)
+    aggregate_budget_sufficient = _task_selected_budget_covers(inputs.estimate, inputs.budget)
 
     exclusions = _candidate_exclusions(record, executor, classifications, eligibility,
                                        trusted_source=record_source in trusted_sources)
@@ -1126,7 +1128,7 @@ def _task_selected_candidate_fit(
         exclusions.append("model-headroom-insufficient")
     if not aggregate_budget_sufficient:
         exclusions.append("aggregate-budget-insufficient")
-    task_fit, lane_reason, lane_exclusion = _task_selected_lane_fit(role, version, work_estimate, classifications)
+    task_fit, lane_reason, lane_exclusion = _task_selected_lane_fit(role, version, inputs.estimate, classifications)
     if lane_exclusion is not None:
         exclusions.append(lane_exclusion)
 
@@ -1144,26 +1146,10 @@ def _task_selected_candidate_fit(
             inclusions.append("fresh-context-window-covers-estimate")
         if role == "luna" and classifications.get("bounded_semantic_readonly") is True:
             inclusions.append("bounded-semantic-readonly-fit")
-    return {
-        "executor": executor_key,
-        "model": model,
-        "display_name": _task_selected_display_name(executor_key, executor, version),
-        "policy_rank": base_rank,
-        "rank": base_rank,
-        "task_fit": task_fit,
-        "cache_strategy_valid": False,
-        "quota_domain": _string(record.get("quota_domain")) or None,
-        "cached_input_metering_domain": _string(record.get("cached_input_metering_domain")) or None,
-        "domain_independent": False,
-        **eligibility,
-        "headroom_sufficient": headroom_sufficient,
+    return _candidate_record(executor_key, model, _task_selected_display_name(executor_key, executor, version),
+                             base_rank, record, eligibility, inclusions, exclusions) | {
+        "task_fit": task_fit, "headroom_sufficient": headroom_sufficient,
         "aggregate_budget_sufficient": aggregate_budget_sufficient,
-        "eligible": eligible,
-        "model_evidence_sha256": _canonical_sha256(record),
-        "inclusion_reasons": inclusions,
-        "exclusion_reasons": list(dict.fromkeys(exclusions)),
-        "task_fit_warning": None,
-        "acknowledgement_required": False,
     }
 
 
@@ -1217,6 +1203,7 @@ def build_task_selected_fit(
     role_models = _task_selected_portfolio(version)
     roles = _HISTORICAL_TASK_SELECTED_ROLES if version == 3 else OPERATIVE_ROLES
     executor_by_role = _task_selected_executor_map(version, approved_executors, registry)
+    inputs = _FitInputs(evidence, estimate, cache, classifications, budget, policy, evaluated, risk_level, data_sensitivity)
     candidates = [
         _task_selected_candidate_fit(
             executor_key=executor_by_role.get(role, ""),
@@ -1225,35 +1212,13 @@ def build_task_selected_fit(
             role=role,
             version=version,
             base_rank=rank,
-            evidence=evidence,
-            work_estimate=estimate,
-            classifications=classifications,
-            aggregate_budget=budget,
-            policy=policy,
-            evaluated_at=evaluated,
-            risk_level=risk_level,
-            data_sensitivity=data_sensitivity,
+            inputs=inputs,
         )
         for rank, (role, model) in enumerate(zip(roles, role_models), start=1)
     ]
-    fit: dict[str, Any] = {
-        "fit_type": "cwo-task-selected-fit",
-        "version": version,
-        "binding_rule_version": 1,
-        "evaluated_at": evaluated,
-        "work_estimate_sha256": estimate_sha,
-        "neutral_work_estimate_sha256": neutral_sha,
-        "policy_version": task_policy["version"],
-        "policy_sha256": policy_sha,
-        "capability_evidence_sha256": _canonical_sha256(evidence),
-        "aggregate_budget_sha256": _canonical_sha256(budget),
-        "context": fit_context,
-        "cache_profile": cache,
-        "classifications": classifications,
-        "candidates": candidates,
-    }
-    fit["fit_sha256"] = _canonical_sha256(fit)
-    return fit
+    return _seal_fit({"fit_type": "cwo-task-selected-fit", "version": version, "binding_rule_version": 1},
+                     inputs, estimate_sha, policy_sha, task_policy["version"], fit_context, candidates,
+                     neutral_sha=neutral_sha)
 
 
 def _task_selected_executor_map(version: int, approved: list[str], registry: Mapping[str, Any]) -> dict[str, str]:

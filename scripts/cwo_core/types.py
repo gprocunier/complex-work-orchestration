@@ -185,6 +185,7 @@ class RouteResult(TypedDict, total=False):
     work_kind: str
     worker_model_role: str
     worker_reasoning_effort: str
+    tool_plan: dict[str, Any]
     risk_level: RiskLevel
     risk_assessment: dict[str, Any]
     data_sensitivity: SensitivityLevel

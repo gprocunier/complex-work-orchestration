@@ -56,38 +56,12 @@ EMITTED_PACKET_ARTIFACT_TYPES = {
     "inline_snippet",
     "expert_profile",
 }
-CI_UNIT_TEST_COMMAND = (
-    'python scripts/run_parallel_unittest.py --workers 4 --verbose '
-    '--shard-index "${CWO_TEST_SHARD_INDEX:-0}" --shard-count "${CWO_TEST_SHARD_COUNT:-1}"'
-)
-CI_CODEX_CONTRACT_COMMAND = "python scripts/check_codex_protocol_capabilities.py"
-CI_REQUIRED_COMMANDS = [
-    "timeout --kill-after=10 300 python -B scripts/check_release_filesystem.py",
-    "python -m compileall -j 8 -x '(^|/)(\\.git|\\.beads|\\.orchestration-audit|__pycache__|\\.ruff_cache)(/|$)' .",
-    "python scripts/validate_repository.py",
-    "python scripts/validate_public_copy.py",
-    "python scripts/check_code_health.py",
-    "python scripts/validate_site.py",
-    "python scripts/generate_site.py --check",
-    CI_UNIT_TEST_COMMAND,
-    CI_CODEX_CONTRACT_COMMAND,
-    "bash examples/sample-prompt-coach-command.sh",
-    "python scripts/validate_run_readiness_plan.py examples/sample-run-readiness-plan.json",
-    "python scripts/render_run_projection.py examples/sample-run-readiness-plan.json --projection run-sheet",
-    "python scripts/render_run_projection.py examples/sample-run-readiness-plan.json --projection wrap-up-status",
-    "python scripts/render_run_projection.py examples/sample-run-readiness-plan.json --projection next-version",
-    "python scripts/close_bead_with_summary.py --bead example-1 --disposition superseded --why \"replaced by a follow-up Bead\" --follow-up none --dry-run --json",
-    "python scripts/cleanup_stale_agents.py --dry-run --json",
-]
-APPROVED_ACTION_PINS = {
-    "actions/checkout": ("d23441a48e516b6c34aea4fa41551a30e30af803", "v6"),
-    "actions/configure-pages": ("45bfe0192ca1faeb007ade9deae92b16b8254a0d", "v6"),
-    "actions/deploy-pages": ("368f82528645a54fb793d4d04e342629a3f51346", "v5"),
-    "actions/setup-python": ("ece7cb06caefa5fff74198d8649806c4678c61a1", "v6"),
-    "actions/upload-pages-artifact": ("fc324d3547104276b827a68afc52ff2a11cc49c9", "v5"),
-    "github/codeql-action": ("cdf488f595d80d6e07e03d4674febd5ab45fa938", "v4"),
-    "ludeeus/action-shellcheck": ("00cae500b08a931fb5698e11e79bfbd38e612a38", "2.0.0"),
-}
+_REPOSITORY_VALIDATION = strict_json_loads((POLICY_DIR / "repository-validation.json").read_text(encoding="utf-8"))
+_CI_COMMANDS = _REPOSITORY_VALIDATION["ci_commands"]
+CI_UNIT_TEST_COMMAND = _CI_COMMANDS["unit_tests"]
+CI_CODEX_CONTRACT_COMMAND = _CI_COMMANDS["codex_contract"]
+CI_REQUIRED_COMMANDS = list(_CI_COMMANDS.values())
+APPROVED_ACTION_PINS = {action: tuple(pin) for action, pin in _REPOSITORY_VALIDATION["approved_action_pins"].items()}
 PUBLIC_DOC_FORBIDDEN_HARDWARE_TERMS = ["H200", "CerIO", "airgapped-rhoai-h200"]
 PUBLIC_COPY_DOC_PATHS = [
     "README.md",
@@ -1235,32 +1209,7 @@ def validate_native_supervision_tech_preview_copy(
         content = path.read_text(encoding="utf-8")
 
     normalized = " ".join(content.split())
-    required_fragments = [
-        ('default section anchor', 'id="default-path"'),
-        ('single-worker navigation', 'href="#single-worker"'),
-        ('control-turn section anchor', 'id="control-turn"'),
-        ('workspace section anchor', 'id="workspace-authority"'),
-        ('failure section anchor', 'id="failure-recovery"'),
-        ('concurrency section anchor', 'id="concurrency-preview"'),
-        ('mandatory supervision', 'no unsupervised opt-out'),
-        ('Luna tool assignment', 'Luna high handles tool calls, output parsing and structured extraction'),
-        ('Terra code assignment', 'Terra medium handles code, patches, whole-file output and interface, visual and computer-use work'),
-        ('recorded coding escalation', 'For coding escalation, record a reason and use Terra high, then Sol medium, then Sol high'),
-        ('Terra effort ceiling', 'Terra worker requests at xhigh or max are refused'),
-        ('no model substitution', 'Do not silently substitute an available model'),
-        ('persistence before triggering', 'Save the control state and register monitoring before sending the assignment'),
-        ('enforced effect boundary', 'enforced filesystem/network boundaries'),
-        ('finite operation reservation', 'finite time/usage allowance'),
-        ('final attribution', 'which files actually changed'),
-        ('owned cleanup', 'Confirm owned processes and resources are closed'),
-        ('fixed cohort ceiling', 'two or three independent approved assignments'),
-        ('same-host callback measurement', 'measures its callbacks on the same host'),
-        ('registered contained route', 'Registered contained pools'),
-        ('stateful operation ordering', 'Beads updates, integration and publication in their normal order'),
-        ('terminal attempts', 'A stopped attempt cannot be resumed; another attempt needs its own fresh allowance'),
-        ('single-worker operator link', 'https://github.com/gprocunier/complex-work-orchestration/blob/main/references/native-supervision.md'),
-        ('pool operator link', 'https://github.com/gprocunier/complex-work-orchestration/blob/main/references/native-supervision-pools.md'),
-    ]
+    required_fragments = _REPOSITORY_VALIDATION["native_supervision_required_fragments"]
     missing = [label for label, fragment in required_fragments if fragment not in normalized]
     if missing:
         errors.append(
@@ -1347,15 +1296,7 @@ def validate_local_inference_peer_review_guidance(
         errors.append(
             f"{relative_path} must show local-worker evaluation without unconditional --peer-review-required"
         )
-    required_terms = [
-        "python3 scripts/evaluate_return.py --file local-return.md",
-        "--executor openshift_ai_vllm_worker",
-        "provider_trust_tier",
-        "provenance_class",
-        "Add `--peer-review-required` only when",
-        "route_work.py",
-        "evaluator policy",
-    ]
+    required_terms = _REPOSITORY_VALIDATION["local_inference_required_terms"]
     missing = [term for term in required_terms if term not in content]
     if missing:
         errors.append(f"{relative_path} is missing route-derived peer-review guidance: {', '.join(missing)}")

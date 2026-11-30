@@ -3656,7 +3656,7 @@ class _WorkerWire(RegisteredAppServer):
         params = pending.params
         command = params["tool"] == findings.EXEC_COMMAND
         if command:
-            findings.command_arguments(params["arguments"], self.factory.containment.host.worker)
+            self.factory.containment.findings_command(params["arguments"])
             call_id = findings.canonical_call_id(params["callId"])
         else:
             call_id = findings.poll_call_id(params["arguments"])

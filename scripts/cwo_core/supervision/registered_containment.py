@@ -174,10 +174,7 @@ class RetainedNamespace:
         if self.role == 'appserver':
             actual_writable += (home,)
         self.factory.host_records.assert_worker_roots_excluded(actual_writable)
-        argv = [spec['launcher'], '--unshare-all', '--die-with-parent', '--new-session',
-                '--cap-drop', 'ALL', '--clearenv', '--block-fd', str(block), '--info-fd', str(info)]
-        for directory in _RUNTIME:
-            argv += ['--ro-bind', directory, directory]
+        argv = observations.namespace_options(spec['launcher'], _RUNTIME, block, info)
         argv += ['--symlink', 'usr/bin', '/bin', '--proc', '/proc', '--dev', '/dev',
                  '--tmpfs', '/tmp', '--tmpfs', '/home', '--dir', '/etc',
                  '--setenv', 'HOME', '/home/worker', '--setenv', 'LC_ALL', 'C.UTF-8',

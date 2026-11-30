@@ -34,3 +34,7 @@ bytes, including the live-hold wording; the regular
 diagram hashes include the palette styles. Regenerate with
 `python scripts/generate_diagram_themes.py --write` and check with `--check`.
 The responsive flowcharts use the same mechanism via `generate_diagrams.py`.
+Their layout source is `docs/diagrams/layouts.json`. Each diagram defines its
+node text and shapes once. The wide and narrow layouts list the node positions,
+connectors and annotations in draw order. Use `generate_diagrams.py --check`
+to verify the generated SVG and HTML after editing the source.

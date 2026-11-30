@@ -44,6 +44,9 @@ from .registered_pool import is_original_pool_control, is_original_pool_parent
 _SOURCE_PATHS = (
     *REGISTERED_POOL_ADAPTER_SOURCES,
     "registered_contained_pool_host.py",
+    "registered_contained_pool_preparation.py",
+    "registered_host_tool.py",
+    "cwo_core/accepted_tool_library.py",
     "registered_pool_containment.py",
     "registered_pool_configuration.py",
     "registered_n1_qualification.py",
@@ -67,6 +70,7 @@ _SOURCE_PATHS = (
     "cwo_core/native_pool_deferred_context.py",
     "cwo_core/native_pool_deferred_attestation.py",
     "cwo_core/native_pool_qualification_evidence.py",
+    "cwo_core/native_pool_qualification_patch.py",
     "cwo_core/native_pool_qualification_stage.py",
     "cwo_core/native_pool_workspace.py",
     "cwo_core/native_recovery_authority.py",

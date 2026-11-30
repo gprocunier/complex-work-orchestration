@@ -189,6 +189,7 @@
     "host_records",
     "maintenance_authority",
     "native_live_availability",
+    "native_pool_admission",
     "native_pool_qualification_patch",
     "native_tool_isolation",
     "outbound_screen",
@@ -234,6 +235,7 @@
     "worker_patch"
   ],
   "supervision.registered_pool": [
+    "accepted_tool_library",
     "beads",
     "native_control",
     "native_live_availability",
@@ -253,6 +255,7 @@
     "native_session_boundary",
     "native_tool_isolation",
     "policy_schema",
+    "supervision.registered_findings_commands",
     "supervision.registered_host_roots",
     "supervision.registered_pool_configuration",
     "supervision.registered_pool_containment",
@@ -938,6 +941,7 @@
     "requirement_baseline"
   ],
   "manual_delivery": [
+    "accepted_tool_library",
     "audit",
     "beads",
     "candidate_identity",
@@ -1189,12 +1193,15 @@
     "worker_findings"
   ],
   "work_sizing": [
+    "accepted_tool_library",
     "checked_command",
     "model_identities",
     "native_authority",
     "native_containment",
+    "native_pool_qualification_patch",
     "native_precommit",
-    "policy"
+    "policy",
+    "worker_findings"
   ],
   "epic_convergence": [],
   "public_copy": [],
@@ -1202,6 +1209,7 @@
   "types": [],
   "supervision.registered_findings_commands": [
     "outbound_screen",
+    "supervision.registered_containment_observations",
     "supervision.transport.protocol_pipes",
     "worker_findings"
   ],
@@ -1211,5 +1219,15 @@
     "outbound_screen",
     "policy_schema",
     "protocol_frames"
+  ],
+  "accepted_tool_library": [
+    "audit",
+    "beads",
+    "host_records",
+    "manual_delivery",
+    "native_pool_qualification_patch",
+    "private_artifact",
+    "supervision.registered_findings_commands",
+    "supervision.registered_pool_approval"
   ]
 }
