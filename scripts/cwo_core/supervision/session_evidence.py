@@ -55,7 +55,6 @@ from cwo_core.supervision.transport.app_server import (
     sha256_text,
 )
 from cwo_core.supervision.transport.errors import AppServerError
-from cwo_core.supervision.turn_observations import turn_from_thread as turn_from_thread, turn_items as turn_items
 
 
 DESCRIPTOR_CAPTURE_ATTEMPT_MAX = 8
@@ -1135,9 +1134,25 @@ def seal_calibration_read_recovery_telemetry(
     return sealed
 
 
+def turn_from_thread(thread: Mapping[str, Any], turn_id: str | None) -> Mapping[str, Any] | None:
+    turns = thread.get("turns")
+    if not isinstance(turns, list):
+        return None
+    for item in turns:
+        if isinstance(item, Mapping) and item.get("id") == turn_id:
+            return item
+    return None
+
+
 def turn_status(thread: Mapping[str, Any], turn_id: str | None) -> str | None:
     turn = turn_from_thread(thread, turn_id)
     return str(turn.get("status")) if isinstance(turn, Mapping) and turn.get("status") else None
+
+
+def turn_items(thread: Mapping[str, Any], turn_id: str | None) -> list[Mapping[str, Any]]:
+    turn = turn_from_thread(thread, turn_id)
+    items = turn.get("items") if isinstance(turn, Mapping) else None
+    return [item for item in items if isinstance(item, Mapping)] if isinstance(items, list) else []
 
 
 def final_message_hash_and_match(

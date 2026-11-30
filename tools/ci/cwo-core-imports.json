@@ -1134,8 +1134,7 @@
     "native_tool_isolation",
     "native_worker_contracts",
     "supervision.transport.app_server",
-    "supervision.transport.errors",
-    "supervision.turn_observations"
+    "supervision.transport.errors"
   ],
   "supervision.turn_observations": [],
   "supervision.registered_host_roots": [

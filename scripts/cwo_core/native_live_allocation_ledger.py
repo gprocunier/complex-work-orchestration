@@ -21,7 +21,7 @@ from .audit import (
     audit_event_payload_hash,
     record_audit_event,
 )
-from .native_authority import is_sha256_string as _is_hash
+from .native_authority import canonical_ascii_json, is_sha256_string as _is_hash
 from .native_canary_contracts import canonical_sha256
 from .native_turn_dispatch import (
     validate_turn_absence_proof,
@@ -572,7 +572,7 @@ def _atomic_private_write(path: Path, value: Mapping[str, Any]) -> None:
     temporary = Path(temporary_name)
     try:
         os.fchmod(descriptor, 0o600)
-        payload = json.dumps(dict(value), sort_keys=True, separators=(",", ":")) + "\n"
+        payload = canonical_ascii_json(dict(value)) + "\n"
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             descriptor = -1
             handle.write(payload)
@@ -2324,13 +2324,7 @@ class NativeLiveAllocationLedgerStore:
         """Read-only check for the exact audit of a precomputed final successor."""
 
         try:
-            dispatch = json.loads(
-                json.dumps(
-                    dict(dispatch_record),
-                    sort_keys=True,
-                    separators=(",", ":"),
-                )
-            )
+            dispatch = json.loads(canonical_ascii_json(dict(dispatch_record)))
         except (TypeError, ValueError, json.JSONDecodeError):
             return False
         if (
@@ -2517,9 +2511,7 @@ class NativeLiveAllocationLedgerStore:
     ) -> None:
         """Pre-register one opaque response observer before the only wire write."""
 
-        dispatch = json.loads(
-            json.dumps(dict(dispatch_record), sort_keys=True, separators=(",", ":"))
-        )
+        dispatch = json.loads(canonical_ascii_json(dict(dispatch_record)))
         if (
             validate_turn_dispatch_record(dispatch)
             or dispatch.get("status") != "dispatching"
@@ -2601,9 +2593,7 @@ class NativeLiveAllocationLedgerStore:
         value; resolution consumes its exact identity.
         """
 
-        proof_value = json.loads(
-            json.dumps(dict(proof), sort_keys=True, separators=(",", ":"))
-        )
+        proof_value = json.loads(canonical_ascii_json(dict(proof)))
         errors = validate_turn_absence_proof(proof_value)
         if errors:
             raise NativeLiveAllocationLedgerError(
@@ -2718,9 +2708,7 @@ class NativeLiveAllocationLedgerStore:
     ) -> None:
         """Persist and bind one exact-negative proof under a one-shot capability."""
 
-        proof_value = json.loads(
-            json.dumps(dict(proof), sort_keys=True, separators=(",", ":"))
-        )
+        proof_value = json.loads(canonical_ascii_json(dict(proof)))
         errors = validate_turn_absence_proof(proof_value)
         if errors:
             raise NativeLiveAllocationLedgerError(
