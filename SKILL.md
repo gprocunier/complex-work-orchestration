@@ -32,7 +32,7 @@ protected approvals and review evidence. [Threat model](references/security-thre
 - For local model calls, require `--local-ok`, an explicitly configured endpoint
   and original workload admission. Review and adjudicate the captured advisory
   return before implementation. [Local model dispatch](references/local-inference.md#dispatch).
-- Size native work first. Luna high handles tools and parsing. Terra medium handles code, patches, whole files, interfaces, visuals and computer use. Record coding escalation to Terra high, Sol medium or Sol high. Sol leads architecture and adjudication. Astra gives second opinions.
+- Size work first. Luna high runs tools and parses. Terra medium handles code, patches, whole files, interfaces, visuals and computer use. Record coding escalation (Terra high, Sol medium, Sol high). Sol leads architecture and adjudicates. Astra gives second opinions. [Role rationale](references/model-roles-and-second-opinions.md#why-cwo-chooses-models-by-task).
 - Default mode is conservative. Explicit coach requests present coach options before plan creation unless execution was requested; Plan mode asks only questions that change execution.
 - Keep model names and versions in policy and use executor aliases from `policy/executor-registry.yaml` in plans and docs.
 

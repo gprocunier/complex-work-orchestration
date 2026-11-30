@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Explain [how CWO chooses models](docs/reference.html#model-choice) for architecture, code, tools and independent review, with dated evaluation results.
 - Plan repeatable read-only procedures as a checked tool handoff, with exact script reuse and host execution when the output answers the question.
 - Resume findings review after ordinary Beads claim release across views that show or omit comments. Verify the original baseline comments in the review.
 - Publish the [nine-run Luna findings comparison](references/evaluation-evidence.md#registered-luna-findings-trial) with factual coverage, exact citations, command refusals, cost and review outcomes.
