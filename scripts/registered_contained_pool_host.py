@@ -127,13 +127,16 @@ def _scope_defaults(scope: dict, policy: dict) -> dict:
     require(role is not None, "Use the configured worker model and reasoning effort.")
     assigned_roles = {"terra" if child.get("output_mode") in PATCH_OUTPUT_MODES
                       else worker_role_for_work_kind(child.get("work_kind")) for child in scope["children"]}
-    require(assigned_roles <= {None, "terra" if role == "sol" else role},
+    assigned_role = role
+    if role == "sol":
+        assigned_role = "luna" if approval.is_sol_high_findings(scope, role) else "terra"
+    require(assigned_roles <= {None, assigned_role},
             "Use the worker role selected for the original pool assignments.")
     findings = scope["children"][0].get("output_mode") == FINDINGS_REPORT
     tools, surface = ((contained_findings_tool_policy(), contained_findings_tool_surface()) if findings
                       else (contained_pool_tool_policy(), contained_pool_tool_surface()))
     catalog = _catalog_pin(scope)
-    require(not findings or catalog is not None, "A findings report requires a pinned bundled Luna model catalog.")
+    require(not findings or catalog is not None, "A findings report requires a pinned bundled catalog for its worker model.")
     capability = {"receipt_type": "cwo-configured-pool-capability", "version": 1, "role": role,
                   "configured_model": model, "effort": effort, "service_tier": tier,
                   "bundled_catalog_sha256": catalog, "tool_surface_id": surface["surface_sha256"]}

@@ -36,6 +36,7 @@ from cwo_core.maintenance_authority import sign_controller_directive
 from cwo_core.beads_ready_set import OrdinaryAdmissionDefaults, evaluate_ready_candidate
 from cwo_core.findings_follow_up import plan_findings_follow_up
 from cwo_core.native_authority import canonical_authority_sha256, verify_operator_directive
+from cwo_core.model_identities import resolve_model
 from cwo_core import native_pool_qualification_stage as pool_stage
 from cwo_core.native_pool_qualification_patch import require_patch_preimage
 from cwo_core.native_pool_qualification_tasks import FINDINGS_CALIBRATION_PROMPT, _ordinary_task
@@ -318,6 +319,65 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             preparation._proposal({"epic_id": "docs", "assignments": [findings, {"output_path": "doc.txt"}]})
         with self.assertRaisesRegex(ValueError, "requires work_kind tool-call or parsing"):
             preparation._proposal({"epic_id": "docs", "assignments": [dict(findings, work_kind="code")]})
+
+    def test_explicit_sol_high_is_admitted_for_one_direct_findings_assignment(self):
+        model = resolve_model("sol")
+        selection = (model, "high", "default")
+        reason = "Compare workers on the same read-only assignment."
+        proposal = {"epic_id": "docs", "model": model, "effort": "high", "escalation_reason": reason,
+                    "assignments": [{"output_mode": FINDINGS_REPORT, "command_count_cap": 3}]}
+        child = preparation._assignment_output(proposal["assignments"][0], "Inspect docs.")
+        scope = {"scope": registered_pool_approval.SINGLE_FINDINGS_SCOPE, "children": [child],
+                 "selection": selection, "escalation_reason": reason, "provider": "openai",
+                 "disclosure": "provider-only", "calibration_seconds": 0, "limits": {"sessions": 1},
+                 "productive_limits": {"sessions": 1}, "readiness": {"assessed_at": "2026-11-30T18:00:00+00:00"}}
+        policy = cwo_policy.load_policy("native-worker-execution", fresh=True)
+        with self.subTest(gate="proposal"):
+            self.assertEqual(preparation._proposal(proposal)[1], selection)
+        with self.subTest(gate="readiness"), patch.object(contained, "_catalog_pin", return_value="a" * 64):
+            readiness = contained._scope_defaults(scope, policy)
+            self.assertEqual((readiness["isolation_class"], readiness["required_tools"]),
+                             ("read-only-shared", list(CONTAINED_FINDINGS_TOOLS)))
+            self.assertEqual(readiness["capability_receipt"]["configured_model"], model)
+        with self.subTest(gate="signed scope"):
+            registered_pool_approval._verify_worker_scope(scope)
+            prompt = foreground._pool_prompt(SimpleNamespace(manifest=json.dumps(scope | {
+                "project": "/project", "epic_id": "docs", "expires_at": 9999999999,
+                "productive_limits": {"tool_calls": 3, "runtime_seconds": 540},
+                "children": [child | {"bead_id": "docs-1", "task": "Inspect docs."}],
+            })))
+            self.assertIn(f"Worker role Sol, model {model}, effort high, tier default", prompt)
+            self.assertIn(reason, prompt)
+
+    def test_sol_findings_needs_explicit_high_reason_and_direct_single_scope(self):
+        model = resolve_model("sol")
+        reason = "Compare workers on the same read-only assignment."
+        findings = {"output_mode": FINDINGS_REPORT, "command_count_cap": 3}
+        proposal = {"epic_id": "docs", "model": model, "effort": "high", "escalation_reason": reason,
+                    "assignments": [findings]}
+        child = preparation._assignment_output(findings, "Inspect docs.")
+        scope = {"scope": registered_pool_approval.SINGLE_FINDINGS_SCOPE, "children": [child],
+                 "selection": (model, "high", "default"), "escalation_reason": reason, "provider": "openai",
+                 "disclosure": "provider-only", "calibration_seconds": 0, "limits": {"sessions": 1},
+                 "productive_limits": {"sessions": 1}}
+        for changes in ({"escalation_reason": " "}, {"effort": "medium"},
+                        {"service_tier": "priority"}, {"assignments": [findings, findings]},
+                        {"assignments": [findings | {"tool_handoff": {}}]},
+                        {"assignments": [findings | {"findings_follow_up": {}}]}):
+            with self.subTest(proposal_change=changes), self.assertRaises(ValueError):
+                preparation._proposal(proposal | changes)
+        for field in ("effort", "escalation_reason"):
+            with self.subTest(missing=field), self.assertRaises(ValueError):
+                preparation._proposal({key: val for key, val in proposal.items() if key != field})
+        with self.assertRaises(ValueError):
+            preparation._proposal(proposal, paired=True)
+        for changes in ({"escalation_reason": " "}, {"selection": (model, "medium", "default")},
+                        {"selection": (model, "high", "priority")},
+                        {"scope": registered_pool_approval.APPROVAL_SCOPE, "children": [child, child]},
+                        {"children": [child | {"tool_handoff": {}}]}, {"paired_approval": []},
+                        {"children": [child | {"findings_follow_up": {}}]}):
+            with self.subTest(scope_change=changes), self.assertRaises(ValueError):
+                registered_pool_approval._verify_worker_scope(scope | changes)
 
     def test_findings_proposal_refuses_file_scope_and_unbounded_commands(self):
         findings = {"output_mode": FINDINGS_REPORT, "command_count_cap": 3}
