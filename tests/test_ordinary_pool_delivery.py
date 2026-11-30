@@ -177,6 +177,7 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
             with patch.object(BeadsClaimAdapter, "release_owned_for_review", fail_second):
                 code, raw, errors = fixture.submit()
             self.assertEqual(code, 2, (raw, errors))
+            self.assertEqual(len(attempted), 2, (raw, errors))
             released, unconfirmed = attempted
             report = json.loads(raw)
             self.assertEqual(report["state"], "ACCEPTED")
