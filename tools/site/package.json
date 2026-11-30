@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node highlight.mjs --write",
-    "check": "node highlight.mjs --check",
-    "test": "node --test highlight.test.mjs"
+    "build": "node highlight.mjs --write && node generate.mjs --write",
+    "check": "node highlight.mjs --check && node generate.mjs --check",
+    "test": "node --test"
   },
   "engines": { "node": ">=20" },
   "devDependencies": {

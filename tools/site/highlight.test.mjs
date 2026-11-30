@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from 'parse5';
-import { highlightHtml, textContent } from './highlight.mjs';
+import { highlightHtml, highlightMarkdown, textContent } from './highlight.mjs';
 
 test('GitHub Dark is real Shiki markup, idempotent and text-exact', async () => {
   for (const [lang, code] of [
@@ -59,4 +59,15 @@ test('missing or incorrect language and malformed blocks fail closed', async () 
     '<pre data-language="text">unwrapped</pre>',
     '<pre data-language="text"><code>a</code><code>b</code></pre>',
   ]) await assert.rejects(highlightHtml(source));
+});
+
+test('only authored HTML code regions receive tokens; a Markdown code fence stays literal', async () => {
+  const literal = '~~~html\n<pre><code>This is a displayed HTML example.</code></pre>\n~~~';
+  const source = '---\ntitle: "Example"\ndescription: "Example."\n---\n\n' +
+    '# Plain Markdown\n\n' + literal + '\n\n' +
+    '<pre data-language="text"><code>Complete prompt.\n</code></pre>\n';
+  const { source: highlighted, count } = await highlightMarkdown(source);
+  assert.equal(count, 1);
+  assert.ok(highlighted.includes(literal));
+  assert.match(highlighted, /class="shiki github-dark-default shiki-style-/);
 });

@@ -562,6 +562,9 @@ its mechanism and limit. [Understand these limits](https://gprocunier.github.io/
 - [Security policy](SECURITY.md) · [Threat model](references/security-threat-model.md)
   · [Documentation maintenance](CONTRIBUTING.md).
 
+Use **Search** in the [documentation site](https://gprocunier.github.io/complex-work-orchestration/)
+to find section links by topic or technical term.
+
 <a id="status-and-detailed-controls"></a>
 
 ## Status

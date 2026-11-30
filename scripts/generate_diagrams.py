@@ -88,7 +88,7 @@ def figure_pages(diagram):
     return pages
 
 
-def outputs(root=ROOT):
+def outputs(root=ROOT, *, source_pages=False):
     diagrams = json.loads((root / 'docs/diagrams/flows.json').read_text(encoding='utf-8'))
     expected = {}
     for slug, diagram in diagrams.items():
@@ -98,7 +98,7 @@ def outputs(root=ROOT):
             path = root / 'docs/diagrams' / f'{slug}{"-narrow" if narrow else ""}.svg'
             expected[path] = render(diagram, narrow)[0]
         for page_name in figure_pages(diagram):
-            page = root / 'docs' / page_name
+            page = (root / 'docs/src' / page_name).with_suffix('.md') if source_pages else root / 'docs' / page_name
             source = expected.get(page, page.read_text(encoding='utf-8'))
             pattern = rf'<!-- diagram:{slug} -->.*?<!-- /diagram:{slug} -->'
             source, count = re.subn(pattern, lambda _: figure(slug, diagram), source, flags=re.S)
@@ -115,7 +115,7 @@ def main(argv=None):
     modes.add_argument('--check', action='store_true')
     args = parser.parse_args(argv)
     changed = []
-    for path, source in outputs().items():
+    for path, source in outputs(source_pages=args.write).items():
         if not path.exists() or path.read_text(encoding='utf-8') != source:
             changed.append(path.relative_to(ROOT))
             if args.write:

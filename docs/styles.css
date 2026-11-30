@@ -143,6 +143,7 @@ a:hover {
 
 a:focus-visible,
 button:focus-visible,
+input:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 pre:focus-visible {
@@ -267,6 +268,50 @@ pre {
   background: var(--surface-alt);
   border-color: var(--red);
 }
+
+.site-search-toggle,
+.site-search-fields button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--gray-20);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.site-search-toggle { display: inline-flex; align-items: center; gap: 0.45rem; }
+.site-search-toggle:hover,
+.site-search-fields button:hover { background: var(--surface-alt); }
+
+.site-search-panel {
+  max-width: var(--max);
+  margin: 0 auto;
+  padding: 0 1.25rem 1.25rem;
+}
+
+.site-search-panel label { display: block; margin-bottom: 0.35rem; font-weight: 700; }
+.site-search-fields { display: flex; align-items: center; gap: 0.5rem; }
+.site-search-fields input {
+  width: min(100%, 32rem);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--gray-70);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.site-search-status:empty { margin: 0; }
+.site-search-results { max-width: 48rem; margin: 0; padding-left: 1.5rem; }
+.site-search-results li + li { margin-top: 0.75rem; }
+.site-search-results a { font-weight: 700; }
+.site-search-results span { display: block; color: var(--ink-soft); font-size: 0.875rem; }
+.site-search-results p { margin: 0.15rem 0 0; }
 
 .nav-links a[aria-current="page"],
 .nav-links a[aria-current="true"] {
@@ -1304,9 +1349,11 @@ blockquote {
 /* Keep the icon choices at the right of the branding row on phones, even
    while the native navigation disclosure is open on the row below. */
 @media (max-width: 40rem) {
-  .top-nav:has(.site-menu) .brand { flex: 1 1 0; font-size: 0.875rem; }
+  .top-nav:has(.site-menu) .brand { flex: 1 1 0; font-size: 0.875rem; overflow-wrap: anywhere; }
   .top-nav:has(.site-menu) .site-menu { order: 3; flex-basis: 100%; margin-left: 0; }
   .top-nav:has(.site-menu) .theme-control { order: 1; margin-left: auto; }
+  .site-search-toggle { order: 2; justify-content: center; padding-inline: 0; }
+  .site-search-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 @media (prefers-reduced-motion: reduce) {

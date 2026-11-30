@@ -11,6 +11,12 @@ Run these commands from the root of a CWO source checkout. Install the pinned
 development tools from `requirements-test.txt` into a virtual environment for
 each Python version. CWO's installed Python runtime uses the standard library.
 
+The site freshness check and its unit tests also use Node.js 20 or later.
+Run `python scripts/generate_site.py --check` to compare the committed HTML and
+bounded search index with a fresh offline render of `docs/src/`. For the
+additional syntax-highlighting check and site tooling tests, see the
+[site authoring tools](../tools/site/README.md).
+
 Run the unit shards under each interpreter. For one shard at a time, use the
 command below, changing the index from `0` through `3`.
 Each isolated test worker can import `cwo_core` directly from the checkout.
