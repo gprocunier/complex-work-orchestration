@@ -28,6 +28,7 @@
 ### Tests
 
 - Identify the repository qualification reason in registered pool fixture failures while keeping paths and Git output out of CI logs.
+- Report open, write, permission change and close times for receipt files in signed pool test failures.
 
 ## 1.54.0 - 2026-12-01
 

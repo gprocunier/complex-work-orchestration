@@ -10,7 +10,7 @@ import subprocess
 import sys
 from threading import Barrier, Event
 from time import monotonic_ns
-from types import MethodType
+from types import BuiltinFunctionType, MethodType
 import unittest
 from unittest.mock import patch
 
@@ -83,18 +83,24 @@ def _observe_pool_callbacks(*, observe_close):
         stage.PoolQualificationRunLimits.ack_turn.__code__: "turn_ack",
     }
     receipt_operations = {
-        containment.native._write_new.__code__: ("file_write", "file_fsync"),
-        containment.native._sync.__code__: ("directory_sync", "directory_fsync"),
+        containment.native._write_new.__code__: ("file_write", {
+            os.open: "file_open",
+            os.write: "file_write_calls",
+            os.fchmod: "file_fchmod",
+            os.fsync: "file_fsync",
+            os.close: "file_close",
+        }),
+        containment.native._sync.__code__: ("directory_sync", {os.fsync: "directory_fsync"}),
     }
     receipt_prefixes = {
         "appserver-terminated": "termination_receipt",
         "login-projections-retired": "projection_receipt",
     }
     receipt_fields = [f"{prefix}_{operation}_us" for prefix in receipt_prefixes.values()
-                      for operations in receipt_operations.values() for operation in operations]
+                      for helper, calls in receipt_operations.values() for operation in (helper, *calls.values())]
     rows, active = [], {}
     closes, close_active = [], {}
-    receipt_active, fsync_active = {}, {}
+    receipt_active, call_active = {}, {}
     send_timings = {"callbacks_ms": rows, "omitted_callbacks": 0}
     close_timings = {"callbacks_us": closes, "omitted_callbacks": 0}
 
@@ -129,10 +135,10 @@ def _observe_pool_callbacks(*, observe_close):
     def record_receipt(code, frame, returned):
         key = id(frame)
         current = receipt_active.pop(key, None)
-        fsync_active.pop(key, None)
+        call_active.pop(key, None)
         if returned:
             if current is not None:
-                row, phase, _, started = current
+                row, _, phase, started, _ = current
                 row[phase] = (monotonic_ns() - started + 999) // 1000
             return
         record = frame.f_back
@@ -145,18 +151,19 @@ def _observe_pool_callbacks(*, observe_close):
         owner, row = target
         if owner is not record.f_locals["self"]:
             return
-        operation, fsync_operation = receipt_operations[code]
-        phase, fsync_phase = f"{prefix}_{operation}_us", f"{prefix}_{fsync_operation}_us"
+        operation, _ = receipt_operations[code]
+        phase = f"{prefix}_{operation}_us"
         if row[phase] is None:
             row[phase] = "incomplete"
-            receipt_active[key] = row, phase, fsync_phase, monotonic_ns()
+            receipt_active[key] = row, prefix, phase, monotonic_ns(), {}
 
-    def begin_fsync(code, _offset, callee, _first_arg):
-        if callee is not os.fsync:
+    def begin_call(code, _offset, callee, _first_arg):
+        if not isinstance(callee, BuiltinFunctionType):
             return
-        frame = sys._getframe(1)
-        key = id(frame)
         if code is interlock_code:
+            if callee is not os.fsync:
+                return
+            frame = sys._getframe(1)
             release = frame.f_back
             # The ordinary inode interlock is released by the original worker login mount.
             if release is None or release.f_code is not worker_lease_code:
@@ -167,22 +174,34 @@ def _observe_pool_callbacks(*, observe_close):
             if owner._worker_login is not release.f_locals["self"] or row[interlock_field] is not None:
                 return
             phase = interlock_field
-        elif (current := receipt_active.get(key)) is not None:
-            row, _, phase, _ = current
         else:
-            return
+            operation = receipt_operations[code][1].get(callee)
+            if operation is None:
+                return
+            frame = sys._getframe(1)
+            current = receipt_active.get(id(frame))
+            if current is None:
+                return
+            row, prefix, _, _, _ = current
+            phase = f"{prefix}_{operation}_us"
         row[phase] = "incomplete"
-        fsync_active[key] = row, phase, callee, monotonic_ns()
+        call_active[id(frame)] = row, phase, callee, monotonic_ns()
 
-    def finish_fsync(_code, _offset, callee, _first_arg):
-        if fsync_active:
-            key = id(sys._getframe(1))
-            current = fsync_active.get(key)
-            if current is not None:
-                row, phase, started_callee, started = current
-                if callee is started_callee:
-                    del fsync_active[key]
-                    row[phase] = (monotonic_ns() - started + 999) // 1000
+    def finish_call(_code, _offset, callee, _first_arg):
+        if not call_active:
+            return
+        key = id(sys._getframe(1))
+        current = call_active.get(key)
+        if current is None or callee is not current[2]:
+            return
+        row, phase, _, started = call_active.pop(key)
+        elapsed = monotonic_ns() - started
+        if (receipt := receipt_active.get(key)) is not None:
+            # A short write can require another syscall. Accumulate before rounding.
+            _, _, _, _, totals = receipt
+            elapsed += totals.get(phase, 0)
+            totals[phase] = elapsed
+        row[phase] = (elapsed + 999) // 1000
 
     def observe(code, _offset, *returned):
         frame = sys._getframe(1)
@@ -240,7 +259,7 @@ def _observe_pool_callbacks(*, observe_close):
             # CALL also enables the matching C_RETURN and C_RAISE events.
             watched.update(dict.fromkeys(receipt_operations, python_events | events.CALL))
             watched[interlock_code] = events.CALL
-            observers.update({events.CALL: begin_fsync, events.C_RETURN: finish_fsync, events.C_RAISE: finish_fsync})
+            observers.update({events.CALL: begin_call, events.C_RETURN: finish_call, events.C_RAISE: finish_call})
         monitoring.use_tool_id(tool, "signed pool callback timing")
         try:
             for event, observer in observers.items():
@@ -514,6 +533,7 @@ class _HostedPoolFixture:
     def submit_with_callback_timings(self, *, observe_close=True):
         with _observe_pool_callbacks(observe_close=observe_close) as (send_timings, close_timings):
             exit_code, raw, errors = self.submit()
+        self.close_timings = close_timings
         failure = f"{(raw, errors)}\nsend_input subphase timings {json.dumps(send_timings)}"
         if observe_close:
             failure = f"{failure}\nclose subphase timings {json.dumps(close_timings)}"
@@ -655,7 +675,21 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         self._exercise_cohort(2)
 
     def test_signed_n3_settles_exact_writes_and_shared_accounting(self):
-        self._exercise_cohort(3, model="gpt-6.1-terra")
+        timings = self._exercise_cohort(3, model="gpt-6.1-terra")
+        if "unavailable" not in timings:
+            self.assertEqual(timings["omitted_callbacks"], 0)
+            self.assertCountEqual([row["worker_id"] for row in timings["callbacks_us"]],
+                                  ("worker-1", "worker-2", "worker-3"))
+            for row in timings["callbacks_us"]:
+                for receipt in ("termination_receipt", "projection_receipt"):
+                    calls = ("open", "write_calls", "fchmod", "fsync", "close")
+                    fields = [f"{receipt}_file_{call}_us" for call in calls]
+                    for field in fields:
+                        self.assertIn(field, row)
+                        self.assertIs(type(row[field]), int, (field, row))
+                    # Ceilings on the five call durations can add at most four microseconds.
+                    self.assertLessEqual(sum(row[field] for field in fields),
+                                         row[f"{receipt}_file_write_us"] + len(fields) - 1, row)
 
     def test_signed_n3_settles_simultaneous_existing_file_patches(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
@@ -840,6 +874,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
         with _pool_test_directory() as scratch, ExitStack() as stack:
             fixture = _HostedPoolFixture(scratch, size, stack, **settings)
             self._assert_settled(fixture, size, self._submit_settling_cohort(fixture))
+            return fixture.close_timings
 
     def test_malformed_patch_retains_original_refusal_through_cleanup(self):
         cases = (("+1 @@", "+1,2 @@", "hunk-count"), ("-Original", "-Changed", "hunk-context"))
