@@ -2,13 +2,12 @@
 """Generate palette-only theme CSS for the two authored SVG illustrations."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 
-from site_diagram_theme import svg_theme_style
+from site_diagram_theme import run_svg_generation, svg_theme_style
 
 ROOT = Path(__file__).resolve().parents[1]
 THEME_STYLE = re.compile(r'<style id="diagram-theme">.*?</style>', re.S)
@@ -34,20 +33,7 @@ def outputs(root=ROOT):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument('--write', action='store_true')
-    modes.add_argument('--check', action='store_true')
-    args = parser.parse_args(argv)
-    changed = []
-    for path, content in outputs().items():
-        if path.read_text(encoding='utf-8') != content:
-            changed.append(path.name)
-            if args.write:
-                path.write_text(content, encoding='utf-8')
-    if changed:
-        print(('Updated' if args.write else 'Stale') + ' illustration themes: ' + ', '.join(changed))
-    return int(bool(changed) and not args.write)
+    return run_svg_generation(__doc__, argv, lambda _write: outputs(), 'illustration themes')
 
 
 if __name__ == '__main__':

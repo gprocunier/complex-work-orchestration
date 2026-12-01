@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
+- Reuse documentation anchor parsing and SVG generation checks across the maintainer commands.
 
 ## 1.54.0 - 2026-12-01
 

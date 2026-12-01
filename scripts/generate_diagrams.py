@@ -2,15 +2,13 @@
 """Generate local SVG flowcharts and their responsive, text-equivalent figures."""
 from __future__ import annotations
 
-import argparse
 from html import escape
 import json
 from pathlib import Path
 import re
-import sys
 
 from diagram_layouts import edge, layout_kinds, render_layout, standard_node as node
-from site_diagram_theme import svg_theme_style
+from site_diagram_theme import run_svg_generation, svg_theme_style
 from example_diagrams import EXAMPLE_KINDS
 from guide_diagrams import GUIDE_KINDS
 
@@ -109,23 +107,11 @@ def outputs(root=ROOT, *, source_pages=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument('--write', action='store_true')
-    modes.add_argument('--check', action='store_true')
-    args = parser.parse_args(argv)
-    changed = []
-    for path, source in outputs(source_pages=args.write).items():
-        if not path.exists() or path.read_text(encoding='utf-8') != source:
-            changed.append(path.relative_to(ROOT))
-            if args.write:
-                path.write_text(source, encoding='utf-8')
-    if changed:
-        print(('Updated' if args.write else 'Stale') + ' diagram outputs: ' + ', '.join(map(str, changed)))
-    else:
-        print('SVG diagrams and responsive figures are current.')
-    return int(bool(changed) and not args.write)
+    return run_svg_generation(
+        __doc__, argv, lambda write: outputs(source_pages=write), 'diagram outputs',
+        current_message='SVG diagrams and responsive figures are current.', generated_root=ROOT,
+    )
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    raise SystemExit(main())
