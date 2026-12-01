@@ -167,7 +167,7 @@ dots, underscores or hyphens. Supply the task and baseline as usual.
 | Assignment output | Fields to supply | Worker result |
 | --- | --- | --- |
 | Whole-file edit (default) | Omit `output_text`. Omit `output_mode` or set it to `whole-file`. | Send the complete updated text in `content`, up to 64 KiB of UTF-8. The assigned path comes from the approval. |
-| Unified-diff edit | Set `output_mode` to `unified-diff` and omit `output_text`. | Send a patch in `diff`, up to 8 KiB, for a resulting file of up to 64 KiB. |
+| Unified-diff edit | Set `output_mode` to `unified-diff` and omit `output_text`. Optionally set `source_range` on one existing file. | Send a patch in `diff`, up to 8 KiB, for a resulting file of up to 64 KiB. |
 | Worker-authored file creation | Set `new_output: true` and supply an absent `output_path` under a parent directory in the committed checkout. Omit `output_text` and tool fields. | Send the complete new text in `content`, from 1 to 8 KiB of UTF-8 bytes. |
 | Fixed-text file creation | In a concurrent cohort, supply the exact `output_text` and a fresh `output_path`. | Request creation of the file with the approved text. |
 | Read-only findings | Set `output_mode` to `findings-report` and `command_count_cap` to an integer from 1 to 12. Choose `review_mode: lead` or `review_mode: hand`. Omit file output fields. | Submit a structured report of up to 16 KiB with claims, confidence and references to observed command results. The host attaches evidence. |
@@ -175,16 +175,25 @@ dots, underscores or hyphens. Supply the task and baseline as usual.
 For either edit mode, the host binds the starting file's digest into the
 approval and includes up to 8 KiB of screened source in the worker turn.
 The cohort approval covers disclosure of that source to the model provider.
-The host refuses a larger starting file or a file whose bytes have changed.
+A full-file patch approval starts from at most 8 KiB. The host refuses a
+file whose bytes have changed since approval.
 For whole-file output, the host derives and checks the unified diff against
 the exact approved source. Complete updated text can be empty when the edit
 truncates a nonempty file. Returning the original bytes is refused.
 
-In explicit `unified-diff` mode, the turn labels every source line with its
-original line number, including blank lines. Use the labels to place each
+In `unified-diff` mode with the full starting file, the turn labels every
+source line with its original line number, including blank lines. Use the labels to place each
 hunk and copy only the source after the label into context or removed lines.
-The diff string requires a final line feed. Existing signed `unified-diff`
-assignments retain that mode. For patch parser refusals and whole-file output
+To scope a patch, set `source_range` to an object such as
+`{"start_line": 120, "end_line": 155}`. Lines are one-based and inclusive.
+The approval shows the path and range. The full starting file may be up to
+64 KiB and the selected UTF-8 source may be up to 8 KiB. In the worker turn,
+the excerpt's first line is numbered 1. Hunks use those excerpt-relative
+line numbers. The host checks the whole starting file digest and applies
+the patch to the selected lines, including insertions immediately before
+or after them. The rest of the file keeps its original bytes.
+
+The diff string requires a final line feed. For patch parser refusals and whole-file output
 screening refusals, the host captures the bounded reason before shutting down
 the app server.
 After cleanup, find the `transport-failed` entry in the worker's
@@ -491,7 +500,8 @@ For a patch assignment, the worker reads the source supplied in the turn. The
 host refuses a changed starting file or source that fails outbound screening.
 For whole-file output it builds the unified diff from the approved source and
 the returned text. Both patch modes check the exact file name, hunk context
-and signed starting digest. The isolated writer rechecks the starting file
+and signed starting digest. A ranged diff can edit only its signed excerpt
+and adjacent insertion points. The isolated writer rechecks the full starting file
 and replaces it atomically while preserving its mode. Settlement uses the
 host's original callback and output digests and a reread of the resulting
 file.

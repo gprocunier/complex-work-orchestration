@@ -38,6 +38,11 @@ checks it before releasing the isolated writer. In explicit `unified-diff`
 mode, the worker gets numbered source and returns the patch. The pool report
 includes the checked writer's refusal reason. [Assignment and disclosure](native-supervision-pools.md#start-an-approved-cohort).
 
+For an existing file up to 64 KiB, set an explicit `source_range` in
+`unified-diff` mode to disclose up to 8 KiB of selected source. The host pins
+the entire starting file, scopes the patch to the approved lines and preserves
+the surrounding bytes. [Range approval](native-supervision-pools.md#start-an-approved-cohort)
+
 For an ordinary worker-authored creation, set `new_output: true` and provide
 one absent path under a directory already in the committed checkout. The
 checked writer creates the file exclusively from up to 8 KiB of screened

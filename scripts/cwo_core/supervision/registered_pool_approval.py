@@ -19,7 +19,7 @@ from cwo_core.model_identities import registered_worker_role
 from cwo_core.native_authority import canonical_authority_sha256, canonical_json_text
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_contracts import canonical_sha256
-from cwo_core.native_pool_qualification_patch import pool_patch_path, require_patch_preimage
+from cwo_core.native_pool_qualification_patch import PatchSourceRange, parse_patch_source_range, pool_patch_path, require_patch_preimage
 from cwo_core.native_pool_qualification_tasks import require_ordinary_pool_condition as _require
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.native_tool_isolation import READ_ONLY_TOOL_PROFILE
@@ -92,7 +92,7 @@ def encode(value):
 
 def require_findings_scope(row: dict) -> None:
     require(row.get("output_mode") == FINDINGS_REPORT and not {
-        "output_path", "output_text", "write_path", "expected_utf8", "patch_preimage_sha256", "new_output", "tool_run",
+        "output_path", "output_text", "write_path", "expected_utf8", "patch_preimage_sha256", "new_output", "tool_run", "source_range",
     } & row.keys(), "A findings report has no output path, text, or patch preimage.")
     cap = row.get("command_count_cap")
     require(type(cap) is int and 1 <= cap <= MAX_COMMAND_COUNT,
@@ -187,6 +187,7 @@ class OrdinaryPoolChild:
     tool_handoff: dict | None = None
     tool_run: dict | None = None
     findings_follow_up: dict | None = None
+    source_range: PatchSourceRange | None = None
 
     @property
     def findings_report(self) -> bool:
@@ -198,6 +199,8 @@ class OrdinaryPoolChild:
 
     @classmethod
     def from_scope(cls, row):
+        if "source_range" in row:
+            row = _normalize_source_range(row)
         if "new_output" in row:
             _require_new_output(row)
         elif row.get("output_mode") == FINDINGS_REPORT:
@@ -213,6 +216,13 @@ class OrdinaryPoolChild:
             require(not _FINDINGS_FIELDS & row.keys(), "Findings settings require a findings report assignment.")
         paths = ("worktree", "login_home", "calibration_spool", "productive_spool")
         return cls(**{**row, **{key: Path(row[key]) for key in paths}, "login_identity": tuple(row["login_identity"])})
+
+
+def _normalize_source_range(row: dict) -> dict:
+    require(row.get("output_mode") == UNIFIED_DIFF_OUTPUT and not {
+        "new_output", "tool_handoff", "tool_run", "findings_follow_up",
+    } & row.keys(), "A signed patch source range requires a standalone unified-diff assignment.")
+    return {**row, "source_range": parse_patch_source_range(row["source_range"])}
 
 
 def _require_new_output(row: dict) -> None:

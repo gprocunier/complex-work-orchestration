@@ -294,6 +294,17 @@ def _follow_up_rows(child: dict) -> list[str]:
     return rows
 
 
+def _patch_approval_rows(child: dict, preimage: str) -> tuple[str, str]:
+    path = json.dumps(child['write_path'])
+    if source_range := child.get('source_range'):
+        start, end = source_range['start_line'], source_range['end_line']
+        return (f"Edit lines {start} through {end} of {path} with one unified diff and send only those screened lines to OpenAI.",
+                f"Signed full file preimage SHA-256 {preimage}")
+    mode = "whole-file output and a host-generated diff" if child.get("output_mode") == WHOLE_FILE_OUTPUT else "one unified diff"
+    return (f"Edit {path} with {mode} and send its bounded, screened source to OpenAI.",
+            f"Signed preimage SHA-256 {preimage}")
+
+
 def _pool_prompt(pending):
     scope = json.loads(pending.manifest)
     limits = scope["productive_limits"]
@@ -342,9 +353,7 @@ def _pool_prompt(pending):
         if findings:
             rows.extend(_findings_approval_rows(child))
         elif preimage := child.get("patch_preimage_sha256"):
-            mode = "whole-file output and a host-generated diff" if child.get("output_mode") == WHOLE_FILE_OUTPUT else "one unified diff"
-            rows.extend((f"Edit {json.dumps(child['write_path'])} with {mode} and send its bounded, screened source to OpenAI.",
-                         f"Signed preimage SHA-256 {preimage}"))
+            rows.extend(_patch_approval_rows(child, preimage))
         else:
             rows.extend((f"Fresh file {json.dumps(child['write_path'])}",
                          f"Exact contents {json.dumps(child['expected_utf8'])}"))
