@@ -20,6 +20,7 @@ from .beads import bead_id_operand
 from .beads_ready_set import (
     LEASE_SCOPE_TYPE,
     LEASE_SCOPE_VERSION,
+    POOL_BUDGET_FIELDS,
     build_ready_set_evidence,
     canonical_json_sha256,
 )
@@ -698,13 +699,7 @@ def _admission_metadata(
         "hard_budget": hard_budget,
         "aggregate_hard_budget": {
             field: hard_budget[field] * cohort_workers
-            for field in (
-                "tool_calls",
-                "runtime_seconds",
-                "compactions",
-                "full_suite_runs",
-                "mutations",
-            )
+            for field in POOL_BUDGET_FIELDS
         },
     }
     return metadata, plan
@@ -1419,13 +1414,7 @@ def prepare_activation_plan(
     }
     aggregate_budget = {
         field: sum(int(task["hard_budget"][field]) for task in tasks)
-        for field in (
-            "tool_calls",
-            "runtime_seconds",
-            "compactions",
-            "full_suite_runs",
-            "mutations",
-        )
+        for field in POOL_BUDGET_FIELDS
     }
     for task in tasks:
         task["hard_budget"] = deepcopy(task["hard_budget"])

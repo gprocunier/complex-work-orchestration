@@ -508,12 +508,7 @@ def _coalesce_main_thread_bool(
 
 def _ensure_str_list(value: Any, *, path: str, allow_empty: bool = True) -> list[str]:
     values = _ensure_list(value, path=path, allow_empty=allow_empty)
-    normalized: list[str] = []
-    for index, item in enumerate(values):
-        if not isinstance(item, str) or not item:
-            raise ValueError(f"malformed payload: {path}[{index}] must be a non-empty string")
-        normalized.append(item)
-    return normalized
+    return [_ensure_nonempty_str(item, path=f"{path}[{index}]") for index, item in enumerate(values)]
 
 
 def _ensure_mapping(value: Any, *, path: str) -> Mapping[str, Any]:
@@ -753,48 +748,28 @@ def _normalize_autonomous_policy(payload: Mapping[str, Any] | None) -> dict[str,
     }
 
 
+def _ensure_known_fields(value: Any, fields: tuple[str, ...], *, path: str) -> Mapping[str, Any]:
+    source = _ensure_mapping(value, path=path)
+    unknown = sorted(set(source) - set(fields))
+    if unknown:
+        raise ValueError(f"malformed payload: {path} has unknown field(s) {','.join(unknown)}")
+    return source
+
+
+def _normalize_flags(value: Any, fields: tuple[str, ...], *, path: str) -> dict[str, bool]:
+    source = _ensure_known_fields(value, fields, path=path)
+    return {field: _ensure_bool(source.get(field, False), path=f"{path}.{field}") for field in fields}
+
+
 def _normalize_mutation(value: Any, *, path: str) -> dict[str, bool]:
-    source = _ensure_mapping(value, path=path)
-    unknown = sorted(set(source) - {"out_of_scope", "tainted"})
-    if unknown:
-        raise ValueError(
-            f"malformed payload: {path} has unknown field(s) {','.join(unknown)}"
-        )
-    return {
-        "out_of_scope": _ensure_bool(
-            source.get("out_of_scope", False), path=f"{path}.out_of_scope"
-        ),
-        "tainted": _ensure_bool(
-            source.get("tainted", False), path=f"{path}.tainted"
-        ),
-    }
+    return _normalize_flags(value, ("out_of_scope", "tainted"), path=path)
 
 
-def _normalize_terminal_latches(
-    value: Any,
-    *,
-    path: str,
-) -> dict[str, bool]:
-    source = _ensure_mapping(value, path=path)
-    expected = {"tainted", "contradictory_validation"}
-    unknown = sorted(set(source) - expected)
-    if unknown:
-        raise ValueError(
-            f"malformed payload: {path} has unknown field(s) {','.join(unknown)}"
-        )
-    return {
-        "tainted": _ensure_bool(
-            source.get("tainted", False), path=f"{path}.tainted"
-        ),
-        "contradictory_validation": _ensure_bool(
-            source.get("contradictory_validation", False),
-            path=f"{path}.contradictory_validation",
-        ),
-    }
+def _normalize_terminal_latches(value: Any, *, path: str) -> dict[str, bool]:
+    return _normalize_flags(value, ("tainted", "contradictory_validation"), path=path)
 
 
 def _normalize_counters(value: Any, *, path: str) -> dict[str, int]:
-    source = _ensure_mapping(value, path=path)
     fields = (
         "dispatches",
         "tool_calls_used",
@@ -803,11 +778,7 @@ def _normalize_counters(value: Any, *, path: str) -> dict[str, int]:
         "pm_replans_used",
         "architect_cycles_used",
     )
-    unknown = sorted(set(source) - set(fields))
-    if unknown:
-        raise ValueError(
-            f"malformed payload: {path} has unknown field(s) {','.join(unknown)}"
-        )
+    source = _ensure_known_fields(value, fields, path=path)
     return {field: _ensure_int(source.get(field, 0), path=f"{path}.{field}", minimum=0) for field in fields}
 
 
