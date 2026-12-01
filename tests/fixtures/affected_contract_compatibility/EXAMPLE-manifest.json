@@ -518,7 +518,7 @@
     "scripts/cwo_core/chatgpt_urls.py": "b27420b7cc3cc23f9d9a9fd716d6328ed23e4697f6cd0f4f145f45b879613246",
     "scripts/cwo_core/checked_command.py": "5a019dc810fc8a096cf422484c797515c35b745e474881d7dbda1beee41d6548",
     "scripts/cwo_core/checked_command_sequence.py": "ba99b618d548ff236de1735127a4cbc5370f5f554d9ea21c696171841e0d6f3b",
-    "scripts/cwo_core/coach.py": "2e4667803a6edd3d61a01ef47e13908901b017c968eff9c7b0d7c2a2680e20e0",
+    "scripts/cwo_core/coach.py": "2e4dcbfd30a843fa4af5e26db9a4b460b7658725efec45306b910a0fb1f27e23",
     "scripts/cwo_core/codex_critic_capture.py": "f03bf58cf4a4e229efd1fe190d695e3f5be2f51e4fa599b3345c5f9e80738476",
     "scripts/cwo_core/codex_hook_enforcement.py": "b988f0062b354cf193ec3528462168cb828f2721d29d046573c78f69ee1685a0",
     "scripts/cwo_core/codex_protocol_capabilities.py": "9d0c0b5b036762c29ca01717cd63b7d068c280a5ff370700cd6c4e8a5b4528bb",

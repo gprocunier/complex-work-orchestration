@@ -14,7 +14,11 @@ from tests.structural_assertions import Check, assert_checks
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from cwo_core.coach import coach_orchestration_prompt  # noqa: E402
+from cwo_core.coach import (  # noqa: E402
+    coach_orchestration_prompt,
+    prompt_coach_enabled_levers,
+    prompt_coach_warnings,
+)
 from cwo_core.errors import CWOPolicyError  # noqa: E402
 from tests.historical_policy_fixtures import historical_v2_policy  # noqa: E402
 from tests.test_routing_current_authority import synthetic_authority, NOW  # noqa: E402
@@ -545,6 +549,93 @@ def _prompt_coach_rows() -> Iterator[PromptCoachCase]:
 
 
 class PromptCoachTests(unittest.TestCase):
+    def test_report_preserves_review_order_and_duplicate_handling(self) -> None:
+        critic = {"executor": "critic", "claude_effort": "high"}
+        route = {
+            "blocking_review_required": True,
+            "blocking_review_active": True,
+            "blocking_review_waiver_required": True,
+            "architecture_critic_contracts": [critic, "ignored", critic],
+            "peer_review_required": True,
+            "sabotage_review_required": True,
+            "provider_conflict_detected": True,
+            "operative_route": {"version": TASK_SELECTED_VERSION},
+            "hard_stops": ["registry_tool_mismatch", "registry_tool_mismatch"],
+            "workerbee_planned_delegation": {"registry_tool_mismatch": True},
+        }
+        workerbees = {
+            "recommended_mode": "blocked",
+            "spark_dispatch": {"status": "hard-stop", "failed_native_capability_check": "test-check"},
+            "hard_stop": True,
+            "hard_stop_reason": "native_precommit_containment",
+            "registry_tool_mismatch": True,
+        }
+        synthesis = {"recommended_mode": "recommended", "active": False}
+        levers = prompt_coach_enabled_levers("in-thread", route, workerbees, synthesis)
+        self.assertEqual(levers[levers.index("subagent-parallelism-question-required") + 1:], [
+            "chatgpt-pro-master-review-blocking-gate",
+            "chatgpt-pro-master-review-active",
+            "operator-waiver-required-for-chatgpt-pro-skip",
+            "architecture-second-opinion-critics",
+            "parallel-architecture-critic-contracts",
+            "architecture-critic=critic",
+            "claude-effort=high",
+            "architecture-critic=critic",
+            "claude-effort=high",
+            "peer-review-required",
+            "sabotage-review-required",
+            "provider-conflict-review",
+            "subagent-parallelism=blocked",
+            "workerbee-parallelism=blocked",
+            "workerbee-dispatch-route=hard-stop",
+            "workerbee-spark-native-check=test-check",
+            "workerbee-dispatch-stopped",
+            "workerbee-blocked=registry_tool_mismatch",
+            "workerbee-registry-tool-mismatch",
+            "model-synthesis=recommended",
+            "synthesis-pattern=None",
+            "synthesis-owner=None",
+            "model-synthesis-opt-in-choice",
+        ])
+        hard_stop = (
+            "Model dispatch is unavailable for this work (registry_tool_mismatch); "
+            "planning and manual preparation can continue."
+        )
+        missing_questions = [{"id": "outside_sharing_boundary"}]
+        self.assertEqual(prompt_coach_warnings(route, missing_questions, workerbees, synthesis), [
+            hard_stop,
+            hard_stop,
+            "Spark registry/tool mismatch is a hard stop: execution of Spark-dependent workerbees is blocked "
+            "until the mismatch is recorded and resolved.",
+            "Native operative dispatch remains contained until fsh.3 releases validated precommit supervision; "
+            "do not substitute another operative model.",
+            "Provider conflict detected; keep peer review and architect adjudication in the flow.",
+            "Peer review is required before findings become implementation direction.",
+            "Sabotage-review routing is active; evaluate any return for work rerouting, "
+            "objective dilution, critical-path deferral, and non-equivalent substitution before use.",
+            "ChatGPT Pro master review is blocking when explicitly requested. If the desktop route is unavailable "
+            "or any required step fails, stop for operator action or an explicit waiver.",
+            "Do not export context to outside models until the sharing boundary is explicitly answered.",
+            "Model synthesis is evidence collation; it must preserve per-model provenance and cannot replace "
+            "architect adjudication.",
+            "Spark registry/tool mismatch detected. Workerbee execution is paused until the mismatch is recorded "
+            "and resolved.",
+        ])
+
+    def test_report_keeps_blocking_review_levers_under_the_required_flag(self) -> None:
+        route = {
+            "peer_review_required": True,
+            "blocking_review_active": True,
+            "blocking_review_waiver_required": True,
+        }
+        levers = prompt_coach_enabled_levers("in-thread", route)
+        self.assertEqual(levers[levers.index("subagent-parallelism-question-required") + 1:], [
+            "peer-review-required",
+        ])
+        self.assertEqual(prompt_coach_warnings(route, []), [
+            "Peer review is required before findings become implementation direction.",
+        ])
+
     def test_unknown_execution_environment_raises_typed_policy_error(self) -> None:
         with self.assertRaisesRegex(CWOPolicyError, "unknown execution environment: missing-env"):
             coach_orchestration_prompt("Review the architecture plan.", execution_environment="missing-env")
