@@ -29,11 +29,11 @@ from registered_pool_qualification_capability import (  # noqa: E402
     ConnectedPoolCallbackCapability,
 )
 from cwo_core import native_pool_qualification_stage as stage  # noqa: E402
+from cwo_core import native_pool_workspace as pool_workspace, workspace_capture  # noqa: E402
 from cwo_core.native_pool_contracts import MAX_CERTIFIED_CHECK_MS, canonical_sha256, zero_token_usage  # noqa: E402
 from cwo_core.native_pool_qualification_stage import PoolQualificationRunLimits  # noqa: E402
 from cwo_core.native_pool_scheduler import AggregateUsageLedger  # noqa: E402
 from cwo_core.native_pool_transaction import NativePoolTransactionError, TransactionJournal, TransactionRuntime, seal_transaction_plan  # noqa: E402
-from cwo_core.native_pool_workspace import capture_workspace_snapshot  # noqa: E402
 from tests.ordinary_pool_test_helpers import _PEER, _pool_test_directory  # noqa: E402
 from tests.test_native_pool_transaction import bead, transaction_plan  # noqa: E402
 
@@ -180,9 +180,70 @@ def _fixture_root():
             yield root
 
 
+_BASELINE_REASON_PREFIXES = frozenset({
+    "capture budget exhausted",
+    "capture failed",
+    "capture identity changed during capture",
+    "no private scratch repository",
+    "scratch cleanup failed",
+    "scratch cleanup stopped at its deadline",
+    "the scratch directory lies deeper than any pinned parent",
+    "the scratch directory was relocated from its pinned location",
+    "the scratch directory was relocated into the workspace or its repository",
+    "the scratch directory was replaced",
+    "the scratch directory was replaced or changed",
+    "the scratch directory was replaced or changed while Git ran",
+    "the scratch directory's location cannot be confirmed",
+    "the scratch directory's name in its parent names something else",
+})
+
+
+def _fixture_baseline_note(baseline, scratch_parent):
+    kind = baseline.get("error_kind") or "none"
+    reasons = []
+    for reason in baseline.get("incomplete_reasons", [])[:4]:
+        # Capture reasons can embed paths, OS errors or Git stderr.
+        prefix = reason.partition(";")[0].partition(":")[0]
+        reasons.append(prefix if prefix in _BASELINE_REASON_PREFIXES else "<omitted>")
+    fingerprint_errors = sum(bool(row.get("error")) for row in baseline.get("content_fingerprints", {}).values())
+    return (f"Fixture workspace baseline error_kind={kind} incomplete_reasons={reasons!r} "
+            f"scratch_parent={scratch_parent} tracked_paths_complete={baseline.get('tracked_paths_complete')} "
+            f"fingerprint_errors={fingerprint_errors}")
+
+
+def _fixture_workspace_snapshot(path, allowed_paths, private_scratch):
+    baseline = {}
+    scratch_path = None
+    capture_baseline = pool_workspace.capture_workspace_baseline
+    setup_snapshot = workspace_capture._Snapshot.setup
+
+    def observe_baseline(*args, **kwargs):
+        nonlocal baseline
+        baseline = capture_baseline(*args, **kwargs)
+        return baseline
+
+    def observe_scratch(snapshot, check_time=None):
+        nonlocal scratch_path
+        scratch_path = snapshot.root
+        return setup_snapshot(snapshot, check_time)
+
+    try:
+        with (patch.object(pool_workspace, "capture_workspace_baseline", observe_baseline),
+              patch.object(workspace_capture._Snapshot, "setup", observe_scratch)):
+            return pool_workspace.capture_workspace_snapshot(path, allowed_paths=allowed_paths)
+    except pool_workspace.PoolWorkspaceError as error:
+        if error.args == ("workspace-baseline-incomplete",):
+            scratch_parent = "not-observed"
+            if scratch_path is not None:
+                scratch_parent = "fixture-private" if Path(scratch_path).parent == private_scratch else "other-or-fallback"
+            error.add_note(_fixture_baseline_note(baseline, scratch_parent))
+        raise
+
+
 def _fixture(root, size):
     fixture = root / "workspaces"
     fixture.mkdir()
+    private_scratch = (root.parent / "capture-scratch").resolve()
     tasks = [{"worker_slot": f"worker-{index}", "write_path": f"output-{index}.txt",
               "expected_utf8": f"Inert result for worker {index}.\n", "completion_marker": f"EXAMPLE-DONE-{index}",
               "prompt": f"Write the selected exact output for worker {index}."}
@@ -201,7 +262,8 @@ def _fixture(root, size):
         subprocess.run(["git", "-C", str(path), "-c", "user.name=CWO Tests", "-c", "user.email=cwo@example.invalid",
                         "commit", "--allow-empty", "--quiet", "-m", "Inert workspace"],
                        check=True, timeout=5, stdin=subprocess.DEVNULL)
-        child["worktree_identity_sha256"] = canonical_sha256(capture_workspace_snapshot(path, allowed_paths=child["write_paths"])["identity"])
+        snapshot = _fixture_workspace_snapshot(path, child["write_paths"], private_scratch)
+        child["worktree_identity_sha256"] = canonical_sha256(snapshot["identity"])
         child["requested_model"] = POOL_SELECTION[0]
     return seal_transaction_plan(plan), tasks, fixture
 
