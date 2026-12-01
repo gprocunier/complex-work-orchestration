@@ -537,9 +537,21 @@ class NativePoolContractTest(unittest.TestCase):
         )
 
         unsafe = copy.deepcopy(request)
-        unsafe["request_id"] = "unsafe\nidentifier"
+        unsafe.update(
+            request_id="unsafe\nidentifier",
+            contract_sha256="invalid",
+            observed_state_sequence=False,
+            observed_state_sha256=None,
+            created_at="not-a-date",
+        )
         unsafe = seal_artifact(unsafe, "request_sha256")
-        self.assertIn("invalid-request-id-format", validate_pool_control_request(unsafe))
+        self.assertEqual(validate_pool_control_request(unsafe), [
+            "invalid-request-id-format",
+            "invalid-contract-sha256",
+            "invalid-observed-state-sequence",
+            "invalid-observed-state-sha256",
+            "invalid-created-at",
+        ])
         self.assertIn(
             "replay-detected",
             validate_pool_control_request(request, seen_hashes={request["request_sha256"]}),
@@ -892,6 +904,32 @@ class NativePoolContractTest(unittest.TestCase):
         self.assertIn("certification-scheduler-model-mismatch", errors)
         self.assertIn("certification-response-time-equation-mismatch", errors)
 
+    def test_capability_diagnostics_keep_certification_and_binding_order(self) -> None:
+        contract, _ = pool_contract()
+        capability = capability_payload()
+        capability["certification"].update(
+            version=-1, envelope="other-envelope",
+            policy_sha256="", adapter_implementation_sha256="",
+        )
+        capability["control_turn_id"] = "other-turn"
+        capability["host_identity"]["pid"] += 1
+        capability = seal_artifact(capability, "receipt_sha256")
+        expected_contract = {**contract, "max_active_workers": 1}
+        now = dt.datetime(2026, 7, 16, 0, 10, tzinfo=dt.timezone.utc)
+        self.assertEqual(
+            validate_capability_receipt(capability, expected_contract=expected_contract, now=now),
+            [
+                "certification-version-mismatch",
+                "certification-envelope-mismatch",
+                "certification-policy-sha256-invalid",
+                "certification-adapter-implementation-sha256-invalid",
+                "capability-control-turn-mismatch",
+                "capability-owner-mismatch",
+                "capability-cap-mismatch",
+                "capability-contract-hash-mismatch",
+            ],
+        )
+
     def test_state_decision_lease_and_receipt_cross_binding_fail_closed(self) -> None:
         contract, _, leases, state, decision, receipt = self.artifacts()
         state_reset = copy.deepcopy(state)
@@ -899,18 +937,32 @@ class NativePoolContractTest(unittest.TestCase):
         state_reset = seal_artifact(state_reset, "state_sha256")
         self.assertIn("aggregate-usage-mismatch", validate_pool_state(state_reset, contract=contract))
 
-        decision_mismatch = copy.deepcopy(decision)
-        decision_mismatch["decision_sequence"] += 1
-        decision_mismatch = seal_artifact(decision_mismatch, "decision_sha256")
-        self.assertIn(
+        expected_state = {
+            **state,
+            "state_sha256": sha("other-state"),
+            "state_sequence": state["state_sequence"] + 1,
+            "aggregate_usage": {**state["aggregate_usage"], "tool_calls": 1},
+            "scope_authority": {},
+            "reason_records": [{}],
+        }
+        self.assertEqual(validate_pool_decision(decision, contract=contract, state=expected_state), [
+            "decision-state-sha256-mismatch",
             "decision-sequence-mismatch",
-            validate_pool_decision(decision_mismatch, contract=contract, state=state),
-        )
+            "decision-aggregate-usage-mismatch",
+            "decision-stop-metadata-mismatch",
+            "decision-reason-records-mismatch",
+        ])
 
         lease_mismatch = copy.deepcopy(leases[0])
         lease_mismatch["pool_epoch"] = "other"
+        lease_mismatch["integration_root_identity"] = identity("other-integration")
+        lease_mismatch["owner"]["pid"] += 1
         lease_mismatch = seal_artifact(lease_mismatch, "lease_sha256")
-        self.assertIn("lease-pool-epoch-mismatch", validate_lease(lease_mismatch, contract=contract))
+        self.assertEqual(validate_lease(lease_mismatch, contract=contract), [
+            "lease-pool-epoch-mismatch",
+            "lease-integration-root-identity-mismatch",
+            "lease-owner-mismatch",
+        ])
 
         receipt_mismatch = copy.deepcopy(receipt)
         receipt_mismatch["terminal_state_sha256"] = sha("stale-state")
@@ -1011,6 +1063,27 @@ class NativePoolContractTest(unittest.TestCase):
         errors = validate_lease(changed_lease, contract=contract)
         self.assertIn("release-pending-lease-terminal-evidence-required", errors)
         self.assertIn("release-pending-lease-reason-required", errors)
+
+    def test_pool_state_diagnostics_keep_protected_fault_field_order(self) -> None:
+        contract, _, _, state, _, _ = self.artifacts()
+        malformed = seal_artifact({
+            **state,
+            "first_protected_fault": {
+                "code": "",
+                "operation": None,
+                "observed_callback_latency_ms": True,
+                "certified_callback_max_ms": -1,
+                "latched_state_sequence": state["state_sequence"] + 1,
+            },
+        }, "state_sha256")
+        self.assertEqual(validate_pool_state(malformed, contract=contract), [
+            "invalid-first-protected-fault-code",
+            "invalid-first-protected-fault-observed-callback-latency-ms",
+            "invalid-first-protected-fault-certified-callback-max-ms",
+            "invalid-first-protected-fault-callback-operation",
+            "invalid-first-protected-fault-future-state-sequence",
+            "first-protected-fault-requires-reason",
+        ])
 
     def test_pool_state_validator_reports_malformed_child_ids_and_dispositions(self) -> None:
         contract, _, _, state, _, _ = self.artifacts()

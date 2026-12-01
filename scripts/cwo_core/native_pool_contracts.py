@@ -630,10 +630,12 @@ def _validate_fields(
     validate: Callable[[object], bool],
     prefix: str,
     errors: list[str],
+    *,
+    suffix: str = "",
 ) -> None:
     for field in fields:
         if not validate(value.get(field)):
-            errors.append(f"{prefix}{field.replace('_', '-')}")
+            errors.append(f"{prefix}{field.replace('_', '-')}{suffix}")
 
 
 def _validate_identity(value: Any, prefix: str, errors: list[str]) -> None:
@@ -798,9 +800,7 @@ def _validate_certification(
         "observation_authority": CAPABILITY_OBSERVATION_AUTHORITY,
         "certified_scheduler_overhead_ms": CERTIFIED_SCHEDULER_OVERHEAD_MS,
     }
-    for field, expected in expected_scalars.items():
-        if certification.get(field) != expected:
-            errors.append(f"certification-{field.replace('_', '-')}-mismatch")
+    _validate_matching_fields(certification, expected_scalars, expected_scalars, "certification", errors)
     if not legacy:
         try:
             warning_fraction = validate_slack_warning_fraction(
@@ -811,9 +811,10 @@ def _validate_certification(
         else:
             if warning_fraction != CAPABILITY_SLACK_WARNING_FRACTION:
                 errors.append("certification-slack-warning-fraction-mismatch")
-    for field in ("policy_sha256", "adapter_implementation_sha256"):
-        if not _is_sha256(certification.get(field)):
-            errors.append(f"certification-{field.replace('_', '-')}-invalid")
+    _validate_fields(
+        certification, ("policy_sha256", "adapter_implementation_sha256"),
+        _is_sha256, "certification-", errors, suffix="-invalid",
+    )
     ceilings = certification.get("certified_callback_max_ms")
     if not isinstance(ceilings, Mapping):
         errors.append("certification-callback-ceilings-must-be-object")
@@ -846,17 +847,15 @@ def _validate_first_protected_fault(
     fault = _strict(value, FIRST_PROTECTED_FAULT_FIELDS, prefix, errors)
     if fault is None:
         return None
-    if not _nonempty(fault.get("code")):
-        errors.append(f"invalid-{prefix}-code")
+    _validate_fields(fault, ("code",), _nonempty, f"invalid-{prefix}-", errors)
     operation = fault.get("operation")
     if operation is not None and operation not in REQUIRED_CAPABILITY_CALLBACKS:
         errors.append(f"invalid-{prefix}-operation")
     observed = fault.get("observed_callback_latency_ms")
     certified = fault.get("certified_callback_max_ms")
-    if observed is not None and not _is_number(observed):
-        errors.append(f"invalid-{prefix}-observed-callback-latency-ms")
-    if certified is not None and not _is_number(certified):
-        errors.append(f"invalid-{prefix}-certified-callback-max-ms")
+    for label, latency in (("observed-callback-latency-ms", observed), ("certified-callback-max-ms", certified)):
+        if latency is not None and not _is_number(latency):
+            errors.append(f"invalid-{prefix}-{label}")
     if (observed is None) != (certified is None):
         errors.append(f"invalid-{prefix}-callback-pair")
     if operation is None and (observed is not None or certified is not None):
@@ -1500,16 +1499,13 @@ def validate_capability_receipt(
         ):
             errors.append("scheduler-observed-above-certified")
     if expected_contract is not None:
-        if receipt.get("control_turn_id") != expected_contract.get("control_turn_id"):
-            errors.append("capability-control-turn-mismatch")
-        if receipt.get("host_identity") != expected_contract.get("owner"):
-            errors.append("capability-owner-mismatch")
-        if receipt.get("requested_cap") != expected_contract.get("max_active_workers"):
-            errors.append("capability-cap-mismatch")
-        if receipt.get("receipt_sha256") != expected_contract.get(
-            "capability_receipt_sha256"
-        ):
-            errors.append("capability-contract-hash-mismatch")
+        fields = (
+            ("control_turn_id", "control_turn_id", "control_turn"),
+            ("host_identity", "owner", "owner"),
+            ("requested_cap", "max_active_workers", "cap"),
+            ("receipt_sha256", "capability_receipt_sha256", "contract_hash"),
+        )
+        _validate_matching_fields(receipt, expected_contract, fields, "capability", errors)
     _validate_hash(receipt, "receipt_sha256", errors)
     _validate_replay(receipt, "receipt_sha256", seen_hashes, errors)
     return errors
@@ -1755,8 +1751,7 @@ def validate_pool_decision(
     _validate_header(decision, _POOL_DECISION_HEADER, errors)
     _validate_fields(decision, ("pool_id", "pool_epoch"), _nonempty, "invalid-", errors)
     _validate_fields(decision, ("contract_sha256", "state_sha256"), _is_sha256, "invalid-", errors)
-    if not _is_int(decision.get("decision_sequence")):
-        errors.append("invalid-decision-sequence")
+    _validate_fields(decision, ("decision_sequence",), _is_int, "invalid-", errors)
     if decision.get("decision") not in POOL_DECISIONS:
         errors.append("invalid-decision")
     selected = decision.get("selected_child_id")
@@ -1816,18 +1811,13 @@ def validate_pool_decision(
             if deadline_ids != child_ids:
                 errors.append("deadline-child-order-mismatch")
     if state is not None:
-        if decision.get("state_sha256") != state.get("state_sha256"):
-            errors.append("decision-state-sha256-mismatch")
-        if decision.get("decision_sequence") != state.get("state_sequence"):
-            errors.append("decision-sequence-mismatch")
-        if decision.get("aggregate_usage") != state.get("aggregate_usage"):
-            errors.append("decision-aggregate-usage-mismatch")
+        fields = ("state_sha256", ("decision_sequence", "state_sequence", "sequence"), "aggregate_usage")
+        _validate_matching_fields(decision, state, fields, "decision", errors)
         if any(
             decision.get(field) != state.get(field) for field in STOP_METADATA_FIELDS
         ):
             errors.append("decision-stop-metadata-mismatch")
-        if decision.get("reason_records") != state.get("reason_records"):
-            errors.append("decision-reason-records-mismatch")
+        _validate_matching_fields(decision, state, ("reason_records",), "decision", errors)
     _validate_hash(decision, "decision_sha256", errors)
     _validate_replay(decision, "decision_sha256", seen_hashes, errors)
     return errors
@@ -1859,12 +1849,9 @@ def validate_pool_control_request(
         errors.append("control-request-reason-too-long")
     if request.get("action") != "interrupt":
         errors.append("invalid-control-request-action")
-    if not _is_sha256(request.get("contract_sha256")):
-        errors.append("invalid-contract-sha256")
-    if not _is_int(request.get("observed_state_sequence")):
-        errors.append("invalid-observed-state-sequence")
-    if not _is_sha256(request.get("observed_state_sha256")):
-        errors.append("invalid-observed-state-sha256")
+    _validate_fields(request, ("contract_sha256",), _is_sha256, "invalid-", errors)
+    _validate_fields(request, ("observed_state_sequence",), _is_int, "invalid-", errors)
+    _validate_fields(request, ("observed_state_sha256",), _is_sha256, "invalid-", errors)
     if _datetime(request.get("created_at")) is None:
         errors.append("invalid-created-at")
     if contract is not None:
@@ -1960,8 +1947,7 @@ def validate_lease(
                 "topology", {}
             ).get("integration_root_identity"):
                 errors.append("lease-integration-root-identity-mismatch")
-            if lease.get("owner") != contract.get("owner"):
-                errors.append("lease-owner-mismatch")
+            _validate_matching_fields(lease, contract, ("owner",), "lease", errors)
     _validate_hash(lease, "lease_sha256", errors)
     _validate_replay(lease, "lease_sha256", seen_hashes, errors)
     return errors
