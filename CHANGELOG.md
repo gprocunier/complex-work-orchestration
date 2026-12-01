@@ -6,6 +6,7 @@
 - Share installer projection readback and simplify the code-health scanner diagnostic for unsupported files.
 - Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
 - Reuse documentation anchor parsing and SVG generation checks across the maintainer commands.
+- Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
 
 ## 1.54.0 - 2026-12-01
 

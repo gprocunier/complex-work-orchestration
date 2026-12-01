@@ -21,6 +21,12 @@ from model_catalog_startup import configure_cli_model_catalog
 SCHEMA_PATH = "schemas/native-worker-session-check.schema.json"
 REPO_POLICY = "policy/native-worker-execution.yaml"
 SCHEMA_VERSION = 1
+_SESSION_STATUS_LABELS = {
+    "needs-architect-realignment": "needs-architect-realignment (hard stop)",
+    "budget-exhausted": "budget-exhausted (hard stop)",
+    "model-mismatch": "model-mismatch (hard stop)",
+    "soft-limit": "soft-limit",
+}
 SUPPORTED_BUDGET_PROFILES = (
     "implementation",
     "validation",
@@ -218,12 +224,7 @@ def main() -> int:
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:
-        if overall_status in {"needs-architect-realignment", "budget-exhausted", "model-mismatch"}:
-            print(f"Session status: {overall_status} (hard stop)")
-        elif overall_status == "soft-limit":
-            print("Session status: soft-limit")
-        else:
-            print("Session status: within-budget")
+        print(f"Session status: {_SESSION_STATUS_LABELS.get(overall_status, 'within-budget')}")
         print(f"Session file: {session_file}")
         print(f"Segments: {len(segments)}")
     return session_status_exit_code(overall_status)

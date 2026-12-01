@@ -80,6 +80,7 @@ _USAGE_BUCKET_ORDER = (
     "harness-recovery",
 )
 USAGE_BUCKETS = set(_USAGE_BUCKET_ORDER)
+_USAGE_COUNTER_FIELDS = ("tool_calls", "elapsed_seconds")
 
 
 def _required_string(value: Any, field_name: str, errors: list[str]) -> str | None:
@@ -139,6 +140,20 @@ def _required_relative_posix_path(path: Any, *, field_name: str, errors: list[st
     return normalized
 
 
+def _check_field_names(
+    value: Mapping[str, Any], expected: set[str], prefix: str, errors: list[str],
+    *, label: str = "fields",
+) -> bool:
+    actual = set(value.keys())
+    missing = sorted(expected - actual)
+    extra = sorted(actual - expected)
+    if missing:
+        errors.append(f"{prefix}-missing-{label}:" + ",".join(missing))
+    if extra:
+        errors.append(f"{prefix}-unknown-{label}:" + ",".join(extra))
+    return not (missing or extra)
+
+
 def _required_exact_object(
     value: Any,
     field_name: str,
@@ -149,51 +164,28 @@ def _required_exact_object(
     if not isinstance(value, Mapping):
         errors.append(f"{field_name}-must-be-object")
         return None
-    actual = set(value.keys())
-    missing = sorted(expected - actual)
-    extra = sorted(actual - expected)
-    if missing:
-        errors.append(f"{field_name}-missing-fields:" + ",".join(missing))
-    if extra:
-        errors.append(f"{field_name}-unknown-fields:" + ",".join(extra))
-    if missing or extra:
-        return None
-    return value
+    return value if _check_field_names(value, expected, field_name, errors) else None
 
 
 def validate_usage_breakdown(value: Any) -> list[str]:
     errors: list[str] = []
     if not isinstance(value, Mapping):
         return ["usage-breakdown-must-be-object"]
-    actual_buckets = set(value.keys())
-    missing_buckets = sorted(USAGE_BUCKETS - actual_buckets)
-    unknown_buckets = sorted(actual_buckets - USAGE_BUCKETS)
-    if missing_buckets:
-        errors.append("usage-breakdown-missing-bucket:" + ",".join(missing_buckets))
-    if unknown_buckets:
-        errors.append("usage-breakdown-unknown-bucket:" + ",".join(unknown_buckets))
+    _check_field_names(value, USAGE_BUCKETS, "usage-breakdown", errors, label="bucket")
 
     for bucket in _USAGE_BUCKET_ORDER:
         if bucket not in value:
             continue
         bucket_value = value[bucket]
+        prefix = f"usage-bucket-{bucket}"
         if not isinstance(bucket_value, Mapping):
-            errors.append(f"usage-bucket-{bucket}-must-be-object")
+            errors.append(f"{prefix}-must-be-object")
             continue
-        bucket_keys = set(bucket_value.keys())
-        if bucket_keys != {"tool_calls", "elapsed_seconds"}:
-            missing = sorted({"tool_calls", "elapsed_seconds"} - bucket_keys)
-            unknown = sorted(bucket_keys - {"tool_calls", "elapsed_seconds"})
-            if missing:
-                errors.append(f"usage-bucket-{bucket}-missing-fields:" + ",".join(missing))
-            if unknown:
-                errors.append(f"usage-bucket-{bucket}-unknown-fields:" + ",".join(unknown))
-        tool_calls = bucket_value.get("tool_calls")
-        elapsed_seconds = bucket_value.get("elapsed_seconds")
-        if not isinstance(tool_calls, int) or isinstance(tool_calls, bool) or tool_calls < 0:
-            errors.append(f"usage-bucket-{bucket}-tool-calls-nonnegative-int")
-        if not isinstance(elapsed_seconds, int) or isinstance(elapsed_seconds, bool) or elapsed_seconds < 0:
-            errors.append(f"usage-bucket-{bucket}-elapsed-seconds-nonnegative-int")
+        _check_field_names(bucket_value, set(_USAGE_COUNTER_FIELDS), prefix, errors)
+        counters = tuple(bucket_value.get(field) for field in _USAGE_COUNTER_FIELDS)
+        for field, counter in zip(_USAGE_COUNTER_FIELDS, counters, strict=True):
+            if not isinstance(counter, int) or isinstance(counter, bool) or counter < 0:
+                errors.append(f"{prefix}-{field.replace('_', '-')}-nonnegative-int")
     return errors
 
 
@@ -202,13 +194,7 @@ def validate_proportional_brief(brief: Any) -> list[str]:
         return ["brief-must-be-object"]
 
     errors: list[str] = []
-    actual_top_level = set(brief.keys())
-    missing_top_level = sorted(REQUIRED_TOP_LEVEL_KEYS - actual_top_level)
-    extra_top_level = sorted(actual_top_level - REQUIRED_TOP_LEVEL_KEYS)
-    if missing_top_level:
-        errors.append("brief-missing-top-level-fields:" + ",".join(missing_top_level))
-    if extra_top_level:
-        errors.append("brief-unknown-top-level-fields:" + ",".join(extra_top_level))
+    _check_field_names(brief, REQUIRED_TOP_LEVEL_KEYS, "brief", errors, label="top-level-fields")
 
     if brief.get("brief_type") != BRIEF_TYPE:
         errors.append("invalid-brief-type")
