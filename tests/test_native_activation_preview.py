@@ -5,8 +5,6 @@ from contextlib import redirect_stderr
 import importlib.util
 import io
 import json
-import multiprocessing
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,21 +20,15 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from cwo_core.native_activation_preview import (  # noqa: E402
     MUTABLE_PATCH_INPUT,
     NativeActivationPreviewError,
-    acquire_activation_claim,
     activation_dry_run,
     approve_activation_plan,
     canonical_activation_sha256,
     fixed_activation_tool_trace,
     generate_activation_key,
-    load_activation_plan,
     prepare_activation_plan,
     read_activation_key,
     validate_activation_plan,
 )
-from cwo_core.native_activation_ledger import (  # noqa: E402
-    NativeActivationLedgerStore,
-)
-from cwo_core.native_pool_leases import capture_owner_identity  # noqa: E402
 from cwo_core.native_tool_activation import (  # noqa: E402
     verify_tool_enforcement_activation,
 )
@@ -75,24 +67,6 @@ def initialize_source(root: Path) -> Path:
         check=True,
     )
     return source
-
-
-def claim_worker(
-    plan: dict,
-    approval: dict,
-    start: multiprocessing.Event,
-    queue: multiprocessing.Queue,
-) -> None:
-    start.wait()
-    try:
-        claim = acquire_activation_claim(
-            plan,
-            approval,
-            controller_identity=capture_owner_identity(os.getpid()),
-        )
-        queue.put(("accepted", claim["claim_sha256"]))
-    except BaseException as exc:
-        queue.put(("rejected", str(exc)))
 
 
 class ActivationWorkspaceInspectionTests(unittest.TestCase):
@@ -495,57 +469,6 @@ class NativeActivationPreviewTests(unittest.TestCase):
                 ]
             )
 
-    def test_bad_approval_is_burned_before_verification(self) -> None:
-        temporary, control, plan_path, _approval_path, plan, approval = (
-            self.fixture()
-        )
-        self.addCleanup(temporary.cleanup)
-        bad = copy.deepcopy(approval)
-        bad["signature"] = "0" * 64
-        claim = acquire_activation_claim(
-            plan,
-            bad,
-            controller_identity=capture_owner_identity(os.getpid()),
-        )
-        self.assertEqual(claim["approval_sha256"], canonical_json_hash(bad))
-        self.validate_schema("native-tool-activation-claim", claim)
-        with self.assertRaisesRegex(
-            NativeActivationPreviewError,
-            "activation-claim-activation-reused",
-        ):
-            acquire_activation_claim(
-                load_activation_plan(plan_path),
-                approval,
-                controller_identity=capture_owner_identity(os.getpid()),
-            )
-
-    def test_two_processes_racing_same_claim_have_one_winner(self) -> None:
-        temporary, _control, _plan_path, _approval_path, plan, approval = (
-            self.fixture()
-        )
-        self.addCleanup(temporary.cleanup)
-        context = multiprocessing.get_context("fork")
-        start = context.Event()
-        queue = context.Queue()
-        workers = [
-            context.Process(
-                target=claim_worker,
-                args=(plan, approval, start, queue),
-            )
-            for _ in range(2)
-        ]
-        for worker in workers:
-            worker.start()
-        start.set()
-        results = [queue.get(timeout=20) for _ in workers]
-        for worker in workers:
-            worker.join(timeout=20)
-            self.assertEqual(worker.exitcode, 0)
-        self.assertEqual(
-            sorted(result[0] for result in results),
-            ["accepted", "rejected"],
-        )
-
     def test_approval_replay_rejects_from_fresh_verifier(self) -> None:
         temporary, control, _plan_path, _approval_path, plan, approval = (
             self.fixture()
@@ -590,72 +513,17 @@ class NativeActivationPreviewTests(unittest.TestCase):
         Draft202012Validator.check_schema(schema)
         Draft202012Validator(schema).validate(artifact)
 
-    def test_primary_claim_reconstructs_missing_markers(self) -> None:
-        temporary, _control, _plan_path, _approval_path, plan, approval = (
-            self.fixture()
-        )
-        self.addCleanup(temporary.cleanup)
-        acquire_activation_claim(
-            plan,
-            approval,
-            controller_identity=capture_owner_identity(os.getpid()),
-        )
-        claims = Path(plan["paths"]["claims"])
-        for marker in claims.glob("marker-*.json"):
-            marker.unlink()
-        self.assertEqual(list(claims.glob("marker-*.json")), [])
-        with self.assertRaisesRegex(
-            NativeActivationPreviewError,
-            "activation-claim-activation-reused",
-        ):
-            acquire_activation_claim(
-                plan,
-                approval,
-                controller_identity=capture_owner_identity(os.getpid()),
-            )
-        self.assertEqual(len(list(claims.glob("marker-*.json"))), 2)
-
     def test_current_schemas_validate_emitted_artifacts(self) -> None:
         temporary, _control, _plan_path, _approval_path, plan, approval = (
             self.fixture()
         )
         self.addCleanup(temporary.cleanup)
-        claim = acquire_activation_claim(
-            plan,
-            approval,
-            controller_identity=capture_owner_identity(os.getpid()),
-        )
-        ledger = NativeActivationLedgerStore.create(
-            Path(plan["paths"]["ledger"]),
-            profile=plan["profile"],
-            plan_sha256=plan["plan_sha256"],
-            claim_sha256=claim["claim_sha256"],
-            action_sha256=plan["activation_artifacts"][
-                "action_sha256"
-            ],
-            campaign_nonce=plan["campaign_nonce"],
-        ).load()
         for name, artifact in (
             ("native-tool-activation-plan", plan),
-            ("native-tool-activation-claim", claim),
-            ("native-tool-activation-ledger", ledger),
+            ("native-operator-approval", approval),
         ):
             with self.subTest(schema=name):
                 self.validate_schema(name, artifact)
-
-
-def canonical_json_hash(value: object) -> str:
-    import hashlib
-
-    return hashlib.sha256(
-        json.dumps(
-            value,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        ).encode("utf-8")
-    ).hexdigest()
 
 
 if __name__ == "__main__":

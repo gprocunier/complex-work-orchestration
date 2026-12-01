@@ -38,17 +38,6 @@ from cwo_core.codex_tool_surface import (  # noqa: E402
     tool_profile_is_mutable as tool_profile_is_mutable,
     tool_transport_instructions as tool_transport_instructions,
 )
-from cwo_core.native_canary_contracts import (  # noqa: E402
-    CONTROL_OBSERVATION_MAX as CONTROL_OBSERVATION_MAX,
-    MATERIALIZATION_EVIDENCE_SCHEMA as MATERIALIZATION_EVIDENCE_SCHEMA,
-    MATERIALIZATION_EVIDENCE_TYPE as MATERIALIZATION_EVIDENCE_TYPE,
-    NativeCanaryContractError as NativeCanaryContractError,
-    materialization_execution_correlation as materialization_execution_correlation,
-    materialization_liveness_correlation as materialization_liveness_correlation,
-    seal_materialization_evidence as seal_materialization_evidence,
-    validate_capability_rendered_command as validate_capability_rendered_command,
-    validate_materialization_evidence as validate_materialization_evidence,
-)
 from cwo_core.native_live_allocation_ledger import (  # noqa: E402
     IdentityCapabilityRegistry,
     TurnNegativeResponseObserverBinding,
@@ -256,30 +245,6 @@ def build_pool_inputs(
     interrupt_after: list[int | None] | None = None,
 ) -> NoReturn:
     """Refuse retired campaign pool preparation."""
-    _refuse_retired_campaign()
-
-
-def run_pool_canary(
-    server: AppServer,
-    capability_receipt: Mapping[str, Any],
-    campaign_manifest: Mapping[str, Any],
-    *,
-    root: Path,
-    integration: Path,
-    pool_name: str,
-    worktrees: list[Path],
-    mutable: bool,
-    prompts: list[str],
-    expected_tokens: list[str],
-    completion_evidence_policies: list[Mapping[str, Any]] | None = None,
-    tool_policies: list[Mapping[str, Any]] | None = None,
-    read_only_command_authorities: list[list[Mapping[str, Any]] | None] | None = None,
-    pre_thread_start_check: Callable[[], Mapping[str, Any] | None],
-    pre_allocation_check: Callable[[], None] | None = None,
-    expected_bound_manifest_validation: Mapping[str, Any] | None = None,
-    interrupt_after: list[int | None] | None = None,
-) -> dict[str, Any]:
-    """Refuse the retired v1 pool canary before preparing a worker."""
     _refuse_retired_campaign()
 
 

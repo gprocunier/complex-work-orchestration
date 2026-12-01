@@ -1,4 +1,4 @@
-"""Offline replay of the retired standalone calibration and activation executor."""
+"""Offline replay of retired standalone calibration and activation writers."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from tests.historical_campaign_launcher import run_archived_cases  # noqa: E402
 
 PREVIEW_RELEASE = "7b2f3db802d7b1d1c4c555960d65d2502220f93b"  # v1.48.0
 REVIEWED_SOURCE = "bd458b84e9ab1ef7161fe43f555c11f6ebac8c41"
+MATERIALIZATION_SOURCE = "0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa"
+ACTIVATION_WRITER_SOURCE = "0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa"
 
 
 class ArchivedActivationExecutionTests(unittest.TestCase):
@@ -23,6 +25,17 @@ class ArchivedActivationExecutionTests(unittest.TestCase):
             self, REVIEWED_SOURCE,
             "tests.test_run_native_pool_live_canaries.LiveCanaryMaterializationTests",
         )
+
+    def test_archived_materialization_contracts(self) -> None:
+        prefix = "tests.test_native_canary_contracts.NativeCanaryContractTests."
+        cases = (
+            "test_runtime_uuid_identities_reject_textual_aliases",
+            "test_rendered_command_requires_exact_production_wrapper",
+            "test_length_framed_hash_binds_domain_order_type_and_value",
+            "test_materialization_decision_family",
+            "test_notification_first_requires_later_durable_session_correlation",
+        )
+        run_archived_cases(self, MATERIALIZATION_SOURCE, *(prefix + case for case in cases))
 
     def test_archived_standalone_calibration_recovery_witnesses(self) -> None:
         run_archived_cases(
@@ -69,3 +82,23 @@ class ArchivedActivationExecutionTests(unittest.TestCase):
         )
         for batch in batches:
             run_archived_cases(self, PREVIEW_RELEASE, *(prefix + test for test in batch))
+
+    @unittest.skipUnless(shutil.which("bd"), "disposable bd fixture unavailable")
+    def test_archived_activation_claim_writers(self) -> None:
+        prefix = "tests.test_native_activation_preview.NativeActivationPreviewTests."
+        run_archived_cases(
+            self, ACTIVATION_WRITER_SOURCE,
+            prefix + "test_bad_approval_is_burned_before_verification",
+            prefix + "test_two_processes_racing_same_claim_have_one_winner",
+            prefix + "test_primary_claim_reconstructs_missing_markers",
+            prefix + "test_current_schemas_validate_emitted_artifacts",
+        )
+
+    def test_archived_activation_ledger_writers(self) -> None:
+        prefix = "tests.test_native_activation_ledger.NativeActivationLedgerTests."
+        run_archived_cases(
+            self, ACTIVATION_WRITER_SOURCE,
+            prefix + "test_fixed_n2_lifecycle_is_hash_chained_and_terminal",
+            prefix + "test_role_order_and_unpaired_bindings_fail_closed",
+            prefix + "test_owner_private_files_and_audit_are_enforced",
+        )

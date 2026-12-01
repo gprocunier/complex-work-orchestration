@@ -286,11 +286,11 @@ class F5NativeLiveHoldTests(unittest.TestCase):
             (False, True, True, A.NativeLiveUnavailable, 'native-n1-live-unavailable'),
             (True, True, True, LegacyNativePoolExecutionRetired, 'legacy-pool-execution-retired'),
         ):
-            with mock.patch.multiple(A, N1_LIVE_AVAILABLE=n1, POOL_LIVE_AVAILABLE=pool,
-                                     CAMPAIGN_LIVE_AVAILABLE=campaign):
-                for entry in (C.run_pool_canary, C.build_pool_inputs):
-                    with self.subTest(entry=entry.__name__, code=code), self.assertRaisesRegex(exception, '^' + code + '$'):
-                        entry(server, {}, {}, **options)
+            with self.subTest(code=code), \
+                    mock.patch.multiple(A, N1_LIVE_AVAILABLE=n1, POOL_LIVE_AVAILABLE=pool,
+                                        CAMPAIGN_LIVE_AVAILABLE=campaign), \
+                    self.assertRaisesRegex(exception, '^' + code + '$'):
+                C.build_pool_inputs(server, {}, {}, **options)
         self.assertEqual(server.mock_calls, [])
         options["pre_thread_start_check"].assert_not_called()
 

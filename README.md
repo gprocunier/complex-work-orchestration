@@ -476,8 +476,9 @@ are instructions. The lead session uses the host's tool permissions and sandbox.
   revision and digest to inspect published historical records.
   [Native record versions](references/native-supervision.md)
 - **The activation preview is offline.** It supports key generation,
-  preparation, approval and dry-run validation. The live preview and
-  standalone native callback calibration are retired.
+  preparation, approval and dry-run validation.
+  The live preview and standalone native callback calibration are retired.
+  The activation claim and ledger writers are retired. The ledger remains readable.
   [Native supervision pools](references/native-supervision-pools.md#temporary-audited-tool-boundary)
 - **Worker tool-surface capture and maintenance observation are retired.** The
   maintenance checker verifies unexpired observations using the exact issuing

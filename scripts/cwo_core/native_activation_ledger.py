@@ -1,24 +1,20 @@
-"""Owner-private one-shot ledger for the native activation preview.
+"""Readback for the native activation ledger and private preview I/O.
 
-This ledger is intentionally independent from the historical seven-role live
-campaign ledger.  It records one fixed activation attempt and has no resume,
-retry, refill, or replacement transition.
+The one-shot record describes a fixed activation attempt. It uses a
+separate format from the historical seven-role campaign ledger.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from copy import deepcopy
 import datetime as dt
-import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import stat
-import tempfile
 from typing import Any
 import uuid
 
@@ -368,124 +364,6 @@ def read_private_json(path: Path, *, label: str) -> dict[str, Any]:
     return value
 
 
-def replace_private_json(
-    path: Path,
-    value: Mapping[str, Any],
-    *,
-    label: str,
-) -> None:
-    ensure_private_directory(path.parent, create=False)
-    _reject_symlink_components(path)
-    if path.exists():
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
-        )
-        try:
-            _validate_open_private_file(descriptor, path, label=label)
-        finally:
-            os.close(descriptor)
-    encoded = _private_json_bytes(value)
-    descriptor = -1
-    temporary_name = ""
-    try:
-        descriptor, temporary_name = tempfile.mkstemp(
-            dir=path.parent,
-            prefix=f".{path.name}.tmp-",
-        )
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "wb", closefd=True) as handle:
-            descriptor = -1
-            handle.write(encoded)
-            handle.flush()
-            os.fsync(handle.fileno())
-        temporary = Path(temporary_name)
-        temporary_metadata = temporary.lstat()
-        if (
-            not stat.S_ISREG(temporary_metadata.st_mode)
-            or temporary_metadata.st_uid != os.geteuid()
-            or temporary_metadata.st_nlink != 1
-            or stat.S_IMODE(temporary_metadata.st_mode) != 0o600
-        ):
-            raise NativeActivationLedgerError(f"{label}-temporary-invalid")
-        os.replace(temporary, path)
-        temporary_name = ""
-        descriptor = os.open(
-            path,
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
-        )
-        try:
-            _validate_open_private_file(descriptor, path, label=label)
-        finally:
-            os.close(descriptor)
-            descriptor = -1
-        fsync_private_directory(path.parent)
-    except NativeActivationLedgerError:
-        raise
-    except OSError as exc:
-        raise NativeActivationLedgerError(f"{label}-replace-failed") from exc
-    finally:
-        if descriptor >= 0:
-            os.close(descriptor)
-        if temporary_name:
-            try:
-                os.unlink(temporary_name)
-            except FileNotFoundError:
-                pass
-
-
-@contextmanager
-def locked_private_file(path: Path, *, label: str) -> Iterator[None]:
-    ensure_private_directory(path.parent, create=False)
-    _reject_symlink_components(path)
-    descriptor = -1
-    try:
-        descriptor = os.open(
-            path,
-            os.O_RDWR
-            | os.O_CREAT
-            | getattr(os, "O_NOFOLLOW", 0),
-            0o600,
-        )
-        _validate_open_private_file(descriptor, path, label=label)
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
-        _validate_open_private_file(descriptor, path, label=label)
-        yield
-    except NativeActivationLedgerError:
-        raise
-    except OSError as exc:
-        raise NativeActivationLedgerError(f"{label}-lock-failed") from exc
-    finally:
-        if descriptor >= 0:
-            try:
-                fcntl.flock(descriptor, fcntl.LOCK_UN)
-            finally:
-                os.close(descriptor)
-
-
-def _entry_unsigned(
-    *,
-    sequence: int,
-    event: str,
-    role: str | None,
-    intent_id: str | None,
-    subject_id: str | None,
-    detail_sha256: str,
-    previous_entry_sha256: str | None,
-    recorded_at: str,
-) -> dict[str, Any]:
-    return {
-        "sequence": sequence,
-        "event": event,
-        "recorded_at": recorded_at,
-        "role": role,
-        "intent_id": intent_id,
-        "subject_id": subject_id,
-        "detail_sha256": detail_sha256,
-        "previous_entry_sha256": previous_entry_sha256,
-    }
-
-
 def _validate_entry_shape(entry: Any, sequence: int) -> dict[str, Any]:
     if type(entry) is not dict or set(entry) != ENTRY_FIELDS:
         raise NativeActivationLedgerError("activation-ledger-entry-fields-invalid")
@@ -716,72 +594,14 @@ def validate_activation_ledger(value: Any) -> list[str]:
         return [str(exc)]
 
 
-def _seal_ledger(value: Mapping[str, Any]) -> dict[str, Any]:
-    result = deepcopy(dict(value))
-    result.pop("ledger_sha256", None)
-    result["ledger_sha256"] = canonical_activation_sha256(result)
-    errors = validate_activation_ledger(result)
-    if errors:
-        raise NativeActivationLedgerError(
-            "activation-ledger-invalid:" + ";".join(errors)
-        )
-    return result
-
-
 class NativeActivationLedgerStore:
-    """Durable append-only state for one permanently consumed activation."""
+    """Validate and summarize an existing owner-private activation record."""
 
     def __init__(self, directory: Path) -> None:
         self.directory = ensure_private_directory(Path(directory), create=False)
         self.ledger_path = self.directory / "ledger.json"
         self.audit_path = self.directory / "audit.jsonl"
         self.lock_path = self.directory / ".ledger.lock"
-
-    @classmethod
-    def create(
-        cls,
-        directory: Path,
-        *,
-        profile: str,
-        plan_sha256: str,
-        claim_sha256: str,
-        action_sha256: str,
-        campaign_nonce: str,
-        created_at: str | None = None,
-    ) -> NativeActivationLedgerStore:
-        if profile not in PROFILE_ROLES:
-            raise NativeActivationLedgerError(
-                "activation-ledger-profile-invalid"
-            )
-        target = ensure_private_directory(Path(directory), create=True)
-        store = cls(target)
-        ledger = {
-            "ledger_type": LEDGER_TYPE,
-            "version": LEDGER_VERSION,
-            "schema": LEDGER_SCHEMA,
-            "ledger_id": str(uuid.uuid4()),
-            "profile": profile,
-            "plan_sha256": plan_sha256,
-            "claim_sha256": claim_sha256,
-            "action_sha256": action_sha256,
-            "campaign_nonce": campaign_nonce,
-            "expected_roles": list(PROFILE_ROLES[profile]),
-            "created_at": created_at or activation_iso(),
-            "entries": [],
-            "head_entry_sha256": None,
-        }
-        write_exclusive_private_json(
-            store.ledger_path,
-            _seal_ledger(ledger),
-            label="activation-ledger",
-        )
-        write_exclusive_private_bytes(
-            store.audit_path,
-            b"",
-            label="activation-ledger-audit",
-        )
-        store.append("claim-acquired", detail={"claim_sha256": claim_sha256})
-        return store
 
     def load(self) -> dict[str, Any]:
         value = read_private_json(
@@ -809,134 +629,3 @@ class NativeActivationLedgerStore:
             "pending_turn": replay["pending_turn"] is not None,
             "terminal": replay["terminal"],
         }
-
-    def append(
-        self,
-        event: str,
-        *,
-        role: str | None = None,
-        intent_id: str | None = None,
-        subject_id: str | None = None,
-        detail: Mapping[str, Any] | None = None,
-        recorded_at: str | None = None,
-    ) -> dict[str, Any]:
-        if event not in EVENTS:
-            raise NativeActivationLedgerError(
-                "activation-ledger-event-invalid"
-            )
-        detail_sha256 = canonical_activation_sha256(dict(detail or {}))
-        with locked_private_file(
-            self.lock_path,
-            label="activation-ledger",
-        ):
-            ledger = self.load()
-            entries = list(ledger["entries"])
-            unsigned = _entry_unsigned(
-                sequence=len(entries),
-                event=event,
-                role=role,
-                intent_id=intent_id,
-                subject_id=subject_id,
-                detail_sha256=detail_sha256,
-                previous_entry_sha256=ledger["head_entry_sha256"],
-                recorded_at=recorded_at or activation_iso(),
-            )
-            entry = {
-                **unsigned,
-                "entry_sha256": canonical_activation_sha256(unsigned),
-            }
-            candidate_entries = [*entries, entry]
-            _replay_entries(
-                candidate_entries,
-                expected_roles=PROFILE_ROLES[str(ledger["profile"])],
-            )
-            ledger["entries"] = candidate_entries
-            ledger["head_entry_sha256"] = entry["entry_sha256"]
-            sealed = _seal_ledger(ledger)
-            replace_private_json(
-                self.ledger_path,
-                sealed,
-                label="activation-ledger",
-            )
-            audit_descriptor = -1
-            try:
-                audit_descriptor = os.open(
-                    self.audit_path,
-                    os.O_WRONLY
-                    | os.O_APPEND
-                    | getattr(os, "O_NOFOLLOW", 0),
-                )
-                _validate_open_private_file(
-                    audit_descriptor,
-                    self.audit_path,
-                    label="activation-ledger-audit",
-                )
-                line = (canonical_json_text(entry) + "\n").encode("utf-8")
-                offset = 0
-                while offset < len(line):
-                    offset += os.write(audit_descriptor, line[offset:])
-                os.fsync(audit_descriptor)
-            except NativeActivationLedgerError:
-                raise
-            except OSError as exc:
-                raise NativeActivationLedgerError(
-                    "activation-ledger-audit-write-failed"
-                ) from exc
-            finally:
-                if audit_descriptor >= 0:
-                    os.close(audit_descriptor)
-            return entry
-
-    def allocation_intent(self, role: str) -> str:
-        intent_id = str(uuid.uuid4())
-        self.append(
-            "allocation-intent",
-            role=role,
-            intent_id=intent_id,
-            detail={"role": role},
-        )
-        return intent_id
-
-    def bind_thread(
-        self,
-        allocation_intent_id: str,
-        role: str,
-        thread_id: str,
-    ) -> None:
-        self.append(
-            "thread-bound",
-            role=role,
-            intent_id=allocation_intent_id,
-            subject_id=thread_id,
-            detail={"thread_id": thread_id},
-        )
-
-    def turn_intent(self, role: str, thread_id: str, prompt: str) -> str:
-        intent_id = str(uuid.uuid4())
-        self.append(
-            "turn-intent",
-            role=role,
-            intent_id=intent_id,
-            subject_id=thread_id,
-            detail={
-                "thread_id": thread_id,
-                "prompt_sha256": hashlib.sha256(
-                    prompt.encode("utf-8")
-                ).hexdigest(),
-            },
-        )
-        return intent_id
-
-    def bind_turn(
-        self,
-        role: str,
-        turn_intent_id: str,
-        turn_id: str,
-    ) -> None:
-        self.append(
-            "turn-bound",
-            role=role,
-            intent_id=turn_intent_id,
-            subject_id=turn_id,
-            detail={"turn_id": turn_id},
-        )

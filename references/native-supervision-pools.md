@@ -600,14 +600,24 @@ records. The version-matched historical procedure describes the retired
 activation claims, exact tool trace, child closure and result artifacts.
 [Archived activation procedure](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/references/native-supervision-pools.md#temporary-audited-tool-boundary).
 
+The permanent claim and activation ledger writers live in
+[archived Git revision `0bb261c`](https://github.com/gprocunier/complex-work-orchestration/tree/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa).
+The installed skill retains the claim and ledger schemas and the activation
+ledger reader. The reader checks owner-private file and directory access and
+uses unkeyed hashes to validate the ledger's internal chain before summarizing
+its lifecycle. Establish provenance using an independently trusted copy or
+digest.
+
 ## Historical Live Canary Gate
 
 The current `scripts/run_native_pool_live_canaries.py` command emits a sealed
 zero-allocation refusal on stderr and exits 1. It refuses before reading inputs,
 claiming authority, allocating workers or writing evidence. The detailed flags
 are archived in [v1.48.0](https://github.com/gprocunier/complex-work-orchestration/blob/v1.48.0/scripts/run_native_pool_live_canaries.py).
-The legacy pool entry points share that refusal. The release canary at
-`v1.37.0` used the same command as a single-shot
+The `build_pool_inputs` library entry refuses with the same holds before any
+server call. The v1 `run_pool_canary` refusal is in the
+[pinned v1.48.0 source](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/scripts/run_native_pool_live_canaries.py#L286-L307).
+The release canary at `v1.37.0` used the same command as a single-shot
 controller. Its evidence chain required the immutable campaign
 authorization artifact, the active outer authority, the exact predecessor authorization
 and campaign manifest, an accepting independent Spark receipt, plus
@@ -687,11 +697,19 @@ controller excluded terminal, failed, declined, rerouted, compacted, malformed,
 duplicate, truncated, or rewritten telemetry. The same turn had to confirm
 interruption within five seconds.
 
-Materialization evidence contains only identities, fresh nonces, timestamps,
-status classes, record/item indices, counts, offsets, and domain-separated
-hashes. Raw prompts, commands, output, responses, reasoning, content, paths,
-and path hashes are forbidden. The historical authorization latch used mode
-0600 and moved monotonically through its states. A protected fault changed
+The packaged v5 materialization schema describes the record shape, including
+the evidence type, allowed control phases and limit of 192 observations.
+To authenticate a recorded v5 artifact, use the archived verifier to recompute
+its digest and check the original privacy, correlation, session boundary and
+timing rules. Compare the verified digest with the trusted recorded digest.
+[Archived v5 materialization verifier and sealer](https://github.com/gprocunier/complex-work-orchestration/blob/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa/scripts/cwo_core/native_canary_contracts.py).
+
+The offline suite replays the verifier cases from that tree and the
+provider-fake cases from the post-Stage-2 campaign tree.
+[Archived provider-fake cases](https://github.com/gprocunier/complex-work-orchestration/blob/bd458b84e9ab1ef7161fe43f555c11f6ebac8c41/tests/test_run_native_pool_live_canaries.py).
+
+The historical authorization latch used mode 0600 and moved monotonically
+through its states. A protected fault changed
 `active` to `containment-only` before returning. The latch's executor is
 archived with the release canary in v1.37.0.
 
