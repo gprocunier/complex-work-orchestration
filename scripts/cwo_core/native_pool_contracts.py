@@ -191,6 +191,10 @@ HASH_FIELDS = {
 
 OWNER_FIELDS = {"pid", "start_ticks", "boot_id_sha256"}
 IDENTITY_FIELDS = set(packaged_schema_fields(POOL_CONTRACT_SCHEMA, _CONTRACT_SCHEMA_SHA256, "$defs", "identity"))
+NUMERIC_USAGE_FIELDS = (
+    "tool_calls", "runtime_seconds", "compactions", "full_suite_runs", "mutations",
+)
+TOKEN_COUNTER_FIELDS = ("input", "cached_input", "output", "reasoning", "total")
 TOKEN_FIELDS = set(packaged_schema_fields(POOL_STATE_SCHEMA, _STATE_SCHEMA_SHA256, "$defs", "tokens"))
 FIRST_PROTECTED_FAULT_FIELDS = set(packaged_schema_fields(POOL_STATE_SCHEMA, _STATE_SCHEMA_SHA256, "$defs", "first_fault"))
 CERTIFICATION_FIELDS = set(packaged_schema_fields(CAPABILITY_RECEIPT_SCHEMA, _CAPABILITY_SCHEMA_SHA256,
@@ -270,6 +274,7 @@ POOL_DECISION_FIELDS = set(packaged_schema_fields(POOL_DECISION_SCHEMA, _DECISIO
 POOL_CONTROL_REQUEST_FIELDS = set(packaged_schema_fields(POOL_CONTROL_REQUEST_SCHEMA, _CONTROL_REQUEST_SCHEMA_SHA256))
 CAPABILITY_FIELDS = set(packaged_schema_fields(CAPABILITY_RECEIPT_SCHEMA, _CAPABILITY_SCHEMA_SHA256))
 LEASE_FIELDS = set(packaged_schema_fields(LEASE_SCHEMA, _LEASE_SCHEMA_SHA256))
+_LEASE_LIFECYCLE_STATES = {"acquired", "held", "release-pending", "released", "orphaned-active"}
 POOL_RECEIPT_FIELDS_V1 = set(packaged_schema_fields(POOL_RECEIPT_SCHEMA, _RECEIPT_SCHEMA_SHA256))
 POOL_RECEIPT_FIELDS_V2 = set(packaged_schema_fields(ADMITTED_POOL_RECEIPT_SCHEMA, _ADMITTED_RECEIPT_SCHEMA_SHA256))
 POOL_RECEIPT_FIELDS = POOL_RECEIPT_FIELDS_V1
@@ -364,6 +369,10 @@ def _strict(
 
 def _nonempty(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _nonempty_text_list(value: Any) -> bool:
+    return isinstance(value, list) and not any(not _nonempty(item) for item in value)
 
 
 def _is_int(value: Any, minimum: int = 0) -> bool:
@@ -641,13 +650,12 @@ def _validate_token_usage(value: Any, prefix: str, errors: list[str]) -> None:
     if tokens is None:
         return
     availability = tokens.get("availability")
-    counters = ("input", "cached_input", "output", "reasoning", "total")
     if availability == "available":
-        if any(not _is_int(tokens.get(field)) for field in counters):
+        if any(not _is_int(tokens.get(field)) for field in TOKEN_COUNTER_FIELDS):
             errors.append(f"invalid-{prefix}-available-counters")
         if tokens.get("unavailable_reason") is not None:
             errors.append(f"invalid-{prefix}-available-reason")
-        if all(_is_int(tokens.get(field)) for field in counters):
+        if all(_is_int(tokens.get(field)) for field in TOKEN_COUNTER_FIELDS):
             if (
                 tokens["total"]
                 != tokens["input"]
@@ -657,7 +665,7 @@ def _validate_token_usage(value: Any, prefix: str, errors: list[str]) -> None:
             ):
                 errors.append(f"invalid-{prefix}-total")
     elif availability == "unavailable":
-        if any(tokens.get(field) is not None for field in counters):
+        if any(tokens.get(field) is not None for field in TOKEN_COUNTER_FIELDS):
             errors.append(f"invalid-{prefix}-unavailable-counters")
         if not _nonempty(tokens.get("unavailable_reason")):
             errors.append(f"invalid-{prefix}-unavailable-reason")
@@ -669,8 +677,7 @@ def _validate_usage(value: Any, prefix: str, errors: list[str]) -> None:
     usage = _strict(value, USAGE_FIELDS, prefix, errors)
     if usage is None:
         return
-    counters = ("tool_calls", "runtime_seconds", "compactions", "full_suite_runs", "mutations")
-    _validate_fields(usage, counters, _is_int, f"invalid-{prefix}-", errors)
+    _validate_fields(usage, NUMERIC_USAGE_FIELDS, _is_int, f"invalid-{prefix}-", errors)
     _validate_token_usage(usage.get("tokens"), f"{prefix}-tokens", errors)
 
 
@@ -679,24 +686,24 @@ def zero_token_usage(
 ) -> dict[str, Any]:
     return {
         "availability": "unavailable",
-        "input": None,
-        "cached_input": None,
-        "output": None,
-        "reasoning": None,
-        "total": None,
+        **dict.fromkeys(TOKEN_COUNTER_FIELDS),
         "unavailable_reason": reason,
     }
 
 
 def zero_usage() -> dict[str, Any]:
-    return {
-        "tool_calls": 0,
-        "runtime_seconds": 0,
-        "compactions": 0,
-        "full_suite_runs": 0,
-        "mutations": 0,
-        "tokens": zero_token_usage(),
-    }
+    return {**dict.fromkeys(NUMERIC_USAGE_FIELDS, 0), "tokens": zero_token_usage()}
+
+
+def available_pool_tokens(counters: Mapping[str, int]) -> dict[str, Any]:
+    return {"availability": "available", **counters, "unavailable_reason": None}
+
+
+def sum_available_pool_tokens(token_records: list[Mapping[str, Any]]) -> dict[str, Any]:
+    return available_pool_tokens({
+        field: sum(tokens[field] for tokens in token_records)
+        for field in TOKEN_COUNTER_FIELDS
+    })
 
 
 def _validate_relative_paths(
@@ -1004,6 +1011,27 @@ _HARD_BUDGET_MINIMUMS = {
 }
 
 
+def validate_pool_child_identity(
+    child: Mapping[str, Any], prefix: str, errors: list[str],
+) -> dict[str, Any]:
+    identity = {}
+    for field in POOL_CHILD_ID_FIELDS:
+        value = identity[field] = child.get(field)
+        if not _nonempty(value):
+            errors.append(f"{prefix}{field.replace('_', '-')}")
+    _validate_fields(child, ("packet_sha256",), _is_sha256, prefix, errors)
+    return identity
+
+
+def validate_unique_pool_child_ids(
+    children: list[Mapping[str, Any]], fields: Iterable[str], errors: list[str],
+) -> None:
+    for field in fields:
+        values = [child.get(field) for child in children]
+        if len(values) != len(set(values)):
+            errors.append(f"duplicate-child-{field.replace('_', '-')}")
+
+
 def read_pool_hard_budget(
     value: object, prefix: str, errors: list[str], *, field_prefix: str | None = None,
 ) -> Mapping[str, Any] | None:
@@ -1113,9 +1141,8 @@ def validate_pool_contract(
             if child.get("ordinal") != index:
                 errors.append(f"invalid-child[{index}]-ordinal")
             prefix = f"invalid-child[{index}]-"
-            _validate_fields(child, POOL_CHILD_ID_FIELDS, _nonempty, prefix, errors)
-            hashes = ("packet_sha256", "control_contract_sha256")
-            _validate_fields(child, hashes, _is_sha256, prefix, errors)
+            validate_pool_child_identity(child, prefix, errors)
+            _validate_fields(child, ("control_contract_sha256",), _is_sha256, prefix, errors)
             if admitted_v2:
                 text_fields = {"bead_id", "work_unit_id"}
                 for field in ADMISSION_CHILD_IDENTITY_FIELDS:
@@ -1174,10 +1201,7 @@ def validate_pool_contract(
         unique_fields = POOL_CHILD_ID_FIELDS
         if admitted_v2:
             unique_fields += ("bead_id", "work_unit_id", "admitted_child_sha256")
-        for field in unique_fields:
-            values = [child.get(field) for child in normalized_children]
-            if len(values) != len(set(values)):
-                errors.append(f"duplicate-child-{field.replace('_', '-')}")
+        validate_unique_pool_child_ids(normalized_children, unique_fields, errors)
 
         mutable = [
             child
@@ -1482,13 +1506,7 @@ def _usage_sum(children: list[Mapping[str, Any]]) -> dict[str, Any] | None:
     if not all(isinstance(usage, Mapping) for usage in usages):
         return None
     result = zero_usage()
-    for field in (
-        "tool_calls",
-        "runtime_seconds",
-        "compactions",
-        "full_suite_runs",
-        "mutations",
-    ):
+    for field in NUMERIC_USAGE_FIELDS:
         values = [usage.get(field) for usage in usages]
         if not all(_is_int(item) for item in values):
             return None
@@ -1498,15 +1516,7 @@ def _usage_sum(children: list[Mapping[str, Any]]) -> dict[str, Any] | None:
         isinstance(tokens, Mapping) and tokens.get("availability") == "available"
         for tokens in token_values
     ):
-        result["tokens"] = {
-            "availability": "available",
-            "input": sum(tokens["input"] for tokens in token_values),
-            "cached_input": sum(tokens["cached_input"] for tokens in token_values),
-            "output": sum(tokens["output"] for tokens in token_values),
-            "reasoning": sum(tokens["reasoning"] for tokens in token_values),
-            "total": sum(tokens["total"] for tokens in token_values),
-            "unavailable_reason": None,
-        }
+        result["tokens"] = sum_available_pool_tokens(token_values)
     return result
 
 
@@ -1552,10 +1562,10 @@ def validate_pool_state(
         errors.append("invalid-scheduler-cursor")
     active = state.get("active_children")
     terminal = state.get("terminal_children")
-    if not isinstance(active, list) or any(not _nonempty(item) for item in active):
+    if not _nonempty_text_list(active):
         errors.append("invalid-active-children")
         active = []
-    if not isinstance(terminal, list) or any(not _nonempty(item) for item in terminal):
+    if not _nonempty_text_list(terminal):
         errors.append("invalid-terminal-children")
         terminal = []
     active_ids = set(active)
@@ -1900,13 +1910,7 @@ def validate_lease(
     )
     _validate_owner(lease.get("owner"), "owner", errors)
     lifecycle = lease.get("lifecycle_state")
-    if lifecycle not in {
-        "acquired",
-        "held",
-        "release-pending",
-        "released",
-        "orphaned-active",
-    }:
+    if lifecycle not in _LEASE_LIFECYCLE_STATES:
         errors.append("invalid-lifecycle-state")
     acquired = _datetime(lease.get("acquired_at"))
     updated = _datetime(lease.get("updated_at"))
@@ -1942,12 +1946,12 @@ def validate_lease(
         if child is None:
             errors.append("lease-child-unknown")
         else:
-            if lease.get("lease_id") != child.get("lease_id"):
-                errors.append("lease-id-mismatch")
-            if lease.get("worktree_identity") != child.get("worktree_identity"):
-                errors.append("lease-worktree-identity-mismatch")
-            if lease.get("target_paths") != child.get("integration_target_paths"):
-                errors.append("lease-target-paths-mismatch")
+            fields = (
+                ("lease_id", "lease_id", "id"),
+                "worktree_identity",
+                ("target_paths", "integration_target_paths", "target_paths"),
+            )
+            _validate_matching_fields(lease, child, fields, "lease", errors)
             if lease.get("integration_root_identity") != contract.get(
                 "topology", {}
             ).get("integration_root_identity"):
@@ -1980,14 +1984,12 @@ def _read_receipt_poll_order(receipt: Mapping[str, Any], errors: list[str]) -> A
     """Check order field shapes and return the stored poll order."""
     for field in ("admission_order", "terminal_order"):
         order = receipt.get(field)
-        if not isinstance(order, list) or any(not _nonempty(item) for item in order):
+        if not _nonempty_text_list(order):
             errors.append(f"invalid-{field.replace('_', '-')}")
         elif len(order) != len(set(order)):
             errors.append(f"duplicate-{field.replace('_', '-')}")
     poll_order = receipt.get("poll_order")
-    if not isinstance(poll_order, list) or any(
-        not _nonempty(item) for item in poll_order
-    ):
+    if not _nonempty_text_list(poll_order):
         errors.append("invalid-poll-order")
     return poll_order
 
@@ -2072,13 +2074,7 @@ def _read_receipt_lease_ids(lease_evidence: Any, errors: list[str]) -> list[str]
             )
             if entry is None:
                 continue
-            if entry.get("lifecycle_state") not in {
-                "acquired",
-                "held",
-                "release-pending",
-                "released",
-                "orphaned-active",
-            }:
+            if entry.get("lifecycle_state") not in _LEASE_LIFECYCLE_STATES:
                 errors.append(f"invalid-lease-evidence[{index}]-state")
     if len(lease_ids) != len(set(lease_ids)):
         errors.append("duplicate-lease-evidence")

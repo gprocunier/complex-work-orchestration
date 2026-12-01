@@ -246,6 +246,37 @@ def bullet_list(items: list[object], fallback: str) -> str:
     return "\n".join(f"- {item}" for item in values)
 
 
+def _synthesis_notes(synthesis: dict[str, Any]) -> list[str]:
+    conflict_flags = synthesis.get("provider_conflict_flags") or []
+    partial_policy = synthesis.get("partial_synthesis_policy") or {}
+    return [
+        f"Model synthesis: {synthesis.get('recommended_mode')} active={bool(synthesis.get('active'))}",
+        f"Synthesis pattern: {synthesis.get('synthesis_pattern')}",
+        f"Synthesis owner: {synthesis.get('synthesis_owner')}",
+        f"Synthesis provider conflict flags: {len(conflict_flags)}",
+        f"Synthesis partial policy: allow_partial={bool(partial_policy.get('allow_partial'))}",
+    ]
+
+
+def _workerbee_notes(planned: dict[str, Any]) -> list[str]:
+    mode = str(planned.get("mode") or "none")
+    model = str(planned.get("model") or "unassigned")
+    lanes = ", ".join(unique_strings(list(planned.get("lanes", [])))) or "none"
+    spark_dispatch = planned.get("spark_dispatch")
+    if not isinstance(spark_dispatch, dict):
+        spark_dispatch = planned.get("workerbee_spark_dispatch")
+    if not isinstance(spark_dispatch, dict):
+        spark_dispatch = {}
+    return [
+        f"Planned workerbee delegation: mode={mode}, model={model}, lanes=[{lanes}]",
+        "Spark dispatch metadata: "
+        f"status={spark_dispatch.get('status', 'not-applicable')} | "
+        f"requested_route={spark_dispatch.get('requested_route', '') or 'none'} | "
+        f"requested_model={spark_dispatch.get('requested_model', '') or ''} | "
+        f"failed_check={spark_dispatch.get('failed_native_capability_check', '') or ''}",
+    ]
+
+
 def route_notes(route: dict[str, Any]) -> str:
     experts = [str(item.get("name")) for item in experts_with_required(route, 5) if item.get("name")]
     lines = [
@@ -271,19 +302,9 @@ def route_notes(route: dict[str, Any]) -> str:
     required = risk_required_expert_names(route)
     if required:
         lines.append("Risk-required experts: " + ", ".join(required))
-    synthesis = route.get("model_synthesis") if isinstance(route.get("model_synthesis"), dict) else None
-    if synthesis and synthesis.get("recommended_mode") != "none":
-        conflict_flags = synthesis.get("provider_conflict_flags") or []
-        partial_policy = synthesis.get("partial_synthesis_policy") or {}
-        lines.extend(
-            [
-                f"Model synthesis: {synthesis.get('recommended_mode')} active={bool(synthesis.get('active'))}",
-                f"Synthesis pattern: {synthesis.get('synthesis_pattern')}",
-                f"Synthesis owner: {synthesis.get('synthesis_owner')}",
-                f"Synthesis provider conflict flags: {len(conflict_flags)}",
-                f"Synthesis partial policy: allow_partial={bool(partial_policy.get('allow_partial'))}",
-            ]
-        )
+    synthesis = route.get("model_synthesis")
+    if isinstance(synthesis, dict) and synthesis and synthesis.get("recommended_mode") != "none":
+        lines.extend(_synthesis_notes(synthesis))
     if route.get("blocking_review_required"):
         lines.extend(
             [
@@ -294,24 +315,9 @@ def route_notes(route: dict[str, Any]) -> str:
                 f"Blocking review failure behavior: {route.get('blocking_review_failure_behavior')}",
             ]
         )
-    if isinstance(route.get("workerbee_planned_delegation"), dict):
-        planned = route["workerbee_planned_delegation"]
-        mode = str(planned.get("mode") or "none")
-        model = str(planned.get("model") or "unassigned")
-        lanes = ", ".join(unique_strings([item for item in planned.get("lanes", [])])) or "none"
-        lines.append(f"Planned workerbee delegation: mode={mode}, model={model}, lanes=[{lanes}]")
-        spark_dispatch = planned.get("spark_dispatch")
-        if not isinstance(spark_dispatch, dict):
-            spark_dispatch = planned.get("workerbee_spark_dispatch")
-        if not isinstance(spark_dispatch, dict):
-            spark_dispatch = {}
-        lines.append(
-            "Spark dispatch metadata: "
-            f"status={spark_dispatch.get('status', 'not-applicable')} | "
-            f"requested_route={spark_dispatch.get('requested_route', '') or 'none'} | "
-            f"requested_model={spark_dispatch.get('requested_model', '') or ''} | "
-            f"failed_check={spark_dispatch.get('failed_native_capability_check', '') or ''}"
-        )
+    planned = route.get("workerbee_planned_delegation")
+    if isinstance(planned, dict):
+        lines.extend(_workerbee_notes(planned))
     operative = route.get("operative_route")
     if isinstance(operative, dict):
         lines.extend(
@@ -1202,20 +1208,10 @@ def markdown_workgraph_plan(title: str, plan: list[dict[str, Any]]) -> str:
                 f"- {FIELD_SKILLS}: {markdown_inline_list(list(item.get('skills', [])))}",
                 "",
                 *markdown_review_description(item),
-                "#### Acceptance",
-                "",
-                markdown_block(item.get("acceptance")),
-                "",
-                "#### Design",
-                "",
-                markdown_block(item.get("design")),
-                "",
-                "#### Notes",
-                "",
-                markdown_block(item.get("notes")),
-                "",
             ]
         )
+        for section in ("Acceptance", "Design", "Notes"):
+            lines.extend((f"#### {section}", "", markdown_block(item.get(section.lower())), ""))
     return "\n".join(lines).rstrip() + "\n"
 
 

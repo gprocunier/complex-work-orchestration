@@ -91,6 +91,29 @@ ALLOWED_FIELDS = (
     | OBJECT_FIELDS
     | {"call_category", "usage"}
 )
+IMPORT_CONTENT_FIELDS = NUMERIC_FIELDS | WORKERBEE_FIELDS | NATIVE_DISPOSITION_FIELDS | {
+    "usage", "graph_counters", "telemetry_missing_reason", "telemetry_missing_reasons",
+}
+USAGE_ALIASES = (
+    ("input_tokens", ("input_tokens", "prompt_tokens", "input")),
+    ("output_tokens", ("output_tokens", "completion_tokens", "output")),
+    ("total_tokens", ("total_tokens", "total")),
+    ("agent_model_calls", ("tool_calls",)),
+    ("elapsed_seconds", ("runtime_seconds",)),
+)
+IMPORT_PROFILE_FIELDS = (
+    "provider_family", "provider_retention_class", "job_description_label", "expert_profile", "expert_profile_path",
+)
+IMPORT_USAGE_FIELDS = (
+    "retries", "input_tokens", "output_tokens", "total_tokens", "active_seconds", "elapsed_seconds",
+    "telemetry_missing_reason", "telemetry_missing_reasons", "model", "model_label",
+)
+IMPORT_WORK_FIELDS = (
+    "epic_id", "work_unit_id", "packet_id", "session_id", "phase", "event", "call_category", "graph_counters", "usage",
+    "workerbee_planned_mode", "workerbee_planned_model", "workerbee_planned_lanes", "workerbee_actual_mode",
+    "workerbee_actual_model", "workerbee_actual_lanes", "workerbee_delegation_status",
+    "workerbee_delegation_source", "workerbee_delegation_gap_reasons",
+)
 DISPATCH_EVENT_TYPES = {
     "chatgpt_browser_dispatch",
     "dispatch",
@@ -173,52 +196,17 @@ def load_sidecar(path: Path) -> tuple[list[dict[str, Any]], str]:
 
 
 def normalize_import_record(record: dict[str, Any], *, path: Path, index: int) -> dict[str, Any]:
-    unknown = sorted(set(record) - ALLOWED_FIELDS - {"source_label"})
-    sensitive = sorted(key for key in record if key in SENSITIVE_AUDIT_FIELDS)
+    fields = record.keys()
+    unknown = sorted(fields - ALLOWED_FIELDS - {"source_label"})
+    sensitive = sorted(fields & SENSITIVE_AUDIT_FIELDS)
     if sensitive:
         raise ValueError(f"{path}: record {index} contains sensitive field(s): {', '.join(sensitive)}")
     if unknown:
         raise ValueError(f"{path}: record {index} contains unsupported field(s): {', '.join(unknown)}")
 
-    normalized: dict[str, Any] = {}
-    for field in STRING_FIELDS:
-        text = _short_text(record.get(field))
-        if text is not None:
-            normalized[field] = text
-    if normalized.get("session_disposition") not in SESSION_DISPOSITIONS and "session_disposition" in normalized:
-        raise ValueError(f"{path}: record {index} session_disposition is invalid")
-    if normalized.get("artifact_disposition") not in ARTIFACT_DISPOSITIONS and "artifact_disposition" in normalized:
-        raise ValueError(f"{path}: record {index} artifact_disposition is invalid")
-    for field in NUMERIC_FIELDS:
-        if field in record:
-            normalized[field] = _nonnegative_number(record[field], path=path, index=index, field=field)
-    for field in LIST_FIELDS:
-        if field in record:
-            if not isinstance(record[field], list):
-                raise ValueError(f"{path}: record {index} field {field} must be an array")
-            values = [_short_text(item) for item in record[field]]
-            normalized[field] = [item for item in values if item]
-    for field in CONVERGENCE_IDENTITY_FIELDS:
-        if field in record:
-            normalized[field] = _nullable_short_text(
-                record[field],
-                path=path,
-                index=index,
-                field=field,
-            )
+    normalized = _normalize_import_fields(record, path=path, index=index)
     if "call_category" in record:
-        category = record["call_category"]
-        if category is None:
-            normalized["call_category"] = None
-        elif not isinstance(category, str):
-            raise ValueError(f"{path}: record {index} call_category must be a string or null")
-        else:
-            category = _short_text(category)
-            if category is None:
-                raise ValueError(f"{path}: record {index} call_category must be a string or null")
-            if category not in CALL_CATEGORIES:
-                raise ValueError(f"{path}: record {index} call_category is invalid")
-            normalized["call_category"] = category
+        normalized["call_category"] = _normalize_call_category(record["call_category"], path, index)
     if "graph_counters" in record:
         normalized["graph_counters"] = _normalize_graph_counters(
             record["graph_counters"],
@@ -231,86 +219,74 @@ def normalize_import_record(record: dict[str, Any], *, path: Path, index: int) -
             raise ValueError(f"{path}: record {index} field workerbee_planned_delegation must be an object")
         _copy_workerbee_plan(planned, normalized)
     if "artifact_validation" in record:
-        validation = record["artifact_validation"]
-        if not isinstance(validation, dict):
-            raise ValueError(f"{path}: record {index} field artifact_validation must be an object")
-        required = {"eligible", "max_attempts", "attempts_used", "outcome", "reason"}
-        if set(validation) != required:
-            raise ValueError(f"{path}: record {index} field artifact_validation has invalid keys")
-        if not isinstance(validation["eligible"], bool):
-            raise ValueError(f"{path}: record {index} artifact_validation.eligible must be boolean")
-        if validation["max_attempts"] != 1 or validation["attempts_used"] not in {0, 1}:
-            raise ValueError(f"{path}: record {index} artifact_validation attempt counts are invalid")
-        if validation["outcome"] not in {"not-run", "passed", "failed"}:
-            raise ValueError(f"{path}: record {index} artifact_validation.outcome is invalid")
-        if (validation["attempts_used"] == 0 and validation["outcome"] != "not-run") or (
-            validation["attempts_used"] == 1
-            and (validation["outcome"] not in {"passed", "failed"} or validation["eligible"] is not False)
-        ):
-            raise ValueError(f"{path}: record {index} artifact_validation attempt state is inconsistent")
-        reason = _short_text(validation["reason"])
-        if reason is None:
-            raise ValueError(f"{path}: record {index} artifact_validation.reason is required")
-        normalized["artifact_validation"] = {**validation, "reason": reason}
+        normalized["artifact_validation"] = _normalize_artifact_validation(record["artifact_validation"], path, index)
 
     usage = record.get("usage")
     if usage is not None:
-        normalized_usage = _normalize_usage(usage, path=path, index=index)
-        normalized["usage"] = normalized_usage
-        _copy_usage_number(
-            normalized_usage,
-            normalized,
-            "input_tokens",
-            ("input_tokens", "prompt_tokens", "input"),
-            path=path,
-            index=index,
-        )
-        _copy_usage_number(
-            normalized_usage,
-            normalized,
-            "output_tokens",
-            ("output_tokens", "completion_tokens", "output"),
-            path=path,
-            index=index,
-        )
-        _copy_usage_number(
-            normalized_usage,
-            normalized,
-            "total_tokens",
-            ("total_tokens", "total"),
-            path=path,
-            index=index,
-        )
-        _copy_usage_number(
-            normalized_usage,
-            normalized,
-            "agent_model_calls",
-            ("tool_calls",),
-            path=path,
-            index=index,
-            integer=True,
-        )
-        _copy_usage_number(
-            normalized_usage,
-            normalized,
-            "elapsed_seconds",
-            ("runtime_seconds",),
-            path=path,
-            index=index,
-        )
+        _add_usage_fields(usage, normalized, path=path, index=index)
 
     if not normalized.get("dispatch_id") and not normalized.get("bead_id"):
         raise ValueError(f"{path}: record {index} must include dispatch_id or bead_id")
-    if not any(
-        field in normalized
-        for field in NUMERIC_FIELDS
-        | {"usage", "graph_counters"}
-        | {"telemetry_missing_reason", "telemetry_missing_reasons"}
-        | WORKERBEE_FIELDS
-        | NATIVE_DISPOSITION_FIELDS
-    ):
+    if IMPORT_CONTENT_FIELDS.isdisjoint(normalized):
         raise ValueError(f"{path}: record {index} must include telemetry values or missing reasons")
     return normalized
+
+
+def _normalize_import_fields(record: dict[str, Any], *, path: Path, index: int) -> dict[str, Any]:
+    normalized: dict[str, Any] = {}
+    for field in STRING_FIELDS:
+        text = _short_text(record.get(field))
+        if text is not None:
+            normalized[field] = text
+    for field, allowed in (("session_disposition", SESSION_DISPOSITIONS), ("artifact_disposition", ARTIFACT_DISPOSITIONS)):
+        if field in normalized and normalized[field] not in allowed:
+            raise ValueError(f"{path}: record {index} {field} is invalid")
+    for field in NUMERIC_FIELDS:
+        if field in record:
+            normalized[field] = _nonnegative_number(record[field], path=path, index=index, field=field)
+    for field in LIST_FIELDS:
+        if field in record:
+            if not isinstance(record[field], list):
+                raise ValueError(f"{path}: record {index} field {field} must be an array")
+            normalized[field] = _short_texts(record[field])
+    for field in CONVERGENCE_IDENTITY_FIELDS:
+        if field in record:
+            normalized[field] = _nullable_short_text(record[field], path=path, index=index, field=field)
+    return normalized
+
+
+def _normalize_call_category(value: Any, path: Path, index: int) -> str | None:
+    if value is None:
+        return None
+    category = _short_text(value) if isinstance(value, str) else None
+    if category is None:
+        raise ValueError(f"{path}: record {index} call_category must be a string or null")
+    if category not in CALL_CATEGORIES:
+        raise ValueError(f"{path}: record {index} call_category is invalid")
+    return category
+
+
+def _normalize_artifact_validation(validation: Any, path: Path, index: int) -> dict[str, Any]:
+    if not isinstance(validation, dict):
+        raise ValueError(f"{path}: record {index} field artifact_validation must be an object")
+    required = {"eligible", "max_attempts", "attempts_used", "outcome", "reason"}
+    if set(validation) != required:
+        raise ValueError(f"{path}: record {index} field artifact_validation has invalid keys")
+    if not isinstance(validation["eligible"], bool):
+        raise ValueError(f"{path}: record {index} artifact_validation.eligible must be boolean")
+    if validation["max_attempts"] != 1 or validation["attempts_used"] not in {0, 1}:
+        raise ValueError(f"{path}: record {index} artifact_validation attempt counts are invalid")
+    if validation["outcome"] not in {"not-run", "passed", "failed"}:
+        raise ValueError(f"{path}: record {index} artifact_validation.outcome is invalid")
+    if (validation["attempts_used"] == 0 and validation["outcome"] != "not-run") or (
+        validation["attempts_used"] == 1
+        and (validation["outcome"] not in {"passed", "failed"} or validation["eligible"] is not False)
+    ):
+        raise ValueError(f"{path}: record {index} artifact_validation attempt state is inconsistent")
+    reason = _short_text(validation["reason"])
+    if reason is None:
+        raise ValueError(f"{path}: record {index} artifact_validation.reason is required")
+    return {**validation, "reason": reason}
 
 
 def build_import_event(
@@ -326,64 +302,43 @@ def build_import_event(
         key = record.get("dispatch_id") or record.get("bead_id")
         raise ValueError(f"no matching dispatch audit event for telemetry import {key!r}")
 
-    dispatch_id = record.get("dispatch_id") or (target or {}).get("dispatch_id")
-    bead_id = record.get("bead_id") or (target or {}).get("bead_id")
+    target_fields = target or {}
+    waived = allow_unmatched and target is None
     event = {
         "event_type": "execution_telemetry_import",
-        "dispatch_id": dispatch_id,
-        "bead_id": bead_id,
-        "executor_key": record.get("executor_key") or record.get("executor") or (target or {}).get("executor_key") or (target or {}).get("executor"),
-        "provider_key": record.get("provider_key") or record.get("provider") or (target or {}).get("provider_key") or (target or {}).get("provider"),
-        "dispatch_mode": (target or {}).get("dispatch_mode"),
-        "telemetry_target_event_hash": (target or {}).get("event_hash"),
-        "waiver_required": bool(allow_unmatched and target is None),
-        "waiver_flags": ["--allow-unmatched"] if allow_unmatched and target is None else [],
-        "waiver_reason": waiver_reason if allow_unmatched and target is None else None,
-        **telemetry_fields(
-            telemetry_kind="usage_import",
-            telemetry_status="imported",
-            telemetry_source=record.get("telemetry_source") or source_label,
-            agent_model_calls=record.get("agent_model_calls"),
-            retry_count=record.get("retry_count") if "retry_count" in record else record.get("retries"),
-            retries=record.get("retries"),
-            input_tokens=record.get("input_tokens"),
-            output_tokens=record.get("output_tokens"),
-            total_tokens=record.get("total_tokens"),
-            active_seconds=record.get("active_seconds"),
-            elapsed_seconds=record.get("elapsed_seconds"),
-            telemetry_missing_reason=record.get("telemetry_missing_reason"),
-            telemetry_missing_reasons=record.get("telemetry_missing_reasons"),
-            model=record.get("model"),
-            model_label=record.get("model_label"),
-            provider_family=record.get("provider_family") or (target or {}).get("provider_family"),
-            provider_retention_class=record.get("provider_retention_class") or (target or {}).get("provider_retention_class"),
-            job_description_label=record.get("job_description_label") or (target or {}).get("job_description_label"),
-            expert_profile=record.get("expert_profile") or (target or {}).get("expert_profile"),
-            expert_profile_path=record.get("expert_profile_path") or (target or {}).get("expert_profile_path"),
-            epic_id=record.get("epic_id"),
-            work_unit_id=record.get("work_unit_id"),
-            packet_id=record.get("packet_id"),
-            session_id=record.get("session_id"),
-            phase=record.get("phase"),
-            event=record.get("event"),
-            call_category=record.get("call_category"),
-            graph_counters=record.get("graph_counters"),
-            usage=record.get("usage"),
-            workerbee_planned_mode=record.get("workerbee_planned_mode"),
-            workerbee_planned_model=record.get("workerbee_planned_model"),
-            workerbee_planned_lanes=record.get("workerbee_planned_lanes"),
-            workerbee_actual_mode=record.get("workerbee_actual_mode"),
-            workerbee_actual_model=record.get("workerbee_actual_model"),
-            workerbee_actual_lanes=record.get("workerbee_actual_lanes"),
-            workerbee_delegation_status=record.get("workerbee_delegation_status"),
-            workerbee_delegation_source=record.get("workerbee_delegation_source"),
-            workerbee_delegation_gap_reasons=record.get("workerbee_delegation_gap_reasons"),
-        ),
+        "dispatch_id": record.get("dispatch_id") or target_fields.get("dispatch_id"),
+        "bead_id": record.get("bead_id") or target_fields.get("bead_id"),
+        "executor_key": _import_identity(record, target_fields, "executor"),
+        "provider_key": _import_identity(record, target_fields, "provider"),
+        "dispatch_mode": target_fields.get("dispatch_mode"),
+        "telemetry_target_event_hash": target_fields.get("event_hash"),
+        "waiver_required": bool(waived),
+        "waiver_flags": ["--allow-unmatched"] if waived else [],
+        "waiver_reason": waiver_reason if waived else None,
+        **_import_telemetry_fields(record, target_fields, source_label),
         "session_disposition": record.get("session_disposition"),
         "artifact_disposition": record.get("artifact_disposition"),
         "artifact_validation": record.get("artifact_validation"),
     }
     return {key: value for key, value in event.items() if value not in [None, "", []]}
+
+
+def _import_identity(record: dict[str, Any], target: dict[str, Any], field: str) -> Any:
+    key = f"{field}_key"
+    return record.get(key) or record.get(field) or target.get(key) or target.get(field)
+
+
+def _import_telemetry_fields(record: dict[str, Any], target: dict[str, Any], source_label: str) -> dict[str, Any]:
+    return telemetry_fields(
+        telemetry_kind="usage_import",
+        telemetry_status="imported",
+        telemetry_source=record.get("telemetry_source") or source_label,
+        agent_model_calls=record.get("agent_model_calls"),
+        retry_count=record.get("retry_count", record.get("retries")),
+        **{field: record.get(field) for field in IMPORT_USAGE_FIELDS},
+        **{field: record.get(field) or target.get(field) for field in IMPORT_PROFILE_FIELDS},
+        **{field: record.get(field) for field in IMPORT_WORK_FIELDS},
+    )
 
 
 def resolve_target(record: dict[str, Any], existing_events: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -411,48 +366,32 @@ def is_dispatch_target(event: dict[str, Any]) -> bool:
     return event_type in DISPATCH_EVENT_TYPES or event_type.endswith("_dispatch")
 
 
-def _copy_usage_number(
-    usage: dict[str, Any],
-    normalized: dict[str, Any],
-    target: str,
-    keys: tuple[str, ...],
-    *,
-    path: Path,
-    index: int,
-    integer: bool = False,
-) -> None:
-    if target in normalized:
-        return
-    for key in keys:
-        if key in usage:
-            if usage[key] is None:
-                return
-            normalized[target] = _nonnegative_number(
-                usage[key],
-                path=path,
-                index=index,
-                field=f"usage.{key}",
-                integer=integer,
-            )
-            return
+def _add_usage_fields(value: Any, normalized: dict[str, Any], *, path: Path, index: int) -> None:
+    usage = _normalize_usage(value, path=path, index=index)
+    normalized["usage"] = usage
+    for target, aliases in USAGE_ALIASES:
+        if target in normalized:
+            continue
+        # An explicit null in the first present alias suppresses the derived scalar.
+        key = next((alias for alias in aliases if alias in usage), None)
+        if key is not None and usage[key] is not None:
+            normalized[target] = _nonnegative_number(usage[key], path=path, index=index, field=f"usage.{key}",
+                                                     integer=target == "agent_model_calls")
 
 
 def _copy_workerbee_plan(planned: dict[str, Any], normalized: dict[str, Any]) -> None:
-    if "workerbee_planned_mode" not in normalized:
-        mode = _short_text(planned.get("mode") or planned.get("recommended_mode"))
-        if mode is not None:
-            normalized["workerbee_planned_mode"] = mode
-    if "workerbee_planned_model" not in normalized:
-        model = _short_text(planned.get("model") or planned.get("recommended_model"))
-        if model is not None:
-            normalized["workerbee_planned_model"] = model
+    for field in ("mode", "model"):
+        key = f"workerbee_planned_{field}"
+        if key not in normalized:
+            text = _short_text(planned.get(field) or planned.get(f"recommended_{field}"))
+            if text is not None:
+                normalized[key] = text
     if "workerbee_planned_lanes" not in normalized:
         lanes = planned.get("lanes")
         if lanes is None:
             lanes = planned.get("suggested_lanes")
         if isinstance(lanes, list):
-            values = [_short_text(item) for item in lanes]
-            normalized["workerbee_planned_lanes"] = [item for item in values if item]
+            normalized["workerbee_planned_lanes"] = _short_texts(lanes)
 
 
 def _nonnegative_number(
@@ -463,9 +402,7 @@ def _nonnegative_number(
     field: str,
     integer: bool = False,
 ) -> int | float:
-    if value is None:
-        raise ValueError(f"{path}: record {index} field {field} must be a non-negative number")
-    if isinstance(value, bool):
+    if value is None or isinstance(value, bool):
         raise ValueError(f"{path}: record {index} field {field} must be a non-negative number")
     if integer and not isinstance(value, int):
         raise ValueError(f"{path}: record {index} field {field} must be a non-negative integer")
@@ -543,6 +480,10 @@ def _short_text(value: Any) -> str | None:
     if not text:
         return None
     return " ".join(text.split())
+
+
+def _short_texts(values: list[Any]) -> list[str]:
+    return [text for value in values if (text := _short_text(value))]
 
 
 if __name__ == "__main__":

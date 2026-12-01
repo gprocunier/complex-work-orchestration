@@ -87,6 +87,12 @@ OVERRIDE_FIELDS = packaged_schema_fields(PREFLIGHT_REQUEST_SCHEMA, _REQUEST_SCHE
 RESULT_FIELDS_V1 = packaged_schema_fields(PREFLIGHT_RESULT_SCHEMA, _RESULT_SCHEMA_PIN)
 RESULT_FIELDS_V2 = packaged_schema_fields(ADMITTED_PREFLIGHT_RESULT_SCHEMA, _ADMITTED_RESULT_SCHEMA_PIN)
 RESULT_ADMISSION_FIELDS = RESULT_FIELDS_V2 - RESULT_FIELDS_V1
+_RESULT_ADMISSION_SOURCES = {
+    "admission_reservation_sha256": "reservation_sha256",
+    "fixed_cohort_sha256": "fixed_cohort_sha256",
+    "child_bindings_sha256": "child_bindings_sha256",
+    "claim_set_sha256": "claim_set_sha256",
+}
 FINDING_FIELDS = packaged_schema_fields(PREFLIGHT_RESULT_SCHEMA, _RESULT_SCHEMA_PIN, "$defs", "finding")
 
 # Historical imports retain their v1 meaning.
@@ -1064,30 +1070,10 @@ def _format_preflight_result(
         "override_authority": result_authority,
     }
     if admitted_v2:
-        result.update(
-            {
-                "admission_reservation_sha256": (
-                    reservation.get("reservation_sha256")
-                    if isinstance(reservation, Mapping)
-                    else None
-                ),
-                "fixed_cohort_sha256": (
-                    reservation.get("fixed_cohort_sha256")
-                    if isinstance(reservation, Mapping)
-                    else None
-                ),
-                "child_bindings_sha256": (
-                    reservation.get("child_bindings_sha256")
-                    if isinstance(reservation, Mapping)
-                    else None
-                ),
-                "claim_set_sha256": (
-                    reservation.get("claim_set_sha256")
-                    if isinstance(reservation, Mapping)
-                    else None
-                ),
-            }
-        )
+        admission = reservation if isinstance(reservation, Mapping) else {}
+        result.update({
+            field: admission.get(source) for field, source in _RESULT_ADMISSION_SOURCES.items()
+        })
     result["result_sha256"] = canonical_sha256(result)
     return result
 
@@ -1621,8 +1607,9 @@ def validate_pool_preflight_result(
     result = dict(value)
     admitted_v2 = result.get("version") == ADMITTED_PREFLIGHT_VERSION
     expected_fields = RESULT_FIELDS_V2 if admitted_v2 else RESULT_FIELDS_V1
-    missing = sorted(expected_fields - set(result))
-    unknown = sorted(set(result) - expected_fields)
+    actual_fields = set(result)
+    missing = sorted(expected_fields - actual_fields)
+    unknown = sorted(actual_fields - expected_fields)
     if missing:
         errors.append("preflight-result-missing-fields:" + ",".join(missing))
     if unknown:
@@ -1671,25 +1658,24 @@ def validate_pool_preflight_result(
         errors.append("preflight-result-findings-invalid")
     else:
         for index, raw in enumerate(findings):
-            if not isinstance(raw, Mapping) or set(raw) != set(FINDING_FIELDS):
+            if not isinstance(raw, Mapping) or set(raw) != FINDING_FIELDS:
                 errors.append(f"preflight-result-finding[{index}]-fields-invalid")
                 continue
             finding = dict(raw)
             normalized_findings.append(finding)
-            if not _nonempty(finding.get("rule_id")):
-                errors.append(f"preflight-result-finding[{index}]-rule-id-invalid")
-            if finding.get("severity") not in {"error", "warning", "info"}:
-                errors.append(f"preflight-result-finding[{index}]-severity-invalid")
-            if not isinstance(finding.get("evidence"), Mapping):
-                errors.append(f"preflight-result-finding[{index}]-evidence-invalid")
-            if not _nonempty(finding.get("remediation")):
-                errors.append(f"preflight-result-finding[{index}]-remediation-invalid")
-            if not isinstance(finding.get("waivable"), bool) or not isinstance(
-                finding.get("overridden"), bool
-            ):
-                errors.append(
-                    f"preflight-result-finding[{index}]-override-state-invalid"
-                )
+            checks = (
+                ("rule-id", _nonempty(finding.get("rule_id"))),
+                ("severity", finding.get("severity") in {"error", "warning", "info"}),
+                ("evidence", isinstance(finding.get("evidence"), Mapping)),
+                ("remediation", _nonempty(finding.get("remediation"))),
+                (
+                    "override-state",
+                    isinstance(finding.get("waivable"), bool) and isinstance(finding.get("overridden"), bool),
+                ),
+            )
+            for label, valid in checks:
+                if not valid:
+                    errors.append(f"preflight-result-finding[{index}]-{label}-invalid")
             authority = finding.get("authority_provenance")
             if finding.get("overridden") is True:
                 if finding.get("waivable") is not True:

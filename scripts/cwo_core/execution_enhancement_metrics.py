@@ -48,14 +48,17 @@ def native_progress_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
 
 def checked_command_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     selected = _records(records, "checked_command", "checked_command_id")
+    flags = (
+        ("executed", "checked_command_execution_started", True),
+        ("quarantined", "checked_command_quarantine_required", True),
+        ("hash_mismatches", "checked_command_hash_match", False),
+        ("quoting_errors_prevented", "checked_command_quoting_error_prevented", True),
+    )
     return {
         "commands": len(selected),
         "preflight_passed": sum(1 for record in selected if record.get("checked_command_preflight_status") == "passed"),
         "construction_failures": sum(1 for record in selected if record.get("checked_command_failure_class") in {"command-construction-failed", "typed-source-required"}),
-        "executed": sum(1 for record in selected if record.get("checked_command_execution_started") is True),
-        "quarantined": sum(1 for record in selected if record.get("checked_command_quarantine_required") is True),
-        "hash_mismatches": sum(1 for record in selected if record.get("checked_command_hash_match") is False),
-        "quoting_errors_prevented": sum(1 for record in selected if record.get("checked_command_quoting_error_prevented") is True),
+        **{metric: sum(record.get(field) is expected for record in selected) for metric, field, expected in flags},
         "avoided_retry_cycles": sum(int(value) for record in selected if (value := _number(record.get("checked_command_avoided_retry_cycles"))) is not None),
         "mutations_started": sum(1 for record in selected if record.get("checked_command_mutation_started") is True),
     }
