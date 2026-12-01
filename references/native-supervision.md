@@ -26,9 +26,9 @@ can be reused for the same selection.
 Single-worker execution is the default. A trusted controller can admit a fixed
 group of two or three workers through the [registered contained pool](native-supervision-pools.md).
 The concurrent route requires exact approval and fresh callback calibration on
-the same host. For one existing-file edit, `authorize_pool` accepts a single
-patch assignment and returns a `cwo delegate-pool` command. That route uses the
-configured single-worker login and reserves one productive session.
+the same host. For one file creation or edit, `authorize_pool` accepts a
+single assignment and returns a `cwo delegate-pool` command. That route uses
+the configured single-worker login and reserves one productive session.
 
 For a one-file patch assignment, the controller verifies the approved
 starting file and sends up to 8 KiB of screened UTF-8 source. In the
@@ -37,6 +37,11 @@ default `whole-file` mode, the worker returns the complete updated text, up to
 checks it before releasing the isolated writer. In explicit `unified-diff`
 mode, the worker gets numbered source and returns the patch. The pool report
 includes the checked writer's refusal reason. [Assignment and disclosure](native-supervision-pools.md#start-an-approved-cohort).
+
+For an ordinary worker-authored creation, set `new_output: true` and provide
+one absent path under a directory already in the committed checkout. The
+checked writer creates the file exclusively from up to 8 KiB of screened
+UTF-8 content. Review its receipt and resulting bytes before acceptance.
 
 For a known repeatable read-only procedure, approve the
 [tool build and run together](native-supervision-pools.md#build-and-run-a-tool).

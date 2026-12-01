@@ -198,6 +198,21 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
                          "The registered writer creates only assigned.txt in your read-only assigned checkout. "
                          "Return this exact marker only when the writer reports success:\nCWO_POOL_WORKER_1_DONE")
 
+    def test_create_refuses_ambiguous_modes_and_nonfresh_paths(self):
+        assignment = {"output_path": self.path.name, "new_output": True}
+        task = "Create the approved file."
+        for extra in ({"new_output": 1}, {"new_output": False}, {"output_mode": "unified-diff"},
+                      {"output_mode": FINDINGS_REPORT}, {"output_text": "Fixed text."}, {"tool_handoff": {}},
+                      {"tool_run": {}}, {"findings_follow_up": {}}, {"output_path": "../blocked.txt"}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                preparation._assignment_output(assignment | extra, task, self.checkout)
+
+        with self.assertRaisesRegex(ValueError, "existing owner-controlled parent directory"):
+            preparation._assignment_output(assignment | {"output_path": "missing/new.py"}, task, self.checkout)
+        self.path.symlink_to(self.checkout / "missing.py")
+        with self.assertRaisesRegex(ValueError, "already present"):
+            preparation._assignment_output(assignment, task, self.checkout)
+
     def prepare_findings(self):
         task = "Summarize the available documentation."
         output = preparation._assignment_output({"output_mode": FINDINGS_REPORT, "command_count_cap": 3}, task)

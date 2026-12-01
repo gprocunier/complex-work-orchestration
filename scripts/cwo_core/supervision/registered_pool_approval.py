@@ -92,7 +92,7 @@ def encode(value):
 
 def require_findings_scope(row: dict) -> None:
     require(row.get("output_mode") == FINDINGS_REPORT and not {
-        "output_path", "output_text", "write_path", "expected_utf8", "patch_preimage_sha256",
+        "output_path", "output_text", "write_path", "expected_utf8", "patch_preimage_sha256", "new_output", "tool_run",
     } & row.keys(), "A findings report has no output path, text, or patch preimage.")
     cap = row.get("command_count_cap")
     require(type(cap) is int and 1 <= cap <= MAX_COMMAND_COUNT,
@@ -218,8 +218,10 @@ class OrdinaryPoolChild:
 def _require_new_output(row: dict) -> None:
     require(row['new_output'] is True and row.get('output_mode') == WHOLE_FILE_OUTPUT
             and row.get('expected_utf8') is None and 'patch_preimage_sha256' not in row
-            and pool_patch_path(row.get('write_path')) and type(row.get('tool_handoff')) is dict
-            and type(row.get('tool_run')) is dict, 'A new whole-file assignment requires one exact absent path.')
+            and pool_patch_path(row.get('write_path')), 'A new whole-file assignment requires one exact absent path.')
+    if {'tool_handoff', 'tool_run'} & row.keys():
+        require(type(row.get('tool_handoff')) is dict and type(row.get('tool_run')) is dict,
+                'A tool build requires the original handoff and paired run.')
 
 
 class ApprovedOrdinaryPool:
@@ -390,6 +392,7 @@ def _verify_follow_up_scope(children: object, *, single: bool, paired: bool) -> 
         completeness = any(item["kind"] == "completeness" for item in follow_up["items"])
         if completeness and not paired:
             _require_new_output(child)
+            require(type(child.get("tool_run")) is dict, "Completeness requires the original paired tool build.")
         else:
             require_findings_scope(child)
             require(paired == completeness, "Completeness requires the original paired tool build.")

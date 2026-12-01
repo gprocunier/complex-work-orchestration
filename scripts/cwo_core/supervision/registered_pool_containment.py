@@ -627,7 +627,7 @@ class PoolWorkerContainment:
                  launcher, launcher_sha256, validator, validator_sha256, protected_roots,
                  write_path, expected_utf8, require_effect, peer_worktrees=(), model_catalog=None,
                  patch_preimage_sha256: str | None = None, whole_file: bool = False,
-                 findings_command_cap: int | None = None, new_output: bool = False,
+                 findings_command_cap: int | None = None, new_output: bool = False, tool_build: bool = False,
                  pinned_tool: findings.PinnedTool | None = None):
         require(type(worker_id) is str and _ID.fullmatch(worker_id) is not None,
                 'The original protected worker and effect check are required.')
@@ -666,7 +666,7 @@ class PoolWorkerContainment:
         self._output_path = write_path
         self._patch_preimage_sha256 = patch_preimage_sha256
         self._whole_file = whole_file
-        self._new_output = new_output
+        self._new_output, self._tool_build = new_output, tool_build
         self._new_parent = self._new_request = None
         self._output = None if findings_command_cap is not None else self._select_output(expected_utf8)
         self._workspace_capture_guard = Lock()
@@ -951,9 +951,9 @@ class PoolWorkerContainment:
         content = pending.params['arguments']['content']
         try:
             self._output = encode_worker_replacement(content)
-            require(0 < len(self._output) <= findings.MAX_TOOL_BYTES, 'The new tool must contain bounded UTF-8 text.')
+            require(0 < len(self._output) <= findings.MAX_TOOL_BYTES, 'The new file must contain bounded UTF-8 text.')
             screened = screen_outbound(self._output, surface='registered pool replacement',
-                                       fresh_python_tool=self._output_path.endswith('.py'))
+                                       fresh_python_tool=self._tool_build and self._output_path.endswith('.py'))
         except WorkerPatchError:
             raise PoolPatchRefused('new whole-file output failed validation') from None
         except OutboundRefused:

@@ -57,7 +57,7 @@ def _ordinary_task(child: Any, mode: str) -> dict[str, Any]:
     elif child.patch_preimage_sha256 is not None:
         task.update(output_mode=child.output_mode, patch_preimage_sha256=child.patch_preimage_sha256)
     elif child.new_output:
-        task.update(output_mode=child.output_mode, new_output=True)
+        task.update(output_mode=child.output_mode, new_output=True, tool_build=child.tool_run is not None)
     return task
 
 

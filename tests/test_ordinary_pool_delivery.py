@@ -15,12 +15,37 @@ from tests.test_ordinary_pool_hosted_e2e import _HostedPoolFixture, _LAUNCHER
 
 import candidate_identity as candidate_cli
 import cwo
+import registered_host_tool
 from cwo_core import beads, manual_delivery
 from cwo_core.native_pool_admission import BeadsClaimAdapter, NativePoolAdmissionError
+from cwo_core.supervision.registered_findings_commands import MAX_TOOL_BYTES
 
 
 _LEAD = "fixture-lead-process"
 _REVIEWER = "fixture-independent-reviewer-process"
+_NEW_OUTPUT = "def format_result(value):\n    return f'Result: {value}'\n"
+
+
+class _ApplicationCreateFixture(_HostedPoolFixture):
+    source = _NEW_OUTPUT
+
+    def _assignments(self, size, model):
+        args, items = super()._assignments(size, model)
+        for row, item in zip(args["assignments"], items):
+            if "output_text" in row:
+                row.pop("output_text")
+                path = Path(row["output_path"]).with_suffix(".py").as_posix()
+                row.update(new_output=True, output_path=path)
+                item["raw"]["metadata"]["cwo_ready_set_admission"]["declared_write_paths"] = [path]
+        return args, items
+
+    def _inert_appserver(self):
+        path = super()._inert_appserver()
+        program = path.read_text()
+        anchor = '        else:\n            assert not boundary\n'
+        assert program.count(anchor) == 1
+        path.write_text(program.replace(anchor, f'{anchor}            arguments["content"] = {self.source!r}\n'))
+        return path
 
 
 def _command(project, command, *args):
@@ -71,7 +96,13 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
         output = (Path(child["worktree"]) / relative).read_bytes()
         self.assertEqual(receipt["path"], relative)
         self.assertEqual(receipt["content_sha256"], sha256(output).hexdigest())
-        self.assertEqual(receipt["patch_preimage_sha256"], sha256(target.read_bytes()).hexdigest())
+        if child.get("new_output"):
+            self.assertFalse(target.exists())
+            self.assertNotIn("patch_preimage_sha256", receipt)
+            self.assertNotIn("diff_sha256", receipt)
+            self.assertRegex(receipt["request_sha256"], "^[0-9a-f]{64}$")
+        else:
+            self.assertEqual(receipt["patch_preimage_sha256"], sha256(target.read_bytes()).hexdigest())
         self.assertEqual(output, expected)
         target.write_bytes(output)
         return target
@@ -161,6 +192,65 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
                         baseline_path = fixture.project / fixture.args["assignments"][slot - 1]["baseline"]
                         record, arguments = self._deliver(fixture, child, base, baseline_path)
                         self._assert_review_and_close(fixture, child, record, arguments, path, expected)
+
+    def test_signed_terra_create_and_edit_reach_independent_acceptance(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _ApplicationCreateFixture(scratch, 2, stack, patch_slots=(1,), sparse_admission=True)
+            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=fixture.project, text=True).strip()
+            edit, fresh = fixture.scope["children"]
+            self.assertTrue(fresh["new_output"])
+            self.assertEqual(fresh["output_mode"], "whole-file")
+            self.assertIn(f"(1 to {MAX_TOOL_BYTES:,} bytes)", fresh["prompt"])
+            self.assertFalse({"tool_handoff", "tool_run", "patch_preimage_sha256"} & fresh.keys())
+            self.assertFalse((Path(edit["worktree"]) / fresh["write_path"]).exists())
+            self.assertFalse((Path(fresh["worktree"]) / fresh["write_path"]).exists())
+            with self.assertRaisesRegex(ValueError, "Approve the original build and run together"):
+                registered_host_tool.execute_pair(fixture.project, fixture.scope["pool_id"])
+
+            code, raw, _, failure = fixture.submit_with_callback_timings()
+            self.assertEqual(code, 0, failure)
+            report = json.loads(raw)
+            self.assertTrue(report["accepted"], failure)
+            self.assertCountEqual(report["manual_review_handoff"]["released"], [edit["bead_id"], fresh["bead_id"]])
+            self.assertNotIn("tool_build_sha256", report["manual_review_handoff"])
+            expected = _NEW_OUTPUT.encode()
+            path = self._integrate(fixture, fresh, report["validation"], expected)
+
+            def delivery_bd(command, *args, **kwargs):
+                return self._beads_for_delivery(fixture, command, *args, **kwargs)
+
+            with patch.object(beads.subprocess, "run", delivery_bd):
+                baseline_path = fixture.project / fixture.args["assignments"][1]["baseline"]
+                record, arguments = self._deliver(fixture, fresh, base, baseline_path)
+                self._assert_review_and_close(fixture, fresh, record, arguments, path, expected)
+
+    def test_signed_single_worker_create_refuses_a_competing_file_before_claims(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _ApplicationCreateFixture(scratch, 1, stack, model="gpt-6.1-terra", sparse_admission=True)
+            child, = fixture.scope["children"]
+            target = Path(child["worktree"]) / child["write_path"]
+            target.write_text("Existing competing contents.\n")
+            status, _, errors = fixture.submit()
+            self.assertEqual(status, 2)
+            self.assertIn("already present", errors)
+            self.assertEqual(target.read_text(), "Existing competing contents.\n")
+            self.assertEqual(fixture.database.commands.claim_order, [])
+
+    def test_ordinary_python_creation_keeps_the_ordinary_output_screen(self):
+        source = "# café\nif ready and selected is None and not release_pin:\n    selected = values[1]\n"
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            stack.enter_context(patch.object(_ApplicationCreateFixture, "source", source))
+            fixture = _ApplicationCreateFixture(scratch, 1, stack, model="gpt-6.1-terra", sparse_admission=True)
+            child, = fixture.scope["children"]
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, errors), (2, ""), raw)
+            report = json.loads(raw)
+            self.assertFalse(report["accepted"])
+            observations = report["validation"]["worker_observations"][child["worker_id"]]["host"]["observations"]
+            stages = {row["stage"]: row["observation"] for row in observations}
+            self.assertEqual(stages["transport-failed"]["reason"], "output-screening")
+            self.assertNotIn("writer-output", stages)
+            self.assertFalse((Path(child["worktree"]) / child["write_path"]).exists())
 
     def test_partial_handoff_preserves_output_and_reports_unconfirmed_bead(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:

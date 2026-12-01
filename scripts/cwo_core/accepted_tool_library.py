@@ -76,7 +76,8 @@ def retain_build(approved: ApprovedOrdinaryPool, child: OrdinaryPoolChild, obser
     approved.require_current(resolve_database=True)
     host_records.require_host_record_sha256(terminal_sha256)
     path, handoff = child.write_path, child.tool_handoff
-    _require(child.new_output and handoff['path'] == path == observation['path'], 'Original tool build path changed.')
+    _require(child.new_output and child.tool_run is not None and handoff is not None
+             and handoff['path'] == path == observation['path'], 'Original tool build path changed.')
     data = read_pool_patch_file(child.worktree, path, maximum_bytes=MAX_TOOL_BYTES)
     digest = _sha(data)
     _require(digest == observation['content_sha256'], 'Original tool build bytes changed.')

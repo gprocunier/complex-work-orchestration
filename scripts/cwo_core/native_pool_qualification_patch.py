@@ -112,7 +112,12 @@ def render_pool_patch_prompt(task: str, path: str, marker: str, source: bytes, p
             f"--- Begin assigned source ---\n{display}")
 
 
-def render_pool_new_file_prompt(task: str, path: str, marker: str, handoff: dict, *, follow_up: dict | None = None) -> str:
+def render_pool_new_file_prompt(task: str, path: str, marker: str, handoff: dict | None, *, follow_up: dict | None = None) -> str:
+    if handoff is None:
+        # The signed delivery witness checks this prompt against the writer's MAX_TOOL_BYTES.
+        return (f"Approved task: {task}\nCall only {CONTAINED_POOL_WRITER} once with a content string "
+                f"containing the complete UTF-8 contents for the absent file {path} (1 to 8,192 bytes). "
+                f"Return this exact marker only on writer success:\n{marker}")
     task = render_findings_follow_up_task(task, follow_up)
     sample = json.dumps(handoff['self_check'], ensure_ascii=True, sort_keys=True)
     arguments = json.dumps(handoff['argv'], ensure_ascii=True)
@@ -124,11 +129,14 @@ def render_pool_new_file_prompt(task: str, path: str, marker: str, handoff: dict
 
 def require_absent_pool_target(worktree: Path, path: str) -> None:
     require(pool_patch_path(path), 'The approved new file requires a normal relative path.')
-    with pin_patch_parent(worktree, path) as (directory, name):
-        try:
-            os.stat(name, dir_fd=directory, follow_symlinks=False)
-        except FileNotFoundError:
-            return
+    try:
+        with pin_patch_parent(worktree, path) as (directory, name):
+            try:
+                os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                return
+    except OSError:
+        raise PoolContainmentError('The approved new file requires an existing owner-controlled parent directory.') from None
     raise PoolContainmentError('The signed new-file path is already present.')
 
 

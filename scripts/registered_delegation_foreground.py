@@ -265,6 +265,18 @@ def _tool_rows(child: dict) -> list[str]:
             'The host returns the result.' if handoff['result'] == 'host' else 'Luna high interprets the result in a findings report.']
 
 
+def _tool_build_rows(child: dict, expiry: datetime) -> list[str]:
+    paired = child['tool_run']
+    rows = [f"After independent acceptance, run Bead {json.dumps(paired['bead_id'])}.",
+            f"Run task {json.dumps(paired['task'])}"]
+    if paired['selection']:
+        rows.append(_worker_line(*paired['selection']))
+    budget = paired['limits']
+    rows.append(f"Run budget {budget['sessions']} sessions, {budget['tool_calls']} tool calls, "
+                f"{budget['runtime_seconds']} seconds. Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.")
+    return rows + _tool_rows(child)
+
+
 def _follow_up_rows(child: dict) -> list[str]:
     follow_up = child.get("findings_follow_up")
     if follow_up is None:
@@ -323,16 +335,9 @@ def _pool_prompt(pending):
         rows.extend((f"Bead {json.dumps(child['bead_id'])}", f"Task {json.dumps(child['task'])}"))
         rows.extend(_follow_up_rows(child))
         if child.get('new_output') is True:
-            paired = child['tool_run']
-            rows.extend((f"Build the absent file {json.dumps(child['write_path'])} as a whole-file output.",
-                         f"After independent acceptance, run Bead {json.dumps(paired['bead_id'])}.",
-                         f"Run task {json.dumps(paired['task'])}"))
-            if paired['selection']:
-                rows.append(_worker_line(*paired['selection']))
-            budget = paired['limits']
-            rows.append(f"Run budget {budget['sessions']} sessions, {budget['tool_calls']} tool calls, "
-                        f"{budget['runtime_seconds']} seconds. Expires {expiry:%Y-%m-%d %H:%M:%S} UTC.")
-            rows.extend(_tool_rows(child))
+            rows.append(f"Build the absent file {json.dumps(child['write_path'])} as a whole-file output.")
+            if 'tool_run' in child:
+                rows.extend(_tool_build_rows(child, expiry))
             continue
         if findings:
             rows.extend(_findings_approval_rows(child))
@@ -365,7 +370,7 @@ def _authorize_pool(source, sink, project, message, elicitation):
         else:
             command = shlex.join((*prefix, 'delegate-pool', '--pool-request', str(path)))
         follow = ('\nAfter accepting and closing the build, run ' + shlex.join((*prefix, 'run-tool', '--build', pending.root.name))
-                  if scope['children'][0].get('new_output') else '')
+                  if 'tool_run' in scope['children'][0] else '')
         return _text(f"Pool approval retained. Run this command from the original project.\n{command}{follow}")
     except (OSError, RuntimeError, ValueError, SystemExit) as failure:
         return _text(str(failure), error=True)

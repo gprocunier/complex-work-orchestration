@@ -67,10 +67,11 @@ The [Limits](#limits) section lists what CWO does not do.
 The [installer](docs/install.html#install) can set up and check the dedicated
 worker login. Device sign-in creates private authentication locks. See the
 [worker login requirements](references/native-live-route-holds.md#registered-single-worker-production).
-For two or three independent edits to existing files, try the
-[guided pool walkthrough](#delegate-your-first-file-edits). To delegate a
-single existing-file edit, use the same approval tool with one patch
-assignment and run the returned `cwo delegate-pool` command. For an eligible
+For one to three independent file edits or creations, use the approval tool
+in the [guided pool walkthrough](#delegate-your-first-file-edits) and run the
+returned `cwo delegate-pool` command. For a new file, set `new_output: true`
+and give the worker one absent path in a directory already in the committed
+checkout. For an eligible
 assignment with one known text output, the local architect session can ask
 for standing approval for `cwo delegate`.
 
@@ -321,12 +322,13 @@ selects its model and effort from the configured worker role.
 
 The [registered contained pool](references/native-supervision-pools.md)
 runs two or three preapproved, independent assignments on one trusted host.
-The same approval workflow runs one patch assignment using the configured
+The same approval workflow runs one file assignment using the configured
 single-worker login. The host prepares sizing, tool scope and the allowance
 before it presents the assignments for approval.
 Each app server sees a read-only checkout and reaches only the model provider.
-The registered writer can create an exact approved output or apply a checked
-patch to one existing assigned file in its checkout. New registered patch
+The registered writer can create one approved new file or apply a checked
+patch to one existing assigned file in its checkout. A worker-authored new
+file can contain up to 8 KiB of UTF-8 text. New registered patch
 approvals default to whole-file output. The host sends up to 8 KiB of
 screened source from the approved starting file. The worker returns the
 complete updated text, up to 64 KiB, and the host derives the unified diff
