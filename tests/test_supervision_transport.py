@@ -237,6 +237,8 @@ class AdapterImplementationDigestTests(unittest.TestCase):
                 "scripts/cwo_core/supervision/transport/protocol_pipes.py",
                 "scripts/cwo_core/supervision/transport/registered_requests.py",
                 "scripts/cwo_core/supervision/transport/registered_tool_observations.py",
+                "scripts/cwo_core/worker_patch.py",
+                "scripts/cwo_core/worker_sections.py",
                 "scripts/registered_pool_ordinary_runtime.py",
                 "scripts/registered_pool_qualification.py",
                 "scripts/registered_pool_qualification_calibration.py",

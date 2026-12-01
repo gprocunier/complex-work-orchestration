@@ -59,6 +59,7 @@ from .native_pool_scheduler import (
     AggregateUsageLedger,
     PoolAccountingError,
     PoolSchedulingError,
+    SchedulerSelection,
     exhausted_budget,
     mutation_evidence_sha256,
     normalize_usage,
@@ -1536,6 +1537,12 @@ class NativePoolCoordinator:
                         control_failed=True,
                     )
 
+    def _first_poll_deadline(self, child_id: str) -> int | None:
+        submitted = self._submission_ns[child_id]
+        if submitted is None:
+            return None
+        return submitted + self.contract["scheduler"]["poll_interval_ms"] * 1_000_000
+
     def _update_child_progress(self, child_id: str, progress: Mapping[str, Any]) -> None:
         self._progress[child_id] = dict(progress)
         child = self._child_state(child_id)
@@ -1583,6 +1590,8 @@ class NativePoolCoordinator:
                 child["next_deadline_ns"] = None
         else:
             child["status"] = "running"
+            if phase == "check":
+                child["next_deadline_ns"] = self._first_poll_deadline(child_id)
 
     def _invoke_child(self, child_id: str, *, poll: bool = False) -> None:
         turn = self._turns[child_id]
@@ -1732,43 +1741,63 @@ class NativePoolCoordinator:
                         scope_policy_rule="execution-integrity",
                     )
 
-    def _next_lifecycle_child(self, now_ns: int) -> tuple[str | None, bool, float]:
-        state_children = self._state["children"]
-        due = select_earliest_deadline(state_children, cursor=self._state["scheduler_cursor"])
-        if due is not None and due.deadline_ns <= now_ns:
-            self._state["scheduler_cursor"] = due.next_cursor
-            return due.child_id, True, 0.0
-
-        proposed: str | None = None
+    def _ready_lifecycle_child(self) -> str | None:
         for child_id in self.child_ids:
             progress = self._progress[child_id]
             if progress["status"] == "pending" or (
                 progress["status"] != "terminal" and not progress.get("wait_required")
             ):
-                proposed = child_id
-                break
+                return child_id
+        return None
+
+    def _guard_peer_deadline(self, children: Sequence[Mapping[str, Any]], proposed: str, now_ns: int,
+                             callback: str | None) -> SchedulerSelection | None:
+        return peer_deadline_guard(
+            children,
+            cursor=self._state["scheduler_cursor"],
+            proposed_child_id=proposed,
+            now_ns=now_ns,
+            certified_callback_ms=float(self._certified_callback_max_ms.get(callback or "", 0)),
+            certified_peer_check_ms=float(self._certified_callback_max_ms.get("check", 0)),
+            certified_scheduler_overhead_ms=self._certified_scheduler_overhead_ms,
+        )
+
+    def _startup_fits_poll_slack(self, scheduled: str, proposed: str, now_ns: int, callback: str | None) -> bool:
+        if self._progress[scheduled]["phase"] != "waiting" or not self._first_poll[scheduled]:
+            return False
+        first_check = callback == "check" and not self._first_poll[proposed]
+        if not first_check and callback not in {"arm", "send_input", "mark_dispatched"}:
+            return False
+        # Keep the initial protected observation and every full comparison. A
+        # subsequent nominal poll can yield to peer startup only if the existing
+        # hard gap leaves room for certified service across the active peers.
+        lag_ns = self.contract["scheduler"]["poll_lag_tolerance_ms"] * 1_000_000
+        hard_deadlines = []
+        for child in self._state["children"]:
+            deadline = child["next_deadline_ns"]
+            phase = self._progress[child["child_id"]]["phase"]
+            if deadline is not None and phase in {"check", "waiting"}:
+                child = {**child, "next_deadline_ns": deadline + lag_ns}
+            hard_deadlines.append(child)
+        return self._guard_peer_deadline(hard_deadlines, proposed, now_ns, callback) is None
+
+    def _next_lifecycle_child(self, now_ns: int) -> tuple[str | None, bool, float]:
+        state_children = self._state["children"]
+        earliest = select_earliest_deadline(state_children, cursor=self._state["scheduler_cursor"])
+        scheduled = earliest if earliest is not None and earliest.deadline_ns <= now_ns else None
+        proposed = self._ready_lifecycle_child()
         if proposed is not None:
-            phase = str(self._progress[proposed].get("phase"))
-            callback = _callback_name(phase)
-            maximum = self._certified_callback_max_ms.get(callback, 0) if callback else 0
-            guard = peer_deadline_guard(
-                state_children,
-                cursor=self._state["scheduler_cursor"],
-                proposed_child_id=proposed,
-                now_ns=now_ns,
-                certified_callback_ms=float(maximum),
-                certified_peer_check_ms=float(
-                    self._certified_callback_max_ms.get("check", 0)
-                ),
-                certified_scheduler_overhead_ms=self._certified_scheduler_overhead_ms,
-            )
-            if guard is not None:
-                self._state["scheduler_cursor"] = guard.next_cursor
-                return guard.child_id, True, 0.0
-            return proposed, False, 0.0
-        if due is None:
+            callback = _callback_name(str(self._progress[proposed].get("phase")))
+            if scheduled is None:
+                scheduled = self._guard_peer_deadline(state_children, proposed, now_ns, callback)
+            if scheduled is None or self._startup_fits_poll_slack(scheduled.child_id, proposed, now_ns, callback):
+                return proposed, False, 0.0
+        if scheduled is not None:
+            self._state["scheduler_cursor"] = scheduled.next_cursor
+            return scheduled.child_id, True, 0.0
+        if earliest is None:
             return None, False, 0.0
-        return None, False, wait_seconds(now_ns, due.deadline_ns)
+        return None, False, wait_seconds(now_ns, earliest.deadline_ns)
 
     def _all_terminal(self) -> bool:
         return all(self._progress[child_id]["status"] == "terminal" for child_id in self.child_ids)

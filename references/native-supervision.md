@@ -43,6 +43,12 @@ For an existing file up to 64 KiB, set an explicit `source_range` in
 the entire starting file, scopes the patch to the approved lines and preserves
 the surrounding bytes. [Range approval](native-supervision-pools.md#start-an-approved-cohort)
 
+For edits to named Python functions, classes or line ranges in one larger
+file, set `output_mode` to `section-replacements` in the pool approval.
+The host resolves and signs the ranges, discloses only screened sections
+and bounded read-only context, and builds the diff from complete section
+replacements. [Section approval](native-supervision-pools.md#edit-sections-of-a-large-file)
+
 For an ordinary worker-authored creation, set `new_output: true` and provide
 one absent path under a directory already in the committed checkout. The
 checked writer creates the file exclusively from up to 8 KiB of screened
@@ -58,7 +64,7 @@ the version 2 native work estimate under `fit_inputs.work_estimate`, or pass
 `whole-file` for code-producing work and `tool-call` or `parsing` for tool
 calls, command output parsing and structured extraction. The existing
 `interface`, `visual`, and `computer-use` kinds also select Terra. A registered
-patch or whole-file output selects Terra from its approved output mode.
+file edit selects Terra from its approved output mode.
 
 A current launch must bind the exact selected model,
 source revision and context, task scope, candidate and attempt identities, and

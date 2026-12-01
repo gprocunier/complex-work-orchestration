@@ -104,7 +104,7 @@ ALLOWED_IMPORTS = {
         "supervision.offline_host_files", "supervision.registered_containment",
         "supervision.registered_host_roots", "supervision.registered_n1_qualification",
         "supervision.registered_pool", "supervision.registered_pool_configuration", "worker_patch",
-        "supervision.registered_findings_commands", "supervision.transport.app_server", "worker_findings",
+        "supervision.registered_findings_commands", "supervision.transport.app_server", "worker_findings", "worker_sections",
     },
     "supervision.registered_pool_configuration": {
         "native_pool_qualification_errors", "native_tool_isolation", "policy_schema", "supervision.registered_findings_commands",
@@ -116,7 +116,7 @@ ALLOWED_IMPORTS = {
         "native_pool_qualification_stage", "native_pool_qualification_tasks", "native_pool_workspace",
         "private_artifact", "supervision.registered_n1_qualification",
         "supervision.registered_pool_qualification_capability",
-        "supervision.registered_worker_login_config", "worker_patch", "beads_ready_set", "native_tool_isolation", "worker_findings",
+        "supervision.registered_worker_login_config", "worker_patch", "beads_ready_set", "native_tool_isolation", "worker_findings", "worker_sections",
     },
     "supervision.registered_findings_commands": {
         "outbound_screen", "ownership_producer", "supervision.registered_containment_observations",
@@ -156,7 +156,7 @@ ALLOWED_IMPORTS = {
     "protocol_frames": set(),
     "native_pool_qualification_errors": set(),
     "native_pool_qualification_patch": {"findings_follow_up", "native_pool_qualification_errors",
-                                        "native_tool_isolation", "worker_patch", "workspace_capture"},
+                                        "native_tool_isolation", "worker_patch", "workspace_capture", "worker_sections"},
     "native_pool_qualification_tasks": {"native_pool_transaction"},
     "offline_admission_receipt": {"invocation_ledger"},
     "offline_validation_snapshot": set(),
@@ -406,9 +406,10 @@ ALLOWED_IMPORTS = {
     "stage_evidence": set(),
     "stage_completion": {"stage_evidence", "checked_command", "native_pool_transaction"},
     "native_pool_deferred_context": {"native_pool_deferred_attestation", "native_pool_qualification_stage"},
-    "native_pool_deferred_attestation": {"native_pool_deferred_context", "native_pool_transaction", "native_tool_isolation", "worker_patch"},
+    "native_pool_deferred_attestation": {"native_pool_deferred_context", "native_pool_transaction", "native_tool_isolation", "worker_patch", "worker_sections"},
     "worker_findings": {"frozen_protocol", "native_authority", "outbound_screen", "policy_schema", "protocol_frames"},
     "worker_patch": {"path_contract"},
+    "worker_sections": {"native_tool_isolation", "outbound_screen", "worker_patch"},
     "native_pool_qualification_evidence": {
         "native_pool_deferred_context", "native_session_boundary",
     },

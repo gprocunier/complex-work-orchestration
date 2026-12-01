@@ -80,7 +80,6 @@ _SOURCE_PATHS = (
     "cwo_core/frozen_protocol.py",
     "cwo_core/worker_findings.py",
     "cwo_core/native_worker_contracts.py",
-    "cwo_core/worker_patch.py",
 )
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _MAX_SAMPLES = 64

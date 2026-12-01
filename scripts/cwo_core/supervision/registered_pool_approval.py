@@ -25,7 +25,8 @@ from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.native_tool_isolation import READ_ONLY_TOOL_PROFILE
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES
-from cwo_core.worker_patch import PATCH_OUTPUT_MODES, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT
+from cwo_core.worker_patch import PATCH_OUTPUT_MODES, SECTION_REPLACEMENTS_OUTPUT, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT
+from cwo_core.worker_sections import Section, parse_sections
 from .registered_n1_qualification import TIER, pool_worker_login_mount, worker_login_state
 from .registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
 
@@ -92,7 +93,7 @@ def encode(value):
 
 def require_findings_scope(row: dict) -> None:
     require(row.get("output_mode") == FINDINGS_REPORT and not {
-        "output_path", "output_text", "write_path", "expected_utf8", "patch_preimage_sha256", "new_output", "tool_run", "source_range",
+        "output_path", "output_text", "write_path", "expected_utf8", "patch_preimage_sha256", "new_output", "tool_run", "source_range", "sections",
     } & row.keys(), "A findings report has no output path, text, or patch preimage.")
     cap = row.get("command_count_cap")
     require(type(cap) is int and 1 <= cap <= MAX_COMMAND_COUNT,
@@ -188,6 +189,7 @@ class OrdinaryPoolChild:
     tool_run: dict | None = None
     findings_follow_up: dict | None = None
     source_range: PatchSourceRange | None = None
+    sections: tuple[Section, ...] = ()
 
     @property
     def findings_report(self) -> bool:
@@ -197,9 +199,15 @@ class OrdinaryPoolChild:
     def write_paths(self) -> list[str]:
         return [] if self.write_path is None else [self.write_path]
 
+    @property
+    def section_names(self) -> tuple[str, ...]:
+        return tuple(section.name for section in self.sections)
+
     @classmethod
     def from_scope(cls, row):
-        if "source_range" in row:
+        if "sections" in row or row.get("output_mode") == SECTION_REPLACEMENTS_OUTPUT:
+            row = _normalize_sections(row)
+        elif "source_range" in row:
             row = _normalize_source_range(row)
         if "new_output" in row:
             _require_new_output(row)
@@ -223,6 +231,13 @@ def _normalize_source_range(row: dict) -> dict:
         "new_output", "tool_handoff", "tool_run", "findings_follow_up",
     } & row.keys(), "A signed patch source range requires a standalone unified-diff assignment.")
     return {**row, "source_range": parse_patch_source_range(row["source_range"])}
+
+
+def _normalize_sections(row: dict) -> dict:
+    require(row.get("output_mode") == SECTION_REPLACEMENTS_OUTPUT and not {
+        "source_range", "new_output", "tool_handoff", "tool_run", "findings_follow_up",
+    } & row.keys(), "Signed sections require a standalone section-replacements assignment.")
+    return {**row, "sections": parse_sections(row.get("sections"), resolved=True)}
 
 
 def _require_new_output(row: dict) -> None:

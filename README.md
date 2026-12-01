@@ -336,6 +336,11 @@ complete updated text, up to 64 KiB, and the host derives the unified diff
 from the exact approved source. In explicit `unified-diff` mode, you can
 approve a line range in one existing file up to 64 KiB. The worker sees
 only the screened selection, up to 8 KiB, and can change that range.
+Use `section-replacements` to approve one or more Python functions, classes
+or line ranges in a larger existing file. The worker receives the selected
+sections and bounded read-only context, then returns complete replacements
+for the approved sections. The host builds the diff and preserves all other
+bytes. [Section edits](references/native-supervision-pools.md#edit-sections-of-a-large-file)
 The pool report includes patch refusals in its worker
 observations after cleanup.
 Each worker uses a separate configured login. A three-worker qualification can

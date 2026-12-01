@@ -60,6 +60,7 @@ from cwo_core.native_tool_isolation import (
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.worker_findings import FindingsReportError, verify_findings_receipt
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
+from cwo_core.worker_sections import MAX_SECTION_FILE_BYTES
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
 from cwo_core.supervision.registered_pool_approval import (
@@ -122,7 +123,8 @@ def build_registered_contained_pool_packet(child_id, child, work_estimate, selec
     prompt_preflight = scan_prompt_against_policy(child.prompt, scope["tool_policy"])
     _require(prompt_preflight["accepted"], "ordinary-prompt-refused")
     _screen_worker_start(child.worktree, selection, patch_mode=child.patch_preimage_sha256 is not None or getattr(child, 'new_output', False),
-                         whole_file=child.output_mode == WHOLE_FILE_OUTPUT, findings_mode=child.findings_report)
+                         whole_file=child.output_mode == WHOLE_FILE_OUTPUT, findings_mode=child.findings_report,
+                         section_names=getattr(child, 'section_names', ()))
     packet = {
         "child_id": child_id, "packet_id": str(uuid4()), "lease_id": str(uuid4()),
         "attempt_nonce": str(uuid4()), "session_id": prospective, "agent_id": prospective,
@@ -133,10 +135,10 @@ def build_registered_contained_pool_packet(child_id, child, work_estimate, selec
 
 
 def _screen_worker_start(worktree, selection: tuple[str, str, str], *, patch_mode: bool = False, whole_file: bool = False,
-                         findings_mode: bool = False):
+                         findings_mode: bool = False, section_names: tuple[str, ...] = ()):
     try:
         params = thread_start_selectors(worktree, selection, patch_mode=patch_mode, whole_file=whole_file,
-                                        findings_mode=findings_mode)
+                                        findings_mode=findings_mode, section_names=section_names)
         _prepare_native_frame({"id": 1, "method": "thread/start", "params": params}, "thread/start")
     except OutboundRefused as error:
         raise NativePoolTransactionError("registered-contained-pool-worker-start-screening-refused") from error
@@ -418,7 +420,10 @@ def _read_productive_output(child: OrdinaryPoolChild, workers: object) -> bool:
     receipt = _original_patch_observation(child, workers.get(child.worker_id, {}))
     _require(receipt["content_sha256"] != child.patch_preimage_sha256, "ordinary-patch-output-unchanged")
     assert child.write_path is not None
-    data = read_pool_patch_file(child.worktree, child.write_path)
+    if getattr(child, 'sections', ()):
+        data = read_pool_patch_file(child.worktree, child.write_path, maximum_bytes=MAX_SECTION_FILE_BYTES)
+    else:
+        data = read_pool_patch_file(child.worktree, child.write_path)
     _require(sha256(data).hexdigest() == receipt["content_sha256"], "ordinary-patch-output-digest-drift")
     return True
 

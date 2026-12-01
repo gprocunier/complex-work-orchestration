@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Mapping
 
 from .native_tool_isolation import CONTAINED_POOL_WRITER as QUALIFICATION_TOOL
 from .worker_patch import MAX_WORKER_DIFF_BYTES, WorkerPatchError, encode_worker_replacement
+from .worker_sections import encode_section_replacements
 
 if TYPE_CHECKING:
     from .native_pool_transaction import TransactionJournal
@@ -179,6 +180,7 @@ def verify_deferred_startup(
 def attest_deferred_turn(
     startup: ProvisionalWorkerStartup, *, turn_ack: Mapping[str, Any], evidence: Mapping[str, Any],
     pending_callback: Mapping[str, Any], patch_mode: bool = False, whole_file: bool = False,
+    section_names: tuple[str, ...] = (),
 ) -> DeferredWorkerTurnEvidence:
     """Join transport-verified JSONL to the protected controller's recorded turn acknowledgement."""
     _require(type(startup) is ProvisionalWorkerStartup, "provisional-startup-required")
@@ -191,7 +193,7 @@ def attest_deferred_turn(
              and evidence.get("owner_identity_sha256") == startup.owner_identity_sha256
              and evidence.get("session_path") == startup.session_path, "turn-observation-mismatch")
     request_id, request_digest = _pending_callback(pending_callback, startup, turn_id, patch_mode=patch_mode,
-                                                   whole_file=whole_file)
+                                                   whole_file=whole_file, section_names=section_names)
     provenance = _record(evidence.get("startup_to_turn"), "turn-provenance-missing")
     wire_start = _exchange(_record(provenance.get("thread_start"), "startup-exchange-missing"))
     _require(wire_start == startup.startup_exchange, "startup-exchange-changed")
@@ -220,15 +222,13 @@ def attest_deferred_turn(
     )
 
 
-def writer_arguments_match(arguments: Any, *, patch_mode: bool = False, whole_file: bool = False) -> bool:
+def writer_arguments_match(arguments: Any, *, patch_mode: bool = False, whole_file: bool = False,
+                           section_names: tuple[str, ...] = ()) -> bool:
     """Check the exact callback argument shape and UTF-8 budget for the retained writer mode."""
     if type(arguments) is not dict or type(patch_mode) is not bool:
         return False
-    if whole_file:
-        try:
-            return patch_mode and arguments.keys() == {"content"} and encode_worker_replacement(arguments["content"]) is not None
-        except WorkerPatchError:
-            return False
+    if section_names or whole_file:
+        return patch_mode and _replacement_arguments_match(arguments, whole_file, section_names)
     if not patch_mode:
         return not arguments
     diff = arguments.get("diff")
@@ -240,13 +240,23 @@ def writer_arguments_match(arguments: Any, *, patch_mode: bool = False, whole_fi
         return False
 
 
+def _replacement_arguments_match(arguments: dict, whole_file: bool, section_names: tuple[str, ...]) -> bool:
+    try:
+        if section_names:
+            return not whole_file and bool(encode_section_replacements(arguments, section_names))
+        return arguments.keys() == {"content"} and encode_worker_replacement(arguments["content"]) is not None
+    except WorkerPatchError:
+        return False
+
+
 def _pending_callback(value: Mapping[str, Any], startup: ProvisionalWorkerStartup, turn_id: str,
-                      *, patch_mode: bool, whole_file: bool = False) -> tuple[int | str, str]:
+                      *, patch_mode: bool, whole_file: bool = False, section_names: tuple[str, ...] = ()) -> tuple[int | str, str]:
     request_id = value.get("request_id")
     _require(type(request_id) in (int, str) and request_id != "", "pending-callback-id-invalid")
     expected = {"thread_id": startup.session_id, "turn_id": turn_id, "epoch": startup.connection_epoch_sha256,
                 "owner_identity_sha256": startup.owner_identity_sha256, "tool": QUALIFICATION_TOOL}
     _require(all(value.get(field) == selected for field, selected in expected.items())
-             and writer_arguments_match(value.get("arguments"), patch_mode=patch_mode, whole_file=whole_file),
+             and writer_arguments_match(value.get("arguments"), patch_mode=patch_mode, whole_file=whole_file,
+                                        section_names=section_names),
              "pending-callback-binding-mismatch")
     return request_id, _digest(value.get("request_sha256"), "pending-callback-digest-invalid")

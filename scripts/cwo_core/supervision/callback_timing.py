@@ -129,6 +129,8 @@ REGISTERED_POOL_ADAPTER_SOURCES = (
     "cwo_core/supervision/transport/protocol_pipes.py",
     "cwo_core/supervision/transport/registered_requests.py",
     "cwo_core/supervision/transport/registered_tool_observations.py",
+    "cwo_core/worker_patch.py",
+    "cwo_core/worker_sections.py",
     "registered_pool_ordinary_runtime.py",
     "registered_pool_qualification.py",
     "registered_pool_qualification_calibration.py",

@@ -296,6 +296,10 @@ def _follow_up_rows(child: dict) -> list[str]:
 
 def _patch_approval_rows(child: dict, preimage: str) -> tuple[str, str]:
     path = json.dumps(child['write_path'])
+    if sections := child.get('sections'):
+        spans = ', '.join(f"{row['name']} (lines {row['start_line']} through {row['end_line']})" for row in sections)
+        return (f"Edit {path} by replacing {spans}. Send those screened sections and bounded read-only context to OpenAI.",
+                f"Signed full file preimage SHA-256 {preimage}")
     if source_range := child.get('source_range'):
         start, end = source_range['start_line'], source_range['end_line']
         return (f"Edit lines {start} through {end} of {path} with one unified diff and send only those screened lines to OpenAI.",

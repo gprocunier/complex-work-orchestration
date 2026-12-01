@@ -10,6 +10,7 @@ import subprocess
 import sys
 from threading import Barrier, Event
 from time import monotonic_ns
+import tomllib
 from types import BuiltinFunctionType, MethodType
 import unittest
 from unittest.mock import patch
@@ -457,7 +458,6 @@ class _HostedPoolFixture:
                 "assignments": assignments}, items
 
     def _inert_appserver(self):
-        executable = self.root / "inert-appserver"
         outputs = {slot: row["output_path"] for slot, row in enumerate(self.args["assignments"], 1)}
         replacements = {slot: after.decode() for slot, (_, _, after, _) in self.patches.items()}
         check_prompt = f"""
@@ -486,6 +486,10 @@ class _HostedPoolFixture:
         else:
             assert not boundary
 """
+        return self._write_inert_appserver(check_prompt)
+
+    def _write_inert_appserver(self, check_prompt):
+        executable = self.root / "inert-appserver"
         peer = _PEER.replace("        assert 'permissions' not in params",
                              "        assert 'permissions' not in params\n" + check_prompt)
         selection = {key: self.args[key] for key in ("model", "effort", "service_tier")}
@@ -540,8 +544,137 @@ class _HostedPoolFixture:
         return exit_code, raw, errors, failure
 
 
+_SECTION_MODE = "section-replacements"
+_SECTION_FILE = "src/library.py"
+_FIRST_SECTION = b"def first():\r\n    return 1\r\n"
+_SECOND_SECTION = b"def second():\n    return 2\n"
+_SECTION_PREFIX = b"# undisclosed preface\r\n" + b"# original caf\xc3\xa9\r\n" * 4500 + b"# context before first\r\n"
+_SECTION_GAP = (b"\r\n" + b"# intervening lines\n" * 1250 + b"# undisclosed interval\r\n"
+                + b"# intervening lines\n" * 1250 + b"# context before second\n")
+_SECTION_LEAD = _SECTION_PREFIX + _FIRST_SECTION + _SECTION_GAP + _SECOND_SECTION
+_SECTION_TAIL = b"# undisclosed last line"
+_SECTION_SUFFIX = (
+    b"\n" * (150 * 1024 - len(_SECTION_LEAD) - len(_SECTION_TAIL)) + _SECTION_TAIL
+)
+_SECTION_PREIMAGE = _SECTION_LEAD + _SECTION_SUFFIX
+_SECTION_REPLACEMENTS = {
+    "first": "def first():\r\n    value = 10\r\n    return value\r\n",
+    "second": "def second():\n    return 20\n",
+}
+_FIRST_START = _SECTION_PREFIX.count(b"\n") + 1
+_SECOND_START = (_SECTION_PREFIX + _FIRST_SECTION + _SECTION_GAP).count(b"\n") + 1
+_SECTION_DIFF = (f"--- a/{_SECTION_FILE}\n+++ b/{_SECTION_FILE}\n"
+                 f"@@ -{_FIRST_START},2 +{_FIRST_START},3 @@\n"
+                 "-def first():\r\n-    return 1\r\n+def first():\r\n+    value = 10\r\n+    return value\r\n"
+                 f"@@ -{_SECOND_START},2 +{_SECOND_START + 1},2 @@\n"
+                 "-def second():\n-    return 2\n+def second():\n+    return 20\n")
+
+
+class _SectionPoolFixture(_HostedPoolFixture):
+    def __init__(self, root, stack, *, selectors=None, arguments=None):
+        self.selectors = selectors if selectors is not None else [
+            {"name": "first", "symbol": "first"},
+            {"name": "second", "start_line": _SECOND_START, "end_line": _SECOND_START + 1},
+        ]
+        self.section_arguments = arguments if arguments is not None else {"sections": _SECTION_REPLACEMENTS}
+        super().__init__(root, 1, stack, patch_slots=(1,), patch_output_mode=_SECTION_MODE)
+
+    def _assignments(self, size, model):
+        self.patches[1] = _SECTION_FILE, _SECTION_PREIMAGE, b"", ""
+        args, items = super()._assignments(size, model)
+        args["assignments"][0]["sections"] = self.selectors
+        return args, items
+
+    def _inert_appserver(self):
+        check_prompt = f"""
+        assert all(params[key] == worker_selection[selection] for key, selection in
+                   (('model', 'model'), ('effort', 'effort'), ('serviceTier', 'service_tier')))
+        prompt = params['input'][0]['text']
+        assert 'ordinary assignment 1.' in prompt and marker in prompt and {_SECTION_FILE!r} in prompt
+        assert 'def first():' in prompt and 'return 1' in prompt
+        assert 'def second():' in prompt and 'return 2' in prompt
+        assert 'context before first' in prompt and 'context before second' in prompt
+        assert all(secret not in prompt for secret in ('undisclosed preface', 'undisclosed interval',
+                                                       'undisclosed last line'))
+        arguments.update({self.section_arguments!r})
+"""
+        return self._write_inert_appserver(check_prompt)
+
+
 @unittest.skipUnless(_LAUNCHER.is_file(), "Bubblewrap is required for the registered hosted pool witness")
 class HostedOrdinaryPoolTests(unittest.TestCase):
+    def test_signed_two_function_section_edit_in_150_kib_module(self):
+        self.assertEqual(len(_SECTION_PREIMAGE), 150 * 1024)
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _SectionPoolFixture(scratch, stack)
+            child, = fixture.scope["children"]
+            self.assertEqual((child["output_mode"], child["write_path"]), (_SECTION_MODE, _SECTION_FILE))
+            preimage_sha256 = sha256(_SECTION_PREIMAGE).hexdigest()
+            self.assertEqual(child["patch_preimage_sha256"], preimage_sha256)
+            self.assertEqual([(row["name"], row["start_line"], row["end_line"]) for row in child["sections"]], [
+                ("first", _FIRST_START, _FIRST_START + 1),
+                ("second", _SECOND_START, _SECOND_START + 1),
+            ])
+            report = self._submit_settling_cohort(fixture)
+            self.assertTrue(report["accepted"])
+            host = report["validation"]["worker_observations"][child["worker_id"]]["host"]
+            config = (Path(child["productive_spool"]) / "config.toml").read_bytes()
+            self.assertEqual(host["config_sha256"], sha256(config).hexdigest())
+            document_limit = tomllib.loads(config.decode())["project_doc_max_bytes"]
+            self.assertEqual((type(document_limit), document_limit), (int, 0))
+            receipt, = [row["observation"] for row in host["observations"] if row["stage"] == "writer-output"]
+            first, second = (value.encode() for value in _SECTION_REPLACEMENTS.values())
+            expected = _SECTION_PREFIX + first + _SECTION_GAP + second + _SECTION_SUFFIX
+            self.assertEqual((Path(child["worktree"]) / _SECTION_FILE).read_bytes(), expected)
+            self.assertEqual((fixture.project / _SECTION_FILE).read_bytes(), _SECTION_PREIMAGE)
+            self.assertEqual(receipt["patch_preimage_sha256"], preimage_sha256)
+            self.assertEqual(receipt["content_sha256"], sha256(expected).hexdigest())
+            self.assertEqual(receipt["diff_sha256"], sha256(_SECTION_DIFF.encode()).hexdigest())
+            self.assertTrue(host["cleanup_confirmed"])
+
+    def test_signed_section_edit_refuses_same_length_drift_outside_sections_before_admission(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _SectionPoolFixture(scratch, stack)
+            child, = fixture.scope["children"]
+            target = Path(child["worktree"]) / _SECTION_FILE
+            changed = _SECTION_PREIMAGE.replace(_SECTION_TAIL, b"# undisclosed lost line")
+            self.assertNotEqual(changed, _SECTION_PREIMAGE)
+            self.assertEqual(len(changed), len(_SECTION_PREIMAGE))
+            target.write_bytes(changed)
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, raw), (2, ""), errors)
+            self.assertIn("preimage changed", errors)
+            self.assertFalse(fixture.database.commands.claim_order)
+            self.assertEqual(target.read_bytes(), changed)
+
+    def test_section_preparation_refuses_overlapping_symbol_and_range(self):
+        selectors = [{"name": "first", "symbol": "first"},
+                     {"name": "overlap", "start_line": _FIRST_START + 1, "end_line": _FIRST_START + 2}]
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            with self.assertRaisesRegex(ValueError, "overlap"):
+                _SectionPoolFixture(scratch, stack, selectors=selectors)
+
+    def test_signed_section_edit_refuses_output_outside_sections(self):
+        third_section = {**_SECTION_REPLACEMENTS, "unassigned": "outside = True\n"}
+        missing_lf = {**_SECTION_REPLACEMENTS, "first": _SECTION_REPLACEMENTS["first"].rstrip("\r\n")}
+        invalid = ((third_section, "protocol-read", "PoolQualificationAdapterError"),
+                   (missing_lf, "writer-callback", "PoolPatchRefused"))
+        for replacements, source, error_type in invalid:
+            with self.subTest(source=source), _pool_test_directory() as scratch, ExitStack() as stack:
+                fixture = _SectionPoolFixture(scratch, stack, arguments={"sections": replacements})
+                child, = fixture.scope["children"]
+                status, raw, errors = fixture.submit()
+                self.assertEqual((status, errors), (2, ""), (raw, errors))
+                report = json.loads(raw)
+                self.assertFalse(report["accepted"])
+                host = report["validation"]["worker_observations"][child["worker_id"]]["host"]
+                self.assertTrue(host["cleanup_confirmed"])
+                observations = {row["stage"]: row["observation"] for row in host["observations"]}
+                failure = observations["transport-failed"]
+                self.assertEqual((failure["source"], failure["error_type"]), (source, error_type))
+                self.assertNotIn("writer-output", observations)
+                self.assertEqual((Path(child["worktree"]) / _SECTION_FILE).read_bytes(), _SECTION_PREIMAGE)
+
     def test_signed_single_worker_uses_one_productive_patch_session(self):
         for output_mode in (None, "unified-diff"):
             with self.subTest(output_mode=output_mode), _pool_test_directory() as scratch, ExitStack() as stack:
@@ -810,6 +943,8 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                              ("whole-file", _PATCH_PATH, sha256(_PATCH_BEFORE).hexdigest()))
             report = self._submit_settling_cohort(fixture)
             self.assertTrue(report["accepted"])
+            config = (Path(child["productive_spool"]) / "config.toml").read_text(encoding="utf-8")
+            self.assertNotIn("project_doc_max_bytes", tomllib.loads(config))
             observations = report["validation"]["worker_observations"][child["worker_id"]]["host"]["observations"]
             receipt, = [row["observation"] for row in observations if row["stage"] == "writer-output"]
             self.assertEqual(receipt["diff_sha256"], sha256(expected_diff.encode()).hexdigest())

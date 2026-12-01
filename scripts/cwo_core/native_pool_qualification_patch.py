@@ -19,6 +19,7 @@ from .worker_patch import (
     MAX_WORKER_PATCH_BYTES, MAX_WORKER_PATCH_SOURCE_BYTES, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT,
     WorkerPatchError, apply_worker_patch,
 )
+from .worker_sections import MAX_SECTION_FILE_BYTES, render_sections_prompt, resolve_sections
 from .workspace_capture import BudgetExhausted, pin_private_directory, read_at
 
 POOL_PATCH_FILE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}')
@@ -199,6 +200,16 @@ def require_patch_preimage(child: Any, *, deadline: float | None = None) -> None
         require(child.prompt == render_pool_new_file_prompt(child.task, child.write_path, child.completion_marker,
                                                             child.tool_handoff, follow_up=child.findings_follow_up),
                 'The signed new-file prompt changed.')
+        return
+    if sections := getattr(child, 'sections', ()):
+        current = read_pool_patch_file(child.worktree, child.write_path, maximum_bytes=MAX_SECTION_FILE_BYTES,
+                                       deadline=deadline)
+        digest = sha256(current).hexdigest()
+        require(digest == child.patch_preimage_sha256, 'The signed worker patch preimage changed.')
+        checked = resolve_sections(child.write_path, current, sections)
+        require(child.prompt == render_sections_prompt(child.task, child.write_path, child.completion_marker,
+                                                       current, digest, checked),
+                'The signed worker section prompt differs from the checked source.')
         return
     source_range = getattr(child, 'source_range', None)
     current, digest = read_pool_patch_source(child.worktree, child.write_path, source_range, deadline=deadline)

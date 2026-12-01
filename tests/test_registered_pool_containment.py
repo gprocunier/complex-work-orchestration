@@ -26,6 +26,7 @@ import registered_pool_containment as containment
 import registered_n1_qualification as qualification
 import registered_pool_qualification as pool
 from cwo_core import native_live_availability as availability
+from cwo_core.worker_sections import Section
 
 
 POOL_SELECTION = ('gpt-6-luna', 'high', 'default')
@@ -238,16 +239,26 @@ class CheckedPatchWriterTests(unittest.TestCase):
                     containment._remove_patch_staging(directory, self.stage_name, staging.fileno())
 
     def test_patch_writer_fits_retained_launcher_argument_bounds(self):
-        worker = SimpleNamespace(spec={'validator': sys.executable}, _output_path=self.target.name)
-        prepared = SimpleNamespace(content=b'updated\n', preimage_sha256=sha256(self.before).hexdigest(),
-                                   target_mark=containment._patch_mark(self.target.stat()))
-        command, _ = containment.PoolWorkerContainment._writer_command(worker, prepared, self.stage_name)
-        lifetime = containment._PoolLifetime(worker, 'tool', command)
         launcher = '/usr/bin/bwrap'
-        argv = containment.n1._launcher_argv(launcher, 3, lifetime._bootstrap_command(command))
         workspace = str(self.root)
-        self.assertEqual(containment.n1.owned._freeze('worker-1-tool', argv, workspace, launcher),
-                         ('worker-1-tool', tuple(argv), workspace))
+        preimage = sha256(self.before).hexdigest()
+        mark = containment._patch_mark(self.target.stat())
+        cases = (
+            ('legacy', (), containment._PATCH_WRITER, b'updated\n'),
+            ('sections', (Section('body', 1, 1),), containment._SECTION_PATCH_WRITER, b'x' * (150 * 1024 - 1) + b'\n'),
+        )
+        for mode, sections, program, content in cases:
+            with self.subTest(mode=mode):
+                worker = SimpleNamespace(spec={'validator': sys.executable}, _output_path=self.target.name, _sections=sections)
+                prepared = SimpleNamespace(content=content, preimage_sha256=preimage, target_mark=mark)
+                command, stdin = containment.PoolWorkerContainment._writer_command(worker, prepared, self.stage_name)
+                self.assertEqual(command[4:], [program, self.target.name, preimage, sha256(content).hexdigest(),
+                                              json.dumps(mark, separators=(',', ':')), self.stage_name])
+                self.assertEqual(stdin.encode('ascii'), b64encode(content))
+                lifetime = containment._PoolLifetime(worker, 'tool', command)
+                argv = containment.n1._launcher_argv(launcher, 3, lifetime._bootstrap_command(command))
+                self.assertEqual(containment.n1.owned._freeze('worker-1-tool', argv, workspace, launcher),
+                                 ('worker-1-tool', tuple(argv), workspace))
 
     def test_empty_checked_postimage_replaces_the_file_and_preserves_permissions(self):
         nested = self.root / 'src' / 'package'

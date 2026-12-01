@@ -15,7 +15,8 @@ MAX_WORKER_PATCH_BYTES = 65_536
 MAX_WORKER_PATCH_SOURCE_BYTES = 8_192
 UNIFIED_DIFF_OUTPUT = "unified-diff"
 WHOLE_FILE_OUTPUT = "whole-file"
-PATCH_OUTPUT_MODES = (WHOLE_FILE_OUTPUT, UNIFIED_DIFF_OUTPUT)
+SECTION_REPLACEMENTS_OUTPUT = "section-replacements"
+PATCH_OUTPUT_MODES = (WHOLE_FILE_OUTPUT, UNIFIED_DIFF_OUTPUT, SECTION_REPLACEMENTS_OUTPUT)
 # One prefix per LF line, two canonical path headers, and one hunk header.
 _HOST_DIFF_BYTES = 2 * (MAX_WORKER_PATCH_SOURCE_BYTES + MAX_WORKER_PATCH_BYTES + 4_095) + 256
 
@@ -185,15 +186,24 @@ def _host_diff_lines(prefix: bytes, lines: list[bytes]):
         yield prefix + line + (b"" if line.endswith(b"\n") else b"\n" + _NO_NEWLINE)
 
 
+def host_diff_hunk(old_offset: int, old: list[bytes], new_offset: int, new: list[bytes]) -> bytes:
+    """Render a host-generated hunk from zero-based offsets and exact LF lines."""
+    ranges = [f"{offset + bool(lines)},{len(lines)}" for offset, lines in ((old_offset, old), (new_offset, new))]
+    ranges = [value.removesuffix(",1") for value in ranges]
+    header = f"@@ -{ranges[0]} +{ranges[1]} @@\n".encode()
+    return b"".join((header, *_host_diff_lines(b"-", old), *_host_diff_lines(b"+", new)))
+
+
+def host_diff_headers(target: str) -> bytes:
+    target_bytes = _target_bytes(target, 4_095)
+    return b"--- a/" + target_bytes + b"\n+++ b/" + target_bytes + b"\n"
+
+
 def build_host_worker_diff(target: str, before: bytes, replacement: str) -> str:
     """Make one deterministic LF-delimited hunk for the approved file."""
-    target_bytes = _target_bytes(target, 4_095)
+    headers = host_diff_headers(target)
     after = encode_worker_replacement(replacement)
     if len(before) > MAX_WORKER_PATCH_SOURCE_BYTES or before == after:
         raise WorkerPatchError("the patch leaves the file unchanged or its preimage exceeds the byte limit")
     old, new = BytesIO(before).readlines(), BytesIO(after).readlines()
-    old_range = f"{int(bool(old))},{len(old)}" if len(old) != 1 else "1"
-    new_range = f"{int(bool(new))},{len(new)}" if len(new) != 1 else "1"
-    headers = b"--- a/" + target_bytes + b"\n+++ b/" + target_bytes + b"\n"
-    hunk = f"@@ -{old_range} +{new_range} @@\n".encode()
-    return b"".join((headers, hunk, *_host_diff_lines(b"-", old), *_host_diff_lines(b"+", new))).decode("utf-8")
+    return (headers + host_diff_hunk(0, old, 0, new)).decode("utf-8")
