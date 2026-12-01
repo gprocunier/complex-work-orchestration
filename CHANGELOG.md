@@ -17,6 +17,7 @@
 - Share work-estimate approval and commitment receipt checks while preserving validation order and diagnostics.
 - Share offline protocol fact checks and status report projections while preserving diagnostics and output.
 - Separate frozen-protocol steering and binding checks while preserving evaluation results.
+- Share synthesis input and summary checks while preserving adjudication and consensus diagnostics.
 - Share model-profile and execution-environment registry checks while preserving diagnostic order.
 - Share ordered usage and worker delegation fields between telemetry import and status reporting.
 - Share the usage and duration fields in native pool status and audit reports.
