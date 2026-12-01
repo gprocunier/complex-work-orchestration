@@ -648,17 +648,7 @@ def print_handoff_details(packet: dict[str, Any]) -> None:
         print(f"- Run ID: {packet['run_id']}")
 
 
-def print_text(result: dict[str, Any], *, include_blocked: bool = False) -> None:
-    print("# Sprint Continuation Brief\n")
-    print("## Operator Handoff Packet\n")
-    print_status_summary(result["status_summary"])
-    print("\n### Execution Details\n")
-    print(f"Epic: {result['epic_id']}")
-    if result.get("sprint_id"):
-        print(f"Sprint: {result['sprint_id']}")
-    print(f"Durability: {result['durability']} ({result['source']})")
-    print(f"Modeling note: {result['modeling_note']}\n")
-    print_handoff_details(result["operator_handoff_packet"])
+def _print_ready_overview(result: dict[str, Any]) -> None:
     recommended = result.get("recommended_next_issue")
     print("\n### Recommended Next Issue")
     print(f"- {issue_reference(recommended)}" if recommended else "- none")
@@ -684,6 +674,20 @@ def print_text(result: dict[str, Any], *, include_blocked: bool = False) -> None
         "- Compatible safe cohorts: "
         + str(len(result.get("compatible_ready_sets") or []))
     )
+
+
+def print_text(result: dict[str, Any], *, include_blocked: bool = False) -> None:
+    print("# Sprint Continuation Brief\n")
+    print("## Operator Handoff Packet\n")
+    print_status_summary(result["status_summary"])
+    print("\n### Execution Details\n")
+    print(f"Epic: {result['epic_id']}")
+    if result.get("sprint_id"):
+        print(f"Sprint: {result['sprint_id']}")
+    print(f"Durability: {result['durability']} ({result['source']})")
+    print(f"Modeling note: {result['modeling_note']}\n")
+    print_handoff_details(result["operator_handoff_packet"])
+    _print_ready_overview(result)
     blocked = result.get("blocked_issues", [])
     print("\n### Blocked Issues")
     display_blocked = blocked if include_blocked else blocked[:5]

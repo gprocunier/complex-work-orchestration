@@ -696,7 +696,7 @@
     "scripts/cwo_core/workspace_transition.py": "f7838c9d953e325d7221bdd8ed8761dfcb175f68710ea04e0bbe72c2c28cb14c",
     "scripts/delegate_internal_work.py": "1f8ce1c0dd256fdca49c284ae008d546eb61abff718ede30dc83e1291012ab1e",
     "scripts/dispatch_work.py": "13d66dc51a327b39c4fa5ce8007b949ad68e17d2efbe81b215722cc365872f3c",
-    "scripts/evaluate_return.py": "3b1da294e6bc343aa1a8ff5e9d81738246d248eb1ce39bd63a7852a0faa099ed",
+    "scripts/evaluate_return.py": "c9526329f1b7ddf28d00d96e12244b414368f045b5401027630ad275df075439",
     "scripts/evidence_use.py": "21aee9d16c4446e888bb54e855aab0ca006ea7bba3ab771fdd175d37b0e34906",
     "scripts/generate_manual_dispatch_prompt.py": "a8d969bc5c576d83d0cb712cb4f6e63cac4a0b2099dc6ca9761e4e2208b13a98",
     "scripts/guarded_artifact_target.py": "a199a7c574cb76789bdd3b5ec9cff608f75a4c49c122331ac3fbd39b1457f4c0",

@@ -64,16 +64,15 @@ def print_human(result: dict[str, object]) -> None:
     print(f"Peer review separation: {result.get('peer_review_separation', {}).get('level', 'not-recorded')}")
     print(f"Implementation blocked: {result.get('implementation_blocked', False)}")
     print(f"Hold classification: {result.get('hold_classification', 'none')}")
-    hold_reasons = result.get("hold_reasons") or []
-    print("Hold reasons: " + (", ".join(str(item) for item in hold_reasons) if hold_reasons else "none"))
+    _print_inline_items("Hold reasons", result.get("hold_reasons"))
     print(f"Human adjudication required: {result.get('human_adjudication_required', False)}")
     _print_classifications(evaluation_report(result))
     print(f"Recommended synthesis use: {result.get('recommended_synthesis_use', 'unknown')}")
     print(f"Accepted for use: {result.get('accepted_for_use', False)}")
     print(f"Evidence-use hold: {result.get('evidence_use_hold', False)}")
     print(f"Execution permitted: {result.get('execution_permitted', False)}")
-    tripwires = result.get("tripwire_hits") or []
-    print("Return tripwires: " + (", ".join(f"{hit.get('category')}/{hit.get('rule')}" for hit in tripwires) if tripwires else "none"))
+    _print_inline_items("Return tripwires", result.get("tripwire_hits"),
+                        lambda hit: f"{hit.get('category')}/{hit.get('rule')}")
     print(f"Quarantine recommended: {result.get('quarantine_recommended', False)}")
     print(f"Provider: {result.get('provider_key') or 'unknown'} ({result.get('provider_trust_tier') or 'unknown'})")
     print(f"Provenance class: {result.get('provenance_class') or 'unknown'}")
@@ -89,6 +88,12 @@ def print_human(result: dict[str, object]) -> None:
     for title, key in (("Sabotage signals", "sabotage_signals"), ("Evidence quality signals", "evidence_quality_signals"),
                        ("Malpractice signals", "malpractice_signals")):
         _print_bullets(title, result.get(key), _format_signal)
+
+
+def _print_inline_items(title: str, values: Any, render=str) -> None:
+    items = values or []
+    shown = ", ".join(render(item) for item in items) if items else "none"
+    print(f"{title}: {shown}")
 
 
 def _print_bullets(title: str, items: Any, render=None) -> None:
