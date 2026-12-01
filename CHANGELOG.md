@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
+
+## 1.54.0 - 2026-12-01
+
 - Share readiness, repository and calibration readback validation checks while preserving their diagnostics. Refresh the code-health baseline against current definitions.
 - Share ordered usage counters in pool crash records and offline activation previews, and consolidate retry and replanning record checks.
 - Keep the unwired spool snapshot helper with its fixture tests.
@@ -10,7 +14,6 @@
 - Deliver version 2 findings reports for review when an individual finding has invalid or too many citations. Allow up to eight citations per finding and recognize dependency-version pins in findings prose.
 - Share work-estimate and requirement-baseline format checks and simplify install manifest drift reporting.
 - Share native pool record validation and cumulative token accounting.
-- Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
 - Share optional fields in return record types and simplify how pool status reports read receipt fields.
 - Archive the retired activation claim and ledger writers. Keep offline activation preview commands and activation ledger readback.
 - Archive the retired startup-scaffold producer and replay its original tests from the pinned source. Keep current calibration telemetry readback and remove unused v1 pool aliases.
