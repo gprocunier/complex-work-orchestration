@@ -512,6 +512,16 @@ class NativeWorkSizingTest(unittest.TestCase):
             ("test_native_commitment_validation_low_confidence_fails", "confidence",
              lambda commitment, estimate: commitment.update(confidence=0.74),
              ["commitment.confidence must be at least 0.75"], None, None),
+            ("test_native_commitment_validation_percentile_order", "invalid-runtime-with-reversed-tool-calls",
+             lambda commitment, estimate: commitment["estimates"].update(
+                 tool_calls_p50=2, tool_calls_p90=1, runtime_seconds_p50=True,
+             ), ["malformed source payload: commitment.estimates.runtime_seconds_p50 must be a non-negative integer"],
+             None, None),
+            ("test_native_commitment_validation_percentile_order", "both-pairs-reversed",
+             lambda commitment, estimate: commitment["estimates"].update(
+                 tool_calls_p50=2, tool_calls_p90=1, runtime_seconds_p50=2, runtime_seconds_p90=1,
+             ), ["commitment.estimates.tool_calls_p50 must be <= commitment.estimates.tool_calls_p90"],
+             None, None),
             ("test_native_commitment_validation_over_aggregate_allowance_fails", "tool-calls",
              lambda commitment, estimate: commitment["estimates"].update(
                  tool_calls_p90=estimate["aggregate_allowance"]["tool_calls_hard"] + 1,

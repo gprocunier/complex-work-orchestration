@@ -99,16 +99,6 @@ def _normalize_nested(
     return {field: raw_value.get(field) for field in fields}
 
 
-def _coerce_call_count(value: Any, context: str) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{context} must be a non-negative integer or null")
-    if value < 0:
-        raise ValueError(f"{context} must be non-negative")
-    return value
-
-
 def _extract_tool_calls(record: dict[str, Any]) -> tuple[int | None, str]:
     candidates = []
     for field in ("usage", "observed", "aggregate"):
@@ -133,7 +123,7 @@ def _extract_tool_calls(record: dict[str, Any]) -> tuple[int | None, str]:
     if not explicit:
         return None, "missing"
     source, value = explicit[0]
-    return _coerce_call_count(value, source), source
+    return ec.nonnegative_integer_or_null(value, source), source
 
 
 def _classify_category(record: dict[str, Any]) -> str:

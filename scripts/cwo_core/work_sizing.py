@@ -314,13 +314,16 @@ def _ensure_mapping_exact(value: Any, *, path: str, required_fields: tuple[str, 
 def _validate_estimate_values(
     estimate: Mapping[str, Any], path: str, *, fields: Iterable[str] | None = None,
 ) -> None:
-    keys = estimate if fields is None else fields
-    for key in keys:
+    for key in (estimate if fields is None else fields):
         _ensure_int(estimate[key], path=f"{path}.{key}")
+    _validate_estimate_percentiles(estimate, path, error_prefix="malformed source payload: ")
+
+
+def _validate_estimate_percentiles(estimate: Mapping[str, Any], path: str, *, error_prefix: str = "") -> None:
     for measurement in ("tool_calls", "runtime_seconds"):
         low, high = f"{measurement}_p50", f"{measurement}_p90"
         if estimate[low] > estimate[high]:
-            raise ValueError(f"malformed source payload: {path}.{low} must be <= {path}.{high}")
+            raise ValueError(f"{error_prefix}{path}.{low} must be <= {path}.{high}")
 
 
 def _ensure_estimate_mapping(value: Any, *, path: str) -> dict[str, Any]:
@@ -2113,24 +2116,20 @@ def validate_worker_commitment(
         if extra:
             raise ValueError(f"commitment.estimates has unknown field(s) {', '.join(extra)}")
 
-        positive_estimates_required = bool(commitment_policy.get("positive_estimates_required", False))
-        estimate_minimum = 1 if positive_estimates_required else 0
-        tool_calls_p50 = _ensure_int(estimates.get("tool_calls_p50"), path="commitment.estimates.tool_calls_p50", minimum=estimate_minimum)
-        tool_calls_p90 = _ensure_int(estimates.get("tool_calls_p90"), path="commitment.estimates.tool_calls_p90", minimum=estimate_minimum)
-        runtime_p50 = _ensure_int(estimates.get("runtime_seconds_p50"), path="commitment.estimates.runtime_seconds_p50", minimum=estimate_minimum)
-        runtime_p90 = _ensure_int(estimates.get("runtime_seconds_p90"), path="commitment.estimates.runtime_seconds_p90", minimum=estimate_minimum)
-        if tool_calls_p50 > tool_calls_p90:
-            raise ValueError("commitment.estimates.tool_calls_p50 must be <= commitment.estimates.tool_calls_p90")
-        if runtime_p50 > runtime_p90:
-            raise ValueError("commitment.estimates.runtime_seconds_p50 must be <= commitment.estimates.runtime_seconds_p90")
+        estimate_minimum = 1 if commitment_policy.get("positive_estimates_required", False) else 0
+        estimate_values = {
+            field: _ensure_int(estimates.get(field), path=f"commitment.estimates.{field}", minimum=estimate_minimum)
+            for field in COMMITMENT_ESTIMATE_KEYS
+        }
+        _validate_estimate_percentiles(estimate_values, "commitment.estimates")
 
         if commitment_policy.get("estimate_bound") == "within-work-plan-aggregate-hard-allowance":
             allowance = _ensure_mapping(validated_estimate.get("aggregate_allowance"), label="work_estimate.aggregate_allowance")
             tool_calls_hard = _ensure_int(allowance.get("tool_calls_hard"), path="work_estimate.aggregate_allowance.tool_calls_hard", minimum=0)
             runtime_hard = _ensure_int(allowance.get("runtime_seconds_hard"), path="work_estimate.aggregate_allowance.runtime_seconds_hard", minimum=0)
-            if tool_calls_p90 > tool_calls_hard:
+            if estimate_values["tool_calls_p90"] > tool_calls_hard:
                 raise ValueError("commitment.estimates.tool_calls_p90 exceeds work_estimate.aggregate_allowance.tool_calls_hard")
-            if runtime_p90 > runtime_hard:
+            if estimate_values["runtime_seconds_p90"] > runtime_hard:
                 raise ValueError("commitment.estimates.runtime_seconds_p90 exceeds work_estimate.aggregate_allowance.runtime_seconds_hard")
         elif str(commitment_policy.get("estimate_bound", "")):
             raise ValueError("unsupported commitment.estimate_bound")

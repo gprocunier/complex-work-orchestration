@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Share prompt coach lane matching and planning projections while preserving continuation and scaffold output.
+- Share route text, status summaries, numeric readback, and model identity checks while preserving output and diagnostic order.
 - Approve worker-authored creation with `new_output: true` for one absent file per assignment. Use the same registered writer, receipts and independent acceptance as ordinary file edits.
 - Verify that the local HTTP deadline interrupts a partial response and preserves the full timeout charge.
 - Move the synthetic activation trace and profile-input fixtures into test support. The `offline_profile_input` server, selection and delivery fixture names now live in `tests/offline_profile_input_fixture.py`. The installed preview and fixed cooperative input process retain their current behavior.

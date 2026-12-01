@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import stat
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -122,30 +123,21 @@ def _source_pattern(profiles: dict[str, Any]) -> re.Pattern[str]:
     return re.compile("|".join([*entries, SOURCE_IDENTITY_PATTERN.pattern]), re.IGNORECASE)
 
 
-def lint_model_identities(repo_root: Path) -> list[str]:
-    """Errors for unclassified, miscounted or misclassified model identities in scope."""
-    root = Path(repo_root)
-    policy_dir = root / POLICY_ROOT
-    errors: list[str] = []
-    try:
-        register = load_json_compatible_yaml(policy_dir / REGISTER_FILE)
-        roles = load_json_compatible_yaml(policy_dir / ROLE_POLICY_FILE)
-        native = load_json_compatible_yaml(policy_dir / NATIVE_POLICY_FILE)
-        profiles = load_json_compatible_yaml(policy_dir / "model-profiles.yaml")
-        schema_errors = _lint_policy_errors(register, roles, profiles)
-    except SystemExit as exc:
-        return [f"model identity lint cannot load policy: {exc}"]
-    if schema_errors:
-        return schema_errors
-    nonoperative = _nonoperative_models(native)
+def _index_entries(entries: list[dict[str, Any]], first: str, second: str, duplicate_message: str,
+                   errors: list[str]) -> dict[tuple[str, str], dict[str, Any]]:
+    index: dict[tuple[str, str], dict[str, Any]] = {}
+    for entry in entries:
+        key = entry[first], entry[second]
+        if key in index:
+            errors.append(duplicate_message.format(*key))
+        index[key] = entry
+    return index
 
-    locations: dict[tuple[str, str], dict[str, Any]] = {}
-    for entry in register["policy_locations"]:
-        key = (entry["file"], entry["pointer"])
-        if key in locations:
-            errors.append(f"model identity register repeats policy location {entry['file']}{entry['pointer']}")
-        locations[key] = entry
-    found: dict[tuple[str, str], dict[str, int]] = {key: {} for key in locations}
+
+def _lint_locations(policy_dir: Path, entries: list[dict[str, Any]], roles: dict[str, Any], nonoperative: set[str],
+                    errors: list[str]) -> None:
+    locations = _index_entries(entries, "file", "pointer", "model identity register repeats policy location {}{}", errors)
+    found: defaultdict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     for path in sorted(policy_dir.glob("*.yaml")):
         if path.name in (REGISTER_FILE, ROLE_POLICY_FILE):
             continue
@@ -160,9 +152,7 @@ def lint_model_identities(repo_root: Path) -> list[str]:
             if not owners:
                 errors.append(f"unclassified model identity {literal!r} at policy/{path.name}#{pointer}")
                 continue
-            owner = max(owners, key=lambda key: len(key[1]))
-            counts = found[owner]
-            counts[literal] = counts.get(literal, 0) + 1
+            found[max(owners, key=lambda key: len(key[1]))][literal] += 1
     for key, entry in locations.items():
         label = f"policy/{key[0]}#{key[1]}"
         if not (policy_dir / key[0]).is_file() or key[0] in (REGISTER_FILE, ROLE_POLICY_FILE):
@@ -170,13 +160,11 @@ def lint_model_identities(repo_root: Path) -> list[str]:
             continue
         errors.extend(_count_errors(label, entry, found[key], nonoperative, IDENTITY_PATTERN))
 
-    sources: dict[tuple[str, str], dict[str, Any]] = {}
-    for entry in register["source_literals"]:
-        key = (entry["path"], entry["literal"])
-        if key in sources:
-            errors.append(f"model identity register repeats source literal {entry['literal']!r} in {entry['path']}")
-        sources[key] = entry
-    observed: dict[tuple[str, str], int] = {}
+
+def _lint_sources(root: Path, entries: list[dict[str, Any]], profiles: dict[str, Any], nonoperative: set[str],
+                  errors: list[str]) -> None:
+    sources = _index_entries(entries, "path", "literal", "model identity register repeats source literal {1!r} in {0}", errors)
+    observed: Counter[tuple[str, str]] = Counter()
     source_pattern = _source_pattern(profiles["profiles"])
     for path in _source_files(root / SOURCE_ROOT, errors):
         relative = path.relative_to(root).as_posix()
@@ -186,8 +174,7 @@ def lint_model_identities(repo_root: Path) -> list[str]:
             errors.append(f"model identity lint cannot read {relative} as UTF-8: {exc}")
             continue
         pattern = SOURCE_PATTERN_BY_PATH.get(relative, source_pattern)
-        for literal in find_identities(text, pattern):
-            observed[(relative, literal)] = observed.get((relative, literal), 0) + 1
+        observed.update((relative, literal) for literal in find_identities(text, pattern))
     for (relative, literal), count in sorted(observed.items()):
         if (relative, literal) not in sources:
             errors.append(f"unclassified model identity {literal!r} in {relative} ({count} occurrence{'s' if count != 1 else ''})")
@@ -197,8 +184,28 @@ def lint_model_identities(repo_root: Path) -> list[str]:
             errors.append(f"model identity register names a source outside {SOURCE_ROOT}/: {label}")
             continue
         declared = {**entry, "literals": {literal: entry["count"]}}
-        actual = {literal: observed.get((relative, literal), 0)}
+        actual = {literal: observed[relative, literal]}
         errors.extend(_count_errors(label, declared, actual, nonoperative, source_pattern))
+
+
+def lint_model_identities(repo_root: Path) -> list[str]:
+    """Errors for unclassified, miscounted or misclassified model identities in scope."""
+    root = Path(repo_root)
+    policy_dir = root / POLICY_ROOT
+    try:
+        register = load_json_compatible_yaml(policy_dir / REGISTER_FILE)
+        roles = load_json_compatible_yaml(policy_dir / ROLE_POLICY_FILE)
+        native = load_json_compatible_yaml(policy_dir / NATIVE_POLICY_FILE)
+        profiles = load_json_compatible_yaml(policy_dir / "model-profiles.yaml")
+        schema_errors = _lint_policy_errors(register, roles, profiles)
+    except SystemExit as exc:
+        return [f"model identity lint cannot load policy: {exc}"]
+    if schema_errors:
+        return schema_errors
+    nonoperative = _nonoperative_models(native)
+    errors: list[str] = []
+    _lint_locations(policy_dir, register["policy_locations"], roles, nonoperative, errors)
+    _lint_sources(root, register["source_literals"], profiles, nonoperative, errors)
     return errors
 
 

@@ -84,6 +84,16 @@ def _nullable_text(value: Any, path: str) -> str | None:
     raise TypeError(f"{path} must be a string or null")
 
 
+def nonnegative_integer_or_null(value: object, path: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{path} must be a non-negative integer or null")
+    if value < 0:
+        raise ValueError(f"{path} must be non-negative")
+    return value
+
+
 def _nonnegative_number(value: Any, path: str, *, integer: bool) -> int | float | None:
     if value is None:
         return None
