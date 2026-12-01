@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Share convergence metrics and telemetry gap filtering across terminal status layouts.
 - Share prompt coach lane matching and planning projections while preserving continuation and scaffold output.
 - Share route text, status summaries, numeric readback, and model identity checks while preserving output and diagnostic order.
 - Approve worker-authored creation with `new_output: true` for one absent file per assignment. Use the same registered writer, receipts and independent acceptance as ordinary file edits.
