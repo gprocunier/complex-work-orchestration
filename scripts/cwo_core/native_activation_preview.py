@@ -30,7 +30,6 @@ from .native_activation_ledger import (
     canonical_activation_sha256,
     ensure_private_directory,
     fsync_private_directory,
-    locked_private_file,
     read_private_bytes,
     read_private_json,
     write_exclusive_private_bytes,
@@ -79,9 +78,6 @@ from .workspace_capture import trusted_git_completed, trusted_git_private
 PLAN_TYPE = "cwo-native-tool-activation-plan"
 PLAN_VERSION = 1
 PLAN_SCHEMA = "schemas/native-tool-activation-plan.schema.json"
-CLAIM_TYPE = "cwo-native-tool-activation-claim"
-CLAIM_VERSION = 1
-CLAIM_SCHEMA = "schemas/native-tool-activation-claim.schema.json"
 RESULT_TYPE = "cwo-native-tool-activation-result"
 RESULT_VERSION = 2
 RESULT_SCHEMA = "schemas/native-tool-activation-result-v2.schema.json"
@@ -175,36 +171,6 @@ PLAN_FIELDS = frozenset(
         "activation_request",
         "activation_artifacts",
         "plan_sha256",
-    }
-)
-CLAIM_FIELDS = frozenset(
-    {
-        "claim_type",
-        "version",
-        "schema",
-        "claim_id",
-        "activation_id",
-        "profile",
-        "plan_sha256",
-        "approval_sha256",
-        "approval_id",
-        "approval_nonce",
-        "action_sha256",
-        "override_sha256",
-        "launch_id",
-        "pool_id",
-        "pool_epoch",
-        "campaign_nonce",
-        "candidate_commit",
-        "candidate_tree",
-        "requested_workers",
-        "mutating_workers",
-        "fixed_cohort_sha256",
-        "child_bindings_sha256",
-        "output_paths",
-        "controller_identity",
-        "claimed_at",
-        "claim_sha256",
     }
 )
 
@@ -1688,210 +1654,6 @@ def activation_dry_run(
         "mutating_workers": plan["mutating_workers"],
         "risk_acknowledgement": TOOL_ENFORCEMENT_OVERRIDE_RISK,
     }
-
-
-def _claim_marker_path(root: Path, kind: str, identifier: str) -> Path:
-    digest = canonical_activation_sha256(
-        {"kind": kind, "identifier": identifier}
-    )
-    return root / f"marker-{kind}-{digest}.json"
-
-
-def _claim_path(root: Path, activation_id: str, campaign_nonce: str) -> Path:
-    digest = canonical_activation_sha256(
-        {
-            "activation_id": activation_id,
-            "campaign_nonce": campaign_nonce,
-        }
-    )
-    return root / f"claim-{digest}.json"
-
-
-def _validate_claim(value: Any) -> dict[str, Any]:
-    if type(value) is not dict or set(value) != CLAIM_FIELDS:
-        raise NativeActivationPreviewError(
-            "activation-claim-fields-invalid"
-        )
-    if (
-        value.get("claim_type") != CLAIM_TYPE
-        or value.get("version") != CLAIM_VERSION
-        or value.get("schema") != CLAIM_SCHEMA
-    ):
-        raise NativeActivationPreviewError(
-            "activation-claim-header-invalid"
-        )
-    for field in (
-        "claim_id",
-        "activation_id",
-        "launch_id",
-        "pool_id",
-        "pool_epoch",
-        "campaign_nonce",
-    ):
-        if not _uuid(value.get(field)):
-            raise NativeActivationPreviewError(
-                f"activation-claim-{field.replace('_', '-')}-invalid"
-            )
-    for field in ("approval_id", "approval_nonce"):
-        if type(value.get(field)) is not str or not value[field].strip():
-            raise NativeActivationPreviewError(
-                f"activation-claim-{field.replace('_', '-')}-invalid"
-            )
-    for field in (
-        "plan_sha256",
-        "approval_sha256",
-        "action_sha256",
-        "override_sha256",
-        "fixed_cohort_sha256",
-        "child_bindings_sha256",
-        "claim_sha256",
-    ):
-        if not _sha256(value.get(field)):
-            raise NativeActivationPreviewError(
-                f"activation-claim-{field.replace('_', '-')}-invalid"
-            )
-    unsigned = dict(value)
-    observed = unsigned.pop("claim_sha256")
-    if observed != canonical_activation_sha256(unsigned):
-        raise NativeActivationPreviewError(
-            "activation-claim-sha256-mismatch"
-        )
-    return dict(value)
-
-
-def _migrate_claim_markers(root: Path) -> None:
-    for path in sorted(root.glob("claim-*.json")):
-        claim = _validate_claim(
-            read_private_json(path, label="activation-claim")
-        )
-        for kind, identifier in (
-            ("activation", str(claim["activation_id"])),
-            ("nonce", str(claim["campaign_nonce"])),
-        ):
-            marker_path = _claim_marker_path(root, kind, identifier)
-            marker = {
-                "marker_type": "cwo-native-tool-activation-claim-marker",
-                "version": 1,
-                "kind": kind,
-                "identifier": identifier,
-                "claim_sha256": claim["claim_sha256"],
-            }
-            marker["marker_sha256"] = canonical_activation_sha256(marker)
-            if marker_path.exists():
-                observed = read_private_json(
-                    marker_path,
-                    label="activation-claim-marker",
-                )
-                if observed != marker:
-                    raise NativeActivationPreviewError(
-                        "activation-claim-marker-conflict"
-                    )
-            else:
-                write_exclusive_private_json(
-                    marker_path,
-                    marker,
-                    label="activation-claim-marker",
-                )
-
-
-def acquire_activation_claim(
-    plan: Mapping[str, Any],
-    approval: Mapping[str, Any],
-    *,
-    controller_identity: Mapping[str, Any],
-    claimed_at: str | None = None,
-) -> dict[str, Any]:
-    errors = validate_activation_plan(
-        plan,
-        check_live_source=True,
-        now=dt.datetime.now(dt.timezone.utc),
-    )
-    if errors:
-        raise NativeActivationPreviewError(
-            "activation-plan-invalid:" + ";".join(errors)
-        )
-    root = ensure_private_directory(
-        Path(plan["paths"]["claims"]),
-        create=False,
-    )
-    with locked_private_file(
-        root / ".claims.lock",
-        label="activation-claims",
-    ):
-        _migrate_claim_markers(root)
-        for kind, identifier in (
-            ("activation", str(plan["activation_id"])),
-            ("nonce", str(plan["campaign_nonce"])),
-        ):
-            if _claim_marker_path(root, kind, identifier).exists():
-                raise NativeActivationPreviewError(
-                    f"activation-claim-{kind}-reused"
-                )
-        artifacts = plan["activation_artifacts"]["action"]
-        output_paths = {
-            field: plan["paths"][field]
-            for field in (
-                "ledger",
-                "leases",
-                "pool_state",
-                "pool_decision",
-                "result",
-            )
-        }
-        claim: dict[str, Any] = {
-            "claim_type": CLAIM_TYPE,
-            "version": CLAIM_VERSION,
-            "schema": CLAIM_SCHEMA,
-            "claim_id": str(uuid.uuid4()),
-            "activation_id": plan["activation_id"],
-            "profile": plan["profile"],
-            "plan_sha256": plan["plan_sha256"],
-            "approval_sha256": canonical_activation_sha256(approval),
-            "approval_id": (
-                str(approval["approval_id"])
-                if isinstance(approval.get("approval_id"), str)
-                and approval["approval_id"].strip()
-                else "invalid-" + canonical_activation_sha256(approval)[:32]
-            ),
-            "approval_nonce": (
-                str(approval["nonce"])
-                if isinstance(approval.get("nonce"), str)
-                and approval["nonce"].strip()
-                else "invalid-" + canonical_activation_sha256(approval)[32:]
-            ),
-            "action_sha256": plan["activation_artifacts"]["action_sha256"],
-            "override_sha256": artifacts["override_sha256"],
-            "launch_id": plan["launch_id"],
-            "pool_id": plan["pool_id"],
-            "pool_epoch": plan["pool_epoch"],
-            "campaign_nonce": plan["campaign_nonce"],
-            "candidate_commit": plan["candidate_commit"],
-            "candidate_tree": plan["candidate_tree"],
-            "requested_workers": plan["requested_workers"],
-            "mutating_workers": plan["mutating_workers"],
-            "fixed_cohort_sha256": artifacts["fixed_cohort_sha256"],
-            "child_bindings_sha256": artifacts["child_bindings_sha256"],
-            "output_paths": output_paths,
-            "controller_identity": deepcopy(dict(controller_identity)),
-            "claimed_at": claimed_at or activation_iso(),
-        }
-        claim["claim_sha256"] = canonical_activation_sha256(claim)
-        _validate_claim(claim)
-        path = _claim_path(
-            root,
-            str(plan["activation_id"]),
-            str(plan["campaign_nonce"]),
-        )
-        # Persist the pair-bearing claim first. Marker migration can recreate
-        # either tombstone after a crash, so the attempt remains burned.
-        write_exclusive_private_json(
-            path,
-            claim,
-            label="activation-claim",
-        )
-        _migrate_claim_markers(root)
-        fsync_private_directory(root)
-        return claim
 
 
 def operator_approval_verifier(

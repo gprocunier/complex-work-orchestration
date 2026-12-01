@@ -1,0 +1,31 @@
+{
+  "ledger_type": "cwo-native-tool-activation-ledger",
+  "version": 1,
+  "schema": "schemas/native-tool-activation-ledger.schema.json",
+  "ledger_id": "11111111-1111-4111-8111-111111111111",
+  "profile": "n1-read-only",
+  "plan_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "claim_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "action_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "campaign_nonce": "22222222-2222-4222-8222-222222222222",
+  "expected_roles": [
+    "calibration",
+    "read-only-0"
+  ],
+  "created_at": "2026-07-27T12:00:00.000Z",
+  "entries": [
+    {
+      "sequence": 0,
+      "event": "claim-acquired",
+      "recorded_at": "2026-07-27T12:00:01.000Z",
+      "role": null,
+      "intent_id": null,
+      "subject_id": null,
+      "detail_sha256": "30b5162d2d4e25630be706ea32b1d3d2c5acb202ccad8ca2ecfe9fd644e6c86f",
+      "previous_entry_sha256": null,
+      "entry_sha256": "86321dfa1ebced9833f0db56751678daccdda32624cb7d5659528d6afa202bc5"
+    }
+  ],
+  "head_entry_sha256": "86321dfa1ebced9833f0db56751678daccdda32624cb7d5659528d6afa202bc5",
+  "ledger_sha256": "b843208f9107603bc8f82a951a4257638119e8687d2b19c639ea2c6245912679"
+}

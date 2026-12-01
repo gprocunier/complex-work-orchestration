@@ -52,7 +52,8 @@ class R1ActivationPreviewHoldTests(unittest.TestCase):
         control = Path("/EXAMPLE/control")
         with ExitStack() as stack:
             activation = ("ensure_private_directory", "load_activation_plan", "acquire_activation_claim")
-            spies = [stack.enter_context(mock.patch.object(preview, name)) for name in activation]
+            spies = [stack.enter_context(mock.patch.object(preview, name, create=name == "acquire_activation_claim"))
+                     for name in activation]
             spies.extend(stack.enter_context(mock.patch.object(V, name)) for name in ("AppServer", "activation_dry_run"))
             with self.assertRaisesRegex(V.LiveActivationUnavailable, "database-identity hold"):
                 V.run_live_activation(control / "plan", control / "approval", control_root=control,

@@ -600,6 +600,11 @@ records. The version-matched historical procedure describes the retired
 activation claims, exact tool trace, child closure and result artifacts.
 [Archived activation procedure](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/references/native-supervision-pools.md#temporary-audited-tool-boundary).
 
+The permanent claim and activation ledger writers live in
+[archived Git revision `0bb261c`](https://github.com/gprocunier/complex-work-orchestration/tree/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa).
+The installed skill retains the claim and ledger schemas and the activation
+ledger reader, including hash-chain validation and lifecycle summaries.
+
 ## Historical Live Canary Gate
 
 The current `scripts/run_native_pool_live_canaries.py` command emits a sealed
