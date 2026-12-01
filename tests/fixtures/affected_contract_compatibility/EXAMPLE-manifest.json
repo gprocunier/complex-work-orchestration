@@ -499,7 +499,7 @@
     "schemas/zero-trust-consensus-policy.schema.json": "75b2cb1a3927a973008ac60e2739f6b92ea0fdb96d368a0e97b33bf9625fca85",
     "scripts/build_contractor_packet.py": "4aa9dccb5f4b9a161dcb146e825dff882121e94a6ad38b18deda2b0777c7a4f1",
     "scripts/check_codex_worker_surface.py": "6b099b1f800d21dd06b75d1fcbc404153af204e89a8dd4de01cf7d8527ec8d35",
-    "scripts/check_installed_skill.py": "b3426dc64d84be3fff7dacb7cbabdea7c55878bd368767cbf38e3a249a3e0b0d",
+    "scripts/check_installed_skill.py": "cd2fe6771880a6fd01e74609e2f140a524f0b7416d701825904544993bb359c3",
     "scripts/cleanup_stale_agents.py": "66526f7e977c9d080d08fea9e4f97063b4f7d1a431f95d46174ac67c91a62ab3",
     "scripts/codex_tool_surface.py": "36ed2a9791cea119ec16dd022e1053f209605cea2068ae04cf1bdc10619fdf45",
     "scripts/cwo_core/__init__.py": "87c7ea5b8dd082c8099b89176523fd788bbae6461eb91e9fbe8f5a43f2a8a28e",
