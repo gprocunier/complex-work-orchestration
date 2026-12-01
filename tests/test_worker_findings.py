@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from cwo_core.worker_findings import (
     MAX_COMMAND_COUNT,
     MAX_EVIDENCE_EXCERPT_BYTES,
+    MAX_FINDINGS,
     MAX_OUTPUT_BYTES,
     MAX_REPORT_BYTES,
     FindingsReportError,
@@ -98,13 +99,63 @@ class WorkerFindingsTests(unittest.TestCase):
         self.assertEqual(evidence["output_sha256"], sha256(output.encode()).hexdigest())
         verify_findings_receipt(receipt, command_budget=1)
 
-    def test_version_two_refuses_invalid_reference_shapes(self):
+    def test_version_two_isolates_invalid_citations(self):
         row = _observation()
-        for reference in ({"sequence": True, "quote": "observed"},
-                          {"sequence": 1, "call_id": "call-first", "quote": "observed"},
-                          {"call_id": "call-first", "quote": 42}):
-            with self.subTest(reference=reference), self.assertRaisesRegex(FindingsReportError, "command sequence"):
-                validate_findings_report(_report(_referenced_finding(reference), version=2), [row], command_budget=1)
+        valid = {"sequence": 1, "quote": "observed"}
+        for evidence in ([valid, {"sequence": True, "quote": "observed"}],
+                         [{"sequence": 1, "call_id": "call-first", "quote": "observed"}],
+                         [{"call_id": "call-first", "quote": 42}], [None], valid, None):
+            with self.subTest(evidence=evidence):
+                text = _report(_finding() | {"evidence": evidence}, _referenced_finding(valid), version=2)
+                receipt = validate_findings_report(text, [row], command_budget=2)
+                self.assertEqual(receipt["finding_statuses"], ["unbacked", "backed"])
+                isolated, backed = receipt["report"]["findings"]
+                self.assertEqual(isolated["evidence"], [])
+                self.assertEqual(isolated["evidence_reason"], "citation-invalid")
+                self.assertNotIn("evidence_reason", backed)
+                verify_findings_receipt(receipt, command_budget=2)
+
+    def test_version_two_caps_each_finding_independently_of_command_budget(self):
+        lines = [f"Line {number}.\n" for number in range(9)]
+        row = _observation("".join(lines))
+        references = [{"call_id": row["call_id"], "quote": line.strip()} for line in lines]
+        text = _report(_referenced_finding(*references), _referenced_finding(*references[:8]), version=2)
+        for budget in (1, 9):
+            with self.subTest(budget=budget):
+                receipt = validate_findings_report(text, [row], command_budget=budget)
+                self.assertEqual(receipt["finding_statuses"], ["unbacked", "backed"])
+                over_cap, at_cap = receipt["report"]["findings"]
+                self.assertEqual(over_cap["evidence"], [])
+                self.assertEqual(over_cap["evidence_reason"], "citation-cap")
+                self.assertEqual([entry["excerpt"] for entry in at_cap["evidence"]],
+                                 ["".join(lines[number:]) for number in range(8)])
+                verify_findings_receipt(receipt, command_budget=budget)
+                over_cap["evidence_reason"] = "citation-invalid"
+                with self.assertRaisesRegex(FindingsReportError, "differs from its report or transcript"):
+                    verify_findings_receipt(receipt, command_budget=budget)
+
+    def test_version_two_verifies_historical_receipts_above_the_new_cap(self):
+        row = _observation()
+        reference = {"sequence": 1, "quote": "observed"}
+        historical = validate_findings_report(_report(_referenced_finding(reference), version=2),
+                                              [row], command_budget=9)
+        historical["report"]["findings"][0]["evidence"] *= 9
+        text = _report(_referenced_finding(*[reference] * 9), version=2)
+        compact = {"ensure_ascii": False, "sort_keys": True, "separators": (",", ":")}
+        historical.update(report_text=text, report_bytes_sha256=sha256(text.encode()).hexdigest(),
+                          report_sha256=sha256(json.dumps(json.loads(text), **compact).encode()).hexdigest())
+        del historical["receipt_sha256"]
+        historical["receipt_sha256"] = sha256(json.dumps(historical, **compact).encode()).hexdigest()
+        verify_findings_receipt(historical, command_budget=9)
+        with self.assertRaises(FindingsReportError):
+            verify_findings_receipt(historical, command_budget=8)
+
+    def test_version_two_rejects_joined_nonadjacent_output(self):
+        row = _observation("First fact.\nOther text.\nSecond fact.\n")
+        text = _report(_referenced_finding({"sequence": 1, "quote": "First fact.\nSecond fact."}), version=2)
+        receipt = validate_findings_report(text, [row], command_budget=1)
+        self.assertEqual(receipt["finding_statuses"], ["unbacked"])
+        self.assertEqual(receipt["report"]["findings"][0]["evidence"], [])
 
     def test_blank_quotes_match_only_the_exact_complete_blank_output(self):
         rows = [_observation(""), _observation("\n\t", call_id="call-second"),
@@ -158,7 +209,10 @@ class WorkerFindingsTests(unittest.TestCase):
     def test_version_two_screens_uncited_full_output_and_unattached_worker_quotes(self):
         marker = "-----BEGIN PRIVATE KEY-----"
         text = _report(_referenced_finding({"call_id": "missing", "quote": marker}), version=2)
-        for report, transcript in ((text, []), (_report(version=2), [_observation("Preface line.\n" * 41 + marker)])):
+        invalid = _report(_finding() | {"evidence": {"invalid": marker}}, version=2)
+        over_cap = _report(_referenced_finding(*[{"sequence": 1, "quote": marker}] * 9), version=2)
+        for report, transcript in ((text, []), (invalid, []), (over_cap, []),
+                                   (_report(version=2), [_observation("Preface line.\n" * 41 + marker)])):
             with self.assertRaisesRegex(FindingsReportError, "failed screening") as failure:
                 validate_findings_report(report, transcript, command_budget=1)
             self.assertNotIn(marker, str(failure.exception))
@@ -231,6 +285,8 @@ class WorkerFindingsTests(unittest.TestCase):
     def test_refuses_malformed_report_without_disclosing_content(self):
         cases = (b"\xff", '{"version":1,"version":1,"findings":[]}',
                  '{"version":true,"findings":[]}', '{"version":1,"findings":NaN}',
+                 '{"version":2,"findings":[]} {"version":2,"findings":[]}',
+                 _report(version=3), _report(*[_finding()] * (MAX_FINDINGS + 1), version=2),
                  _report(_finding() | {"confidence": 0.95}), _report(_finding() | {"status": "backed"}),
                  _report(_finding(claim="Terminal escape \x1b")), '[' * 2_000 + ']' * 2_000)
         for index, invalid in enumerate(cases):
