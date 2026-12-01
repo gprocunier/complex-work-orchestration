@@ -497,6 +497,24 @@ class DispatchRecord:
         return Field(ABSENT)
 
 
+def _required_record_fields(
+    record: dict[str, Any], record_type: str, text_fields: tuple[str, ...],
+) -> tuple[dict[str, Field], Field, list[str]]:
+    errors: list[str] = []
+    if record.get("record_type") != record_type:
+        errors.append(f"record_type must be {record_type}")
+    if type(record.get("version")) is not int or record.get("version") != RECORD_VERSION:
+        errors.append(f"version must be the integer {RECORD_VERSION}")
+    fields = {name: _text_field(record, name) for name in text_fields}
+    for name, parsed in fields.items():
+        if parsed.unresolved:
+            errors.append(f"{name} must be a non-empty string")
+    return_sha256 = _digest_field(record, "return_sha256")
+    if return_sha256.unresolved:
+        errors.append("return_sha256 must be a lowercase SHA-256 hex digest")
+    return fields, return_sha256, errors
+
+
 def dispatch_record_view(record: Any, position: int = 0) -> DispatchRecord:
     if not isinstance(record, dict):
         return DispatchRecord(
@@ -509,18 +527,9 @@ def dispatch_record_view(record: Any, position: int = 0) -> DispatchRecord:
             identity_claims=(),
             errors=("dispatch record must be an object",),
         )
-    errors: list[str] = []
-    if record.get("record_type") != DISPATCH_RECORD_TYPE:
-        errors.append(f"record_type must be {DISPATCH_RECORD_TYPE}")
-    if type(record.get("version")) is not int or record.get("version") != RECORD_VERSION:
-        errors.append(f"version must be the integer {RECORD_VERSION}")
-    fields = {name: _text_field(record, name) for name in ("dispatch_id", "executor", "candidate")}
-    for name, parsed in fields.items():
-        if parsed.unresolved:
-            errors.append(f"{name} must be a non-empty string")
-    return_sha256 = _digest_field(record, "return_sha256")
-    if return_sha256.unresolved:
-        errors.append("return_sha256 must be a lowercase SHA-256 hex digest")
+    fields, return_sha256, errors = _required_record_fields(
+        record, DISPATCH_RECORD_TYPE, ("dispatch_id", "executor", "candidate"),
+    )
     claims: list[tuple[str, Field]] = []
     for name in RECORD_IDENTITY_CLAIMS:
         if name not in record:
@@ -560,47 +569,20 @@ class AdjudicationRecord:
         return self.adjudication_id.value if self.adjudication_id.valid else "<unnamed>"
 
 
-def adjudication_record_view(record: Any, policy: SynthesisPolicy, position: int = 0) -> AdjudicationRecord:
-    decision = parse_decision(record)
-    if not isinstance(record, dict):
-        return AdjudicationRecord(
-            position=position,
-            is_object=False,
-            dispatch_id=Field(UNRESOLVED),
-            adjudication_id=Field(UNRESOLVED),
-            return_sha256=Field(UNRESOLVED),
-            candidate=Field(UNRESOLVED),
-            scope=Field(UNRESOLVED),
-            decision=decision,
-            finding_ids=Field(UNRESOLVED),
-            errors=("adjudication record must be an object",),
-        )
-    errors: list[str] = []
-    if record.get("record_type") != ADJUDICATION_RECORD_TYPE:
-        errors.append(f"record_type must be {ADJUDICATION_RECORD_TYPE}")
-    if type(record.get("version")) is not int or record.get("version") != RECORD_VERSION:
-        errors.append(f"version must be the integer {RECORD_VERSION}")
-    fields = {
-        name: _text_field(record, name)
-        for name in ("adjudication_id", "dispatch_id", "candidate", "scope", "rationale", "adjudicator")
-    }
-    for name, parsed in fields.items():
-        if parsed.unresolved:
-            errors.append(f"{name} must be a non-empty string")
-    return_sha256 = _digest_field(record, "return_sha256")
-    if return_sha256.unresolved:
-        errors.append("return_sha256 must be a lowercase SHA-256 hex digest")
-    findings = id_list(record.get("finding_ids"))
-    if findings is None:
-        errors.append("finding_ids must be a non-empty list of distinct non-empty strings")
-    if decision.unresolved:
-        errors.append("decision must be one of: " + ", ".join(ADJUDICATION_DECISIONS))
+def _check_adjudication_authority(
+    record: dict[str, Any], decision: Field, policy: SynthesisPolicy, errors: list[str],
+) -> None:
     rule = policy.authority_rule
     record_authority = record.get("authority")
     if not isinstance(record_authority, dict) or rule is None or text(record_authority.get("rule")) != rule:
         errors.append("authority.rule must name the configured adjudication authority rule")
     elif decision.valid and decision.value not in policy.authority_decisions:
         errors.append("the configured authority rule does not cover this decision")
+
+
+def _supporting_evidence_coverage(
+    record: dict[str, Any], findings: tuple[str, ...] | None, return_sha256: Field, errors: list[str],
+) -> set[str]:
     evidence = record.get("supporting_evidence", [])
     if not isinstance(evidence, list):
         errors.append("supporting_evidence must be a list")
@@ -627,6 +609,34 @@ def adjudication_record_view(record: Any, policy: SynthesisPolicy, position: int
         # The adjudicated return cannot be the evidence for accepting itself.
         if item_digest is not None and item_digest != return_sha256.value:
             covered.update(item_findings)
+    return covered
+
+
+def adjudication_record_view(record: Any, policy: SynthesisPolicy, position: int = 0) -> AdjudicationRecord:
+    decision = parse_decision(record)
+    if not isinstance(record, dict):
+        return AdjudicationRecord(
+            position=position,
+            is_object=False,
+            dispatch_id=Field(UNRESOLVED),
+            adjudication_id=Field(UNRESOLVED),
+            return_sha256=Field(UNRESOLVED),
+            candidate=Field(UNRESOLVED),
+            scope=Field(UNRESOLVED),
+            decision=decision,
+            finding_ids=Field(UNRESOLVED),
+            errors=("adjudication record must be an object",),
+        )
+    fields, return_sha256, errors = _required_record_fields(
+        record, ADJUDICATION_RECORD_TYPE, ("adjudication_id", "dispatch_id", "candidate", "scope", "rationale", "adjudicator"),
+    )
+    findings = id_list(record.get("finding_ids"))
+    if findings is None:
+        errors.append("finding_ids must be a non-empty list of distinct non-empty strings")
+    if decision.unresolved:
+        errors.append("decision must be one of: " + ", ".join(ADJUDICATION_DECISIONS))
+    _check_adjudication_authority(record, decision, policy, errors)
+    covered = _supporting_evidence_coverage(record, findings, return_sha256, errors)
     if decision.valid and decision.value in ACCEPTING_DECISIONS and findings is not None:
         missing = [finding for finding in findings if finding not in covered]
         if missing:
@@ -705,6 +715,26 @@ def claims_view(entry: dict[str, Any], *, lane: str, policy: ConsensusPolicy) ->
     return Claims(VALID, tuple(items))
 
 
+def _claim_field_error(raw_claim: dict[str, Any]) -> str | None:
+    null_fields = [name for name in ZERO_TRUST_CLAIM_FIELDS if name in raw_claim and raw_claim.get(name) is None]
+    if null_fields:
+        # A present null is not a missing field: it neither defaults nor
+        # becomes the text "None".
+        return f"null {', '.join(null_fields)}"
+    malformed = [
+        name
+        for name in ZERO_TRUST_CLAIM_FIELDS
+        if name in raw_claim
+        and (
+            not isinstance(raw_claim.get(name), str)
+            or (name in ZERO_TRUST_CLAIM_TEXT_FIELDS and not raw_claim.get(name).strip())
+        )
+    ]
+    if malformed:
+        return f"blank or non-string {', '.join(malformed)}"
+    return None
+
+
 def _claim_view(raw_claim: Any, *, index: int, lane: str, policy: ConsensusPolicy) -> Claim:
     def unresolved(reason: str, warning: str) -> Claim:
         claim_id = raw_claim.get("claim_id") if isinstance(raw_claim, dict) else None
@@ -718,24 +748,9 @@ def _claim_view(raw_claim: Any, *, index: int, lane: str, policy: ConsensusPolic
 
     if not isinstance(raw_claim, dict):
         return unresolved("the claim is not an object", f"claim {index} is not an object")
-    null_fields = [name for name in ZERO_TRUST_CLAIM_FIELDS if name in raw_claim and raw_claim.get(name) is None]
-    if null_fields:
-        # A present null is not a missing field: it neither defaults nor
-        # becomes the text "None".
-        return unresolved(f"null {', '.join(null_fields)}", f"claim {index} has null {', '.join(null_fields)}")
-    malformed = [
-        name
-        for name in ZERO_TRUST_CLAIM_FIELDS
-        if name in raw_claim
-        and (
-            not isinstance(raw_claim.get(name), str)
-            or (name in ZERO_TRUST_CLAIM_TEXT_FIELDS and not raw_claim.get(name).strip())
-        )
-    ]
-    if malformed:
-        return unresolved(
-            f"blank or non-string {', '.join(malformed)}", f"claim {index} has blank or non-string {', '.join(malformed)}"
-        )
+    field_error = _claim_field_error(raw_claim)
+    if field_error is not None:
+        return unresolved(field_error, f"claim {index} has {field_error}")
     category = zero_trust_normalize(raw_claim.get("category"))
     key = zero_trust_normalize(raw_claim.get("key"))
     value = str(raw_claim.get("value", "")).strip()
@@ -1033,14 +1048,9 @@ def _role_label_claims(entry: dict[str, Any]) -> tuple[str, ...]:
     return tuple(claims)
 
 
-def input_view(
-    raw: Any, position: int, *, policy: SynthesisPolicy, consensus_policy: ConsensusPolicy
-) -> SynthesisInput:
-    is_object = isinstance(raw, dict)
-    entry: dict[str, Any] = raw if is_object else {}
-    errors: list[str] = []
-    if not is_object:
-        errors.append("input record must be an object; it is rejected")
+def _input_disposition(
+    entry: dict[str, Any], is_object: bool, policy: SynthesisPolicy, errors: list[str],
+) -> tuple[str, str, bool, bool]:
     raw_disposition = entry.get("disposition")
     disposition = normalize_disposition(raw_disposition)
     # A missing disposition reads as "missing"; a present one that is null,
@@ -1054,6 +1064,20 @@ def input_view(
     if disposition_missing:
         errors.append("disposition is missing; the evaluation is unresolved")
     disposition_resolved = not disposition_malformed and not disposition_missing and disposition in policy.known_dispositions
+    return disposition, VALID if disposition_resolved else UNRESOLVED, disposition_missing, disposition_malformed
+
+
+def input_view(
+    raw: Any, position: int, *, policy: SynthesisPolicy, consensus_policy: ConsensusPolicy
+) -> SynthesisInput:
+    is_object = isinstance(raw, dict)
+    entry: dict[str, Any] = raw if is_object else {}
+    errors: list[str] = []
+    if not is_object:
+        errors.append("input record must be an object; it is rejected")
+    disposition, disposition_state, disposition_missing, disposition_malformed = _input_disposition(
+        entry, is_object, policy, errors,
+    )
     boundary_status = _boundary_status(entry, errors)
     marker_unresolved = _local_v2_marker_unresolved(entry, errors)
     local_v2 = _local_v2(entry, errors)
@@ -1090,7 +1114,7 @@ def input_view(
         lane=lane,
         errors=tuple(errors),
         disposition=disposition,
-        disposition_state=VALID if disposition_resolved else UNRESOLVED,
+        disposition_state=disposition_state,
         disposition_missing=disposition_missing,
         disposition_malformed=disposition_malformed,
         boundary_status=boundary_status,
@@ -1229,7 +1253,42 @@ class ConsensusLane:
     summary_errors: tuple[str, ...] = ()
 
 
-def _summary_binding(entry: dict[str, Any], summary: dict[str, Any], errors: list[str], registries: Registries) -> dict[str, Any]:
+def _check_summary_broker_underlying(
+    provider: ProviderEntry, underlying_key: str | None, underlying: ProviderEntry | None, errors: list[str],
+) -> None:
+    if provider.underlying_providers is None or underlying_key not in provider.underlying_providers:
+        errors.append("broker underlying provider is unresolved")
+    if underlying is not None and (underlying.broker.unresolved or
+                                   (underlying.broker.valid and underlying.broker.value is True)):
+        errors.append("broker underlying provider is not a registered direct provider")
+
+
+def _check_summary_provenance(binding: dict[str, Any], errors: list[str], registries: Registries) -> None:
+    if binding.get("provenance_known") is not True:
+        if binding.get("bound") is True:
+            errors.append("bound dispatch provenance is unresolved")
+        return
+
+    provider_key = text(binding.get("provider_key"))
+    underlying_key = text(binding.get("underlying_provider_key"))
+    provider = registries.provider(provider_key)
+    underlying = registries.provider(underlying_key)
+    if (
+        binding.get("bound") is not True or underlying is None or underlying.family is None
+        or underlying.family != binding.get("provider_family")
+    ):
+        errors.append("known provenance lacks a bound registered provider family")
+    if provider is None or provider.broker.unresolved:
+        errors.append("provider identity is unresolved")
+    elif provider.broker.valid and provider.broker.value is True:
+        _check_summary_broker_underlying(provider, underlying_key, underlying, errors)
+    elif provider_key != underlying_key:
+        errors.append("direct provider and underlying provider disagree")
+
+
+def _summary_binding(
+    entry: dict[str, Any], summary: dict[str, Any], errors: list[str], registries: Registries,
+) -> dict[str, Any]:
     """Validate every binding field consumed by the public summary boundary."""
 
     binding = summary.get("dispatch_binding")
@@ -1254,26 +1313,21 @@ def _summary_binding(entry: dict[str, Any], summary: dict[str, Any], errors: lis
             errors.append(f"dispatch binding {field} does not match a readable input identity")
     if state == "failed":
         errors.append("dispatch binding failed")
-    if binding.get("provenance_known") is True:
-        provider_key = text(binding.get("provider_key"))
-        underlying_key = text(binding.get("underlying_provider_key"))
-        provider = registries.provider(provider_key)
-        underlying = registries.provider(underlying_key)
-        if binding.get("bound") is not True or underlying is None or underlying.family is None or underlying.family != binding.get("provider_family"):
-            errors.append("known provenance lacks a bound registered provider family")
-        if provider is None or provider.broker.unresolved:
-            errors.append("provider identity is unresolved")
-        elif provider.broker.valid and provider.broker.value is True:
-            if provider.underlying_providers is None or underlying_key not in provider.underlying_providers:
-                errors.append("broker underlying provider is unresolved")
-            if underlying is not None and (underlying.broker.unresolved or
-                                           (underlying.broker.valid and underlying.broker.value is True)):
-                errors.append("broker underlying provider is not a registered direct provider")
-        elif provider_key != underlying_key:
-            errors.append("direct provider and underlying provider disagree")
-    elif binding.get("bound") is True:
-        errors.append("bound dispatch provenance is unresolved")
+    _check_summary_provenance(binding, errors, registries)
     return binding
+
+
+def _summary_diagnostics(summary: dict[str, Any], errors: list[str]) -> list[str]:
+    unresolved = summary.get("unresolved_data")
+    if not isinstance(unresolved, list) or any(text(item) is None for item in unresolved):
+        errors.append("summary unresolved_data is missing or malformed")
+        unresolved = []
+    # The producer emits null for an absent display label. An original input
+    # null still produces an error from input_view.
+    _provider_labels({name: summary[name] for name in PROVIDER_LABEL_FIELDS if summary.get(name) is not None}, errors)
+    if "adjudication_unresolved" in summary and summary.get("adjudication_unresolved") is not False:
+        errors.append("summary adjudication is unresolved or malformed")
+    return unresolved
 
 
 def _summary_lane(entry: Any, summary: Any, position: int, policy: ConsensusPolicy,
@@ -1297,17 +1351,7 @@ def _summary_lane(entry: Any, summary: Any, position: int, policy: ConsensusPoli
         errors.append("summary synthesis_use is missing or unresolved")
         use = "unknown"
     binding = _summary_binding(entry, summary, errors, registries)
-    unresolved = summary.get("unresolved_data")
-    if not isinstance(unresolved, list) or any(text(item) is None for item in unresolved):
-        errors.append("summary unresolved_data is missing or malformed")
-        unresolved = []
-    # The producer emits null for an absent display label. It is deliberately
-    # absent on this output surface; an original input null is still an error
-    # from input_view above. Other malformed summary labels stay unresolved.
-    _provider_labels({name: summary[name] for name in PROVIDER_LABEL_FIELDS if summary.get(name) is not None}, errors)
-    if "adjudication_unresolved" in summary:
-        if summary.get("adjudication_unresolved") is not False:
-            errors.append("summary adjudication is unresolved or malformed")
+    unresolved = _summary_diagnostics(summary, errors)
     # Diagnostics supplied by a caller may add restrictions, never erase a
     # parser-detected problem. Input and summary labels only ever exclude;
     # merging dictionaries would let the summary overwrite a conflicting label.
