@@ -624,9 +624,10 @@ def architecture_critic_experts(route: dict[str, Any]) -> list[dict[str, Any]]:
 def selected_source_experts(route: dict[str, Any], scaffold_size: str) -> list[dict[str, Any]]:
     """The experts that get review lanes. Tight scaffolding limits optional fan-out, never a risk-required expert."""
     critic_contracts = route.get("architecture_critic_contracts", [])
+    ranked_experts = route.get("ranked_experts", [])
     source_experts = [
         expert
-        for expert in route.get("ranked_experts", [])
+        for expert in ranked_experts
         if not (critic_contracts and expert.get("name") == "architecture" and expert_uses_external_contract(expert))
     ]
     source_experts.extend(architecture_critic_experts(route))
@@ -649,17 +650,16 @@ def selected_source_experts(route: dict[str, Any], scaffold_size: str) -> list[d
             if is_primary or is_required_gate or is_named_critic or is_risk_required:
                 selected.append(expert)
                 seen_lanes.add(lane)
-        if not selected and source_experts:
-            selected.append(source_experts[0])
+        selected = selected or source_experts[:1]
     # A risk-required expert that an earlier filter removed and nothing stands in for comes back.
-    covered = set().union(*(expert_covers(expert) for expert in selected)) if selected else set()
+    covered = {name for expert in selected for name in expert_covers(expert)}
     selected_lanes = {expert_review_lane(expert) for expert in selected}
-    for expert in route.get("ranked_experts", []):
+    for expert in ranked_experts:
         name = expert.get("name")
-        if name in required and name not in covered and expert_review_lane(expert) not in selected_lanes:
-            selected = [*selected, expert]
+        if name in required and name not in covered and (lane := expert_review_lane(expert)) not in selected_lanes:
+            selected.append(expert)
             covered.add(str(name))
-            selected_lanes.add(expert_review_lane(expert))
+            selected_lanes.add(lane)
     return selected
 
 
@@ -787,7 +787,9 @@ def planned_graph(
         metadata = expert_review_metadata(expert, route)
         depends_on = ["architect"]
         pickup_forbidden = metadata.get("codex_pickup") == "forbidden"
-        final_stage = bool(metadata.get("validation_gate_required")) or expert.get("review_stage") in FINAL_REVIEW_STAGES
+        validation_gate = bool(metadata.get("validation_gate_required"))
+        review_stage = expert.get("review_stage")
+        final_stage = validation_gate or review_stage in FINAL_REVIEW_STAGES
         if metadata.get("acceptance_bead_required") and final_stage:
             # A final-stage review routed through an acceptance bead examines
             # the finished content, so it is dispatched, evaluated and
@@ -802,15 +804,13 @@ def planned_graph(
                 depends_on.append("external-dispatch")
             if metadata.get("acceptance_bead_required"):
                 acceptance_review_lanes.append(lane)
-            elif metadata.get("validation_gate_required"):
-                editor_gate_lanes.append(lane)
+            elif final_stage:
+                if validation_gate:
+                    editor_gate_lanes.append(lane)
                 validation_blocker_lanes.append(lane)
                 depends_on.extend(content_lanes)
-            elif expert.get("review_stage") in ["pre-implementation", "implementation-review"]:
+            elif review_stage in ["pre-implementation", "implementation-review"]:
                 implementation_blocker_lanes.append(lane)
-            elif expert.get("review_stage") in FINAL_REVIEW_STAGES:
-                validation_blocker_lanes.append(lane)
-                depends_on.extend(content_lanes)
 
         item = task(lane, expert["display_name"], expert_review_labels(expert, route), depends_on, metadata=metadata)
         item.update(expert_fields(expert, route))
@@ -826,9 +826,8 @@ def planned_graph(
     publish_sanitization_required = bool(route.get("editor_gate_required"))
     model_synthesis_required = synthesis_lane_enabled(route.get("model_synthesis"))
     needs_external_acceptance = bool(acceptance_review_lanes) or route.get("route") in ["external-contract", "local-worker"]
-    needs_internal_acceptance = bool(
-        not needs_external_acceptance
-        and (route.get("architect_adjudication_required") or peer_review_required)
+    needs_architect_adjudication = bool(
+        needs_external_acceptance or route.get("architect_adjudication_required") or peer_review_required
     )
     implementation_dependencies = ["architect", *implementation_blocker_lanes]
     graph: list[dict[str, Any]] = [
@@ -894,27 +893,25 @@ def planned_graph(
             ),
         ])
 
+    adjudication_dependencies = implementation_dependencies.copy()
+    evaluation_dependencies = []
+    peer_review_dependencies = ["architect"]
     if needs_external_acceptance:
         graph.append(dispatch_task("external-dispatch", "Dispatch", ["pm"]))
-        evaluation_dependencies = ["external-dispatch"]
-        if peer_review_required:
-            graph.append(peer_review_task("peer-review", "Peer review return", ["external-dispatch"]))
-            evaluation_dependencies.append("peer-review")
+        evaluation_dependencies.append("external-dispatch")
+        peer_review_dependencies = ["external-dispatch"]
+    elif needs_architect_adjudication:
+        adjudication_dependencies = ["architect"]
+    if peer_review_required:
+        graph.append(peer_review_task("peer-review", "Peer review return", peer_review_dependencies))
+        evaluation_dependencies.append("peer-review")
+    if evaluation_dependencies:
+        # An internal review evaluates only the peer return.
         graph.append(task(
             "evaluation", "Evaluate return", ["evaluation", "contractor-evaluator"],
             [*evaluation_dependencies, *acceptance_review_lanes],
         ))
         adjudication_dependencies = ["evaluation"]
-    elif needs_internal_acceptance:
-        adjudication_dependencies = ["architect"]
-        if peer_review_required:
-            graph.extend([
-                peer_review_task("peer-review", "Peer review return", ["architect"]),
-                task("evaluation", "Evaluate return", ["evaluation", "contractor-evaluator"], ["peer-review"]),
-            ])
-            adjudication_dependencies = ["evaluation"]
-    else:
-        adjudication_dependencies = ["architect", *implementation_blocker_lanes]
 
     if model_synthesis_required:
         graph.append(task(
@@ -922,7 +919,7 @@ def planned_graph(
             adjudication_dependencies, metadata={"model_synthesis": route.get("model_synthesis")},
         ))
         adjudication_dependencies = ["model-synthesis"]
-    if needs_external_acceptance or needs_internal_acceptance or model_synthesis_required:
+    if needs_architect_adjudication or model_synthesis_required:
         graph.append(task(
             "architect-adjudication", "Architect adjudication", ["architect", "adjudication"],
             adjudication_dependencies,

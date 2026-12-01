@@ -364,45 +364,32 @@ def build_continuation_brief(
     lookup = dependency_lookup(items)
     work_items = sprint_work_items(items, epic_id)
     open_items = [item for item in work_items if not is_closed(item)]
-    canonical_ready_mode = any(
-        "_cwo_canonical_ready" in item["raw"] for item in items
-    )
-    blocked_pairs: list[tuple[dict[str, Any], list[str]]] = []
+    canonical_ready_mode = any("_cwo_canonical_ready" in item["raw"] for item in items)
+    blocked: list[tuple[dict[str, Any], list[str]]] = []
+    ready: list[dict[str, Any]] = []
     canonical_ready_items: list[dict[str, Any]] = []
     for item in open_items:
         reasons = blocker_reasons(item, lookup)
         if canonical_ready_mode:
             canonical_ready = item["raw"].get("_cwo_canonical_ready") is True
             executable_leaf = item["raw"].get("_cwo_executable_leaf") is not False
-            executable_container = (
-                item["type"].strip().lower() in CONTAINER_TYPES
-                or (
-                    bool(set(item["labels"]) & CONTAINER_LABELS)
-                    and item["type"].strip().lower()
-                    not in {"task", "bug", "chore"}
-                )
-            )
             if canonical_ready and executable_leaf:
                 canonical_ready_items.append(item)
-                if executable_container:
-                    reasons.append(
-                        "grouping container or publication parent is not executable work"
-                    )
+                item_type = item["type"].strip().lower()
+                if item_type in CONTAINER_TYPES or (
+                    set(item["labels"]) & CONTAINER_LABELS and item_type not in {"task", "bug", "chore"}
+                ):
+                    reasons.append("grouping container or publication parent is not executable work")
             elif canonical_ready:
                 reasons.append("grouping container has descendant work items")
             elif not reasons:
-                reasons.append(
-                    "not returned by canonical Beads readiness "
-                    f"({item['status']})"
-                )
-        blocked_pairs.append((item, reasons))
-    blocked = [(item, reasons) for item, reasons in blocked_pairs if reasons]
-    ready = [item for item, reasons in blocked_pairs if not reasons]
+                reasons.append(f"not returned by canonical Beads readiness ({item['status']})")
+        if reasons:
+            blocked.append((item, reasons))
+        else:
+            ready.append(item)
     ranked_ready = rank_ready_issues(ready, items)
-    ranked_candidate_input = rank_ready_issues(
-        canonical_ready_items if canonical_ready_mode else ready,
-        items,
-    )
+    ranked_candidate_input = rank_ready_issues(canonical_ready_items, items) if canonical_ready_mode else ranked_ready
     recommended = ranked_ready[0] if ranked_ready else None
     sprint_goal = infer_project_goal(items, epic_id)
     dor, dod = definition_checks(epic_id=epic_id, sprint_goal=sprint_goal, items=items, blocked=[item for item, _ in blocked])
@@ -413,10 +400,10 @@ def build_continuation_brief(
         for item in items
         if set(item["labels"]) & FOLLOWUP_LABELS and not is_closed(item)
     ]
-    durability = "reduced" if source == "markdown-workgraph" else "durable"
+    markdown_fallback = source == "markdown-workgraph"
     resume_commands = continuation_commands(epic_id, sprint_id, source, markdown_workgraph_path)
     warnings = [MODELING_NOTE]
-    if source == "markdown-workgraph":
+    if markdown_fallback:
         warnings.append("Markdown fallback has no durable ready filtering, comments, or shared Beads handoff.")
         warnings.append("Markdown fallback cannot authorize or evidence native-pool fanout.")
     if not recommended and blocked:
@@ -425,7 +412,7 @@ def build_continuation_brief(
         "continuation_result_type": RESULT_TYPE,
         "version": 2,
         "source": source,
-        "durability": durability,
+        "durability": "reduced" if markdown_fallback else "durable",
         "epic_id": epic_id,
         "sprint_id": sprint_id,
         "sprint_goal": sprint_goal,
@@ -446,7 +433,7 @@ def build_continuation_brief(
         "resume_commands": resume_commands,
         "warnings": warnings,
     }
-    if source == "markdown-workgraph":
+    if markdown_fallback:
         ready_set = markdown_fallback_evidence(ranked_ready)
     else:
         ready_set = build_ready_set_evidence(

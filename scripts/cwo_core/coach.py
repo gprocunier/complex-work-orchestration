@@ -579,45 +579,30 @@ def prompt_coach_has_spark_operational_architect_pairing(text: str) -> bool:
     return prompt_coach_has_sol_reasoning_signal(text) and prompt_coach_has_spark_operative_signal(text)
 
 
+_DOCS_LANE_TERMS = ["docs", "documentation", "readme", "github pages", "site flow", "diataxis", "diátaxis"]
+_SPARK_OPERATIONAL_LANES = (
+    (["validation", "validating", "validate", "tests", "ci", "schema"], ("validation",)),
+    (_DOCS_LANE_TERMS, ("docs",)),
+    (["report", "handoff", "status", "close-out", "closeout", "dashboard"], ("wrap-up-report", "dashboard-report")),
+)
+_WORKERBEE_REVIEW_LANES = (
+    (_DOCS_LANE_TERMS, ("docs-flow-review", "terminology-review", "web-design-review")),
+    (["policy", "routing", "route", "scaffold", "coach", "orchestration"], ("policy-routing-review",)),
+    (["tests", "validation", "ci", "schema"], ("test-gap-review",)),
+    (["publish", "release", "public", "sanitize", "sanitization"], ("publish-sanitization-review",)),
+)
+
+
+def _matching_lanes(text: str, rules: tuple[tuple[list[str], tuple[str, ...]], ...]) -> list[str]:
+    lanes: list[str] = []
+    for terms, matching_lanes in rules:
+        if text_has_any(text, terms):
+            lanes.extend(matching_lanes)
+    return lanes
+
+
 def prompt_coach_spark_operational_lanes(text: str, route: dict[str, Any]) -> list[str]:
-    lanes = ["implementation"]
-    if text_has_any(
-        text,
-        [
-            "validation",
-            "validating",
-            "validate",
-            "tests",
-            "ci",
-            "schema",
-        ],
-    ):
-        lanes.append("validation")
-    if text_has_any(
-        text,
-        [
-            "docs",
-            "documentation",
-            "readme",
-            "github pages",
-            "site flow",
-            "diataxis",
-            "diátaxis",
-        ],
-    ):
-        lanes.append("docs")
-    if text_has_any(
-        text,
-        [
-            "report",
-            "handoff",
-            "status",
-            "close-out",
-            "closeout",
-            "dashboard",
-        ],
-    ):
-        lanes.extend(["wrap-up-report", "dashboard-report"])
+    lanes = ["implementation", *_matching_lanes(text, _SPARK_OPERATIONAL_LANES)]
     if (
         route.get("editor_gate_required")
         or route.get("route") == "publish-release"
@@ -626,9 +611,8 @@ def prompt_coach_spark_operational_lanes(text: str, route: dict[str, Any]) -> li
             ["publish", "release", "installation", "install", "artifact", "publication"],
         )
     ):
-        if "publish-sanitization" not in lanes:
-            lanes.append("publish-sanitization")
-    return [item for index, item in enumerate(lanes) if item not in lanes[:index]]
+        lanes.append("publish-sanitization")
+    return lanes
 
 
 def prompt_coach_has_conditional_workerbee_language(text: str) -> bool:
@@ -856,18 +840,8 @@ def prompt_coach_parallel_workerbee_signal(text: str, level: str, route: dict[st
         "heavy subagent",
         "heavy subagents",
     ]
-    suggested_lanes: list[str] = []
+    suggested_lanes = _matching_lanes(lower, _WORKERBEE_REVIEW_LANES)
     hard_stop = False
-    if text_has_any(lower, ["docs", "documentation", "readme", "github pages", "site flow", "diataxis", "diátaxis"]):
-        suggested_lanes.append("docs-flow-review")
-        suggested_lanes.append("terminology-review")
-        suggested_lanes.append("web-design-review")
-    if text_has_any(lower, ["policy", "routing", "route", "scaffold", "coach", "orchestration"]):
-        suggested_lanes.append("policy-routing-review")
-    if text_has_any(lower, ["tests", "validation", "ci", "schema"]):
-        suggested_lanes.append("test-gap-review")
-    if text_has_any(lower, ["publish", "release", "public", "sanitize", "sanitization"]):
-        suggested_lanes.append("publish-sanitization-review")
 
     if not suggested_lanes and text_has_any(lower, review_terms):
         suggested_lanes.append("bounded-investigation")
@@ -1744,20 +1718,20 @@ def prompt_coach_enabled_levers(
                 levers.append(f"claude-effort={contract['claude_effort']}")
     if level == "local-worker":
         levers.append(f"local-profile={route.get('local_profile') or 'generic-openai-compatible'}")
-    if route.get("primary_architect_executor"):
-        levers.append(f"primary-architect={route.get('primary_architect_executor')}")
-    if route.get("project_manager_executor"):
-        levers.append(f"project-manager={route.get('project_manager_executor')}")
-    if route.get("architecture_counter_review_executor"):
-        levers.append(f"architecture-counter-review={route.get('architecture_counter_review_executor')}")
+    executor_levers = (
+        ("primary-architect", route.get("primary_architect_executor")),
+        ("project-manager", route.get("project_manager_executor")),
+        ("architecture-counter-review", route.get("architecture_counter_review_executor")),
+    )
+    levers.extend(f"{lever}={executor}" for lever, executor in executor_levers if executor)
     if level == "publish-release":
         levers.append("publish-sanitization")
-    if route.get("peer_review_required"):
-        levers.append("peer-review-required")
-    if route.get("sabotage_review_required"):
-        levers.append("sabotage-review-required")
-    if route.get("provider_conflict_detected"):
-        levers.append("provider-conflict-review")
+    review_levers = (
+        ("peer_review_required", "peer-review-required"),
+        ("sabotage_review_required", "sabotage-review-required"),
+        ("provider_conflict_detected", "provider-conflict-review"),
+    )
+    levers.extend(lever for key, lever in review_levers if route.get(key))
     if workerbee_parallelism and workerbee_parallelism.get("recommended_mode") != "none":
         levers.append(f"subagent-parallelism={workerbee_parallelism.get('recommended_mode')}")
         levers.append(f"workerbee-parallelism={workerbee_parallelism.get('recommended_mode')}")
@@ -1790,10 +1764,7 @@ def prompt_coach_enabled_levers(
         levers.append(f"model-synthesis={mode}")
         levers.append(f"synthesis-pattern={model_synthesis.get('synthesis_pattern')}")
         levers.append(f"synthesis-owner={model_synthesis.get('synthesis_owner')}")
-        if mode == "recommended":
-            levers.append("model-synthesis-opt-in-choice")
-        else:
-            levers.append("model-synthesis-lane")
+        levers.append("model-synthesis-opt-in-choice" if mode == "recommended" else "model-synthesis-lane")
     if operator_calibration and operator_calibration.get("mode") != "none":
         levers.append(f"operator-calibrated-execution={operator_calibration.get('mode')}")
         levers.append(str(operator_calibration.get("job_description_label")))
@@ -1808,16 +1779,18 @@ def prompt_coach_disabled_levers(
     scaffold_sizing: dict[str, Any] | None = None,
     beads_context_depth_signal: dict[str, Any] | None = None,
 ) -> list[str]:
-    levers: list[str] = []
-    if level == "in-thread":
-        levers.extend(["full-harness", "external-contracting", "local-worker-dispatch"])
-    elif level == "lightweight-beads":
-        levers.extend(["outside-contractor", "local-worker-dispatch", "full-contractor-packet"])
-    if workerbee_parallelism and workerbee_parallelism.get("recommended_mode") == "review-only":
+    level_levers = {
+        "in-thread": ("full-harness", "external-contracting", "local-worker-dispatch"),
+        "lightweight-beads": ("outside-contractor", "local-worker-dispatch", "full-contractor-packet"),
+    }
+    levers = list(level_levers.get(level, ()))
+    workerbee = workerbee_parallelism or {}
+    workerbee_mode = workerbee.get("recommended_mode")
+    if workerbee_mode == "review-only":
         levers.append("implementation-workerbees-until-disjoint-scope")
-    if workerbee_parallelism and workerbee_parallelism.get("hard_stop"):
+    if workerbee.get("hard_stop"):
         levers.append("subagent-parallelism-blocked")
-    if workerbee_parallelism and workerbee_parallelism.get("recommended_mode") == "none":
+    if workerbee_mode == "none":
         levers.append("subagent-parallelism-unselected")
     if not route.get("external_contract_allowed"):
         levers.append("external-contracting-until-explicit-opt-in")
@@ -1828,18 +1801,15 @@ def prompt_coach_disabled_levers(
     if beads_context_depth_signal and beads_context_depth_signal.get("beads_context_depth") in {"none", "summary"}:
         levers.append("comment-bearing-beads-brief")
     levers.append("raw-beads-comments-to-external-contractors")
-    synthesis_mode = str((model_synthesis or {}).get("recommended_mode") or "none")
-    if synthesis_mode == "none":
-        levers.append("model-synthesis-unselected")
-    elif synthesis_mode == "recommended":
-        levers.append("model-synthesis-until-opt-in")
-    elif synthesis_mode == "disabled":
-        levers.append("model-synthesis-explicitly-disabled")
-    if (
-        model_synthesis
-        and model_synthesis.get("external_reviewers_require_opt_in")
-        and not route.get("external_opt_in")
-    ):
+    model_synthesis = model_synthesis or {}
+    synthesis_mode = str(model_synthesis.get("recommended_mode") or "none")
+    synthesis_levers = {
+        "none": ("model-synthesis-unselected",),
+        "recommended": ("model-synthesis-until-opt-in",),
+        "disabled": ("model-synthesis-explicitly-disabled",),
+    }
+    levers.extend(synthesis_levers.get(synthesis_mode, ()))
+    if model_synthesis.get("external_reviewers_require_opt_in") and not route.get("external_opt_in"):
         levers.append("external-synthesis-reviewers-until-sharing-opt-in")
     return sorted(set(levers))
 
@@ -1967,17 +1937,24 @@ def prompt_coach_warnings(
                     warnings.append(
                         "Native Spark is hard-stopped; do not substitute Sol or another model unless native capability is re-proven."
                     )
-    if route.get("provider_conflict_detected"):
-        warnings.append("Provider conflict detected; keep peer review and architect adjudication in the flow.")
-    if route.get("peer_review_required"):
-        warnings.append("Peer review is required before findings become implementation direction.")
-    if route.get("sabotage_review_required"):
-        warnings.append("Sabotage-review routing is active; evaluate any return for work rerouting, objective dilution, critical-path deferral, and non-equivalent substitution before use.")
-    if route.get("blocking_review_required"):
-        warnings.append(
+    review_warnings = (
+        (
+            "provider_conflict_detected",
+            "Provider conflict detected; keep peer review and architect adjudication in the flow.",
+        ),
+        ("peer_review_required", "Peer review is required before findings become implementation direction."),
+        (
+            "sabotage_review_required",
+            "Sabotage-review routing is active; evaluate any return for work rerouting, "
+            "objective dilution, critical-path deferral, and non-equivalent substitution before use.",
+        ),
+        (
+            "blocking_review_required",
             "ChatGPT Pro master review is blocking when explicitly requested. If the desktop route is unavailable "
-            "or any required step fails, stop for operator action or an explicit waiver."
-        )
+            "or any required step fails, stop for operator action or an explicit waiver.",
+        ),
+    )
+    warnings.extend(warning for key, warning in review_warnings if route.get(key))
     if any(question["id"] == "outside_sharing_boundary" for question in missing_questions):
         warnings.append("Do not export context to outside models until the sharing boundary is explicitly answered.")
     if model_synthesis and model_synthesis.get("recommended_mode") not in {"none", "disabled"}:
