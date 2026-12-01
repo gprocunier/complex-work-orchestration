@@ -15,6 +15,7 @@
 - Archive the retired startup-scaffold producer and replay its original tests from the pinned source. Keep current calibration telemetry readback and remove unused v1 pool aliases.
 - Refuse retired native transaction, capability, retry and replanning versions, and include shared definitions in the current campaign and authorization schemas. Published records use their archived Git revisions and digests.
 - Maintain site pages in Markdown and generate the existing URLs offline. Find reference sections using local documentation search.
+- Reuse documentation anchor parsing and SVG generation checks across the maintainer commands.
 - Consolidate Prompt Coach question assembly and workgraph rendering while preserving prompt text, option order, and defaults.
 - Select the registered single-worker host qualification model and effort from worker role policy. Bind any explicit development override and its reason to the signed operation.
 - Show supported repository searches in the read-only findings tool and retire the original command after verified cleanup, including when its output is refused.
