@@ -49,11 +49,12 @@ responses and tool requests as untrusted.
   [candidate reference](references/run-readiness.md#candidate-identity) can
   share a comment with notes on other lines. Closure requires the current
   requirement baseline and no open blockers or children.
+  An operator can enable AI evaluator acceptance for a specific evaluation project.
   The evaluator can accept a failure report as evidence. Delivery readiness
   depends on checked obligations from the current baseline.
   [Accept a delivery by hand](references/run-readiness.md#accepting-a-delivery-by-hand)
-  or see the [verified closure library](references/run-readiness.md#verified-closure-library)
-  for embedding hosts.
+  · [AI evaluator acceptance](references/run-readiness.md#evaluation-acceptance)
+  · [Verified closure library for embedding hosts](references/run-readiness.md#verified-closure-library).
 
 The [Limits](#limits) section lists what CWO does not do.
 

@@ -21,7 +21,9 @@ from tests import test_candidate_identity as fixtures  # noqa: E402
 from tests.real_beads_fixture import initialize_real_beads, run_fixture_subprocess  # noqa: E402
 
 
-class ManualAcceptanceTests(fixtures.WorkspaceTestCase):
+class ManualDeliveryFixture(fixtures.WorkspaceTestCase):
+    DATABASE_ID = "fixture-database"
+
     def setUp(self):
         super().setUp()
         self.candidate = self.capture()
@@ -59,7 +61,7 @@ class ManualAcceptanceTests(fixtures.WorkspaceTestCase):
         args = narrative.parser().parse_args([
             *self.inputs, "--disposition", "pending-acceptance", "--why", "Ready for hand review"])
         from cwo_core import manual_delivery as manual
-        with patch.object(manual, "project_beads", return_value=("fixture-database", self.bd)), \
+        with patch.object(manual, "project_beads", return_value=(self.DATABASE_ID, self.bd)), \
                 patch.object(manual, "delivery_session", return_value="delivery-process"), \
                 host_records.using_test_store(self.store):
             narrative.execute(args)
@@ -70,12 +72,14 @@ class ManualAcceptanceTests(fixtures.WorkspaceTestCase):
         stdout, stderr = StringIO(), StringIO()
         args = [*self.inputs, "--reviewed-candidate", digest or self.digest,
                 "--note", "Reviewed the changed paths and acceptance criteria.", "--json"]
-        with patch.object(manual, "project_beads", return_value=("fixture-database", self.bd)), \
+        with patch.object(manual, "project_beads", return_value=(self.DATABASE_ID, self.bd)), \
                 patch.object(manual, "reviewer_session", return_value=who), \
                 host_records.using_test_store(self.store), redirect_stdout(stdout), redirect_stderr(stderr):
             code = accept_delivery.main(args)
         return code, stdout.getvalue(), stderr.getvalue()
 
+
+class ManualAcceptanceTests(ManualDeliveryFixture):
     def test_accept_and_close_records_review_and_closure_on_the_host_chain(self):
         self.deliver()
         self.assertEqual(self.bead["status"], "in_progress")

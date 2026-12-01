@@ -538,9 +538,16 @@ def blocked_description(item: dict[str, Any]) -> str:
     return f"{issue_reference(item)}: {', '.join(item['blockers'])}"
 
 
+def closed_issue_summary(item: dict[str, Any]) -> str:
+    reason = item["raw"].get("close_reason")
+    evaluator = isinstance(reason, str) and re.fullmatch(r"AI evaluator acceptance \([0-9a-f]{64}\)", reason)
+    label = ", AI evaluator acceptance" if evaluator else ""
+    return f"{issue_reference(item)} [{item['status']}{label}]"
+
+
 def readable_status(result: dict[str, Any], work_items: list[dict[str, Any]]) -> dict[str, str]:
     goal = result["sprint_goal"] or "Project goal is missing from the work graph."
-    completed = [f"{issue_reference(item)} [{item['status']}]" for item in work_items if is_closed(item)]
+    completed = [closed_issue_summary(item) for item in work_items if is_closed(item)]
     completed_text = (
         f"The work graph lists these closed tasks: {', '.join(completed)}. Verification was not checked."
         if completed else "No work is recorded as closed. Verification was not checked."

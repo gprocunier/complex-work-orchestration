@@ -440,7 +440,8 @@ python3 "$CWO/scripts/cwo.py" accept-delivery --bead "$bead" --repo "$project" \
 
 Pass any `--amendment` arguments in their original order in each CWO command,
 and use the same `BEADS_DIR` setting if the project uses one.
-[Accept a delivery by hand](run-readiness.md#accepting-a-delivery-by-hand)
+[Accept a delivery by hand](run-readiness.md#accepting-a-delivery-by-hand) ·
+[Operator-enabled AI evaluator acceptance](run-readiness.md#evaluation-acceptance).
 
 ## Readiness-first transaction launcher
 
