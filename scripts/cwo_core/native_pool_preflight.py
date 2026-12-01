@@ -30,6 +30,7 @@ from .native_pool_contracts import (
     CERTIFIED_SCHEDULER_OVERHEAD_MS,
     REQUIRED_CAPABILITY_CALLBACKS,
     canonical_sha256,
+    classify_pool_relative_path,
     invalid_pool_hard_budget_fields,
     nonempty_pool_text as _nonempty,
     pool_integer as _integer,
@@ -476,13 +477,8 @@ def _validate_relative_paths(value: Any) -> list[str]:
         if not _nonempty(item):
             errors.append("contains-invalid-path")
             continue
-        path = PurePosixPath(str(item))
-        if (
-            path.is_absolute()
-            or item in {".", ".."}
-            or any(part in {"", ".", ".."} for part in path.parts)
-            or path.as_posix() != item
-        ):
+        issue, _ = classify_pool_relative_path(PurePosixPath(str(item)), item)
+        if issue is not None:
             errors.append("contains-unsafe-path")
             continue
         normalized.append(str(item))
