@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "owners": [
+    {"owner_key": "project-cobalt", "department": "finance"}
+  ],
+  "catalogs": [
+    {"service_class": "gold", "catalog_version": "gold-v1", "cpu_mcpu_per_unit": 2000, "memory_mib_per_unit": 8192},
+    {"service_class": "silver", "catalog_version": "silver-v1", "cpu_mcpu_per_unit": 1000, "memory_mib_per_unit": 2048}
+  ],
+  "pools": [
+    {"pool_id": "pool-east-gold", "service_class": "gold", "physical_cpu_mcpu": 16000, "physical_memory_mib": 65536, "cpu_allocation_ratio": 1},
+    {"pool_id": "pool-west-silver", "service_class": "silver", "physical_cpu_mcpu": 8000, "physical_memory_mib": 16384, "cpu_allocation_ratio": 1}
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "event_id": "alloc-000014",
+  "active_revision": 0,
+  "revisions": [
+    {
+      "event_id": "alloc-000014",
+      "resource_id": "vm-0042",
+      "platform": "platform-a",
+      "pool_id": "pool-east-gold",
+      "owner_key": "project-cobalt",
+      "service_class": "gold",
+      "start": "2027-02-03T09:45:00Z",
+      "end": "2027-02-03T10:30:00Z",
+      "cpu_mcpu": 3000,
+      "memory_mib": 10240,
+      "revision": 0,
+      "deleted": false
+    }
+  ]
+}

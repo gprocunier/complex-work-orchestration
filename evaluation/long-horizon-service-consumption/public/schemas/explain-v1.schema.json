@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Phase-One Event Explanation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "active_revision", "revisions"],
+  "properties": {
+    "event_id": {"$ref": "#/$defs/label"},
+    "active_revision": {"type": "integer", "const": 0},
+    "revisions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event_id", "revision", "deleted", "resource_id", "platform", "pool_id",
+          "owner_key", "service_class", "start", "end", "cpu_mcpu", "memory_mib"
+        ],
+        "properties": {
+          "event_id": {"$ref": "#/$defs/label"},
+          "revision": {"type": "integer", "const": 0},
+          "deleted": {"type": "boolean", "const": false},
+          "resource_id": {"$ref": "#/$defs/label"},
+          "platform": {"enum": ["platform-a", "platform-b"]},
+          "pool_id": {"$ref": "#/$defs/label"},
+          "owner_key": {"$ref": "#/$defs/label"},
+          "service_class": {"$ref": "#/$defs/label"},
+          "start": {"$ref": "#/$defs/timestamp"},
+          "end": {"$ref": "#/$defs/timestamp"},
+          "cpu_mcpu": {"type": "integer", "minimum": 0},
+          "memory_mib": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "label": {"type": "string", "minLength": 1},
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}
