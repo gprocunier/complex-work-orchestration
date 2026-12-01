@@ -1582,6 +1582,49 @@ def _assess_refinement(parent: Mapping[str, Any], candidate: Mapping[str, Any], 
     )
 
 
+def _bind_refinement_approvals(
+    candidate: dict[str, Any],
+    parent: Mapping[str, Any],
+    assessment: ProtectedChangeAssessment,
+    verifier: OperatorApprovalVerifier | None,
+    approval_receipts: Mapping[str, Any] | None,
+) -> None:
+    protected_changes = list(assessment.required_change_types)
+    try:
+        receipts = canonical_json_object(
+            {} if approval_receipts is None else approval_receipts,
+            label="operator-approval-receipts",
+        )
+    except AuthorityProvenanceError as exc:
+        raise ValueError(str(exc)) from exc
+    approvals = []
+    if protected_changes:
+        if type(verifier) is not OperatorApprovalVerifier:
+            raise ValueError(
+                "work-estimate refinement requires a verified operator approval for: "
+                + ",".join(protected_changes)
+            )
+        try:
+            approvals = verifier.authorize_assessment(
+                assessment,
+                receipts=receipts,
+                prior_nonces={
+                    str(approval["nonce"])
+                    for approval in parent.get("protected_change_authorizations", [])
+                },
+            )
+            approvals = require_exact_operator_approval_results(approvals, assessment)
+        except AuthorityProvenanceError as exc:
+            raise ValueError(str(exc)) from exc
+    elif receipts:
+        raise ValueError("work-estimate refinement contains unexpected operator approvals")
+
+    candidate["operator_approval_receipts"] = receipts
+    candidate["protected_change_authorizations"] = [
+        approval.audit_record() for approval in approvals
+    ]
+
+
 def build_work_estimate_refinement(
     parent_estimate: Any,
     refined_payload: Any,
@@ -1642,46 +1685,10 @@ def build_work_estimate_refinement(
         assessment = _assess_refinement(parent, candidate, candidate["parent_estimate_sha256"], policy)
     except AuthorityProvenanceError as exc:
         raise ValueError(str(exc)) from exc
-    protected_changes = list(assessment.required_change_types)
+    _bind_refinement_approvals(
+        candidate, parent, assessment, operator_approval_verifier, operator_approval_receipts,
+    )
 
-    try:
-        receipts = canonical_json_object(
-            {} if operator_approval_receipts is None else operator_approval_receipts,
-            label="operator-approval-receipts",
-        )
-    except AuthorityProvenanceError as exc:
-        raise ValueError(str(exc)) from exc
-    approvals = []
-    if protected_changes:
-        if type(operator_approval_verifier) is not OperatorApprovalVerifier:
-            raise ValueError(
-                "work-estimate refinement requires a verified operator approval for: "
-                + ",".join(protected_changes)
-            )
-        try:
-            approvals = operator_approval_verifier.authorize_assessment(
-                assessment,
-                receipts=receipts,
-                prior_nonces={
-                    str(approval["nonce"])
-                    for approval in parent.get(
-                        "protected_change_authorizations", []
-                    )
-                },
-            )
-            approvals = require_exact_operator_approval_results(
-                approvals,
-                assessment,
-            )
-        except AuthorityProvenanceError as exc:
-            raise ValueError(str(exc)) from exc
-    elif receipts:
-        raise ValueError("work-estimate refinement contains unexpected operator approvals")
-
-    candidate["operator_approval_receipts"] = receipts
-    candidate["protected_change_authorizations"] = [
-        approval.audit_record() for approval in approvals
-    ]
     lineage_errors = validate_work_estimate(
         candidate,
         policy=policy,
@@ -1690,6 +1697,36 @@ def build_work_estimate_refinement(
     if lineage_errors:
         raise ValueError("invalid work-estimate refinement: " + "; ".join(lineage_errors))
     return candidate
+
+
+def _validate_refinement_approvals(
+    candidate: Mapping[str, Any],
+    assessment: ProtectedChangeAssessment,
+    verifier: OperatorApprovalVerifier | None,
+) -> list[str]:
+    protected_changes = list(assessment.required_change_types)
+    if not protected_changes:
+        if candidate.get("operator_approval_receipts") or candidate.get("protected_change_authorizations"):
+            return ["refinement contains unexpected operator approvals"]
+        return []
+    if type(verifier) is not OperatorApprovalVerifier:
+        return ["refinement operator approval verifier required for: " + ",".join(protected_changes)]
+    audit_values = candidate.get("protected_change_authorizations")
+    if type(audit_values) is not list:
+        return ["refinement operator approval audit must be an array"]
+    audit_map = {
+        cast(str, audit.get("change_type")): audit
+        for audit in audit_values
+        if type(audit) is dict and type(audit.get("change_type")) is str
+    }
+    if len(audit_map) != len(audit_values):
+        return ["refinement operator approval audit mismatch"]
+    verifier.validate_assessment_audits(
+        assessment,
+        audits=audit_map,
+        receipts=candidate.get("operator_approval_receipts"),
+    )
+    return []
 
 
 def validate_work_estimate_refinement(
@@ -1755,36 +1792,7 @@ def validate_work_estimate_refinement(
 
     try:
         assessment = _assess_refinement(parent, candidate, canonical_work_estimate_sha256(parent), policy)
-        protected_changes = list(assessment.required_change_types)
-        if protected_changes:
-            if type(operator_approval_verifier) is not OperatorApprovalVerifier:
-                errors.append(
-                    "refinement operator approval verifier required for: "
-                    + ",".join(protected_changes)
-                )
-            else:
-                audit_values = candidate.get("protected_change_authorizations")
-                if type(audit_values) is not list:
-                    errors.append("refinement operator approval audit must be an array")
-                else:
-                    audit_map = {
-                        cast(str, audit.get("change_type")): audit
-                        for audit in audit_values
-                        if type(audit) is dict
-                        and type(audit.get("change_type")) is str
-                    }
-                    if len(audit_map) != len(audit_values):
-                        errors.append("refinement operator approval audit mismatch")
-                    else:
-                        operator_approval_verifier.validate_assessment_audits(
-                            assessment,
-                            audits=audit_map,
-                            receipts=candidate.get("operator_approval_receipts"),
-                        )
-        elif candidate.get("operator_approval_receipts") or candidate.get(
-            "protected_change_authorizations"
-        ):
-            errors.append("refinement contains unexpected operator approvals")
+        errors.extend(_validate_refinement_approvals(candidate, assessment, operator_approval_verifier))
     except (AuthorityProvenanceError, ValueError) as exc:
         errors.append(str(exc))
     return errors
@@ -1825,6 +1833,33 @@ def _deterministic_commitment_estimates(work_sizing: Mapping[str, Any], task_cla
     }
 
 
+def _validated_commitment_work_estimate(
+    work_estimate: Any, policy: Mapping[str, Any] | None,
+) -> Mapping[str, Any]:
+    errors = validate_work_estimate(work_estimate, policy=policy)
+    if errors:
+        raise ValueError("invalid work_estimate: " + "; ".join(errors))
+    return deepcopy(_ensure_mapping(work_estimate, label="work_estimate"))
+
+
+def _require_accepting_precommit_receipt(
+    receipt: Mapping[str, Any],
+    estimate: Mapping[str, Any],
+    *,
+    label: str,
+    current_authority: Any,
+) -> None:
+    errors = validate_precommit_receipt(
+        receipt,
+        estimate,
+        expected_packet_id=str(receipt.get("packet_id") or ""),
+        require_accepting=True,
+        current_authority=current_authority,
+    )
+    if errors:
+        raise ValueError(f"invalid {label}: " + "; ".join(errors))
+
+
 def build_policy_fit_commitment(
     work_estimate: Any,
     *,
@@ -1839,10 +1874,7 @@ def build_policy_fit_commitment(
         raise ValueError("deterministic policy fit requires a trusted precommit receipt")
     if session_id is not None or attested_model is not None:
         raise ValueError("session and model identity must be derived exclusively from the precommit receipt")
-    estimate_errors = validate_work_estimate(work_estimate, policy=policy)
-    if estimate_errors:
-        raise ValueError("invalid work_estimate: " + "; ".join(estimate_errors))
-    estimate = deepcopy(_ensure_mapping(work_estimate, label="work_estimate"))
+    estimate = _validated_commitment_work_estimate(work_estimate, policy)
     requested_model = _ensure_nonempty_str(estimate.get("requested_model"), path="work_estimate.requested_model")
     if requested_model not in (SPARK_MODEL, *operative_models()):
         raise ValueError("policy-derived commitment requires a configured operative model")
@@ -1854,15 +1886,12 @@ def build_policy_fit_commitment(
     work_sizing = _load_work_sizing_policy(policy)
     task_class = _ensure_nonempty_str(estimate.get("task_class"), path="work_estimate.task_class")
     estimates = _deterministic_commitment_estimates(work_sizing, task_class)
-    receipt_errors = validate_precommit_receipt(
+    _require_accepting_precommit_receipt(
         precommit_receipt,
         estimate,
-        expected_packet_id=str(precommit_receipt.get("packet_id") or ""),
-        require_accepting=True,
+        label="deterministic precommit receipt",
         current_authority=current_authority,
     )
-    if receipt_errors:
-        raise ValueError("invalid deterministic precommit receipt: " + "; ".join(receipt_errors))
     if precommit_receipt.get("submission_id") != "deterministic-policy":
         raise ValueError("policy-derived commitment requires a deterministic zero-length receipt")
     fit_result = precommit_receipt.get("fit_result")
@@ -1914,19 +1943,13 @@ def build_worker_commitment_from_receipt(
     policy: Mapping[str, Any] | None = None,
     current_authority: Any = None,
 ) -> dict[str, Any]:
-    estimate_errors = validate_work_estimate(work_estimate, policy=policy)
-    if estimate_errors:
-        raise ValueError("invalid work_estimate: " + "; ".join(estimate_errors))
-    estimate = deepcopy(_ensure_mapping(work_estimate, label="work_estimate"))
-    receipt_errors = validate_precommit_receipt(
+    estimate = _validated_commitment_work_estimate(work_estimate, policy)
+    _require_accepting_precommit_receipt(
         precommit_receipt,
         estimate,
-        expected_packet_id=str(precommit_receipt.get("packet_id") or ""),
-        require_accepting=True,
+        label="precommit receipt",
         current_authority=current_authority,
     )
-    if receipt_errors:
-        raise ValueError("invalid precommit receipt: " + "; ".join(receipt_errors))
     fit_result = precommit_receipt.get("fit_result")
     if not isinstance(fit_result, Mapping):
         raise ValueError("precommit receipt fit_result is missing")
@@ -1943,6 +1966,35 @@ def build_worker_commitment_from_receipt(
     if errors:
         raise ValueError("invalid receipt-derived commitment: " + "; ".join(errors))
     return commitment
+
+
+def _validate_receipt_commitment_binding(
+    commitment: Mapping[str, Any],
+    work_estimate: Mapping[str, Any],
+    receipt: Mapping[str, Any],
+) -> None:
+    fit_result = receipt.get("fit_result")
+    if not isinstance(fit_result, Mapping):
+        raise ValueError("commitment precommit receipt fit_result is missing")
+    operative_estimates = _operative_commitment_estimates(work_estimate, receipt)
+    expected = {
+        "packet_id": receipt.get("packet_id"),
+        "attempt_nonce": receipt.get("attempt_nonce"),
+        "work_unit_id": work_estimate.get("work_unit_id"),
+        "bead_id": work_estimate.get("bead_id"),
+        "requested_model": work_estimate.get("requested_model"),
+        "session_id": receipt.get("session_id"),
+        "agent_id": receipt.get("agent_id"),
+        "attestation_source": receipt.get("attestation_source"),
+        "attested_model": receipt.get("attested_model"),
+        "work_estimate_sha256": canonical_work_estimate_sha256(work_estimate),
+        "decision": fit_result.get("decision"),
+        "estimates": operative_estimates,
+        "precommit_receipt_sha256": receipt.get("receipt_sha256"),
+    }
+    for field, expected_value in expected.items():
+        if commitment.get(field) != expected_value:
+            raise ValueError(f"commitment.{field} must derive exclusively from the validated precommit receipt and work plan")
 
 
 def _validate_worker_commitment_v2(
@@ -1977,31 +2029,7 @@ def _validate_worker_commitment_v2(
         )
         if receipt_errors:
             raise ValueError("commitment precommit receipt is invalid: " + "; ".join(receipt_errors))
-        fit_result = precommit_receipt.get("fit_result")
-        if not isinstance(fit_result, Mapping):
-            raise ValueError("commitment precommit receipt fit_result is missing")
-        operative_estimates = _operative_commitment_estimates(
-            work_estimate,
-            precommit_receipt,
-        )
-        expected = {
-            "packet_id": precommit_receipt.get("packet_id"),
-            "attempt_nonce": precommit_receipt.get("attempt_nonce"),
-            "work_unit_id": work_estimate.get("work_unit_id"),
-            "bead_id": work_estimate.get("bead_id"),
-            "requested_model": work_estimate.get("requested_model"),
-            "session_id": precommit_receipt.get("session_id"),
-            "agent_id": precommit_receipt.get("agent_id"),
-            "attestation_source": precommit_receipt.get("attestation_source"),
-            "attested_model": precommit_receipt.get("attested_model"),
-            "work_estimate_sha256": canonical_work_estimate_sha256(work_estimate),
-            "decision": fit_result.get("decision"),
-            "estimates": operative_estimates,
-            "precommit_receipt_sha256": precommit_receipt.get("receipt_sha256"),
-        }
-        for field, expected_value in expected.items():
-            if commitment.get(field) != expected_value:
-                raise ValueError(f"commitment.{field} must derive exclusively from the validated precommit receipt and work plan")
+        _validate_receipt_commitment_binding(commitment, work_estimate, precommit_receipt)
         estimates = _ensure_estimate_mapping(commitment.get("estimates"), path="commitment.estimates")
         allowance = _ensure_mapping(work_estimate.get("aggregate_allowance"), label="work_estimate.aggregate_allowance")
         if estimates["tool_calls_p90"] > int(allowance.get("tool_calls_hard", -1)):

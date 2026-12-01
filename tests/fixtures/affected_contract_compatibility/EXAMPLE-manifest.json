@@ -689,7 +689,7 @@
     "scripts/cwo_core/types.py": "5179b434e0f264f34c77f61bcccea96df8c6922b4a67cb9a6d17dedefafa413f",
     "scripts/cwo_core/util.py": "ef58eee52930447e2f6dc743880e27de95c61890b38e7f932a8a386676703069",
     "scripts/cwo_core/waivers.py": "dd27ea554c45d372b8f5967b833bff3e2cf74cad9fc9767dd18683229c5cd106",
-    "scripts/cwo_core/work_sizing.py": "9f3e57a1c3f84159c936751506a8447e518a4635c0ab565e3a13902a773f1af5",
+    "scripts/cwo_core/work_sizing.py": "44a7e34a5f39368da8397b86c18ae8815bc506f2038f512ba6d126e8c7db9613",
     "scripts/cwo_core/worker_findings.py": "d2bbe9d6d6cddf0fbcd9583dd5cdcd0e929d619159ae34107be9046939143d0c",
     "scripts/cwo_core/worker_patch.py": "96e940a321f4b2ae05772541c89e84c6c6afa36680c36a9f0a7e92daa3b5075f",
     "scripts/cwo_core/workgraph_markdown.py": "f135fb64e2e62747178a3521792d4cb934d2b4680a7560b9ecc20290b6404cb3",
