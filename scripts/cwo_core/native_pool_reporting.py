@@ -64,6 +64,7 @@ def build_pool_status_report(
         )
         if receipt_errors:
             raise NativePoolReportingError("pool-receipt-invalid:" + ";".join(receipt_errors))
+    receipt_fields = receipt if receipt is not None else {}
 
     hard_budget = dict(contract["aggregate_hard_budget"])
     usage = dict(state["aggregate_usage"])
@@ -84,11 +85,11 @@ def build_pool_status_report(
             "session_disposition": item["session_disposition"],
             "artifact_disposition": item["artifact_disposition"],
         }
-        for item in (receipt.get("child_dispositions", []) if receipt is not None else [])
+        for item in receipt_fields.get("child_dispositions", [])
     }
     receipt_leases = {
         item["lease_id"]: item
-        for item in (receipt.get("lease_evidence", []) if receipt is not None else [])
+        for item in receipt_fields.get("lease_evidence", [])
     }
     children: list[dict[str, Any]] = []
     leases: list[dict[str, Any]] = []
@@ -125,14 +126,14 @@ def build_pool_status_report(
             }
         )
 
-    report: dict[str, Any] = {
+    return {
         "report_type": STATUS_REPORT_TYPE,
         "version": STATUS_REPORT_VERSION,
         "pool_id": contract["pool_id"],
         "pool_epoch": contract["pool_epoch"],
         "contract_sha256": contract["contract_sha256"],
         "state_sha256": state["state_sha256"],
-        "receipt_sha256": receipt.get("receipt_sha256") if receipt is not None else None,
+        "receipt_sha256": receipt_fields.get("receipt_sha256"),
         "status": state["status"],
         "completion_policy": contract.get(
             "completion_policy", "all-or-nothing"
@@ -152,18 +153,17 @@ def build_pool_status_report(
             "pool_wall_seconds": state["pool_wall_seconds"],
             "worker_seconds": state["worker_seconds"],
             "poll_overhead_seconds": state["poll_overhead_seconds"],
-            "max_callback_latency_ms": receipt.get("timing", {}).get("max_callback_latency_ms") if receipt is not None else None,
-            "max_poll_gap_ms": receipt.get("timing", {}).get("max_poll_gap_ms") if receipt is not None else None,
+            "max_callback_latency_ms": receipt_fields.get("timing", {}).get("max_callback_latency_ms"),
+            "max_poll_gap_ms": receipt_fields.get("timing", {}).get("max_poll_gap_ms"),
             "poll_interval_ms": contract["scheduler"]["poll_interval_ms"],
             "poll_lag_tolerance_ms": contract["scheduler"]["poll_lag_tolerance_ms"],
         },
         "children": children,
         "leases": leases,
         "reasons": list(state["reasons"]),
-        "pool_disposition": receipt.get("pool_disposition") if receipt is not None else None,
-        "accepting": receipt.get("accepting") if receipt is not None else None,
+        "pool_disposition": receipt_fields.get("pool_disposition"),
+        "accepting": receipt_fields.get("accepting"),
     }
-    return report
 
 
 def native_pool_audit_summary(report: Mapping[str, Any]) -> dict[str, Any]:

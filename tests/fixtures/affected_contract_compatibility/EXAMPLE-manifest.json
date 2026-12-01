@@ -682,7 +682,7 @@
     "scripts/cwo_core/synthesis_inputs.py": "1ab5c6c75540c0d022df3151750d7fad8b4d523d0fa8ca1776f1f587679ebaeb",
     "scripts/cwo_core/telemetry.py": "14b286b042b51f98c0e94e6f463744d81ad1a318abb65cb60105fddb5a72ebcf",
     "scripts/cwo_core/typed_artifact_requirement.py": "b193db816372482206aab6f34e06cf0239437761683880f49204b87c08ca0e2a",
-    "scripts/cwo_core/types.py": "b960011ee789798ba5cfc08689e5d985267207fff911329d51703f2d90cb81fc",
+    "scripts/cwo_core/types.py": "5179b434e0f264f34c77f61bcccea96df8c6922b4a67cb9a6d17dedefafa413f",
     "scripts/cwo_core/util.py": "ef58eee52930447e2f6dc743880e27de95c61890b38e7f932a8a386676703069",
     "scripts/cwo_core/waivers.py": "dd27ea554c45d372b8f5967b833bff3e2cf74cad9fc9767dd18683229c5cd106",
     "scripts/cwo_core/work_sizing.py": "07c5442e9f44588455bf1f877ad018e2c7c949ebb6df63f22e5133114f37b790",
