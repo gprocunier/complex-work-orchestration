@@ -25,15 +25,18 @@ from .native_pool_contracts import (
     ADMITTED_POOL_RECEIPT_SCHEMA,
     ADMITTED_POOL_VERSION,
     CALLBACK_WARNING_THRESHOLD_MS,
+    NUMERIC_USAGE_FIELDS,
     POOL_DECISION_SCHEMA,
     POOL_DECISION_TYPE,
     POOL_RECEIPT_TYPE,
     POOL_STATE_SCHEMA,
     POOL_STATE_TYPE,
+    TOKEN_COUNTER_FIELDS,
     VERSION,
     DEFAULT_COMPLETION_POLICY,
     canonical_sha256,
     seal_artifact,
+    sum_available_pool_tokens,
     validate_capability_receipt,
     validate_lease,
     validate_pool_contract,
@@ -1906,38 +1909,24 @@ class NativePoolCoordinator:
         for child in self._state["children"]:
             usage = child.get("last_cumulative_usage")
             if isinstance(usage, Mapping):
-                for field in (
-                    "tool_calls",
-                    "runtime_seconds",
-                    "compactions",
-                    "full_suite_runs",
-                    "mutations",
-                ):
+                for field in NUMERIC_USAGE_FIELDS:
                     value = usage.get(field)
                     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
                         aggregate_usage[field] += value
                 tokens = usage.get("tokens")
                 if isinstance(tokens, Mapping):
                     token_values.append(tokens)
-        token_fields = ("input", "cached_input", "output", "reasoning", "total")
         if len(token_values) == len(self._state["children"]) and all(
             tokens.get("availability") == "available"
             and all(
                 isinstance(tokens.get(field), int)
                 and not isinstance(tokens.get(field), bool)
                 and tokens[field] >= 0
-                for field in token_fields
+                for field in TOKEN_COUNTER_FIELDS
             )
             for tokens in token_values
         ):
-            aggregate_usage["tokens"] = {
-                "availability": "available",
-                **{
-                    field: sum(tokens[field] for tokens in token_values)
-                    for field in token_fields
-                },
-                "unavailable_reason": None,
-            }
+            aggregate_usage["tokens"] = sum_available_pool_tokens(token_values)
         self._update_state_fields(
             "control-failed", active=[], terminal=list(self.child_ids),
             usage=aggregate_usage, increment=increment, control_loss_scope="pool",

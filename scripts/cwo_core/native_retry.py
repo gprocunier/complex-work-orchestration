@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .native_authority import canonical_ascii_json as _canonical
+from .native_authority import is_sha256_string as _is_sha256
 
 
 RETRY_EVIDENCE_TYPE = "cwo-native-retry-evidence"
@@ -149,18 +150,13 @@ def canonical_work_payload(packet: Mapping[str, Any]) -> dict[str, Any]:
     missing = [field for field in IMMUTABLE_WORK_FIELDS if field not in source]
     if missing:
         raise ValueError("packet missing immutable work field(s): " + ", ".join(missing))
-    if not _nonempty(source.get("bead_id")) or not _nonempty(source.get("lane")) or not _nonempty(source.get("requested_model")):
+    if not all(_nonempty(source.get(field)) for field in ("bead_id", "lane", "requested_model")):
         raise ValueError("packet work identity fields must be non-empty strings")
-    if not isinstance(source.get("scope"), Mapping):
-        raise ValueError("packet.scope must be an object")
+    _mapping(source.get("scope"), "packet.scope")
     if not isinstance(source.get("acceptance_checks"), list) or not source["acceptance_checks"] or not all(_nonempty(item) for item in source["acceptance_checks"]):
         raise ValueError("packet.acceptance_checks must be non-empty strings")
-    if not isinstance(source.get("budget"), Mapping):
-        raise ValueError("packet.budget must be an object")
-    if not isinstance(source.get("return_contract"), Mapping):
-        raise ValueError("packet.return_contract must be an object")
-    if not isinstance(source.get("work_plan"), Mapping):
-        raise ValueError("packet.work_plan must be an object")
+    for field in ("budget", "return_contract", "work_plan"):
+        _mapping(source.get(field), f"packet.{field}")
     return copy.deepcopy({field: source[field] for field in IMMUTABLE_WORK_FIELDS})
 
 
@@ -443,12 +439,6 @@ def _validate_retry_work(receipt: Mapping[str, Any]) -> list[str]:
         if any(not _integer(item) or item < 0 for item in value.values()):
             errors.append(f"{field} values must be non-negative integers")
     return errors
-
-
-def _is_sha256(value: Any) -> bool:
-    return isinstance(value, str) and len(value) == 64 and all(
-        char in "0123456789abcdef" for char in value
-    )
 
 
 def _validate_evidence_bindings(receipt: Mapping[str, Any]) -> list[str]:
