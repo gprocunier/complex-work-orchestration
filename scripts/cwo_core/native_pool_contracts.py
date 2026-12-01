@@ -1669,7 +1669,7 @@ def validate_pool_state(
     elif len(lease_bindings) != len(set(lease_bindings)):
         errors.append("duplicate-lease-binding")
     reasons = state.get("reasons")
-    if not isinstance(reasons, list) or any(not _nonempty(item) for item in reasons):
+    if not _nonempty_text_list(reasons):
         errors.append("invalid-reasons")
         reasons = []
     first_fault = _validate_first_protected_fault(
@@ -1686,8 +1686,7 @@ def validate_pool_state(
         errors.append("first-protected-fault-reason-mismatch")
     if state.get("control_loss_scope") not in (None, "child", "pool"):
         errors.append("invalid-control-loss-scope")
-    state_stop_metadata = {field: state.get(field) for field in STOP_METADATA_FIELDS}
-    errors.extend(validate_stop_metadata(state_stop_metadata))
+    errors.extend(validate_stop_metadata(_field_values(state, STOP_METADATA_FIELDS)))
     _validate_reason_records(
         state.get("reason_records"),
         reasons,
@@ -1781,7 +1780,7 @@ def validate_pool_decision(
         errors.append("invalid-observed-callback-latency-ms")
     _validate_usage(decision.get("aggregate_usage"), "aggregate-usage", errors)
     reasons = decision.get("reasons")
-    if not isinstance(reasons, list) or any(not _nonempty(item) for item in reasons):
+    if not _nonempty_text_list(reasons):
         errors.append("invalid-reasons")
     actions = decision.get("required_control_actions")
     if not isinstance(actions, list) or any(
@@ -1790,10 +1789,7 @@ def validate_pool_decision(
         errors.append("invalid-required-control-actions")
     elif len(actions) != len(set(actions)):
         errors.append("duplicate-required-control-action")
-    decision_stop_metadata = {
-        field: decision.get(field) for field in STOP_METADATA_FIELDS
-    }
-    errors.extend(validate_stop_metadata(decision_stop_metadata))
+    errors.extend(validate_stop_metadata(_field_values(decision, STOP_METADATA_FIELDS)))
     _validate_reason_records(
         decision.get("reason_records"),
         reasons,
@@ -2234,7 +2230,7 @@ def validate_pool_receipt(
     lease_ids = _read_receipt_lease_ids(lease_evidence, errors)
     mutation = _read_receipt_mutation_evidence(receipt.get("mutation_evidence"), errors)
     reasons = receipt.get("reasons")
-    if not isinstance(reasons, list) or any(not _nonempty(item) for item in reasons):
+    if not _nonempty_text_list(reasons):
         errors.append("invalid-reasons")
     first_fault = _validate_first_protected_fault(
         receipt.get("first_protected_fault"),
@@ -2250,10 +2246,7 @@ def validate_pool_receipt(
         errors.append("first-protected-fault-requires-reason")
     if first_fault is not None and reasons and first_fault.get("code") not in reasons:
         errors.append("first-protected-fault-reason-mismatch")
-    receipt_stop_metadata = {
-        field: receipt.get(field) for field in STOP_METADATA_FIELDS
-    }
-    errors.extend(validate_stop_metadata(receipt_stop_metadata))
+    errors.extend(validate_stop_metadata(_field_values(receipt, STOP_METADATA_FIELDS)))
     _validate_reason_records(
         receipt.get("reason_records"),
         reasons,

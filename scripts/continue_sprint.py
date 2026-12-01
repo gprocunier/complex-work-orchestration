@@ -661,12 +661,8 @@ def print_text(result: dict[str, Any], *, include_blocked: bool = False) -> None
     print_handoff_details(result["operator_handoff_packet"])
     recommended = result.get("recommended_next_issue")
     print("\n### Recommended Next Issue")
-    if recommended:
-        print(f"- {issue_reference(recommended)}")
-        print(f"  Why: {result['why_next']}")
-    else:
-        print("- none")
-        print(f"  Why: {result['why_next']}")
+    print(f"- {issue_reference(recommended)}" if recommended else "- none")
+    print(f"  Why: {result['why_next']}")
     print("\n### Ready Issues")
     for item in result.get("ready_issues", [])[:10]:
         print(f"- {issue_reference(item)} [{','.join(item['labels'])}]")

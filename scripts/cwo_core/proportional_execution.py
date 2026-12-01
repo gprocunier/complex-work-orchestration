@@ -73,12 +73,13 @@ REQUIRED_ACCESS_BOUNDARY_KEYS = {
 REQUIRED_ESTIMATE_KEYS = {"lines", "tool_calls", "runtime_seconds"}
 REQUIRED_UNRESOLVED_KEYS = {"architecture", "security", "policy"}
 VISUAL_VALIDATION_KEYS = {"owner", "trusted_screenshots"}
-USAGE_BUCKETS = {
+_USAGE_BUCKET_ORDER = (
     "productive-artifact",
     "validation",
     "orchestration-setup",
     "harness-recovery",
-}
+)
+USAGE_BUCKETS = set(_USAGE_BUCKET_ORDER)
 
 
 def _required_string(value: Any, field_name: str, errors: list[str]) -> str | None:
@@ -172,12 +173,7 @@ def validate_usage_breakdown(value: Any) -> list[str]:
     if unknown_buckets:
         errors.append("usage-breakdown-unknown-bucket:" + ",".join(unknown_buckets))
 
-    for bucket in (
-        "productive-artifact",
-        "validation",
-        "orchestration-setup",
-        "harness-recovery",
-    ):
+    for bucket in _USAGE_BUCKET_ORDER:
         if bucket not in value:
             continue
         bucket_value = value[bucket]
@@ -422,12 +418,7 @@ def _assess_capability_receipt(
 def _normalize_usage_breakdown(value: Mapping[str, Any]) -> dict[str, dict[str, int]]:
     return {
         bucket: {"tool_calls": int(value[bucket]["tool_calls"]), "elapsed_seconds": int(value[bucket]["elapsed_seconds"])}
-        for bucket in (
-            "productive-artifact",
-            "validation",
-            "orchestration-setup",
-            "harness-recovery",
-        )
+        for bucket in _USAGE_BUCKET_ORDER
     }
 
 

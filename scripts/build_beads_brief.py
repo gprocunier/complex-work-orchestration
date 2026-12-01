@@ -206,21 +206,19 @@ def render_markdown(brief: dict[str, Any]) -> str:
     warnings = brief.get("warnings") or []
     if warnings:
         lines.extend(["", "## Warnings", *[f"- {item}" for item in warnings]])
-    lines.append("")
-    lines.append("## Status Handling")
+    lines.extend(["", "## Status Handling"])
     for status in STATUS_ORDER:
         lines.append(f"- {status}: {STATUS_POLICY[status]}")
-    lines.append("")
-    lines.append("## Entries")
+    lines.extend(["", "## Entries"])
     entries = brief.get("entries") or []
     if not entries:
         lines.append("- No Beads entries were read at this depth.")
     for entry in entries:
         title = entry.get("title") or entry.get("id") or entry.get("type")
         lines.append(f"### {entry.get('type', 'entry')}: {title}")
-        for key in ["id", "status", "status_hint", "author", "created_at", "parent"]:
-            if entry.get(key):
-                lines.append(f"- {key}: {entry[key]}")
+        metadata_fields = ("id", "status", "status_hint", "author", "created_at", "parent")
+        for key in filter(lambda field: entry.get(field), metadata_fields):
+            lines.append(f"- {key}: {entry[key]}")
         text = entry.get("text") or entry.get("description") or entry.get("notes") or entry.get("design")
         if text:
             lines.extend(["", fenced_block(text, "text")])

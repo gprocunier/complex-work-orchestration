@@ -32,6 +32,7 @@
 
 ### Tests
 
+- Share offline report formatting, profile diagnostics and record field checks while preserving their output.
 - Report the capture reason and scratch location category when the registered pool fixture cannot establish a workspace baseline.
 - Move the cooperative fake promotion and offline adjudication drivers to source-checkout test support. The installed skill retains their shared runtime components.
 - Report callback phase timings when the signed three-worker patch settlement test fails.
