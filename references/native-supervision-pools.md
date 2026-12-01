@@ -689,10 +689,14 @@ controller excluded terminal, failed, declined, rerouted, compacted, malformed,
 duplicate, truncated, or rewritten telemetry. The same turn had to confirm
 interruption within five seconds.
 
-Materialization evidence contains only identities, fresh nonces, timestamps,
-status classes, record/item indices, counts, offsets, and domain-separated
-hashes. Raw prompts, commands, output, responses, reasoning, content, paths,
-and path hashes are forbidden. The historical authorization latch used mode
+Historical v5 materialization evidence contains only identities, fresh nonces,
+timestamps, status classes, record and item indices, counts, offsets, and
+domain-separated hashes. Raw prompts, commands, output, responses, reasoning,
+content, paths, and path hashes are forbidden. The verifier, sealer, and fake
+witnesses use the matching archived Git tree. The v5 schema is packaged for
+record inspection. [Archived materialization verifier and sealer](https://github.com/gprocunier/complex-work-orchestration/blob/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa/scripts/cwo_core/native_canary_contracts.py#L519-L980).
+
+The historical authorization latch used mode
 0600 and moved monotonically through its states. A protected fault changed
 `active` to `containment-only` before returning. The latch's executor is
 archived with the release canary in v1.37.0.

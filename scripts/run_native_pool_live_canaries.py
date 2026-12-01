@@ -38,17 +38,6 @@ from cwo_core.codex_tool_surface import (  # noqa: E402
     tool_profile_is_mutable as tool_profile_is_mutable,
     tool_transport_instructions as tool_transport_instructions,
 )
-from cwo_core.native_canary_contracts import (  # noqa: E402
-    CONTROL_OBSERVATION_MAX as CONTROL_OBSERVATION_MAX,
-    MATERIALIZATION_EVIDENCE_SCHEMA as MATERIALIZATION_EVIDENCE_SCHEMA,
-    MATERIALIZATION_EVIDENCE_TYPE as MATERIALIZATION_EVIDENCE_TYPE,
-    NativeCanaryContractError as NativeCanaryContractError,
-    materialization_execution_correlation as materialization_execution_correlation,
-    materialization_liveness_correlation as materialization_liveness_correlation,
-    seal_materialization_evidence as seal_materialization_evidence,
-    validate_capability_rendered_command as validate_capability_rendered_command,
-    validate_materialization_evidence as validate_materialization_evidence,
-)
 from cwo_core.native_live_allocation_ledger import (  # noqa: E402
     IdentityCapabilityRegistry,
     TurnNegativeResponseObserverBinding,

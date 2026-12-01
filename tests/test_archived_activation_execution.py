@@ -15,6 +15,7 @@ from tests.historical_campaign_launcher import run_archived_cases  # noqa: E402
 
 PREVIEW_RELEASE = "7b2f3db802d7b1d1c4c555960d65d2502220f93b"  # v1.48.0
 REVIEWED_SOURCE = "bd458b84e9ab1ef7161fe43f555c11f6ebac8c41"
+MATERIALIZATION_SOURCE = "0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa"
 
 
 class ArchivedActivationExecutionTests(unittest.TestCase):
@@ -23,6 +24,17 @@ class ArchivedActivationExecutionTests(unittest.TestCase):
             self, REVIEWED_SOURCE,
             "tests.test_run_native_pool_live_canaries.LiveCanaryMaterializationTests",
         )
+
+    def test_archived_materialization_contracts(self) -> None:
+        prefix = "tests.test_native_canary_contracts.NativeCanaryContractTests."
+        cases = (
+            "test_runtime_uuid_identities_reject_textual_aliases",
+            "test_rendered_command_requires_exact_production_wrapper",
+            "test_length_framed_hash_binds_domain_order_type_and_value",
+            "test_materialization_decision_family",
+            "test_notification_first_requires_later_durable_session_correlation",
+        )
+        run_archived_cases(self, MATERIALIZATION_SOURCE, *(prefix + case for case in cases))
 
     def test_archived_standalone_calibration_recovery_witnesses(self) -> None:
         run_archived_cases(
