@@ -161,10 +161,8 @@ def _python_files_in_tree(root: Path, paths: tuple[str, ...]) -> list[str]:
                                 )
                             found.append(str(rel_path))
                         # Regular files with other suffixes are skipped silently.
-                    elif stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISBLK(mode) or stat.S_ISCHR(mode):
-                        raise SystemExit(f"unsupported file type: {Path(entry.path).relative_to(root)}")
                     else:
-                        # Refuse any unrecognized file mode.
+                        # Refuse special and unrecognized file modes.
                         raise SystemExit(f"unsupported file type: {Path(entry.path).relative_to(root)}")
         except OSError as e:
             raise SystemExit(f"cannot read directory {dir_path.relative_to(root)}: {e.strerror}")

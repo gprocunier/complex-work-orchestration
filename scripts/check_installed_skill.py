@@ -158,6 +158,46 @@ def _overlaps(first: str, second: str) -> bool:
     return _covers(first, second) or _covers(second, first)
 
 
+def _first_overlap(path: str, seen: list[str]) -> str | None:
+    return next((other for other in seen if _overlaps(path, other)), None)
+
+
+def _projection_entries(entries: Any, where: str) -> list[str]:
+    if not isinstance(entries, list) or not entries:
+        raise ProjectionError(f"{where} entries must be a non-empty list")
+    seen: list[str] = []
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict) or set(entry) != {"path", "kind"}:
+            raise ProjectionError(f"{where} entries[{index}] must have exactly the keys kind and path")
+        value = entry["path"]
+        if not isinstance(value, str) or not PROJECTION_PATH_RE.fullmatch(value):
+            raise ProjectionError(
+                f"{where} entries[{index}].path {value!r} must be a relative POSIX path of letters, digits, "
+                "'.', '_' and '-' with no empty, hidden or parent components"
+            )
+        if not isinstance(entry["kind"], str) or entry["kind"] not in PROJECTION_KINDS:
+            raise ProjectionError(f"{where} entries[{index}].kind must be file or directory")
+        if (other := _first_overlap(value, seen)) is not None:
+            raise ProjectionError(f"{where} entries {other!r} and {value!r} overlap")
+        seen.append(value)
+    return seen
+
+
+def _projection_exclusions(excluded: Any, where: str, seen: list[str]) -> None:
+    if not isinstance(excluded, list):
+        raise ProjectionError(f"{where} excluded must be a list")
+    for index, entry in enumerate(excluded):
+        if not isinstance(entry, dict) or set(entry) != {"path", "reason"}:
+            raise ProjectionError(f"{where} excluded[{index}] must have exactly the keys path and reason")
+        value = entry["path"]
+        if not isinstance(value, str) or not EXCLUDED_PATH_RE.fullmatch(value):
+            raise ProjectionError(f"{where} excluded[{index}].path {value!r} must be one top-level name")
+        if not isinstance(entry["reason"], str) or not entry["reason"].strip():
+            raise ProjectionError(f"{where} excluded[{index}].reason must be a non-empty string")
+        if (other := _first_overlap(value, seen)) is not None:
+            raise ProjectionError(f"{where} excluded path {value!r} overlaps entry {other!r}")
+
+
 def load_projection(source_root: Path) -> dict[str, Any]:
     """Load and validate the installed projection a source tree declares."""
     path = source_root / PROJECTION_PATH
@@ -182,41 +222,10 @@ def load_projection(source_root: Path) -> dict[str, Any]:
         raise ProjectionError(f"{where} skill_name must be {SKILL_NAME!r}")
     if not isinstance(document["description"], str) or not document["description"].strip():
         raise ProjectionError(f"{where} description must be a non-empty string")
-    entries = document["entries"]
-    if not isinstance(entries, list) or not entries:
-        raise ProjectionError(f"{where} entries must be a non-empty list")
-    seen: list[str] = []
-    for index, entry in enumerate(entries):
-        if not isinstance(entry, dict) or set(entry) != {"path", "kind"}:
-            raise ProjectionError(f"{where} entries[{index}] must have exactly the keys kind and path")
-        value = entry["path"]
-        if not isinstance(value, str) or not PROJECTION_PATH_RE.fullmatch(value):
-            raise ProjectionError(
-                f"{where} entries[{index}].path {value!r} must be a relative POSIX path of letters, digits, "
-                "'.', '_' and '-' with no empty, hidden or parent components"
-            )
-        if not isinstance(entry["kind"], str) or entry["kind"] not in PROJECTION_KINDS:
-            raise ProjectionError(f"{where} entries[{index}].kind must be file or directory")
-        for other in seen:
-            if _overlaps(value, other):
-                raise ProjectionError(f"{where} entries {other!r} and {value!r} overlap")
-        seen.append(value)
+    seen = _projection_entries(document["entries"], where)
     if not any(_covers(item, PROJECTION_PATH) for item in seen):
         raise ProjectionError(f"{where} must be inside the projection it declares")
-    excluded = document["excluded"]
-    if not isinstance(excluded, list):
-        raise ProjectionError(f"{where} excluded must be a list")
-    for index, entry in enumerate(excluded):
-        if not isinstance(entry, dict) or set(entry) != {"path", "reason"}:
-            raise ProjectionError(f"{where} excluded[{index}] must have exactly the keys path and reason")
-        value = entry["path"]
-        if not isinstance(value, str) or not EXCLUDED_PATH_RE.fullmatch(value):
-            raise ProjectionError(f"{where} excluded[{index}].path {value!r} must be one top-level name")
-        if not isinstance(entry["reason"], str) or not entry["reason"].strip():
-            raise ProjectionError(f"{where} excluded[{index}].reason must be a non-empty string")
-        for other in seen:
-            if _overlaps(value, other):
-                raise ProjectionError(f"{where} excluded path {value!r} overlaps entry {other!r}")
+    _projection_exclusions(document["excluded"], where, seen)
     return {**document, "projection_sha256": sha256_bytes(data)}
 
 
@@ -383,6 +392,14 @@ def _calibration_artifacts(manifest: dict[str, Any]) -> dict[str, Any]:
     return {key: hashes.get(path) for key, path in CALIBRATION_ARTIFACTS.items()}
 
 
+def _manifest_comparison_fields(source: dict[str, Any], installed: dict[str, Any]) -> dict[str, Any]:
+    return {
+        f"{side}_{label}": manifest.get(key)
+        for label, key in (("version", "skill_version"), ("content_sha256", "content_sha256"), ("file_count", "file_count"))
+        for side, manifest in (("source", source), ("installed", installed))
+    }
+
+
 def compare_manifests(source: dict[str, Any], installed: dict[str, Any]) -> dict[str, Any]:
     source_files = {item["path"]: item for item in source.get("files", [])}
     installed_files = {item["path"]: item for item in installed.get("files", [])}
@@ -406,12 +423,7 @@ def compare_manifests(source: dict[str, Any], installed: dict[str, Any]) -> dict
     )
     return {
         "status": "current" if current else "drift",
-        "source_version": source.get("skill_version"),
-        "installed_version": installed.get("skill_version"),
-        "source_content_sha256": source.get("content_sha256"),
-        "installed_content_sha256": installed.get("content_sha256"),
-        "source_file_count": source.get("file_count"),
-        "installed_file_count": installed.get("file_count"),
+        **_manifest_comparison_fields(source, installed),
         "missing_files": missing,
         "extra_files": extra,
         "changed_files": changed,
@@ -465,13 +477,14 @@ def _record_check_result(target_dir: Path | str) -> dict[str, Any]:
     }
 
 
+_INSTALL_RECORD_STATUS_FIELDS = (
+    "source_dir", "projection", "source_version", "installed_version", "source_content_sha256",
+    "installed_content_sha256", "source_file_count", "installed_file_count", "calibration_artifacts",
+)
+
+
 def _validate_record_metadata(record: Any) -> None:
-    required = {
-        "manifest_type", "version", "generated_at", "skill_name", "status", "source_dir",
-        "projection", "source_version", "installed_version",
-        "source_content_sha256", "installed_content_sha256",
-        "source_file_count", "installed_file_count", "calibration_artifacts",
-    }
+    required = {"manifest_type", "version", "generated_at", "skill_name", "status", *_INSTALL_RECORD_STATUS_FIELDS}
     if not isinstance(record, dict) or not required <= record.keys():
         raise ValueError("record must contain the version 2 install record fields")
     if record["manifest_type"] != INSTALL_RECORD_TYPE or record["skill_name"] != SKILL_NAME:
@@ -519,7 +532,7 @@ def _validate_record_projection_entries(entries: Any) -> None:
     for path in entries:
         if not isinstance(path, str) or not PROJECTION_PATH_RE.fullmatch(path):
             raise ValueError("record projection entries must be valid relative projection paths")
-        if any(_overlaps(path, other) for other in seen):
+        if _first_overlap(path, seen) is not None:
             raise ValueError("record projection entries must not overlap")
         seen.append(path)
 
@@ -694,12 +707,7 @@ def installed_status(source_dir: Path, target_dir: Path) -> dict[str, Any]:
         result.update(
             {
                 "status": "missing",
-                "source_version": source_manifest.get("skill_version"),
-                "installed_version": None,
-                "source_content_sha256": source_manifest.get("content_sha256"),
-                "installed_content_sha256": None,
-                "source_file_count": source_manifest.get("file_count"),
-                "installed_file_count": 0,
+                **_manifest_comparison_fields(source_manifest, {"file_count": 0}),
                 "calibration_artifacts": {
                     "source": _calibration_artifacts(source_manifest),
                     "installed": {},
@@ -731,15 +739,7 @@ def write_install_manifest(target_dir: Path, status: dict[str, Any]) -> Path:
         "generated_at": dt.datetime.now(dt.UTC).isoformat(),
         "skill_name": SKILL_NAME,
         "status": status["status"],
-        "source_dir": status.get("source_dir"),
-        "projection": status.get("projection"),
-        "source_version": status.get("source_version"),
-        "installed_version": status.get("installed_version"),
-        "source_content_sha256": status.get("source_content_sha256"),
-        "installed_content_sha256": status.get("installed_content_sha256"),
-        "source_file_count": status.get("source_file_count"),
-        "installed_file_count": status.get("installed_file_count"),
-        "calibration_artifacts": status.get("calibration_artifacts"),
+        **{name: status.get(name) for name in _INSTALL_RECORD_STATUS_FIELDS},
     }
     atomic_write_text(manifest_path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return manifest_path
@@ -796,18 +796,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--check", action="store_true", help="Exit nonzero when the installed skill is missing or drifted.")
     parser.add_argument("--json", action="store_true", help="Print JSON instead of human-readable text.")
     listing = parser.add_mutually_exclusive_group()
-    listing.add_argument(
-        "--list-entries", action="store_true",
-        help=f"Validate the source against {PROJECTION_PATH} and print its entries, one per line.",
-    )
-    listing.add_argument(
-        "--list-files", action="store_true",
-        help=f"Validate the source against {PROJECTION_PATH} and print every file to install, one per line.",
-    )
-    listing.add_argument(
-        "--list-directories", action="store_true",
-        help=f"Validate the source against {PROJECTION_PATH} and print its directory entries, one per line.",
-    )
+    list_help = f"Validate the source against {PROJECTION_PATH} and print"
+    for flag, subject in (
+        ("--list-entries", "its entries"),
+        ("--list-files", "every file to install"),
+        ("--list-directories", "its directory entries"),
+    ):
+        listing.add_argument(flag, action="store_true", help=f"{list_help} {subject}, one per line.")
     args = parser.parse_args()
     if args.record_check and (
         args.write_manifest or args.list_entries or args.list_files or args.list_directories
@@ -843,6 +838,17 @@ def _run_record_check(args: argparse.Namespace) -> int:
     }[status["status"]]
 
 
+def _print_projection_listing(source_dir: Path, args: argparse.Namespace) -> None:
+    projection = load_projection(source_dir)
+    files = iter_manifest_files(source_dir, projection)
+    if args.list_entries or args.list_directories:
+        entries = projection["entries"]
+        lines = [entry["path"] for entry in entries if args.list_entries or entry["kind"] == "directory"]
+    else:
+        lines = [relative for relative, _ in files]
+    sys.stdout.write("".join(f"{line}\n" for line in lines))
+
+
 def main() -> int:
     args = parse_args()
     if args.record_check:
@@ -850,15 +856,7 @@ def main() -> int:
     source_dir = Path(args.source_dir).expanduser().resolve()
     try:
         if args.list_entries or args.list_files or args.list_directories:
-            projection = load_projection(source_dir)
-            files = iter_manifest_files(source_dir, projection)
-            if args.list_entries:
-                lines = [entry["path"] for entry in projection["entries"]]
-            elif args.list_directories:
-                lines = [entry["path"] for entry in projection["entries"] if entry["kind"] == "directory"]
-            else:
-                lines = [relative for relative, _ in files]
-            sys.stdout.write("".join(f"{line}\n" for line in lines))
+            _print_projection_listing(source_dir, args)
             return 0
         target_dir = resolve_target_dir(args)
         status = installed_status(source_dir, target_dir)
