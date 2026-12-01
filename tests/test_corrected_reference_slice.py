@@ -5,10 +5,12 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 import generate_site
-from validate_site import FragmentContent
 from site_code import without_token_spans
+from tests.site_test_support import FragmentContent
 
 class Page(HTMLParser):
     def __init__(self):
@@ -69,6 +71,12 @@ class CorrectedReferenceSliceTests(unittest.TestCase):
             p = FragmentContent(anchor); p.feed(self.source('reference.html'))
             self.assertTrue(p.found)
             self.assertTrue(any(required in href for href in p.hrefs))
+        fragment = FragmentContent('edge')
+        fragment.feed('<section id="edge"><a>one</a><section id="edge"><a href="">two</a></section></section>')
+        fragment.feed('<section id="edge"><a href="/path?x=1&amp;y=2">three</a>')
+        self.assertTrue(fragment.found)
+        self.assertEqual(fragment.hrefs, [None, '', '/path?x=1&y=2'])
+        self.assertEqual(fragment.text, ['one', 'two', 'three'])
         self.assertIn('./use-cases.html#conflicting-review', self.source('external-contracting.html'))
     def test_slice_menu_progresses_without_hiding_or_losing_destinations(self):
         for file in generate_site.PAGES:
