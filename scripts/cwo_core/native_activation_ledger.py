@@ -13,12 +13,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import stat
 from typing import Any
 import uuid
 
-from .native_authority import canonical_json_text
+from .native_authority import canonical_json_text, is_sha256 as _is_sha256
 
 
 LEDGER_TYPE = "cwo-native-tool-activation-ledger"
@@ -91,13 +90,6 @@ def canonical_activation_sha256(value: Any) -> str:
             "activation-value-not-canonical-json"
         ) from exc
     return hashlib.sha256(encoded).hexdigest()
-
-
-def _is_sha256(value: Any) -> bool:
-    return (
-        type(value) is str
-        and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-    )
 
 
 def _is_uuid(value: Any) -> bool:
@@ -364,16 +356,20 @@ def read_private_json(path: Path, *, label: str) -> dict[str, Any]:
     return value
 
 
+def _require_hash_fields(
+    record: Mapping[str, Any], fields: tuple[str, ...], prefix: str,
+) -> None:
+    for field in fields:
+        if not _is_sha256(record.get(field)):
+            raise NativeActivationLedgerError(f"{prefix}-{field.replace('_', '-')}-invalid")
+
+
 def _validate_entry_shape(entry: Any, sequence: int) -> dict[str, Any]:
     if type(entry) is not dict or set(entry) != ENTRY_FIELDS:
         raise NativeActivationLedgerError("activation-ledger-entry-fields-invalid")
     if entry.get("sequence") != sequence or entry.get("event") not in EVENTS:
         raise NativeActivationLedgerError("activation-ledger-entry-header-invalid")
-    for field in ("detail_sha256", "entry_sha256"):
-        if not _is_sha256(entry.get(field)):
-            raise NativeActivationLedgerError(
-                f"activation-ledger-entry-{field.replace('_', '-')}-invalid"
-            )
+    _require_hash_fields(entry, ("detail_sha256", "entry_sha256"), "activation-ledger-entry")
     unsigned = dict(entry)
     observed = unsigned.pop("entry_sha256")
     if observed != canonical_activation_sha256(unsigned):
@@ -559,11 +555,7 @@ def validate_activation_ledger(value: Any) -> list[str]:
             raise NativeActivationLedgerError(
                 "activation-ledger-roles-invalid"
             )
-        for field in ("plan_sha256", "claim_sha256", "action_sha256"):
-            if not _is_sha256(value.get(field)):
-                raise NativeActivationLedgerError(
-                    f"activation-ledger-{field.replace('_', '-')}-invalid"
-                )
+        _require_hash_fields(value, ("plan_sha256", "claim_sha256", "action_sha256"), "activation-ledger")
         if not _is_uuid(value.get("campaign_nonce")):
             raise NativeActivationLedgerError(
                 "activation-ledger-campaign-nonce-invalid"

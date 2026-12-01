@@ -479,6 +479,8 @@ are instructions. The lead session uses the host's tool permissions and sandbox.
   preparation, approval and dry-run validation.
   The live preview and standalone native callback calibration are retired.
   The activation claim and ledger writers are retired. The ledger remains readable.
+  Tests build their fixed activation traces from a source fixture.
+  Tests also keep the synthetic profile-input server and selection helpers in test support.
   [Native supervision pools](references/native-supervision-pools.md#temporary-audited-tool-boundary)
 - **Worker tool-surface capture and maintenance observation are retired.** The
   maintenance checker verifies unexpired observations using the exact issuing

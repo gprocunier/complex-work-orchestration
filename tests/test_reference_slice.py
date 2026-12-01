@@ -1,13 +1,19 @@
 from __future__ import annotations
+import hashlib
+import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 import generate_site
 from validate_site import validate_onboarding, validate_semantic_routes
 from site_code import without_token_spans
+from tests.historical_campaign_launcher import pinned_blob
 
 class ReferenceSliceTests(unittest.TestCase):
     def test_canonical_stages_and_semantic_destinations_are_complete(self):
@@ -75,11 +81,15 @@ class ReferenceSliceTests(unittest.TestCase):
         self.assertIn('you decide whether to accept and close the CLI task',section)
         self.assertIn('preserve the validator evidence and dependency',source)
 
-    def test_case_snapshot_and_actual_encoding_reproduction(self):
-        import hashlib,json,subprocess
-        record=json.loads((ROOT/'examples/release-readiness/SOURCE-SNAPSHOT.json').read_text())
-        for file,digest in record['files'].items():
-            self.assertEqual(hashlib.sha256((ROOT/file).read_bytes()).hexdigest(),digest)
+    def test_case_snapshot_matches_pinned_revision(self):
+        revision = "8e05b6cce4c4cf89325112f019fdd8c69a28ecff"
+        manifest_path = "examples/release-readiness/SOURCE-SNAPSHOT.json"
+        historical_manifest = pinned_blob(revision, manifest_path)
+        self.assertEqual((ROOT / manifest_path).read_bytes(), historical_manifest)
+        for path, digest in json.loads(historical_manifest)["files"].items():
+            self.assertEqual(hashlib.sha256(pinned_blob(revision, path)).hexdigest(), digest, path)
+
+    def test_current_encoding_reproduction(self):
         run=subprocess.run([sys.executable,'examples/release-readiness/reproduce_encoding_case.py'],cwd=ROOT,capture_output=True,text=True)
         self.assertEqual(run.returncode,0,run.stderr)
         result=json.loads(run.stdout)

@@ -32,6 +32,10 @@ inside their fixture lifetime while replacing model, process and RPC effects.
 independent flag combinations, direct library and supplied-server refusals, and
 fake positive controls. Registered N1/pool controls use the original factory,
 host, ledger, artifact and validation machinery with fake process/OS effects.
+
+The synthetic profile-input server and selection helpers live in
+`tests/offline_profile_input_fixture.py`. The installed `ExampleInputProcess`
+keeps the fixed one-shot cooperative child and its original reader checks.
 `tests/test_r1_activation_preview_hold.py` proves the retired preview refuses
 before input reads, server startup and closure even with all former source
 switches on.

@@ -30,6 +30,10 @@ from .native_pool_contracts import (
     CERTIFIED_SCHEDULER_OVERHEAD_MS,
     REQUIRED_CAPABILITY_CALLBACKS,
     canonical_sha256,
+    invalid_pool_hard_budget_fields,
+    nonempty_pool_text as _nonempty,
+    pool_integer as _integer,
+    strict_pool_record,
     validate_completion_evidence_policy,
     validate_pool_contract,
 )
@@ -198,14 +202,6 @@ def _canonical_uuid(value: Any) -> bool:
     return str(parsed) == value
 
 
-def _nonempty(value: Any) -> bool:
-    return isinstance(value, str) and bool(value.strip())
-
-
-def _integer(value: Any, minimum: int = 0) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= minimum
-
-
 def _number(value: Any, minimum: float = 0.0) -> bool:
     return (
         isinstance(value, (int, float))
@@ -317,21 +313,10 @@ def _shape_finding(
 
 
 def _budget_errors(value: Any) -> list[str]:
-    if not isinstance(value, Mapping):
-        return ["must-be-object"]
     errors: list[str] = []
-    missing = sorted(BUDGET_FIELDS - set(value))
-    unknown = sorted(set(value) - BUDGET_FIELDS)
-    if missing:
-        errors.append("missing-fields:" + ",".join(missing))
-    if unknown:
-        errors.append("unknown-fields:" + ",".join(unknown))
-    for field in ("tool_calls", "runtime_seconds"):
-        if not _integer(value.get(field), 1):
-            errors.append(f"{field}-invalid")
-    for field in ("compactions", "full_suite_runs", "mutations"):
-        if not _integer(value.get(field)):
-            errors.append(f"{field}-invalid")
+    budget = strict_pool_record(value, BUDGET_FIELDS, None, errors)
+    if budget is not None:
+        errors.extend(f"{field}-invalid" for field in invalid_pool_hard_budget_fields(budget))
     return sorted(set(errors))
 
 
@@ -1607,13 +1592,7 @@ def validate_pool_preflight_result(
     result = dict(value)
     admitted_v2 = result.get("version") == ADMITTED_PREFLIGHT_VERSION
     expected_fields = RESULT_FIELDS_V2 if admitted_v2 else RESULT_FIELDS_V1
-    actual_fields = set(result)
-    missing = sorted(expected_fields - actual_fields)
-    unknown = sorted(actual_fields - expected_fields)
-    if missing:
-        errors.append("preflight-result-missing-fields:" + ",".join(missing))
-    if unknown:
-        errors.append("preflight-result-unknown-fields:" + ",".join(unknown))
+    strict_pool_record(result, expected_fields, "preflight-result", errors)
     if (
         result.get("result_type") != PREFLIGHT_RESULT_TYPE
         or result.get("version")

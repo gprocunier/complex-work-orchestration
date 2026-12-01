@@ -1,9 +1,13 @@
-"""Palette-only SVG styles; embedded images inherit the page's color scheme.
+"""Palette-only SVG styles and local diagram output generation.
 
 Keep geometry, presentation attributes and embedded brand payloads intact.
 CSS selectors change authored diagram paint, never raster/vector logo bytes.
 """
 from __future__ import annotations
+
+import argparse
+from collections.abc import Callable, Mapping
+from pathlib import Path
 
 # The originals remain a useful fallback for renderers without media queries.
 FLOW_DARK = {
@@ -39,3 +43,27 @@ def svg_theme_style(kind: str) -> str:
             '  /* Inherited color-scheme also follows an explicit page selection. */\n'
             f'  @media (prefers-color-scheme: {scheme}) {{\n' + '\n'.join(rules) +
             '\n  }\n</style>')
+
+
+def run_svg_generation(
+    description: str | None, argv: list[str] | None, outputs: Callable[[bool], Mapping[Path, str]],
+    subject: str, *, current_message: str | None = None, generated_root: Path | None = None,
+) -> int:
+    """Check generated outputs or update existing themed assets in place."""
+    parser = argparse.ArgumentParser(description=description)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--write', action='store_true')
+    modes.add_argument('--check', action='store_true')
+    write = parser.parse_args(argv).write
+    changed = []
+    for path, content in outputs(write).items():
+        if (generated_root is None or path.exists()) and path.read_text(encoding='utf-8') == content:
+            continue
+        changed.append(path.name if generated_root is None else str(path.relative_to(generated_root)))
+        if write:
+            path.write_text(content, encoding='utf-8')
+    if changed:
+        print(f"{'Updated' if write else 'Stale'} {subject}: " + ', '.join(changed))
+    elif current_message is not None:
+        print(current_message)
+    return int(bool(changed) and not write)
