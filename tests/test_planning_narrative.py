@@ -11,9 +11,11 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from site_code import CodeBlocks
 from validate_public_copy import retired_browser_guidance_errors
+from tests.site_test_support import CodeBlocks
 
 
 class MainText(HTMLParser):

@@ -10,9 +10,11 @@ from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
-from site_code import CodeBlocks
 import validate_site
+from tests.site_test_support import CodeBlocks
 
 
 class ReviewEvidenceDocumentationTests(unittest.TestCase):

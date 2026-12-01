@@ -17,16 +17,6 @@ FOOTER_NAV = [tuple(link) for group in NAVIGATION["footer_groups"] for link in g
 ARTICLE_PAGES = frozenset(PAGES) - {"index.html"}
 
 
-def render_link(href: str, label: str, current_page: str) -> str:
-    current = ' aria-current="page"' if href == f"./{current_page}" else (
-        ' aria-current="true"' if href == f"./{PAGE_PARENTS.get(current_page)}" else "")
-    return f'          <a href="{href}"{current}>{label}</a>'
-
-
-def render_page(path: Path) -> str:
-    return run(["--stdout", path.name], capture=True).stdout
-
-
 def run(argv: list[str], *, capture: bool = False) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["node", str(ROOT / "tools/site/generate.mjs"), *argv],
                           env=dict(os.environ, CWO_SITE_PYTHON=sys.executable), capture_output=capture,
