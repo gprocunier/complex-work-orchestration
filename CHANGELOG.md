@@ -22,6 +22,8 @@
 - Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
 - Pin the archived canary command reference and identify the materialization verifier cases replayed offline.
 
+- Share stale-agent cleanup reporting for termination statuses and failure messages.
+
 ### Tests
 
 - Identify the repository qualification reason in registered pool fixture failures while keeping paths and Git output out of CI logs.
