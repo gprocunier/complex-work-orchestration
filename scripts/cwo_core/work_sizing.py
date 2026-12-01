@@ -7,7 +7,7 @@ from copy import deepcopy
 from fnmatch import fnmatch
 from math import isfinite
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from cwo_core.model_identities import SPARK_MODEL, operative_models, select_worker_effort
 from cwo_core.policy import load_policy
@@ -1793,7 +1793,7 @@ def validate_work_estimate_refinement(
                     errors.append("refinement operator approval audit must be an array")
                 else:
                     audit_map = {
-                        audit.get("change_type"): audit
+                        cast(str, audit.get("change_type")): audit
                         for audit in audit_values
                         if type(audit) is dict
                         and type(audit.get("change_type")) is str

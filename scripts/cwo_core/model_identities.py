@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, cast
 
 # Frozen compatibility contracts, including routing v2 and v3, still use these IDs.
 SPARK_MODEL = "gpt-5.3-codex-spark"
@@ -114,13 +114,13 @@ def validate_model_role_config(config: Any) -> None:
         _validate_cyber_fallback(roles[CYBER_FALLBACK_ROLE], roles["sol"])
 
 
-def _role_config(config: Mapping[str, Any] | None) -> Mapping[str, Any]:
+def _role_config(config: Mapping[str, Any] | None) -> Mapping[str, Mapping[str, Any]]:
     if config is None:
         from .policy import load_policy
 
         config = load_policy("model-roles")
     validate_model_role_config(config)
-    return config["roles"]
+    return cast(Mapping[str, Mapping[str, Any]], config["roles"])
 
 
 def _role_entry(role: str, config: Mapping[str, Any] | None) -> Mapping[str, Any]:
@@ -130,15 +130,15 @@ def _role_entry(role: str, config: Mapping[str, Any] | None) -> Mapping[str, Any
 
 
 def current_model(role: str, *, config: Mapping[str, Any] | None = None) -> str:
-    return _role_entry(role, config)["current"]
+    return cast(str, _role_entry(role, config)["current"])
 
 
 def previous_model(role: str, *, config: Mapping[str, Any] | None = None) -> str | None:
-    return _role_entry(role, config)["previous"]
+    return cast(str | None, _role_entry(role, config)["previous"])
 
 
 def reviewer_rank(role: str, *, config: Mapping[str, Any] | None = None) -> int | None:
-    return _role_entry(role, config).get("reviewer_rank")
+    return cast(int | None, _role_entry(role, config).get("reviewer_rank"))
 
 
 def _validate_access_programs(value: Any) -> None:
@@ -206,7 +206,7 @@ def resolve_model(
     entry = _role_entry(role, config)
     models = _startup_catalog if catalog is None else _public_catalog(catalog)
     if "pin" in entry or entry["selection"] == "explicit":
-        model = entry.get("pin", entry["current"])
+        model = cast(str, entry.get("pin", entry["current"]))
         row = models.get(model) if models is not None else None
         if row is not None and (row["hidden"] or row["model"] != model):
             raise ValueError(f"configured model for {role} is hidden or aliased in the Codex catalog")
@@ -268,7 +268,7 @@ def select_worker_effort(role: str, effort: str | None = None, *, escalation_rea
     return selected
 
 
-def next_worker_escalation(role: str, effort: str, *, escalation_reason: str) -> tuple[str, str]:
+def next_worker_escalation(role: str, effort: str, *, escalation_reason: str | None) -> tuple[str, str]:
     """Advance one step along the coding worker escalation sequence."""
     ladder = tuple((role, effort) for role in ("terra", "sol") for effort in worker_efforts(role))
     step = (role, effort)

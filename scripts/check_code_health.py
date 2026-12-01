@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 from collections import Counter
+from configparser import ConfigParser
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -709,11 +710,14 @@ def current_state(root: Path, diagnostics: Diagnostics) -> dict:
             _record_structure(state, relative, tree, definitions)
     state["imports"] = sorted(edges)
     annotation_codes = set(ANNOTATION_RULES.split(","))
+    config = ConfigParser()
+    config.read(root / "tools/ci/mypy.ini", encoding="utf-8")
+    strict_files = set(config.get("mypy", "files", fallback="").replace(",", " ").split())
     for identity, count in diagnostic_identities(root, records, scopes).items():
         relative, scope, rule, _ = identity.split("::", 3)
         if rule not in annotation_codes:
             state["f_e9"][identity] = count
-        elif _in_annotation_scope(relative, scope):
+        elif relative in strict_files or _in_annotation_scope(relative, scope):
             state["annotations"][identity] = count
     return state
 

@@ -130,13 +130,14 @@ class StructureRatchetTests(TreeCase):
 
     def test_annotations_are_ratcheted_for_the_maintained_scripts(self) -> None:
         files = ["scripts/registered_worker.py", "scripts/offline_worker.py",
-                 "scripts/cwo_core/native_pool_qualification_report.py", "scripts/other.py",
+                 "scripts/cwo_core/native_pool_qualification_report.py", "scripts/cwo_core/strict_worker.py", "scripts/other.py",
                  "tests/registered_fixture.py", "scripts/cwo_core/offline_worker.py"]
         records = [{"filename": path, "code": "ANN001", "message": "Argument `value`", "location": {"row": 1}}
                    for path in files]
         tree = self.tree(dict.fromkeys(files, "def run(value) -> int:\n    return value\n"), diagnostics=records)
+        tree.write({"tools/ci/mypy.ini": f"[mypy]\nfiles =\n    {files[3]},\n"})
         tree.refresh()
-        self.assertEqual(tree.baseline["annotations"], {f"{path}::run::ANN001::value": 1 for path in files[:3]})
+        self.assertEqual(tree.baseline["annotations"], {f"{path}::run::ANN001::value": 1 for path in files[:4]})
         self.assertEqual(tree.baseline["f_e9"], {})
 
     def test_repeated_definitions_require_review_for_guard_changes(self) -> None:

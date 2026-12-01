@@ -19,7 +19,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import stat
-from typing import Any, Mapping
+from typing import Any, Mapping, TypeGuard, cast
 
 
 LOCK_SCHEMA = "cwo-frozen-protocol-lock:v1"
@@ -132,7 +132,7 @@ def _is_sha256(value: Any) -> bool:
     )
 
 
-def _is_nonnegative_int(value: Any) -> bool:
+def _is_nonnegative_int(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
@@ -524,7 +524,7 @@ def evaluate_frozen_protocol(
     )
 
     if classification == "replace-protocol":
-        authorization = steering.get("replacement_authorization_sha256")
+        authorization = cast(Mapping[str, Any], steering).get("replacement_authorization_sha256")
         if authorization is not None and not lock_errors and not run_errors:
             reasons.append("authorized-replacement-requires-new-protocol-lock")
             decision = NEW_PROTOCOL_REQUIRED

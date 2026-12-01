@@ -22,7 +22,7 @@ import re
 import stat
 import zlib
 from dataclasses import dataclass
-from typing import Callable, Iterator
+from typing import Callable, Iterator, cast
 
 
 class StoreError(Exception):
@@ -261,12 +261,12 @@ def _config_value(text: str, index: int, check_time: Charge | None = None) -> tu
             index = _line_end(text, index)
             break
         if not quoted and character in " \t\r":
-            blanks = _BLANK_RUN.match(text, index)
+            blanks = cast(re.Match[str], _BLANK_RUN.match(text, index))
             if started:
                 pending_space += blanks.group()
             index = blanks.end()
             continue
-        run = (_QUOTED_RUN if quoted else _PLAIN_RUN).match(text, index)
+        run = cast(re.Match[str], (_QUOTED_RUN if quoted else _PLAIN_RUN).match(text, index))
         out.write(pending_space)
         out.write(run.group())
         pending_space = ""
@@ -617,7 +617,7 @@ class ObjectStore:
         if not object_id_pattern(self.hash_length).fullmatch(oid):
             raise CorruptObject("malformed object identifier")
         try:
-            found = self._loose(oid)
+            found: tuple[str, bytes | bytearray] | None = self._loose(oid)
             if found is None:
                 found = self._packed(bytes.fromhex(oid))
         except (ValueError, IndexError, OverflowError) as exc:
@@ -694,9 +694,9 @@ class ObjectStore:
                     raise
                 packs.append(entry)
         except BaseException:
-            for pack in packs:
-                os.close(pack.idx)
-                os.close(pack.pack)
+            for entry in packs:
+                os.close(entry.idx)
+                os.close(entry.pack)
             raise
         self._packs = packs
         return packs
@@ -951,7 +951,7 @@ def character_width(text: str) -> int:
     return 1 if widest < 0x100 else 2 if widest < 0x10000 else 4
 
 
-def _varint(data: bytes, position: int) -> tuple[int, int]:
+def _varint(data: bytes | bytearray, position: int) -> tuple[int, int]:
     value = 0
     shift = 0
     while True:

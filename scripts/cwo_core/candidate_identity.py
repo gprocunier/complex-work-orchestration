@@ -51,7 +51,7 @@ import re
 import stat
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, cast
 
 from . import git_store, workspace_capture
 from .requirement_baseline import (
@@ -204,7 +204,7 @@ def _baseline_errors(baseline: Any) -> list[str]:
     errors = _closed(baseline, BASELINE_BINDING_FIELDS, "baseline")
     if type(baseline.get("version")) is not int or baseline.get("version", 0) < 1:
         errors.append("baseline version must be an integer of at least 1")
-    if type(baseline.get("digest")) is not str or not _DIGEST.fullmatch(baseline.get("digest")):
+    if type(baseline.get("digest")) is not str or not _DIGEST.fullmatch(cast(str, baseline.get("digest"))):
         errors.append("baseline digest must be sha256: and 64 lowercase hex digits")
     return errors
 
@@ -354,8 +354,15 @@ def candidate_binding(record: Any) -> str:
 
 # Bounds of the capture, which reads every file in the working tree (ignored and excluded content too), and of the
 # history walk. Only the manifest is bound by MAX_MANIFEST_ENTRIES and MAX_MANIFEST_BYTES.
-CAPTURE_LIMITS = {"max_files": 100_000, "max_bytes": 1024 * 1024 * 1024, "max_seconds": 120.0, "max_entries": 500_000}
-HISTORY_LIMITS = {"max_files": 0, "max_bytes": 512 * 1024 * 1024, "max_seconds": 60.0, "max_entries": 100_000}
+class _CaptureLimits(TypedDict):
+    max_files: int
+    max_bytes: int
+    max_seconds: float
+    max_entries: int
+
+
+CAPTURE_LIMITS: _CaptureLimits = {"max_files": 100_000, "max_bytes": 1024 * 1024 * 1024, "max_seconds": 120.0, "max_entries": 500_000}
+HISTORY_LIMITS: _CaptureLimits = {"max_files": 0, "max_bytes": 512 * 1024 * 1024, "max_seconds": 60.0, "max_entries": 100_000}
 MAX_LINK_HOPS = 40
 GITLINK_MODE = "160000"
 UNBOUND_TARGET = (
@@ -667,7 +674,7 @@ class _LinkResolution:
         if components is None:
             return f"resolves through {here}, which is empty, absolute or not UTF-8"
         self.parts.pop()
-        self.pending = components + self.pending
+        self.pending = components + cast(list[str], self.pending)
         return None
 
     def _final(self) -> str | None:

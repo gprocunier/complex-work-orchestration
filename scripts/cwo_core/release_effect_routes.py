@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 from base64 import urlsafe_b64decode, urlsafe_b64encode
+from collections.abc import Callable, Iterator, Mapping
 from functools import lru_cache
 import hashlib
 import json
@@ -14,6 +15,67 @@ import os
 import re
 from pathlib import Path
 import stat
+from typing import Any, Literal, Never, NotRequired, Protocol, TypedDict, cast
+
+
+# Authored JSON has multiple supported layouts and is checked as it is decoded.
+_Record = dict[str, Any]
+_JsonValue = str | int | float | bool | None | list[Any] | _Record
+_Path = str | os.PathLike[str]
+_Contents = dict[str, bytes]
+_Interval = tuple[int, int]
+_LocatedSpan = tuple[str, int, int]
+_Heredoc = tuple[str, bool]
+_ShellBlock = tuple[str, int, str]
+_ShellContexts = dict[int, tuple[_ShellBlock, ...]]
+_Declaration = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+_Parent = tuple[ast.AST, str, int | None]
+_Parents = dict[ast.AST, _Parent]
+_Aliases = dict[str, set[str]]
+_PrimitiveHit = list[str | int]
+_Site = list[str | int]
+_StringUse = tuple[set[str], set[str]]
+_StringContext = tuple[tuple[dict[str, str], ...], dict[str, str], re.Pattern[str] | None, _StringUse, list[int], bool]
+
+
+FileIdentity = TypedDict("FileIdentity", {"sha256": str, "mode": int, "size": int})
+_Files = dict[str, FileIdentity]
+
+
+class _LocatedNode(Protocol):
+    @property
+    def lineno(self) -> int: ...
+    @property
+    def col_offset(self) -> int: ...
+    @property
+    def end_lineno(self) -> int: ...
+    @property
+    def end_col_offset(self) -> int: ...
+
+
+# Functional declarations keep annotation-only fields out of the AST alias scan.
+_DeclarationRef = TypedDict("_DeclarationRef", {"path": str, "symbol": str})
+_DeclarationPoint = TypedDict("_DeclarationPoint", {"path": str, "symbol": str, "line": int, "sha256": str})
+_Point = TypedDict("_Point", {
+    "path": str, "line": int, "text": str,
+    "col": NotRequired[int], "end_line": NotRequired[int], "end_col": NotRequired[int],
+})
+_ChainEdge = TypedDict("_ChainEdge", {"call": _Point, "target": _DeclarationPoint, "direction": str})
+_ChainBinding = TypedDict("_ChainBinding", {"gate": _Point, "effect": _Point, "calls": list[_ChainEdge]})
+_RouteBinding = TypedDict("_RouteBinding", {
+    "id": str, "entrypoint": _Point | _DeclarationPoint, "gates": list[_Point],
+    "witnesses": list[_Record], "decision_sha256": str,
+})
+_Trace = TypedDict("_Trace", {
+    "schema": str, "source_sha256": str, "inventory_sha256": str,
+    "files": _Files, "routes": list[_RouteBinding], "sites": list[_Site],
+    "primitive_hits": list[_PrimitiveHit], "primitive_coverage": _Record, "resolution": str,
+})
+_Index = TypedDict("_Index", {
+    "schema": str, "source_sha256": str, "inventory_sha256": str,
+    "trace_sha256": str, "routes": int, "sites": int,
+})
+_Artifact = TypedDict("_Artifact", {"path": str, "sha256": str})
 
 
 INVENTORY = "policy/release-effect-routes.json"
@@ -37,30 +99,30 @@ class Refused(ValueError):
     """Release evidence is missing, stale or unrelated."""
 
 
-def need(condition, message):
+def need(condition: object, message: str) -> None:
     if not condition:
         raise Refused(message)
 
 
-def digest(data):
+def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def encoded(value):
+def encoded(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
 
 
-def _shared_strings(value, field: str = "shared_strings"):
+def _shared_strings(value: _Record, field: str = "shared_strings") -> dict[str, str]:
     table = value.get(field, {})
     need(type(table) is dict and len(table) <= MAX_FILES, "shared string table refused")
     need(all(type(key) is str and re.fullmatch(r"0|[1-9][0-9]{0,4}", key) and int(key) < MAX_FILES
              for key in table), "shared string ID refused")
     need(all(type(text) is str and text for text in table.values()), "shared string text required")
     need(len(set(table.values())) == len(table), "duplicate shared string text")
-    return table
+    return cast(dict[str, str], table)
 
 
-def _string_charge(remaining, size):
+def _string_charge(remaining: list[int], size: int) -> None:
     need(size <= remaining[0], "decoded inventory string budget exceeded")
     remaining[0] -= size
 
@@ -72,16 +134,16 @@ def _shared_string_at(index: object, table: dict[str, str], used: set[str]) -> s
     return table[str(index)]
 
 
-def _shared_string_reference(item, tables: tuple[dict[str, str], ...], used):
+def _shared_string_reference(item: _Record, tables: tuple[dict[str, str], ...], used: _StringUse) -> str:
     need(set(item) == {"$"}, "shared string marker fields refused")
     index = item["$"]
     if type(index) is list:
         need(len(index) == 2 and type(index[1]) is str, "shared string prefix marker refused")
-        return _shared_string_at(index[0], tables[1], used[1]) + index[1]
+        return _shared_string_at(index[0], tables[1], used[1]) + cast(str, index[1])
     return _shared_string_at(index, tables[0], used[0])
 
 
-def _string_node(item, context, depth=0):
+def _string_node(item: _JsonValue, context: _StringContext, depth: int = 0) -> _JsonValue:
     tables, lookup, prefixes, used, remaining, compact = context
     need(depth <= 32, "shared string nesting budget exceeded")
     if type(item) is dict and "$" in item:
@@ -107,14 +169,15 @@ def _string_node(item, context, depth=0):
     return item
 
 
-def _string_layout(value, *, compact, prune=False):
+def _string_layout(value: _Record, *, compact: bool, prune: bool = False) -> _Record:
     """Retain explicit stable IDs; bound expansion before building each record."""
     fields = "shared_strings", "shared_string_prefixes"
     table, prefix_table = (_shared_strings(value, field) for field in fields)
     need(all(16 <= len(prefix) <= 256 for prefix in prefix_table.values()), "shared string prefix length refused")
     by_prefix = {prefix: key for key, prefix in prefix_table.items()}
     pattern = re.compile("|".join(map(re.escape, sorted(by_prefix, key=len, reverse=True)))) if by_prefix else None
-    used, remaining = (set(), set()), [MAX_FILE]
+    used: _StringUse = (set(), set())
+    remaining = [MAX_FILE]
     body = {key: item for key, item in value.items() if key not in fields}
     context = (table, prefix_table, by_prefix), {text: key for key, text in table.items()}, pattern, used, remaining, compact
     separator = bool(body)
@@ -122,7 +185,7 @@ def _string_layout(value, *, compact, prune=False):
         if field in value:
             _string_charge(remaining, len(encoded(field)) + 1 + len(encoded(entries)) + separator)
             separator = True
-    result = _string_node(body, context)
+    result = cast(_Record, _string_node(body, context))
     for field, entries, ids in zip(fields, (table, prefix_table), used, strict=True):
         need(prune or ids == set(entries), "unused shared string entry")
         if field in value:
@@ -130,7 +193,7 @@ def _string_layout(value, *, compact, prune=False):
     return result
 
 
-def _inventory_records(value, separator):
+def _inventory_records(value: _JsonValue, separator: bytes) -> bytes:
     """Put independent entries on separate lines; keep each record compact."""
     if isinstance(value, dict):
         rows = [encoded(key) + b":" + encoded(value[key]) for key in sorted(value)]
@@ -140,7 +203,7 @@ def _inventory_records(value, separator):
     return encoded(value)
 
 
-def _inventory_sections(value, separator=b",\n\n"):
+def _inventory_sections(value: _Record, separator: bytes = b",\n\n") -> bytes:
     rows = []
     for key, item in sorted(value.items()):
         # Coverage groups contain independent exclusion entries and hit rows.
@@ -150,7 +213,7 @@ def _inventory_sections(value, separator=b",\n\n"):
     return b"{\n" + separator.join(rows) + b"\n}"
 
 
-def inventory_bytes(value):
+def inventory_bytes(value: _Record) -> bytes:
     """Preserve sorted keys and authored array order in either row layout."""
     compact_rows = "record_spacing" in value
     need(not compact_rows or value["record_spacing"] == "single-newline-v1", "inventory record spacing refused")
@@ -163,7 +226,7 @@ def inventory_bytes(value):
     return _inventory_sections(sections, b",\n" if compact_rows else b",\n\n") + b"\n"
 
 
-def _point_digest_layout(value, *, compact):
+def _point_digest_layout(value: _Record, *, compact: bool) -> _Record:
     """Encode only declaration digests. Keep exact text spans and shared digests."""
     field = "point_digest_encoding"
     if field not in value:
@@ -171,6 +234,7 @@ def _point_digest_layout(value, *, compact):
     need(value[field] == SHA256_BASE64URL, "point digest encoding refused")
     table = value.get("points")
     need(type(table) is dict, "point table required")
+    table = cast(_Record, table)
     shared = set(value.get("shared_strings", {}).values())
     points = {key: _point_digest_row(row, shared, compact=compact) for key, row in table.items()}
     result = {**value, "points": points}
@@ -178,8 +242,9 @@ def _point_digest_layout(value, *, compact):
     return result
 
 
-def _point_digest_row(row, shared, *, compact):
+def _point_digest_row(row: _JsonValue, shared: set[str], *, compact: bool) -> list[Any]:
     need(type(row) is list and len(row) in {3, 4, 6}, "point row width refused")
+    row = cast(list[Any], row)
     if type(row[1]) is not str:
         need(len(row) != 4, "point declaration symbol required")
         return row
@@ -187,12 +252,12 @@ def _point_digest_row(row, shared, *, compact):
     return [*row[:3], _inventory_sha256(row[3], shared, compact=compact, scope="point")]
 
 
-def _inventory_sha256(value, shared, *, compact, scope):
+def _inventory_sha256(value: object, shared: set[str], *, compact: bool, scope: str) -> str:
     sha = _sha256_hex(value, True, scope)
     return _sha256_base64(bytes.fromhex(sha)) if compact and sha not in shared else sha
 
 
-def _hit_digest_layout(value, *, compact):
+def _hit_digest_layout(value: _Record, *, compact: bool) -> _Record:
     """Store full primitive SHA256 values without changing path or disposition rows."""
     coverage = value.get("primitive_coverage")
     field = "hit_digest_encoding"
@@ -202,6 +267,7 @@ def _hit_digest_layout(value, *, compact):
     hits = coverage.get("hits")
     need(type(hits) is list and all(type(row) is list and len(row) == 8 for row in hits),
          "primitive hit row required")
+    hits = cast(list[list[Any]], hits)
     shared = set(value.get("shared_strings", {}).values())
     rows = [[*row[:6], _inventory_sha256(row[6], shared, compact=compact, scope="primitive hit"), row[7]]
             for row in hits]
@@ -210,12 +276,13 @@ def _hit_digest_layout(value, *, compact):
     return result
 
 
-def _source_binding_identity(row, columns, compact_digests):
+def _source_binding_identity(row: _JsonValue, columns: list[str], compact_digests: bool) -> _Record:
     """Column rows retain the complete identity; no field is inferred or omitted."""
     if type(row) is list:
         need(len(row) == len(columns), "source binding row width refused")
         row = dict(zip(columns, row))
     need(type(row) is dict and set(row) == set(columns), "source binding identity fields refused")
+    row = cast(_Record, row)
     digest_hex = _sha256_hex(row["sha256"], compact_digests, "source binding")
     row = {**row, "sha256": digest_hex}
     need(type(row["mode"]) is int and 0 <= row["mode"] <= 0o7777
@@ -223,7 +290,7 @@ def _source_binding_identity(row, columns, compact_digests):
     return row
 
 
-def _source_binding_layout(value, *, compact):
+def _source_binding_layout(value: _Record, *, compact: bool) -> _Record:
     if "source_binding_columns" not in value:
         need(not {"source_binding_path_keys", "source_binding_digest_encoding"}.intersection(value),
              "source binding encodings require declared identity columns")
@@ -236,12 +303,12 @@ def _source_binding_layout(value, *, compact):
     return identities
 
 
-def mark(value):
+def mark(value: os.stat_result) -> tuple[int, int, int, int, int, int]:
     return (value.st_dev, value.st_ino, value.st_mode, value.st_size,
             value.st_mtime_ns, value.st_ctime_ns)
 
 
-def read_file(root, relative, limit=MAX_FILE, *, packaged=False):
+def read_file(root: _Path, relative: _Path, limit: int = MAX_FILE, *, packaged: bool = False) -> tuple[bytes, FileIdentity]:
     """Bound every read, refuse symlink parents/leaves, special files and drift."""
     parts = Path(relative).parts
     need(parts and not Path(relative).is_absolute() and not ({"..", "."} & set(parts)), "unsafe relative path")
@@ -272,7 +339,7 @@ def read_file(root, relative, limit=MAX_FILE, *, packaged=False):
         os.close(directory)
 
 
-def _walk(root, prefix="", budget=None):
+def _walk(root: Path, prefix: str = "", budget: list[int] | None = None) -> Iterator[str]:
     if budget is None:
         budget = [MAX_FILES * 2]
     need(len(Path(prefix).parts) <= 32, "source directory depth exceeded")
@@ -295,8 +362,9 @@ def _walk(root, prefix="", budget=None):
             yield relative
 
 
-def source(root):
-    files, contents, total = {}, {}, 0
+def source(root: Path) -> tuple[_Files, _Contents]:
+    files: _Files = {}
+    contents, total = {}, 0
     for relative in _walk(root):
         data, identity = read_file(root, relative)
         total += len(data)
@@ -307,11 +375,11 @@ def source(root):
 
 
 @lru_cache(maxsize=4)
-def _symbols(data):
+def _symbols(data: bytes) -> tuple[ast.Module, dict[str, _Declaration]]:
     tree = ast.parse(data)
     result = {}
 
-    def visit(body, prefix=""):
+    def visit(body: list[ast.stmt], prefix: str = "") -> None:
         for node in body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 name = f"{prefix}.{node.name}".lstrip(".")
@@ -322,7 +390,7 @@ def _symbols(data):
     return tree, result
 
 
-def body(contents, point):
+def body(contents: _Contents, point: _DeclarationRef) -> tuple[_DeclarationPoint, str]:
     path, symbol = point["path"], point["symbol"]
     need(path.endswith(".py") and path in contents, "declaration source missing")
     _tree, symbols = _symbols(contents[path])
@@ -334,7 +402,7 @@ def body(contents, point):
     return {"path": path, "symbol": symbol, "line": first, "sha256": digest(data)}, data.decode()
 
 
-def _point(contents, point):
+def _point(contents: _Contents, point: _Point) -> _Point:
     path, line, text = point["path"], point["line"], point["text"]
     need(type(line) is int and line > 0 and path in contents and bool(text.strip()), "invalid source point")
     if "col" in point:
@@ -350,9 +418,9 @@ def _point(contents, point):
         need(b"".join(selected).decode().strip() == text.strip(), f"stale source span: {path}:{line}:{col}")
         return {"path": path, "line": line, "text": text.strip(),
                 "col": col, "end_line": end_line, "end_col": end_col}
-    lines = contents[path].decode().splitlines()
+    text_lines = contents[path].decode().splitlines()
     span = len(text.splitlines())
-    need(line <= len(lines) and "\n".join(lines[line - 1:line - 1 + span]).strip() == text.strip(),
+    need(line <= len(text_lines) and "\n".join(text_lines[line - 1:line - 1 + span]).strip() == text.strip(),
          f"stale source point: {path}:{line}")
     return {"path": path, "line": line, "text": text.strip()}
 
@@ -365,28 +433,30 @@ GUARD_CALLS = GUARD_CALLS | {"self.handle.require_intent"}
 
 
 @lru_cache(maxsize=4)
-def _gate_tree(data):
+def _gate_tree(data: bytes) -> ast.Module:
     return ast.parse(data)
 
 
 @lru_cache(maxsize=4)
-def _line_offsets(data):
+def _line_offsets(data: bytes) -> tuple[int, ...]:
     result = [0]
     for line in data.splitlines(keepends=True):
         result.append(result[-1] + len(line))
     return tuple(result)
 
 
-def _byte_offset(data, line, column):
+def _byte_offset(data: bytes, line: int, column: int) -> int:
     return _line_offsets(data)[line - 1] + column
 
 
-def _node_interval(data, node):
-    return (_byte_offset(data, node.lineno, node.col_offset),
-            _byte_offset(data, node.end_lineno, node.end_col_offset))
+def _node_interval(data: bytes, node: ast.AST) -> _Interval:
+    # Callers select parsed nodes with source locations before requesting a span.
+    located = cast(_LocatedNode, node)
+    return (_byte_offset(data, located.lineno, located.col_offset),
+            _byte_offset(data, located.end_lineno, located.end_col_offset))
 
 
-def _selected_interval(data, point):
+def _selected_interval(data: bytes, point: _Point) -> _Interval:
     lines = data.splitlines(keepends=True)
     line = point["line"]
     if "col" in point:
@@ -397,11 +467,11 @@ def _selected_interval(data, point):
     return _byte_offset(data, line, col), _byte_offset(data, end, len(lines[end - 1].rstrip()))
 
 
-def _callee(node):
+def _callee(node: ast.Call) -> str:
     return ast.unparse(node.func) if isinstance(node.func, (ast.Name, ast.Attribute)) else ""
 
 
-def _call_guard(data, node, selected):
+def _call_guard(data: bytes, node: ast.Expr | ast.Assign | ast.AnnAssign, selected: _Interval) -> _Interval | None:
     value = node.value
     if not isinstance(value, ast.Call) or _callee(value) not in GUARD_CALLS:
         return None
@@ -412,7 +482,7 @@ def _call_guard(data, node, selected):
     return None
 
 
-def _conditional_guard(data, node, point, selected):
+def _conditional_guard(data: bytes, node: ast.If, point: Mapping[str, object], selected: _Interval) -> _Interval | None:
     if isinstance(node.test, ast.Constant):
         return None
     start = _node_interval(data, node)[0]
@@ -425,12 +495,12 @@ def _conditional_guard(data, node, point, selected):
     return None
 
 
-def _python_guard(data, point, selected):
+def _python_guard(data: bytes, point: _Point, selected: _Interval) -> _Interval:
     return _python_guard_span(data, selected, "col" in point)
 
 
 @lru_cache(maxsize=256)
-def _python_guard_span(data, selected, columns):
+def _python_guard_span(data: bytes, selected: _Interval, columns: bool) -> _Interval:
     for node in ast.walk(_gate_tree(data)):
         result = None
         if isinstance(node, ast.If):
@@ -447,12 +517,13 @@ def _python_guard_span(data, selected, columns):
 
 
 
-def _shell_heredoc(text, position, previous):
+def _shell_heredoc(text: str, position: int, previous: _Heredoc | None) -> tuple[int, _Heredoc]:
     match = re.match(r"<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2", text[position:])
     need(match is not None and previous is None, "unsupported shell context")
+    match = cast(re.Match[str], match)
     return match.end(), (match[3], bool(match[1]))
 
-def _shell_line(text, quote):
+def _shell_line(text: str, quote: str) -> tuple[str, _Heredoc | None, bool]:
     position, delimiter, continued = 0, None, False
     while position < len(text):
         char = text[position]
@@ -479,7 +550,7 @@ def _shell_line(text, quote):
     return quote, delimiter, continued
 
 
-def _shell_context(data, line):
+def _shell_context(data: bytes, line: int) -> bool:
     quote, pending, continued = "", None, False
     for text in data.decode().splitlines(keepends=True)[:line - 1]:
         if pending:
@@ -493,7 +564,7 @@ def _shell_context(data, line):
     return not quote and pending is None and not continued
 
 
-def gate_span(contents, point):
+def gate_span(contents: _Contents, point: _Point) -> _LocatedSpan:
     """Selected guard syntax, not proof of execution order or refusal causality."""
     observed = _point(contents, point)
     path = observed["path"]
@@ -509,7 +580,7 @@ def gate_span(contents, point):
     return path, *span
 
 
-def _effect_interval(data, point):
+def _effect_interval(data: bytes, point: _Point) -> _Interval:
     selected = _selected_interval(data, point)
     if "col" in point or not point["path"].endswith(".py"):
         return selected
@@ -517,21 +588,23 @@ def _effect_interval(data, point):
 
 
 @lru_cache(maxsize=256)
-def _call_intersection(data, selected):
+def _call_intersection(data: bytes, selected: _Interval) -> _Interval:
     candidates = [_node_interval(data, node) for node in ast.walk(_gate_tree(data))
                   if isinstance(node, ast.Call)]
     intersecting = [span for span in candidates if max(span[0], selected[0]) < min(span[1], selected[1])]
     return min(intersecting, key=lambda span: (span[0], -span[1])) if intersecting else selected
 
 
-def _gate_effects(contents, routes, hits):
+def _gate_effects(contents: _Contents, routes: list[_Record], hits: list[_PrimitiveHit]) -> set[_LocatedSpan]:
     effects = set()
     for route in routes:
         for point in route.get("effect_points", []):
             observed = _point(contents, point)
             effects.add((point["path"], *_effect_interval(contents[point["path"]], observed)))
     for path, line, col, end, end_col, _family, _sha in hits:
-        effects.add((path, _byte_offset(contents[path], line, col), _byte_offset(contents[path], end, end_col)))
+        path = cast(str, path)
+        effects.add((path, _byte_offset(contents[path], cast(int, line), cast(int, col)),
+                     _byte_offset(contents[path], cast(int, end), cast(int, end_col))))
     for path, data in contents.items():
         if path.startswith("scripts/") and path.endswith(".py"):
             effects.update((path, *_node_interval(data, node)) for node in ast.walk(_gate_tree(data))
@@ -539,7 +612,7 @@ def _gate_effects(contents, routes, hits):
     return effects
 
 
-def _check_gate_effects(contents, routes, hits):
+def _check_gate_effects(contents: _Contents, routes: list[_Record], hits: list[_PrimitiveHit]) -> None:
     effects = _gate_effects(contents, routes, hits)
     for route in routes:
         for point in route["gates"] + route.get("review_gates", []):
@@ -550,9 +623,9 @@ def _check_gate_effects(contents, routes, hits):
 
 
 @lru_cache(maxsize=4)
-def _structure(data):
+def _structure(data: bytes) -> tuple[ast.Module, _Parents, dict[_Interval, ast.AST]]:
     tree = _gate_tree(data)
-    parents = {child: (node, field, index) for node in ast.walk(tree)
+    parents: _Parents = {child: (node, field, index) for node in ast.walk(tree)
             for field, value in ast.iter_fields(node) if isinstance(value, list)
             for index, child in enumerate(value) if isinstance(child, ast.AST)} | {
                 value: (node, field, None) for node in ast.walk(tree)
@@ -560,11 +633,11 @@ def _structure(data):
     return tree, parents, {}
 
 
-def _parents(data):
+def _parents(data: bytes) -> _Parents:
     return _structure(data)[1]
 
 
-def _ancestors(data, node):
+def _ancestors(data: bytes, node: ast.AST) -> list[_Parent]:
     parents, result = _parents(data), []
     while node in parents:
         node, field, index = parents[node]
@@ -572,17 +645,17 @@ def _ancestors(data, node):
     return result
 
 
-def _owner(data, node):
+def _owner(data: bytes, node: ast.AST) -> ast.AST:
     return next((parent for parent, _field, _index in _ancestors(data, node)
                  if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))), _structure(data)[0])
 
 
-def _point_node(data, point, *, guard=False):
+def _point_node(data: bytes, point: _Point, *, guard: bool = False) -> ast.AST:
     span = gate_span({point["path"]: data}, point)[1:] if guard else _effect_interval(data, point)
     return _interval_node(data, *span)
 
 
-def _interval_node(data, start, end):
+def _interval_node(data: bytes, start: int, end: int) -> ast.AST:
     span = start, end
     _tree, parents, selections = _structure(data)
     if span in selections:
@@ -597,13 +670,13 @@ def _interval_node(data, start, end):
     return result
 
 
-def _statement(data, node):
+def _statement(data: bytes, node: ast.AST) -> ast.stmt:
     if isinstance(node, ast.stmt):
         return node
     return next(parent for parent, _field, _index in _ancestors(data, node) if isinstance(parent, ast.stmt))
 
 
-def _stops(body, *, raising=False):
+def _stops(body: list[ast.stmt], *, raising: bool = False) -> bool:
     if not body:
         return False
     node = body[-1]
@@ -616,7 +689,7 @@ def _stops(body, *, raising=False):
     return isinstance(node, ast.If) and _stops(node.body, raising=raising) and _stops(node.orelse, raising=raising)
 
 
-def _has_refusal(data, node):
+def _has_refusal(data: bytes, node: ast.AST) -> bool:
     owner = _owner(data, node)
     return any(_owner(data, child) is owner and
                (isinstance(child, (ast.Raise, ast.Return)) or
@@ -625,7 +698,7 @@ def _has_refusal(data, node):
                for child in ast.walk(node))
 
 
-def _refusal_path(data, child, container):
+def _refusal_path(data: bytes, child: ast.AST, container: ast.AST) -> bool:
     for parent, field, _index in _ancestors(data, child):
         if parent is container:
             return True
@@ -640,7 +713,7 @@ def _refusal_path(data, child, container):
     return False
 
 
-def _guard_statement(data, node):
+def _guard_statement(data: bytes, node: ast.AST) -> ast.stmt | None:
     statement = _statement(data, node)
     # A selected call in a boolean expression or deferred expression is not
     # unconditionally evaluated just because its statement is reached.
@@ -652,14 +725,14 @@ def _guard_statement(data, node):
     return statement if isinstance(statement, ast.If) else None
 
 
-def _suite_order(data, before, after):
+def _suite_order(data: bytes, before: ast.AST, after: ast.AST) -> bool:
     """One suite, with no jump from a nested/sibling suite to its parent."""
     parent, field, index = _parents(data)[before]
-    return any(node is parent and branch == field and position is not None and position > index
+    return any(node is parent and branch == field and position is not None and position > cast(int, index)
                for node, branch, position in _ancestors(data, after))
 
 
-def _uncaught_suite_order(data, before, after):
+def _uncaught_suite_order(data: bytes, before: ast.AST, after: ast.AST) -> bool:
     if _suite_order(data, before, after):
         return True
     parent, field, _index = _parents(data)[before]
@@ -669,7 +742,7 @@ def _uncaught_suite_order(data, before, after):
     return False
 
 
-def _python_dominates(data, gate, effect):
+def _python_dominates(data: bytes, gate: ast.AST, effect: ast.AST) -> bool:
     if _owner(data, gate) is not _owner(data, effect):
         return False
     statement = _guard_statement(data, gate)
@@ -684,7 +757,7 @@ def _python_dominates(data, gate, effect):
     return _uncaught_suite_order(data, statement, effect)
 
 
-def _direct_order(contents, gate, effect, *, guard=True):
+def _direct_order(contents: _Contents, gate: _Point, effect: _Point, *, guard: bool = True) -> bool:
     if gate["path"] != effect["path"]:
         return False
     data = contents[gate["path"]]
@@ -693,7 +766,7 @@ def _direct_order(contents, gate, effect, *, guard=True):
     return _shell_order(data, gate["line"], effect["line"])
 
 
-def _shell_open(text, line):
+def _shell_open(text: str, line: int) -> _ShellBlock | None:
     if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*\(\)\s*\{", text):
         return ("function", line, "body")
     if text.startswith("if ") and text.endswith("; then"):
@@ -706,15 +779,16 @@ def _shell_open(text, line):
 
 
 @lru_cache(maxsize=4)
-def _shell_blocks(data):
-    stack, contexts, ends = [], {}, {}
+def _shell_blocks(data: bytes) -> tuple[_ShellContexts, dict[int, int]]:
+    stack: list[_ShellBlock] = []
+    contexts, ends = {}, {}
     for line, raw in enumerate(data.decode().splitlines(), 1):
         if not _shell_context(data, line):
             continue
         text = raw.strip()
         if re.match(r"(?:fi|done|esac|\})(?:\s|$)", text) and stack:
-            block = stack.pop()
-            ends[block[1]] = line
+            closed = stack.pop()
+            ends[closed[1]] = line
         elif text == "else" or text.startswith("elif "):
             need(stack and stack[-1][0] == "if", "unsupported shell branch context")
             stack[-1] = ("if", stack[-1][1], f"branch-{line}")
@@ -725,7 +799,7 @@ def _shell_blocks(data):
     return contexts, ends
 
 
-def _shell_order(data, gate, effect):
+def _shell_order(data: bytes, gate: int, effect: int) -> bool:
     contexts, ends = _shell_blocks(data)
     before, after = contexts.get(gate), contexts.get(effect)
     if before is None or after is None or gate >= effect:
@@ -739,7 +813,7 @@ def _shell_order(data, gate, effect):
     return _shell_gate_order(data, gate, effect, before, after, contexts, ends)
 
 
-def _shell_gate_order(data, gate, effect, before, after, contexts, ends):
+def _shell_gate_order(data: bytes, gate: int, effect: int, before: tuple[_ShellBlock, ...], after: tuple[_ShellBlock, ...], contexts: _ShellContexts, ends: dict[int, int]) -> bool:
     text = data.decode().splitlines()[gate - 1].strip()
     if not text.startswith("if "):
         return True  # the finite projection command has an explicit || die
@@ -753,7 +827,7 @@ def _shell_gate_order(data, gate, effect, before, after, contexts, ends):
                for line in range(gate + 1, ends[gate]))
 
 
-def _chain_target(contents, edge):
+def _chain_target(contents: _Contents, edge: _ChainEdge) -> ast.FunctionDef:
     call, target = edge["call"], edge["target"]
     data = contents[call["path"]]
     _point(contents, call)
@@ -761,7 +835,7 @@ def _chain_target(contents, edge):
     need(isinstance(node, ast.Call) and _selected_interval(data, call) == _node_interval(data, node),
          "chain must name an exact actual call")
     observed, _text = body(contents, target)
-    need(observed == target and _target_reference(data, call, node, target),
+    need(observed == target and _target_reference(data, call, cast(ast.Call, node), target),
          f"chain call target mismatch: {call['path']}:{call['line']} -> {target['symbol']}")
     selected = _symbols(contents[target["path"]])[1][target["symbol"]]
     declaration = _interval_node(contents[target["path"]], *_node_interval(contents[target["path"]], selected))
@@ -769,10 +843,10 @@ def _chain_target(contents, edge):
          not any(isinstance(n, (ast.Yield, ast.YieldFrom))
                                                            for n in ast.walk(declaration)),
          "deferred chain target unsupported")
-    return declaration
+    return cast(ast.FunctionDef, declaration)
 
 
-def _target_reference(data, point, node, target):
+def _target_reference(data: bytes, point: _Point, node: ast.Call, target: _DeclarationPoint) -> bool:
     func, symbol = node.func, target["symbol"]
     if isinstance(func, ast.Name):
         if point["path"] == target["path"] and func.id == symbol:
@@ -786,12 +860,12 @@ def _target_reference(data, point, node, target):
             _method_receiver(data, node, func.value, class_name))
 
 
-def _local_name(data, node, name):
+def _local_name(data: bytes, node: ast.AST, name: str) -> bool:
     owner = _owner(data, node)
     return any(n is not owner and _binds_name(n, name) for n in ast.walk(owner))
 
 
-def _binds_name(node, name):
+def _binds_name(node: ast.AST, name: str) -> bool:
     if isinstance(node, ast.Name):
         return isinstance(node.ctx, ast.Store) and node.id == name
     if isinstance(node, ast.arg):
@@ -801,13 +875,13 @@ def _binds_name(node, name):
     return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name
 
 
-def _imported_target(data, name, module, symbol):
+def _imported_target(data: bytes, name: str, module: str, symbol: str) -> bool:
     return any(isinstance(node, ast.ImportFrom) and not node.level and node.module == module and
                any(alias.name == symbol and (alias.asname or alias.name) == name for alias in node.names)
                for node in _gate_tree(data).body)
 
 
-def _method_receiver(data, node, receiver, class_name):
+def _method_receiver(data: bytes, node: ast.Call, receiver: ast.expr, class_name: str) -> bool:
     if isinstance(receiver, ast.Call):
         return isinstance(receiver.func, ast.Name) and receiver.func.id == class_name
     if not isinstance(receiver, ast.Name):
@@ -823,7 +897,7 @@ def _method_receiver(data, node, receiver, class_name):
     return _receiver_binding(data, assignments, node, class_name)
 
 
-def _receiver_binding(data, assignments, node, class_name):
+def _receiver_binding(data: bytes, assignments: list[ast.AST], node: ast.Call, class_name: str) -> bool:
     constructors = [assignment for assignment in assignments if _constructor_binding(data, assignment, node, class_name)]
     if len(constructors) != 1:
         return False
@@ -832,18 +906,18 @@ def _receiver_binding(data, assignments, node, class_name):
                for assignment in assignments)
 
 
-def _none_binding(assignment):
+def _none_binding(assignment: ast.AST) -> bool:
     return (isinstance(assignment, (ast.Assign, ast.AnnAssign)) and
             isinstance(assignment.value, ast.Constant) and assignment.value.value is None)
 
 
-def _constructor_binding(data, assignment, node, class_name):
+def _constructor_binding(data: bytes, assignment: ast.AST, node: ast.Call, class_name: str) -> bool:
     return (isinstance(assignment, ast.Assign) and isinstance(assignment.value, ast.Call) and
             isinstance(assignment.value.func, ast.Name) and assignment.value.func.id == class_name and
             _suite_order(data, assignment, node))
 
 
-def _return_order(contents, gate, target, declaration):
+def _return_order(contents: _Contents, gate: _Point, target: _DeclarationPoint, declaration: ast.FunctionDef) -> bool:
     if gate["path"] != target["path"]:
         return False
     data = contents[gate["path"]]
@@ -855,11 +929,12 @@ def _return_order(contents, gate, target, declaration):
                                              _stops(statement.orelse, raising=True)):
         return False
     returns = [n for n in ast.walk(declaration) if isinstance(n, ast.Return) and _owner(data, n) is declaration]
-    return (_parents(data).get(statement, ())[:2] == (declaration, "body") and
+    parent = cast(Mapping[object, _Parent], _parents(data)).get(statement, ())
+    return (parent[:2] == (declaration, "body") and
             all(_python_dominates(data, node, end) for end in returns))
 
 
-def _chain_order(contents, binding):
+def _chain_order(contents: _Contents, binding: _ChainBinding) -> bool:
     boundary, entry, guard = binding["gate"], None, True
     calls = binding["calls"]
     need(0 < len(calls) <= 12, "bounded explicit call chain required")
@@ -880,7 +955,7 @@ def _chain_order(contents, binding):
             _direct_order(contents, boundary, binding["effect"], guard=guard))
 
 
-def _entry_order(contents, entry, point):
+def _entry_order(contents: _Contents, entry: _DeclarationPoint, point: _Point) -> bool:
     if entry["path"] != point["path"]:
         return False
     data = contents[point["path"]]
@@ -889,7 +964,7 @@ def _entry_order(contents, entry, point):
     return hasattr(owner, "lineno") and _node_interval(data, owner) == _node_interval(data, declaration)
 
 
-def _check_route_order(contents, route):
+def _check_route_order(contents: _Contents, route: _Record) -> None:
     gates, effects = route["gates"], route.get("effect_points", [])
     bindings = route.get("gate_chains", [])
     pairs = []
@@ -906,15 +981,15 @@ def _check_route_order(contents, route):
                  f"effect has no dominating gate: {route['id']} {effect['path']}:{effect['line']}")
 
 
-def _effect_key(contents, point):
+def _effect_key(contents: _Contents, point: _Point) -> _LocatedSpan:
     return point["path"], *_effect_interval(contents[point["path"]], point)
 
 
-def _ordered_effect(contents, gate, effect, pairs):
+def _ordered_effect(contents: _Contents, gate: _Point, effect: _Point, pairs: list[tuple[_Point, _LocatedSpan]]) -> bool:
     return bool(pairs) and (gate, _effect_key(contents, effect)) in pairs or _direct_order(contents, gate, effect)
 
 
-def route_points(route):
+def route_points(route: _Record) -> list[_Point | _DeclarationPoint]:
     points = [route["entrypoint"], *route["gates"], *route.get("review_gates", []), *route.get("effect_points", [])]
     for binding in route.get("gate_chains", []):
         points.extend([binding["gate"], binding["effect"]])
@@ -922,7 +997,7 @@ def route_points(route):
             points.extend([edge["call"], edge["target"]])
     return points
 
-def route_binding(contents, route):
+def route_binding(contents: _Contents, route: _Record) -> _RouteBinding:
     need(route["id"] and route["effect"] and route["authority"] and route["earlier_effects"], "route contract missing")
     entry = route["entrypoint"]
     need(entry["path"].startswith("scripts/"), "script entrypoint required")
@@ -945,7 +1020,7 @@ def route_binding(contents, route):
             "decision_sha256": digest(encoded(route))}
 
 
-def _admission(route):
+def _admission(route: _Record) -> None:
     admission = route.get("admission", "guarded-effect")
     need(admission in {"guarded-effect", "manual-program", "inspection-only"}, "unknown admission contract")
     need(route["witnesses"] and (route["gates"] or admission != "guarded-effect"), "gate and named witness required")
@@ -954,7 +1029,7 @@ def _admission(route):
              "guarded effect requires a specified zero-effect refusal witness")
 
 
-def _witness_binding(contents, witness):
+def _witness_binding(contents: _Contents, witness: _Record) -> _Record:
     need(witness.get("kind", "zero-effect-refusal") in WITNESS_SEMANTICS, "unknown witness semantics")
     binding, text = body(contents, witness["body"])
     need(binding == witness["body"], "stale witness body or location")
@@ -972,9 +1047,9 @@ def _witness_binding(contents, witness):
     return {**witness, "description": doc.split("\n", 1)[0].strip()}
 
 
-def _sites(contents):
+def _sites(contents: _Contents) -> list[_Site]:
     """Retain lexical calls/imports and shell lines; deliberately no dispatch guesses."""
-    sites = []
+    sites: list[_Site] = []
     for path, data in contents.items():
         if not path.startswith("scripts/"):
             continue
@@ -1018,11 +1093,11 @@ RECEIVER_NAMESPACES = KNOWN_PRIMITIVE_MODULES | {"@network", "@appserver", "@pla
 PRIMITIVE_FAMILIES = {"process", "network", "browser", "appserver", "beads", "install-copy", "dynamic"}
 
 
-def _literal(node):
+def _literal(node: ast.expr) -> str | None:
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
-def _receiver(name):
+def _receiver(name: str) -> set[str]:
     tail = name.rsplit(".", 1)[-1]
     if tail in {"AppServer", "RegisteredAppServer"}:
         return {"@appserver"}
@@ -1035,7 +1110,7 @@ def _receiver(name):
 
 
 
-def _call_namespace(name):
+def _call_namespace(name: str) -> set[str]:
     """Keep possible declared namespaces across calls, not inferred return types."""
     for namespace in RECEIVER_NAMESPACES:
         if name == namespace or name.startswith(namespace + "."):
@@ -1043,18 +1118,18 @@ def _call_namespace(name):
     return set()
 
 
-def _attribute_names(bases, attribute):
+def _attribute_names(bases: set[str], attribute: str) -> set[str]:
     # Unknown constructed receivers still carry expressly declared method tails.
     return {f"{base}.{attribute}" for base in bases or {"@receiver"}}
 
 
-def _container_names(node, aliases, depth):
+def _container_names(node: ast.List | ast.Tuple | ast.Dict, aliases: _Aliases, depth: int) -> set[str]:
     # A literal subscript may select any element. No index/key execution or
     # arbitrary container/wrapper implementation is resolved here.
     values = node.values if isinstance(node, ast.Dict) else node.elts
     return set().union(*(_resolved(value, aliases, depth + 1) for value in values))
 
-def _call_result(node, names, aliases, depth):
+def _call_result(node: ast.Call, names: set[str], aliases: _Aliases, depth: int) -> set[str]:
     if names & {"importlib.import_module", "__import__"}:
         module = _literal(node.args[0]) if node.args else None
         return {module} if module else {"?dynamic"}
@@ -1066,7 +1141,7 @@ def _call_result(node, names, aliases, depth):
     return set().union(*(_receiver(name) | _call_namespace(name) for name in names))
 
 
-def _resolved(node, aliases, depth=0):
+def _resolved(node: ast.expr | None, aliases: _Aliases, depth: int = 0) -> set[str]:
     """Conservative file-local name unions, at most twelve expression levels."""
     if node is None or depth >= 12:
         return {"?dynamic"}
@@ -1084,8 +1159,9 @@ def _resolved(node, aliases, depth=0):
     return set()
 
 
-def _alias_inputs(tree):
-    aliases, assignments = {}, []
+def _alias_inputs(tree: ast.Module) -> tuple[_Aliases, list[tuple[str, ast.expr | None]]]:
+    aliases: _Aliases = {}
+    assignments: list[tuple[str, ast.expr | None]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for item in node.names:
@@ -1100,14 +1176,14 @@ def _alias_inputs(tree):
     return aliases, assignments
 
 
-def _alias_candidate(candidate):
+def _alias_candidate(candidate: str) -> bool:
     return (candidate.split(".", 1)[0] in {
         "subprocess", "os", "socket", "urllib", "http", "requests", "httpx",
         "shutil", "socketserver", "playwright", "importlib", "getattr", "__import__"} or
         candidate.startswith(("@network", "@appserver", "@playwright", "?")) or bool(_family(candidate)))
 
 
-def _aliases(tree, path=""):
+def _aliases(tree: ast.Module, path: str = "") -> _Aliases:
     aliases, assignments = _alias_inputs(tree)
     # These reviewed module-local adapters share the public Beads family. Seed
     # the union before assignment propagation so their aliases stay candidates.
@@ -1123,16 +1199,16 @@ def _aliases(tree, path=""):
             changed |= before != aliases[name]
         if not changed:
             return aliases
-    need(False, "primitive alias resolution budget exceeded")
+    cast(Callable[[Literal[False], str], Never], need)(False, "primitive alias resolution budget exceeded")
 
 
-def _process_name(name, tail):
+def _process_name(name: str, tail: str) -> bool:
     return (name.startswith("subprocess.") and tail in PROCESS_CALLS or
             name.startswith("os.") and (tail in {"system", "popen"} or
                                        tail.startswith(("exec", "spawn", "posix_spawn"))))
 
 
-def _network_name(name, tail):
+def _network_name(name: str, tail: str) -> bool:
     return (name in {"socket.socket", "socket.socketpair", "socket.create_connection",
                     "urllib.request.urlopen", "urllib.request.urlretrieve", "urllib.request.build_opener",
                     "urllib.request.install_opener", "http.client.HTTPConnection", "http.client.HTTPSConnection",
@@ -1141,7 +1217,7 @@ def _network_name(name, tail):
             name.startswith(("requests.", "httpx.", "@network.")) and tail in NETWORK_CALLS)
 
 
-def _family(name):
+def _family(name: str) -> str | None:
     tail = name.rsplit(".", 1)[-1]
     if _process_name(name, tail):
         return "process"
@@ -1160,7 +1236,7 @@ def _family(name):
     return None
 
 
-def _call_families(node, aliases):
+def _call_families(node: ast.Call, aliases: _Aliases) -> set[str]:
     names = _resolved(node.func, aliases)
     families = {_family(name) for name in names} - {None}
     if names & {"importlib.import_module", "__import__", "getattr"}:
@@ -1169,10 +1245,10 @@ def _call_families(node, aliases):
                 not resolved <= KNOWN_PRIMITIVE_MODULES) or not resolved or "?dynamic" in resolved or (
                 "getattr" in names and not any(_family(name) for name in resolved)):
             families.add("dynamic")
-    return families
+    return cast(set[str], families)
 
 
-def _span(data, node):
+def _span(data: bytes, node: ast.Call) -> bytes:
     lines = data.splitlines(keepends=True)
     selected = lines[node.lineno - 1:node.end_lineno]
     selected[-1] = selected[-1][:node.end_col_offset]
@@ -1180,22 +1256,22 @@ def _span(data, node):
     return b"".join(selected)
 
 
-def _python_primitive_hits(path, data):
-    hits = []
+def _python_primitive_hits(path: str, data: bytes) -> list[_PrimitiveHit]:
+    hits: list[_PrimitiveHit] = []
     tree = ast.parse(data)
     aliases = _aliases(tree, path)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         for family in sorted(_call_families(node, aliases)):
-            hits.append([path, node.lineno, node.col_offset, node.end_lineno,
-                         node.end_col_offset, family, digest(_span(data, node))])
+            hits.append([path, node.lineno, node.col_offset, cast(int, node.end_lineno),
+                         cast(int, node.end_col_offset), family, digest(_span(data, node))])
     return hits
 
 
-def _shell_primitive_hits(path, data):
+def _shell_primitive_hits(path: str, data: bytes) -> list[_PrimitiveHit]:
     """Whole-line lexical candidates, including quoted/help/comment occurrences."""
-    hits = []
+    hits: list[_PrimitiveHit] = []
     for line, text in enumerate(data.splitlines(), 1):
         families = {SHELL_PRIMITIVES[match[1]] for match in SHELL_CANDIDATE.finditer(text)}
         for family in sorted(families):
@@ -1203,7 +1279,7 @@ def _shell_primitive_hits(path, data):
     return hits
 
 
-def primitive_hits(contents):
+def primitive_hits(contents: _Contents) -> list[_PrimitiveHit]:
     """Exact Python call spans and shell candidate lines; no shell execution guesses."""
     hits = []
     for path, data in sorted(contents.items()):
@@ -1216,7 +1292,7 @@ def primitive_hits(contents):
     return sorted(hits)
 
 
-def _excluded_primitive(disposition, exclusions, by_id, used):
+def _excluded_primitive(disposition: list[Any], exclusions: _Record, by_id: dict[str, _Record], used: set[str]) -> None:
     need(len(disposition) == 2 and isinstance(disposition[1], str), "unknown primitive exclusion")
     key = disposition[1]
     need(key in exclusions, "unknown primitive exclusion")
@@ -1231,7 +1307,7 @@ def _excluded_primitive(disposition, exclusions, by_id, used):
          "unknown exclusion route")
 
 
-def _mapped_primitive(row, value, contents, by_id):
+def _mapped_primitive(row: list[Any], value: _Record, contents: _Contents, by_id: dict[str, _Record]) -> None:
     path, line, col, end_line, end_col, _family, sha, disposition = row
     need(disposition[0] == "route" and len(disposition) == 3 and isinstance(disposition[1], str),
          "unknown primitive route disposition")
@@ -1239,7 +1315,7 @@ def _mapped_primitive(row, value, contents, by_id):
     route, selected_point = by_id[disposition[1]], disposition[2]
     if isinstance(selected_point, str):
         need(selected_point in value.get("points", {}), "unknown primitive effect point")
-        point = _table_point(value, selected_point)
+        point = cast(_Point, _table_point(value, selected_point))
     else:
         point = selected_point
     need(point in route.get("effect_points", []), "unrelated primitive effect point")
@@ -1254,32 +1330,34 @@ def _mapped_primitive(row, value, contents, by_id):
     need(observed == expected and digest(text) == sha, "primitive effect point must equal exact hit")
 
 
-def _primitive_path_table(coverage, contents):
+def _primitive_path_table(coverage: _Record, contents: _Contents) -> list[str]:
     paths = coverage.get("paths")
     need(isinstance(paths, list) and len(paths) <= MAX_FILES, "primitive path table required within source bound")
+    paths = cast(list[object], paths)
     need(all(isinstance(path, str) and path.startswith("scripts/") and path in contents for path in paths),
          "primitive path entry must name current script source")
     need(len(set(paths)) == len(paths), "duplicate primitive path entry")
-    return paths
+    return cast(list[str], paths)
 
 
-def _exclusion_text_table(coverage):
+def _exclusion_text_table(coverage: _Record) -> list[str]:
     texts = coverage.get("exclusion_texts", [])
     need(type(texts) is list and len(texts) <= MAX_FILES, "primitive exclusion text table refused")
     need(all(type(text) is str and text.strip() for text in texts), "primitive exclusion text required")
     need(len(set(texts)) == len(texts), "duplicate primitive exclusion text")
-    return texts
+    return cast(list[str], texts)
 
 
-def _exclusion_fragment(item, texts, used):
+def _exclusion_fragment(item: _JsonValue, texts: list[str], used: set[int]) -> str:
     if type(item) is str:
         return item
     need(type(item) is int and 0 <= item < len(texts), "primitive exclusion text index outside table")
+    item = cast(int, item)
     used.add(item)
     return texts[item]
 
 
-def _exclusion_text(item, texts, used):
+def _exclusion_text(item: _JsonValue, texts: list[str], used: set[int]) -> str:
     fragments = item if type(item) is list else [item]
     need(0 < len(fragments) <= 12, "bounded primitive exclusion text fragments required")
     resolved = [_exclusion_fragment(fragment, texts, used) for fragment in fragments]
@@ -1288,9 +1366,9 @@ def _exclusion_text(item, texts, used):
     return "".join(resolved)
 
 
-def _exclusion_decision(row, texts, used):
+def _exclusion_decision(row: _JsonValue, texts: list[str], used: set[int]) -> _Record:
     need(type(row) is list and len(row) == 3, "primitive exclusion row width refused")
-    reason, conclusion, route = row
+    reason, conclusion, route = cast(list[Any], row)
     decision = {"reason": _exclusion_text(reason, texts, used),
                 "conclusion": _exclusion_text(conclusion, texts, used)}
     if route is not None:
@@ -1298,15 +1376,16 @@ def _exclusion_decision(row, texts, used):
     return decision
 
 
-def _expanded_exclusions(coverage):
+def _expanded_exclusions(coverage: _Record) -> _Record:
     if "exclusion_columns" not in coverage and "exclusion_texts" not in coverage:
         return coverage
     need(coverage.get("exclusion_columns") == ["reason", "conclusion", "route"],
          "primitive exclusion columns refused")
     exclusions = coverage.get("exclusions")
     need(type(exclusions) is dict, "primitive exclusions mapping required")
-    texts, used, expanded, total = _exclusion_text_table(coverage), set(), {}, 0
-    for key, row in exclusions.items():
+    used: set[int] = set()
+    texts, expanded, total = _exclusion_text_table(coverage), {}, 0
+    for key, row in cast(_Record, exclusions).items():
         decision = _exclusion_decision(row, texts, used)
         total += sum(len(decision[field].encode()) for field in ("reason", "conclusion"))
         need(total <= MAX_FILE, "decoded exclusion text budget exceeded")
@@ -1316,7 +1395,7 @@ def _expanded_exclusions(coverage):
             if key not in {"exclusion_columns", "exclusion_texts"}}
 
 
-def _expanded_primitive_coverage(coverage, contents):
+def _expanded_primitive_coverage(coverage: _Record, contents: _Contents) -> _Record:
     """Decode explicit storage references before checking each individual decision."""
     need(isinstance(coverage, dict) and coverage.get("schema") in ("bounded-primitives-v1", "bounded-primitives-v2"),
          "primitive coverage schema required")
@@ -1342,7 +1421,7 @@ def _expanded_primitive_coverage(coverage, contents):
     return result
 
 
-def _primitive_hit_key(row):
+def _primitive_hit_key(row: list[Any]) -> _PrimitiveHit:
     need(isinstance(row[0], str) and all(type(number) is int for number in row[1:5]),
          "primitive hit path and integer span required")
     need(row[1] > 0 and row[2] >= 0 and row[3] >= row[1] and row[4] >= 0, "invalid primitive hit span")
@@ -1351,7 +1430,7 @@ def _primitive_hit_key(row):
     return row[:7]
 
 
-def _check_primitive_coverage(value, contents, routes):
+def _check_primitive_coverage(value: _Record, contents: _Contents, routes: list[_Record]) -> tuple[list[_PrimitiveHit], _Record]:
     coverage = _expanded_primitive_coverage(value.get("primitive_coverage", {}), contents)
     rows, exclusions = coverage.get("hits", []), coverage.get("exclusions", {})
     need(isinstance(exclusions, dict), "primitive exclusions mapping required")
@@ -1360,7 +1439,7 @@ def _check_primitive_coverage(value, contents, routes):
     need(sorted(selected) == hits and len({tuple(row) for row in selected}) == len(selected),
          "primitive hit coverage mismatch")
     by_id = {route["id"]: route for route in routes}
-    used = set()
+    used: set[str] = set()
     for row in rows:
         family, disposition = row[5], row[7]
         need(family in PRIMITIVE_FAMILIES and isinstance(disposition, list) and disposition,
@@ -1374,13 +1453,13 @@ def _check_primitive_coverage(value, contents, routes):
     return hits, coverage
 
 
-def _check_script_bindings(value, files):
+def _check_script_bindings(value: _Record, files: _Files) -> None:
     need({path for path in files if path.startswith("scripts/")} ==
          {path for path in value["source_bindings"] if path.startswith("scripts/")},
          "complete scripts binding set required")
 
 
-def inventory(root):
+def inventory(root: _Path) -> tuple[_Record, str]:
     data, _identity = read_file(root, INVENTORY, MAX_INVENTORY)
     stored = json.loads(data)
     points = _point_digest_layout(_string_layout(stored, compact=False), compact=False)
@@ -1392,7 +1471,7 @@ def inventory(root):
     return _witness_layout(_source_binding_layout(value, compact=False), compact=False), digest(data)
 
 
-def _table_point(value, key):
+def _table_point(value: _Record, key: str) -> _Point | _DeclarationPoint:
     point = value["points"][key]
     path = value["point_files"][point[0]]
     if isinstance(point[1], str):
@@ -1400,21 +1479,21 @@ def _table_point(value, key):
     result = dict(path=path, line=point[1], text=point[2])
     if len(point) == 6:
         result.update(col=point[3], end_line=point[4], end_col=point[5])
-    return result
+    return cast(_Point, result)
 
 
-def _table_witness(value, key):
+def _table_witness(value: _Record, key: str) -> _Record:
     witness = value["witnesses"][key]
     return {**witness, "body": _table_point(value, witness["body"]),
             "support": [_table_point(value, point) for point in witness.get("support", [])]}
 
 
-def _routes(value):
+def _routes(value: _Record) -> list[_Record]:
     """Expand only explicit shared inventory references; no inferred edges."""
     expanded = _string_layout(value, compact=False, prune=True)
     value = _route_layout(_witness_layout(_point_digest_layout(expanded, compact=False), compact=False), compact=False)
     if "contracts" not in value:
-        return value["routes"]
+        return cast(list[_Record], value["routes"])
     rows = []
     for entry in value["routes"]:
         route = {**value["contracts"][entry["contract"]], **entry}
@@ -1428,7 +1507,7 @@ def _routes(value):
     return rows
 
 
-def _expand_route_points(value, route):
+def _expand_route_points(value: _Record, route: _Record) -> None:
     route["entrypoint"] = _table_point(value, route["entrypoint"])
     for field in ("gates", "effect_points", "review_gates"):
         route[field] = [_table_point(value, key) for key in route.get(field, [])]
@@ -1439,7 +1518,7 @@ def _expand_route_points(value, route):
                             for binding in route.get("gate_chains", [])]
 
 
-def trace(root):
+def trace(root: _Path) -> _Trace:
     root = Path(root)
     value, inventory_hash = inventory(root)
     files, contents = source(root)
@@ -1466,27 +1545,27 @@ def trace(root):
             "resolution": "bounded primitive families and file-local alias unions; dispatch and route semantics require external review"}
 
 
-def _inventory_points(value, contents):
+def _inventory_points(value: _Record, contents: _Contents) -> set[str]:
     paths = set()
     for key in value.get("points", {}):
         point = _table_point(value, key)
         paths.add(point["path"])
         if "symbol" in point:
-            observed, _text = body(contents, point)
+            observed, _text = body(contents, cast(_DeclarationPoint, point))
             need(observed == point, "stale inventory declaration point")
         else:
             _point(contents, point)
     return paths
 
 
-def evidence_directory(root, destination):
+def evidence_directory(root: _Path, destination: _Path) -> Path:
     root, destination = Path(root).resolve(), Path(destination).resolve()
     need(not destination.is_relative_to(root), "generated evidence cannot enter product tree")
     need("evidence" in destination.parts, "generated data requires an explicit evidence/ destination")
     return destination
 
 
-def write_trace(root, destination):
+def write_trace(root: _Path, destination: _Path) -> _Index:
     destination = evidence_directory(root, destination)
     value = trace(root)
     destination.mkdir(parents=True, exist_ok=True)
@@ -1498,19 +1577,19 @@ def write_trace(root, destination):
     return index
 
 
-def _index(value, raw):
-    result = {key: value[key] for key in ("schema", "source_sha256", "inventory_sha256")}
+def _index(value: _Trace, raw: bytes) -> _Index:
+    result: dict[str, str | int] = {key: value[key] for key in ("schema", "source_sha256", "inventory_sha256")}
     result.update(trace_sha256=digest(raw), routes=len(value["routes"]), sites=len(value["sites"]))
-    return result
+    return cast(_Index, result)
 
 
-def _artifact(directory, selected, limit=MAX_TOTAL):
+def _artifact(directory: Path, selected: _Artifact, limit: int = MAX_TOTAL) -> bytes:
     raw, _identity = read_file(directory, selected["path"], limit)
     need(digest(raw) == selected["sha256"], "selected artifact changed")
     return raw
 
 
-def _passed_test(raw, test_id, description=""):
+def _passed_test(raw: bytes, test_id: str, description: str = "") -> bool:
     header = f"{test_id.rsplit('.', 1)[-1]} ({test_id})".encode()
     framed = b"\n" + raw + b"\n"
     ordinary = b"\n" + header + b" ... ok\n"
@@ -1518,7 +1597,7 @@ def _passed_test(raw, test_id, description=""):
     return ordinary in framed or bool(description) and described in framed
 
 
-def _review(directory, review, current, trace_hash):
+def _review(directory: Path, review: _Record, current: _Trace, trace_hash: str) -> list[_Artifact]:
     need(review["schema"] == "release-route-review-v1" and review["role"] == "independent-reviewer"
          and review["verdict"] == "ACCEPT" and review["reviewer"], "independent acceptance not selected")
     for key in ("source_sha256", "inventory_sha256"):
@@ -1548,7 +1627,7 @@ def _review(directory, review, current, trace_hash):
     return custody
 
 
-def check(root, directory, review_path=None, review_sha256=None):
+def check(root: _Path, directory: _Path, review_path: str | None = None, review_sha256: str | None = None) -> _Record:
     directory = evidence_directory(root, directory)
     raw, _identity = read_file(directory, "trace.json", MAX_TOTAL)
     current = trace(root)
@@ -1556,7 +1635,7 @@ def check(root, directory, review_path=None, review_sha256=None):
     index_raw, _identity = read_file(directory, "index.json", MAX_FILE)
     need(index_raw == encoded(_index(current, raw)) + b"\n", "trace index mismatch")
     need(review_path is not None and review_sha256 is not None, "explicit independent review path and digest required")
-    selected = {"path": review_path, "sha256": review_sha256}
+    selected: _Artifact = {"path": cast(str, review_path), "sha256": cast(str, review_sha256)}
     review_raw = _artifact(directory, selected, MAX_FILE)
     custody = _review(directory, json.loads(review_raw), current, digest(raw))
     # Re-read all custody inputs after the last review/observation read.
@@ -1570,12 +1649,13 @@ def check(root, directory, review_path=None, review_sha256=None):
             "trust": "operator-selected external semantic review; JSON does not authenticate people"}
 
 
-def _witness_row(row, columns, *, compact):
+def _witness_row(row: _JsonValue, columns: list[str], *, compact: bool) -> _Record | list[Any]:
     if type(row) is dict:
         if not compact or set(row) != set(columns):
             return row
         row = [row[column] for column in columns]
     need(type(row) is list and len(row) == len(columns), "witness column row width refused")
+    row = cast(list[Any], row)
     assertion, body, kind, positive, support, test_id = row
     need(all(type(item) is str for item in (assertion, body, kind, positive, test_id))
          and type(support) is list and all(type(point) is str for point in support),
@@ -1583,7 +1663,7 @@ def _witness_row(row, columns, *, compact):
     return row if compact else dict(zip(columns, row))
 
 
-def _witness_layout(value, *, compact):
+def _witness_layout(value: _Record, *, compact: bool) -> _Record:
     if "witness_columns" not in value:
         named = value.get("witnesses", {})
         need(type(named) is dict and all(type(row) is dict for row in named.values()),
@@ -1595,23 +1675,24 @@ def _witness_layout(value, *, compact):
     table = value.get("witnesses")
     need(type(table) is dict, "witness mapping required")
     return {**value, "witnesses": {key: _witness_row(row, columns, compact=compact)
-                                   for key, row in table.items()}}
+                                   for key, row in cast(_Record, table).items()}}
 
 
-def _route_row(row, columns, *, compact):
+def _route_row(row: _JsonValue, columns: list[str], *, compact: bool) -> _Record | list[Any]:
     if type(row) is list:
         need(row and type(row[0]) is int and 0 < row[0] < (1 << len(columns)), "route column mask refused")
         fields = [name for index, name in enumerate(columns) if row[0] & (1 << index)]
         need(len(fields) == len(row) - 1, "route column row width refused")
         row = dict(zip(fields, row[1:], strict=True))
     need(type(row) is dict and row and row.keys() <= set(columns), "route fields outside declared columns")
+    row = cast(_Record, row)
     if compact:
         mask = sum(1 << index for index, name in enumerate(columns) if name in row)
         return [mask, *(row[name] for name in columns if name in row)]
     return row
 
 
-def _route_layout(value, *, compact):
+def _route_layout(value: _Record, *, compact: bool) -> _Record:
     if "route_columns" not in value:
         return value
     columns = value["route_columns"]
@@ -1624,22 +1705,24 @@ def _route_layout(value, *, compact):
     return result
 
 
-def _binding_literal_path(path):
+def _binding_literal_path(path: object) -> bool:
     return (type(path) is str and bool(path) and not path.startswith("@") and "\0" not in path
             and all(part not in {"", ".", ".."} for part in path.split("/")))
 
 
-def _binding_path_table(value):
+def _binding_path_table(value: _Record) -> list[str]:
     need(value["source_binding_path_keys"] == "point-files-v1", "source binding path key encoding refused")
     paths = value.get("point_files")
     need(type(paths) is list and len(paths) <= MAX_FILES and all(_binding_literal_path(path) for path in paths),
          "source binding point path table refused")
+    paths = cast(list[str], paths)
     need(len(set(paths)) == len(paths), "duplicate source binding point path")
     return paths
 
 
-def _binding_path(key, paths):
+def _binding_path(key: object, paths: list[str]) -> str:
     need(type(key) is str, "source binding key must be text")
+    key = cast(str, key)
     if key.startswith("@"):
         need(re.fullmatch(r"@(?:0|[1-9][0-9]{0,4})", key) is not None, "source binding path alias refused")
         index = int(key[1:])
@@ -1649,7 +1732,7 @@ def _binding_path(key, paths):
     return key
 
 
-def _source_binding_paths(value, *, compact):
+def _source_binding_paths(value: _Record, *, compact: bool) -> _Record:
     bindings = value["source_bindings"]
     need(type(bindings) is dict, "source binding mapping required")
     if "source_binding_path_keys" not in value:
@@ -1669,21 +1752,21 @@ def _source_binding_paths(value, *, compact):
     return {aliases.get(path, path): row for path, row in expanded.items()}
 
 
-def _sha256_base64(data):
+def _sha256_base64(data: bytes) -> str:
     return urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
-def _sha256_hex(value, compact_digests, scope):
+def _sha256_hex(value: object, compact_digests: bool, scope: str) -> str:
     if type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None:
         return value
     need(compact_digests and type(value) is str and re.fullmatch(r"[A-Za-z0-9_-]{43}", value) is not None,
          f"{scope} digest refused")
-    raw = urlsafe_b64decode(value + "=")
+    raw = urlsafe_b64decode(cast(str, value) + "=")
     need(len(raw) == 32 and _sha256_base64(raw) == value, f"noncanonical {scope} digest refused")
     return raw.hex()
 
 
-def _source_binding_rows(value, bindings, columns, *, compact):
+def _source_binding_rows(value: _Record, bindings: _Record, columns: list[str], *, compact: bool) -> _Record:
     field = "source_binding_digest_encoding"
     compact_digests = field in value
     need(not compact_digests or value[field] == SHA256_BASE64URL, "source binding digest encoding refused")

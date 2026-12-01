@@ -29,7 +29,7 @@ import math
 import re
 import sys
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from .paths import REPO_ROOT
 
@@ -299,14 +299,14 @@ def json_equal(left: Any, right: Any) -> bool:
         return False
     numeric = {"integer", "number"}
     if left_type in numeric and right_type in numeric:
-        return left == right
+        return cast(bool, left == right)
     if left_type != right_type:
         return False
     if left_type == "array":
         return len(left) == len(right) and all(json_equal(a, b) for a, b in zip(left, right))
     if left_type == "object":
         return set(left) == set(right) and all(json_equal(left[key], right[key]) for key in left)
-    return left == right
+    return cast(bool, left == right)
 
 
 def _declared_types(schema: dict[str, Any]) -> tuple[str, ...]:
@@ -454,7 +454,7 @@ def _load_schema_cached(name: str) -> dict[str, Any]:
     errors = schema_errors(schema)
     if errors:
         raise PolicySchemaError(f"schemas/{name} is outside the supported schema subset: " + "; ".join(errors))
-    return schema
+    return cast(dict[str, Any], schema)
 
 
 def load_policy_schema(name: str) -> dict[str, Any]:
