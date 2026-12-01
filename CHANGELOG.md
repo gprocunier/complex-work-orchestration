@@ -9,6 +9,7 @@
 - Archive the retired v1 `run_pool_canary` library entry with its version-matched source.
 - Deliver version 2 findings reports for review when an individual finding has invalid or too many citations. Allow up to eight citations per finding and recognize dependency-version pins in findings prose.
 - Share work-estimate and requirement-baseline format checks and simplify install manifest drift reporting.
+- Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
 - Share native pool record validation and cumulative token accounting.
 - Share optional fields in return record types and simplify how pool status reports read receipt fields.
 - Archive the retired activation claim and ledger writers. Keep offline activation preview commands and activation ledger readback.
