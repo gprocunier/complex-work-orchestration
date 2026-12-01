@@ -196,6 +196,38 @@ _BASELINE_REASON_PREFIXES = frozenset({
     "the scratch directory's location cannot be confirmed",
     "the scratch directory's name in its parent names something else",
 })
+_REPOSITORY_REASON_PREFIXES = {
+    "repository-config-syntax": ("unsupported repository configuration syntax in ",),
+    "repository-config-policy": ("unsupported repository configuration (", "core.worktree is not supported "),
+    "repository-format": (
+        "unsupported repository format version ", "unsupported repository extension: ",
+        "unsupported object format ", "object format ", "unknown reference storage ", "reference storage ",
+        "core.repositoryformatversion is not a number ",
+    ),
+    "repository-path-resolution": ("cannot resolve ", "workspace path cannot be resolved: "),
+    "repository-directory-mismatch": ("git reported a repository directory other than the one checked",),
+    "repository-metadata-missing": ("repository file is missing: ", "workspace root has no .git entry"),
+    "repository-metadata-unreadable": ("repository directory unreadable: ",),
+    "repository-metadata-type": (
+        "repository file is not a regular file: ", "repository entry is not a regular file",
+        "the .git entry is neither ", "the gitdir is not a directory", "the common git directory is not a directory",
+    ),
+    "repository-layout": (
+        "the .git file ", "the commondir file ", "split indexes ", "HEAD names an invalid reference",
+        "chained symbolic references ", "a bare repository ", "alternate object stores ",
+    ),
+    "repository-io": ("[Errno ",),
+    "repository-malformed-data": ("malformed data (",),
+}
+
+
+def _fixture_repository_reason(reason):
+    # Capture can wrap a reason that contains paths, OS errors or config values.
+    detail = reason.removeprefix("repository not safe to inspect: ")
+    for subtype, prefixes in _REPOSITORY_REASON_PREFIXES.items():
+        if detail.startswith(prefixes):
+            return subtype
+    return "repository-unrecognized"
 
 
 def _fixture_baseline_note(baseline, scratch_parent):
@@ -204,7 +236,12 @@ def _fixture_baseline_note(baseline, scratch_parent):
     for reason in baseline.get("incomplete_reasons", [])[:4]:
         # Capture reasons can embed paths, OS errors or Git stderr.
         prefix = reason.partition(";")[0].partition(":")[0]
-        reasons.append(prefix if prefix in _BASELINE_REASON_PREFIXES else "<omitted>")
+        if prefix in _BASELINE_REASON_PREFIXES:
+            reasons.append(prefix)
+        elif kind == "repository-unqualified":
+            reasons.append(_fixture_repository_reason(reason))
+        else:
+            reasons.append("<omitted>")
     fingerprint_errors = sum(bool(row.get("error")) for row in baseline.get("content_fingerprints", {}).values())
     return (f"Fixture workspace baseline error_kind={kind} incomplete_reasons={reasons!r} "
             f"scratch_parent={scratch_parent} tracked_paths_complete={baseline.get('tracked_paths_complete')} "
@@ -269,6 +306,47 @@ def _fixture(root, size):
 
 
 class RegisteredPoolQualificationTests(unittest.TestCase):
+    def test_fixture_reports_repository_preflight_refusal_without_disclosing_details(self):
+        preflight = workspace_capture.WorktreeCapture._preflight
+
+        def preflight_with_malformed_config(capture):
+            config_path = capture.root / ".git" / "config"
+            config_path.write_text('[core]\n\tfixture = "unterminated\n', encoding="utf-8")
+            return preflight(capture)
+
+        with (_fixture_root() as root,
+              patch.object(workspace_capture.WorktreeCapture, "_preflight", preflight_with_malformed_config),
+              self.assertRaises(pool_workspace.PoolWorkspaceError) as refused):
+            _fixture(root, 1)
+
+        self.assertEqual(refused.exception.args, ("workspace-baseline-incomplete",))
+        self.assertEqual(refused.exception.__notes__, [
+            "Fixture workspace baseline error_kind=repository-unqualified "
+            "incomplete_reasons=['repository-config-syntax'] scratch_parent=not-observed "
+            "tracked_paths_complete=False fingerprint_errors=0"
+        ])
+
+    def test_fixture_baseline_note_bounds_repository_reasons_and_keeps_scratch_diagnostics(self):
+        baseline = {
+            "error_kind": "repository-unqualified",
+            "incomplete_reasons": [
+                "repository not safe to inspect: repository file is missing: /fixture/metadata",
+                "repository not safe to inspect: unknown error\nfixture stderr",
+                "scratch cleanup failed: /fixture/scratch",
+                "repository not safe to inspect: [Errno 13] Permission denied: '/fixture/metadata'",
+                "repository not safe to inspect: malformed data (ValueError: fifth reason)",
+            ],
+            "tracked_paths_complete": False,
+            "content_fingerprints": {"/fixture/output": {"error": "fixture fingerprint error"}},
+        }
+        self.assertEqual(
+            _fixture_baseline_note(baseline, "fixture-private"),
+            "Fixture workspace baseline error_kind=repository-unqualified "
+            "incomplete_reasons=['repository-metadata-missing', 'repository-unrecognized', "
+            "'scratch cleanup failed', 'repository-io'] scratch_parent=fixture-private "
+            "tracked_paths_complete=False fingerprint_errors=1",
+        )
+
     def test_production_login_is_read_only_and_refuses_replaced_or_unselected_home(self):
         with _pool_test_directory() as scratch:
             home = Path(scratch) / "login"
