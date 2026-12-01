@@ -349,35 +349,14 @@ class NativeCapabilityTests(unittest.TestCase):
                 session_authority=wrong,
             )
 
-    def test_v1_capability_receipt_is_historical_read_only(self) -> None:
-        current = _build_receipt(_base_evidence())
-        legacy = copy.deepcopy(current)
-        legacy.pop("session_evidence_sha256")
-        legacy.pop("authority_provenance")
-        legacy["version"] = native_capability.CAPABILITY_RECEIPT_VERSION_V1
-        legacy["authority"] = "trusted-session-jsonl"
-        legacy.pop("receipt_sha256")
-        legacy["receipt_sha256"] = hashlib.sha256(
-            json.dumps(
-                legacy,
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=True,
-            ).encode("ascii")
-        ).hexdigest()
-        self.assertEqual(native_capability.read_native_capability_receipt(legacy), legacy)
-        self.assertEqual(
-            native_capability.validate_native_capability_receipt(legacy),
-            ["receipt-version-1-historical-only"],
-        )
-        self.assertFalse(
-            native_capability.capability_receipt_applies(
-                legacy,
-                "gpt-4o-native",
-                "spark-registry",
-                "2026-01-01T13:00:00+00:00",
-            )
-        )
+    def test_unsupported_versions_share_the_same_refusal(self) -> None:
+        receipt = _build_receipt(_base_evidence())
+        for version in (1, 99):
+            with self.subTest(version=version):
+                candidate = {**receipt, "version": version}
+                self.assertEqual(_validate_receipt(candidate), ["receipt-version-unsupported"])
+                with self.assertRaisesRegex(ValueError, "receipt-version-unsupported"):
+                    native_capability.read_native_capability_receipt(candidate)
 
     def test_build_receipt_datetime_validation(self) -> None:
         evidence = _base_evidence({"advertised": True})

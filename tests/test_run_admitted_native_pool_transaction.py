@@ -1,7 +1,6 @@
 """Pre-import authority and controlled validate-only CLI regressions.
 
-Historical plan versions still parse. A submitted adapter may NOT manufacture
-its own recovery authority by executing before denial.
+Current pool plans require trusted adapter authority before module execution.
 """
 from __future__ import annotations
 import hashlib
@@ -25,11 +24,7 @@ from cwo_core.native_pool_transaction import (
     validate_transaction_plan,
 )
 from cwo_core.native_pool_contracts import canonical_sha256
-from tests.test_native_pool_transaction import (
-    bead, transaction_plan, recovery_plan, campaign_recovery_plan,
-    final_campaign_recovery_plan, seventh_campaign_recovery_plan,
-    eighth_campaign_recovery_plan,
-)
+from tests.test_native_pool_transaction import bead, transaction_plan
 from tests import test_maintenance_authority as maintenance_fixtures
 
 
@@ -256,34 +251,28 @@ class LauncherAuthorityTests(unittest.TestCase):
         fixture.assert_adoption_has_no_effects(before)
 
     def test_missing_authority_rejected_before_module_execution_in_separate_process(self):
-        with tempfile.TemporaryDirectory() as d:
-            root=Path(d)
-            builders=[transaction_plan, recovery_plan, campaign_recovery_plan,
-                      final_campaign_recovery_plan,seventh_campaign_recovery_plan,
-                      eighth_campaign_recovery_plan]
-            for number,builder in enumerate(builders):
-                here=root/str(number);here.mkdir()
-                if builder==transaction_plan:
-                    plan=builder(here,[bead('b','result.txt')])
-                elif builder==recovery_plan:
-                    plan=builder(here,bead('b','result.txt'))
-                else:
-                    plan,_=builder(here)
-                marker=here/'imported'
-                write_adapter(plan,marker)
-                self.assertEqual(validate_transaction_plan(plan),[])
-                filename=here/'plan.json';filename.write_text(json.dumps(plan))
-                for validate_only in (False,True):
-                    args=[sys.executable,str(ROOT/'scripts/run_admitted_native_pool_transaction.py'),
-                          '--plan',str(filename),'--journal',str(here/'journal'),
-                          '--output',str(here/'result')]
-                    if validate_only:args+=['--validate-only']
-                    result=subprocess.run(args,cwd=ROOT,capture_output=True,text=True,timeout=20)
-                    self.assertEqual(result.returncode,2,result.stdout)
-                    self.assertIn('controller-adapter-authority-missing',result.stderr)
-                    self.assertFalse(marker.exists(),result.stderr)
-                    self.assertFalse((here/'journal').exists())
-                    self.assertFalse((here/'result').exists())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            plan = transaction_plan(root, [bead('b', 'result.txt')])
+            marker = root / 'imported'
+            write_adapter(plan, marker)
+            self.assertEqual(validate_transaction_plan(plan), [])
+            filename = root / 'plan.json'
+            filename.write_text(json.dumps(plan))
+            for validate_only in (False, True):
+                args = [
+                    sys.executable, str(ROOT / 'scripts/run_admitted_native_pool_transaction.py'),
+                    '--plan', str(filename), '--journal', str(root / 'journal'),
+                    '--output', str(root / 'result'),
+                ]
+                if validate_only:
+                    args.append('--validate-only')
+                result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=20)
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn('controller-adapter-authority-missing', result.stderr)
+                self.assertFalse(marker.exists(), result.stderr)
+                self.assertFalse((root / 'journal').exists())
+                self.assertFalse((root / 'result').exists())
 
     def test_registered_finite_positive_and_validate_only_no_import(self):
         with tempfile.TemporaryDirectory() as d:

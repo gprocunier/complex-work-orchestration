@@ -261,10 +261,6 @@ def _register_replanning_state(
 
 def _exact_replanning_state(state: Any) -> VerifiedReplanningState:
     if type(state) is not VerifiedReplanningState:
-        if isinstance(state, Mapping) and state.get("version") in {1, 2}:
-            raise ValueError(
-                "malformed state: historical replanning state is inspection-only"
-            )
         raise ValueError(
             "malformed state: live verifier-minted replanning state required; "
             "serialized state is inspection-only"
@@ -1415,7 +1411,7 @@ def _validate_replanning_state(state: Mapping[str, Any]) -> None:
     if state.get("result_type") != REPLANNING_STATE_TYPE:
         raise ValueError("malformed state: result_type must be cwo-native-replanning-state")
     if type(state.get("version")) is not int or state.get("version") != REPLANNING_VERSION:
-        raise ValueError("malformed state: version must be 3; versions 1 and 2 are historical-only")
+        raise ValueError("malformed state: unsupported replanning version")
     if state.get("schema") != SCHEMA_PATH:
         raise ValueError("malformed state: schema must be schemas/native-replanning-state.schema.json")
     if state.get("state_sha256") != _replanning_state_sha256(payload):
@@ -1528,26 +1524,13 @@ def _validate_replanning_state(state: Mapping[str, Any]) -> None:
 
 
 def read_replanning_state(state: Any) -> dict[str, Any]:
-    """Read an integrity-checked v3 state or audit-only historical artifact."""
+    """Read an integrity-checked version-3 state."""
 
     source = _ensure_mapping(state, path="state")
     version = source.get("version")
-    if version == REPLANNING_VERSION:
-        _validate_replanning_state(source)
-        return copy.deepcopy(dict(source))
-    if version not in {1, 2}:
+    if type(version) is not int or version != REPLANNING_VERSION:
         raise ValueError("malformed state: unsupported replanning version")
-    if source.get("result_type") != REPLANNING_STATE_TYPE:
-        raise ValueError("malformed historical state: result_type invalid")
-    if source.get("schema") != SCHEMA_PATH:
-        raise ValueError("malformed historical state: schema invalid")
-    if source.get("state") not in REQUIRED_STATES:
-        raise ValueError("malformed historical state: state invalid")
-    if version == 1:
-        if not isinstance(source.get("authority"), str) or not source["authority"].strip():
-            raise ValueError("malformed historical state: authority invalid")
-    elif validate_authority_provenance(source.get("authority_provenance")):
-        raise ValueError("malformed historical state: authority provenance invalid")
+    _validate_replanning_state(source)
     return copy.deepcopy(dict(source))
 
 

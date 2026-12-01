@@ -471,6 +471,9 @@ are instructions. The lead session uses the host's tool permissions and sandbox.
   ordinary productive pool plans passed to the standalone launcher, live campaigns, and
   risk narrowing (`--risk-scope` and `--risk-evidence-dir`
   are refused).
+- **Retired native record versions are refused.** Use the recorded Git
+  revision and digest to inspect published historical records.
+  [Native record versions](references/native-supervision.md)
 - **The activation preview is offline.** It supports key generation,
   preparation, approval and dry-run validation. The live preview and
   standalone native callback calibration are retired.

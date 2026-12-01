@@ -1,7 +1,6 @@
 """Pure bounded retry eligibility and non-authorizing evidence contracts.
 
-New writes use the explicit version-3 audit-evidence wire.  Version 1 and 2
-authorization-shaped receipts remain readable as historical evidence only.
+The supported wire format is version-3 audit evidence.
 No receipt shape grants productive dispatch authority; that requires a separate
 opaque, identity-bound verified recovery action.
 """
@@ -14,7 +13,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from .native_authority import canonical_ascii_json as _canonical, validate_authority_provenance
+from .native_authority import canonical_ascii_json as _canonical
 
 
 RETRY_EVIDENCE_TYPE = "cwo-native-retry-evidence"
@@ -24,11 +23,6 @@ RETRY_EVIDENCE_SCHEMA = "schemas/native-retry-evidence.schema.json"
 # its established function name while emitting only non-authorizing v3 evidence.
 RETRY_AUTHORIZATION_TYPE = RETRY_EVIDENCE_TYPE
 RETRY_AUTHORIZATION_VERSION = RETRY_EVIDENCE_VERSION
-RETRY_AUTHORIZATION_TYPE_V2 = "cwo-native-retry-authorization"
-RETRY_AUTHORIZATION_VERSION_V2 = 2
-RETRY_AUTHORIZATION_VERSION_V1 = 1
-RETRY_V2_EVIDENCE_SOURCE_ID = "native-retry-supervisor-policy-v2"
-RETRY_V2_EVIDENCE_IDENTITY_SOURCE = "native-retry-policy"
 RETRY_ELIGIBILITY_TYPE = "cwo-native-retry-eligibility"
 RETRY_ELIGIBILITY_VERSION = 1
 RETRY_EVIDENCE_SOURCE_ID = "native-retry-audit-evidence-v3"
@@ -418,34 +412,21 @@ def build_retry_authorization(
     return body
 
 
-def _validate_v1_retry_authorization(receipt: Any) -> list[str]:
-    if not isinstance(receipt, Mapping):
-        return ["receipt must be an object"]
-    required = {
-        "receipt_type",
-        "version",
-        *_RETRY_WORK_FIELDS,
-        "authority",
-        "decision",
-        "receipt_sha256",
-    }
+def _validate_retry_work(receipt: Mapping[str, Any]) -> list[str]:
     errors: list[str] = []
-    if set(receipt) != required:
-        errors.append("receipt fields do not match the strict contract")
-        return errors
-    if receipt.get("receipt_type") != RETRY_AUTHORIZATION_TYPE_V2:
-        errors.append("receipt_type mismatch")
-    if not _exact_integer(
-        receipt.get("version"), RETRY_AUTHORIZATION_VERSION_V1
+    for field in (
+        "parent_packet_id", "retry_packet_id", "bead_id", "requested_model",
+        "attested_model", "parent_session_id", "retry_session_id", "tool_surface_id",
+        "attestation_source", "work_sha256",
     ):
-        errors.append("version mismatch")
-    for field in ("parent_packet_id", "retry_packet_id", "bead_id", "requested_model", "attested_model", "parent_session_id", "retry_session_id", "tool_surface_id", "attestation_source", "work_sha256", "authority", "decision", "receipt_sha256"):
         if not _nonempty(receipt.get(field)):
             errors.append(f"{field} must be a non-empty string")
-    if receipt.get("parent_packet_id") == receipt.get("retry_packet_id"):
-        errors.append("retry_packet_id must differ from parent_packet_id")
-    if receipt.get("parent_session_id") == receipt.get("retry_session_id"):
-        errors.append("retry_session_id must differ from parent_session_id")
+    for parent, retry in (
+        ("parent_packet_id", "retry_packet_id"),
+        ("parent_session_id", "retry_session_id"),
+    ):
+        if receipt.get(parent) == receipt.get(retry):
+            errors.append(f"{retry} must differ from {parent}")
     if receipt.get("requested_model") != receipt.get("attested_model"):
         errors.append("attested_model mismatch")
     if receipt.get("attestation_source") != "trusted-session-jsonl":
@@ -454,30 +435,20 @@ def _validate_v1_retry_authorization(receipt: Any) -> list[str]:
         receipt.get("attempt_to"), 1
     ):
         errors.append("retry attempt lineage must be 0 to 1")
-    if receipt.get("authority") != "cwo-native-supervisor-evidence":
-        errors.append("authority mismatch")
-    if receipt.get("decision") != "authorize-one-fresh-retry":
-        errors.append("decision mismatch")
     for field in ("cumulative_usage", "remaining_before_retry", "retry_budget"):
         value = receipt.get(field)
         if not isinstance(value, Mapping) or set(value) != {"tool_calls", "runtime_seconds"}:
             errors.append(f"{field} must contain tool_calls and runtime_seconds")
             continue
-        for item in value.values():
-            if not _integer(item) or item < 0:
-                errors.append(f"{field} values must be non-negative integers")
-                break
-    for field in ("work_sha256", "receipt_sha256"):
-        value = receipt.get(field)
-        if not isinstance(value, str) or len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
-            errors.append(f"{field} must be lowercase SHA-256")
-    if not errors:
-        body = dict(receipt)
-        actual = body.pop("receipt_sha256")
-        expected = _sha256_value(body)
-        if actual != expected:
-            errors.append("receipt_sha256 mismatch")
+        if any(not _integer(item) or item < 0 for item in value.values()):
+            errors.append(f"{field} values must be non-negative integers")
     return errors
+
+
+def _is_sha256(value: Any) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(
+        char in "0123456789abcdef" for char in value
+    )
 
 
 def _validate_evidence_bindings(receipt: Mapping[str, Any]) -> list[str]:
@@ -487,25 +458,19 @@ def _validate_evidence_bindings(receipt: Mapping[str, Any]) -> list[str]:
         errors.append("evidence_bindings fields do not match the strict contract")
     else:
         for field, value in bindings.items():
-            if not isinstance(value, str) or len(value) != 64 or any(
-                char not in "0123456789abcdef" for char in value
-            ):
+            if not _is_sha256(value):
                 errors.append(f"evidence_bindings.{field} must be lowercase SHA-256")
         if receipt.get("retry_evidence_sha256") != _sha256_value(bindings):
             errors.append("retry_evidence_sha256 mismatch")
     retry_evidence_sha256 = receipt.get("retry_evidence_sha256")
-    if not isinstance(retry_evidence_sha256, str) or len(retry_evidence_sha256) != 64 or any(
-        char not in "0123456789abcdef" for char in retry_evidence_sha256
-    ):
+    if not _is_sha256(retry_evidence_sha256):
         errors.append("retry_evidence_sha256 must be lowercase SHA-256")
     return errors
 
 
 def _validate_receipt_sha256(receipt: Mapping[str, Any]) -> list[str]:
     receipt_sha256 = receipt.get("receipt_sha256")
-    if not isinstance(receipt_sha256, str) or len(receipt_sha256) != 64 or any(
-        char not in "0123456789abcdef" for char in receipt_sha256
-    ):
+    if not _is_sha256(receipt_sha256):
         return ["receipt_sha256 must be lowercase SHA-256"]
     body = dict(receipt)
     body.pop("receipt_sha256")
@@ -514,84 +479,7 @@ def _validate_receipt_sha256(receipt: Mapping[str, Any]) -> list[str]:
     return []
 
 
-def _historical_v1_shadow(receipt: Mapping[str, Any]) -> dict[str, Any]:
-    shadow = {field: copy.deepcopy(receipt.get(field)) for field in _RETRY_WORK_FIELDS}
-    shadow.update(
-        {
-            "receipt_type": RETRY_AUTHORIZATION_TYPE_V2,
-            "version": RETRY_AUTHORIZATION_VERSION_V1,
-            "authority": "cwo-native-supervisor-evidence",
-            "decision": "authorize-one-fresh-retry",
-        }
-    )
-    shadow["receipt_sha256"] = _sha256_value(shadow)
-    return shadow
-
-
-def _validate_v2_retry_authorization(receipt: Any) -> list[str]:
-    if not isinstance(receipt, Mapping):
-        return ["receipt must be an object"]
-    required = {
-        "receipt_type",
-        "version",
-        *_RETRY_WORK_FIELDS,
-        "evidence_bindings",
-        "retry_evidence_sha256",
-        "authority_provenance",
-        "decision",
-        "receipt_sha256",
-    }
-    if set(receipt) != required:
-        return ["receipt fields do not match the strict contract"]
-    errors: list[str] = []
-    if receipt.get("receipt_type") != RETRY_AUTHORIZATION_TYPE_V2:
-        errors.append("receipt_type mismatch")
-    if not _exact_integer(
-        receipt.get("version"), RETRY_AUTHORIZATION_VERSION_V2
-    ):
-        errors.append("version mismatch")
-    if receipt.get("decision") != "authorize-one-fresh-retry":
-        errors.append("decision mismatch")
-    errors.extend(_validate_v1_retry_authorization(_historical_v1_shadow(receipt)))
-    errors.extend(_validate_evidence_bindings(receipt))
-
-    retry_evidence_sha256 = receipt.get("retry_evidence_sha256")
-    authority = receipt.get("authority_provenance")
-    authority_errors = validate_authority_provenance(authority)
-    errors.extend("authority_provenance invalid: " + error for error in authority_errors)
-    if isinstance(authority, Mapping):
-        if not _exact_integer(authority.get("version"), 1):
-            errors.append("authority_provenance version mismatch")
-    if isinstance(authority, Mapping) and not authority_errors:
-        verification = authority.get("verification")
-        if authority.get("source_type") != "policy-enforcement":
-            errors.append("authority_provenance source_type mismatch")
-        if authority.get("source_id") != RETRY_V2_EVIDENCE_SOURCE_ID:
-            errors.append("authority_provenance source_id mismatch")
-        if authority.get("source_sha256") != retry_evidence_sha256:
-            errors.append("authority_provenance evidence binding mismatch")
-        if authority.get("actor_id") != "native-supervisor-policy":
-            errors.append("authority_provenance actor_id mismatch")
-        if authority.get("actor_role") != "supervisor-policy":
-            errors.append("authority_provenance actor_role mismatch")
-        if authority.get("identity_source") != RETRY_V2_EVIDENCE_IDENTITY_SOURCE:
-            errors.append("authority_provenance identity_source mismatch")
-        if authority.get("authorized_scope") != "execution-path":
-            errors.append("authority_provenance scope mismatch")
-        if authority.get("parent_receipt_sha256") is not None:
-            errors.append("authority_provenance parent receipt forbidden")
-        if not isinstance(verification, Mapping) or (
-            verification.get("method") != "repository-policy-v1"
-            or verification.get("evidence_sha256") != retry_evidence_sha256
-        ):
-            errors.append("authority_provenance verification mismatch")
-    errors.extend(_validate_receipt_sha256(receipt))
-    return errors
-
-
-def _validate_v3_retry_evidence(receipt: Any) -> list[str]:
-    if not isinstance(receipt, Mapping):
-        return ["receipt must be an object"]
+def _validate_v3_retry_evidence(receipt: Mapping[str, Any]) -> list[str]:
     required = {
         "receipt_type",
         "version",
@@ -611,11 +499,11 @@ def _validate_v3_retry_evidence(receipt: Any) -> list[str]:
     errors: list[str] = []
     if receipt.get("receipt_type") != RETRY_EVIDENCE_TYPE:
         errors.append("receipt_type mismatch")
-    if not _exact_integer(receipt.get("version"), RETRY_EVIDENCE_VERSION):
-        errors.append("version mismatch")
     if receipt.get("schema") != RETRY_EVIDENCE_SCHEMA:
         errors.append("schema mismatch")
-    errors.extend(_validate_v1_retry_authorization(_historical_v1_shadow(receipt)))
+    errors.extend(_validate_retry_work(receipt))
+    if not _is_sha256(receipt.get("work_sha256")):
+        errors.append("work_sha256 must be lowercase SHA-256")
     errors.extend(_validate_evidence_bindings(receipt))
 
     if receipt.get("receipt_authority") != RETRY_RECEIPT_AUTHORITY:
@@ -669,33 +557,22 @@ def _checked_retry_snapshot(receipt: Any) -> tuple[dict[str, Any] | None, list[s
     version = snapshot.get("version")
     if type(version) is not int:
         return None, ["version must be an exact integer"]
-    validators = {
-        RETRY_AUTHORIZATION_VERSION_V1: _validate_v1_retry_authorization,
-        RETRY_AUTHORIZATION_VERSION_V2: _validate_v2_retry_authorization,
-    }
-    return snapshot, validators.get(version, _validate_v3_retry_evidence)(snapshot)
+    if version != RETRY_EVIDENCE_VERSION:
+        return None, ["unsupported retry evidence version"]
+    return snapshot, _validate_v3_retry_evidence(snapshot)
 
 
 def validate_retry_authorization(receipt: Any) -> list[str]:
-    """Validate current v3 evidence or mark valid v1/v2 shapes historical.
+    """Check the structure of current audit evidence."""
 
-    An empty result only means that the current evidence is structurally valid.
-    It never grants dispatch authority.
-    """
-
-    snapshot, errors = _checked_retry_snapshot(receipt)
-    if errors:
-        return errors
-    version = snapshot["version"]
-    if version in {RETRY_AUTHORIZATION_VERSION_V1, RETRY_AUTHORIZATION_VERSION_V2}:
-        return [f"retry authorization version {version} is historical-only"]
-    return []
+    _, errors = _checked_retry_snapshot(receipt)
+    return errors
 
 
 def read_retry_authorization(receipt: Any) -> dict[str, Any]:
-    """Read v3 or historical v1/v2 evidence without authorizing dispatch."""
+    """Read current version-3 audit evidence."""
 
     snapshot, errors = _checked_retry_snapshot(receipt)
-    if errors:
+    if snapshot is None or errors:
         raise ValueError("invalid retry evidence: " + "; ".join(errors))
     return snapshot

@@ -7,6 +7,13 @@ this route and post its exact candidate for separate hand acceptance. The
 lead-run supervision checks in this reference are advisory. See the
 [registered production requirements](native-live-route-holds.md#standing-approved-delegation).
 
+Transaction readers accept finite pool plan v1 and maintenance plan v8.
+The current model capability receipt is v2, and retry evidence and replanning
+state are v3. Unsupported versions are refused. The current campaign manifest
+(v8) and full-auto authorization (v12) schemas include their shared definitions.
+Use the original Git tree and digest to inspect published historical records.
+[Historical campaign verification](native-live-route-holds.md#historical-campaign-verification).
+
 Registered workflow approvals bind the installed Python source image. Renew
 the approval against the installed sources when an upgrade changes that image.
 For a standing-approved assignment, `authorize_assignment` selects the
