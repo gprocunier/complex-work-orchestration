@@ -48,9 +48,8 @@ def _bounded(value):
             if kind is dict:
                 _need(all(type(key) is str for key in node), "non-string-key", "$")
                 stack.extend((key, depth + 1) for key in node)
-                stack.extend((child, depth + 1) for child in node.values())
-            else:
-                stack.extend((child, depth + 1) for child in node)
+            children = node.values() if kind is dict else node
+            stack.extend((child, depth + 1) for child in children)
         elif kind is int:
             _need(-(2**63) <= node < 2**63, "integer-limit", "$")
         else:
@@ -227,7 +226,7 @@ def _check(value, result):
         _strict_response(value["permissions_response"], result)
 
 
-def _result():
+def _result(code=None):
     return {
         "authorship_record": "UNEXECUTED",
         "status": "unsupported", "preparation_accepted": False,
@@ -238,7 +237,8 @@ def _result():
         "strict_expectation": "not-requested",
         "strict_expectation_basis": "recorded-architecture; exact-0.163-source-not-supplied",
         "reason_authenticates_retry": False,
-        "runtime_OS": "untested", "live": "untested", "diagnostics": [],
+        "runtime_OS": "untested", "live": "untested",
+        "diagnostics": [] if code is None else [{"code": code, "path": "$"}],
     }
 
 
@@ -276,23 +276,18 @@ def diagnose_json(raw):
         _need(len(encoded) <= MAX_BYTES, "input-byte-limit", "$")
         value = json.loads(encoded.decode("utf-8"), object_pairs_hook=_pairs, parse_constant=_constant)
     except (ValueError, UnicodeError, RecursionError) as exc:
-        result = _result()
-        result["diagnostics"] = [{"code": exc.code if isinstance(exc, Refusal) else "invalid-json-or-encoding",
-                                  "path": "$"}]
-        return result
+        return _result(exc.code if isinstance(exc, Refusal) else "invalid-json-or-encoding")
     return diagnose(value)
 
 
 def main():
     if sys.argv[1:]:
-        result = _result()
-        result["diagnostics"] = [{"code": "stdin-only-no-arguments", "path": "$"}]
+        result = _result("stdin-only-no-arguments")
     else:
         try:
             raw = sys.stdin.buffer.read(MAX_BYTES + 1)
         except (OSError, ValueError):
-            result = _result()
-            result["diagnostics"] = [{"code": "stdin-unreadable", "path": "$"}]
+            result = _result("stdin-unreadable")
         else:
             result = diagnose_json(raw)
     sys.stdout.write(json.dumps(result, ensure_ascii=True, allow_nan=False) + "\n")

@@ -30,15 +30,13 @@ def render_table(records: list[dict[str, Any]]) -> str:
     for record in records:
         details = record.get("details") if isinstance(record.get("details"), dict) else {}
         readiness = record.get("runtime_readiness") if isinstance(record.get("runtime_readiness"), dict) else {}
-        required = [
-            f"{item.get('name')}={'set' if item.get('configured') else 'missing'}"
-            for item in readiness.get("required_env", [])
-            if isinstance(item, dict)
-        ]
-        optional = [
-            f"{item.get('name')}={'set' if item.get('configured') else 'unset'}"
-            for item in readiness.get("optional_env", [])
-            if isinstance(item, dict)
+        environment_columns = [
+            ", ".join(
+                f"{item.get('name')}={'set' if item.get('configured') else unset}"
+                for item in readiness.get(field, [])
+                if isinstance(item, dict)
+            ) or "-"
+            for field, unset in (("required_env", "missing"), ("optional_env", "unset"))
         ]
         lines.append(
             " | ".join(
@@ -46,8 +44,7 @@ def render_table(records: list[dict[str, Any]]) -> str:
                     str(record.get("access_profile")),
                     str(details.get("status")),
                     "yes" if readiness.get("ready") else "no",
-                    ", ".join(required) or "-",
-                    ", ".join(optional) or "-",
+                    *environment_columns,
                 ]
             )
         )
