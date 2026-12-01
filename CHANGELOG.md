@@ -14,6 +14,7 @@
 - Move the synthetic activation trace and profile-input fixtures into test support. The `offline_profile_input` server, selection and delivery fixture names now live in `tests/offline_profile_input_fixture.py`. The installed preview and fixed cooperative input process retain their current behavior.
 - Share installer projection readback and simplify the code-health scanner diagnostic for unsupported files.
 - Share offline protocol fact checks and status report projections while preserving diagnostics and output.
+- Separate frozen-protocol steering and binding checks while preserving evaluation results.
 - Share model-profile and execution-environment registry checks while preserving diagnostic order.
 - Share ordered usage and worker delegation fields between telemetry import and status reporting.
 - Share the usage and duration fields in native pool status and audit reports.
