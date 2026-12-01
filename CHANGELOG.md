@@ -13,6 +13,7 @@
 - Group repository validation checks by contract while preserving their diagnostics and order.
 - Reuse documentation anchor parsing and SVG generation checks across the maintainer commands.
 - Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
+- Pin the archived canary command reference and identify the materialization verifier cases replayed offline.
 
 ## 1.54.0 - 2026-12-01
 

@@ -620,7 +620,7 @@ digest. The synthetic expected tool traces used by the tests live in
 The current `scripts/run_native_pool_live_canaries.py` command emits a sealed
 zero-allocation refusal on stderr and exits 1. It refuses before reading inputs,
 claiming authority, allocating workers or writing evidence. The detailed flags
-are archived in [v1.48.0](https://github.com/gprocunier/complex-work-orchestration/blob/v1.48.0/scripts/run_native_pool_live_canaries.py).
+are archived in [Git revision `7b2f3db`](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/scripts/run_native_pool_live_canaries.py).
 The `build_pool_inputs` library entry refuses with the same holds before any
 server call. The v1 `run_pool_canary` refusal is in the
 [pinned v1.48.0 source](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/scripts/run_native_pool_live_canaries.py#L286-L307).
@@ -711,7 +711,7 @@ its digest and check the original privacy, correlation, session boundary and
 timing rules. Compare the verified digest with the trusted recorded digest.
 [Archived v5 materialization verifier and sealer](https://github.com/gprocunier/complex-work-orchestration/blob/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa/scripts/cwo_core/native_canary_contracts.py).
 
-The offline suite replays the verifier cases from that tree and the
+The offline suite replays five verifier cases from that tree and the
 provider-fake cases from the post-Stage-2 campaign tree.
 [Archived provider-fake cases](https://github.com/gprocunier/complex-work-orchestration/blob/bd458b84e9ab1ef7161fe43f555c11f6ebac8c41/tests/test_run_native_pool_live_canaries.py).
 
