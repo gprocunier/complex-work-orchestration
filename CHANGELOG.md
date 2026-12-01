@@ -22,6 +22,7 @@
 
 ### Tests
 
+- Report the capture reason and scratch location category when the registered pool fixture cannot establish a workspace baseline.
 - Move the cooperative fake promotion and offline adjudication drivers to source-checkout test support. The installed skill retains their shared runtime components.
 - Report callback phase timings when the signed three-worker patch settlement test fails.
 - Break down login interlock sync and projection receipt persistence in signed pool close test failures.
