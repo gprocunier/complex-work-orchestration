@@ -146,23 +146,15 @@ def _merge_usage_imports(events: list[dict[str, Any]]) -> tuple[list[dict[str, A
             bead_index.setdefault(bead_id, []).append(index)
 
     for usage_import in usage_imports:
-        target_index = None
-        dispatch_id = _clean(usage_import.get("dispatch_id"))
-        bead_id = _clean(usage_import.get("bead_id"))
-        if dispatch_id and dispatch_id in dispatch_index:
-            target_index = dispatch_index[dispatch_id]
-        elif bead_id and len(bead_index.get(bead_id, [])) == 1:
-            target_index = bead_index[bead_id][0]
-
+        target_index = dispatch_index.get(_clean(usage_import.get("dispatch_id")))
         if target_index is None:
-            merged.append(dict(usage_import))
-            continue
-
-        target = dict(merged[target_index])
-        for key in USAGE_IMPORT_MERGE_KEYS:
-            if _import_value_present(usage_import.get(key)):
-                target[key] = usage_import[key]
-        merged[target_index] = target
+            bead_matches = bead_index.get(_clean(usage_import.get("bead_id")), [])
+            if len(bead_matches) != 1:
+                merged.append(dict(usage_import))
+                continue
+            target_index = bead_matches[0]
+        merged[target_index].update((key, usage_import[key]) for key in USAGE_IMPORT_MERGE_KEYS
+                                    if _import_value_present(usage_import.get(key)))
 
     return merged, len(usage_imports)
 
@@ -631,6 +623,20 @@ def _record_numbers(record: dict[str, Any], fields: tuple[str, ...]) -> dict[str
     return {field: _numeric(record, (field,)) for field in fields}
 
 
+def _ordered_alias(record: dict[str, Any], *fields: str) -> Any:
+    """Use the first truthy alias and retain the final value even when falsy."""
+    for field in fields[:-1]:
+        if value := record.get(field):
+            return value
+    return record.get(fields[-1])
+
+
+def _optional_mapping(value: Any, *, copy: bool = False) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    return dict(value) if copy else value
+
+
 def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
     provider_external = record.get("provider_external")
     if provider_external is None:
@@ -638,41 +644,29 @@ def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
     provenance_class = _clean(record.get("provenance_class"))
     if provider_external is None and provenance_class == "external-contractor":
         provider_external = True
-    job_label = _clean(
-        record.get("job_description_label")
-        or record.get("job_description")
-        or record.get("contract_job_description")
-    )
+    job_label = _clean(_ordered_alias(record, "job_description_label", "job_description", "contract_job_description"))
     expert_profile = _clean(
-        record.get("expert_profile")
-        or record.get("expert_profile_path")
-        or record.get("persona_file")
-        or record.get("expert")
-        or job_label
+        _ordered_alias(record, "expert_profile", "expert_profile_path", "persona_file", "expert") or job_label
     )
-    executor = _clean(record.get("executor_key") or record.get("executor") or record.get("agent"))
-    model = _clean(record.get("model") or record.get("model_name") or record.get("model_label") or record.get("local_profile"))
-    provider = _clean(record.get("provider_key") or record.get("provider"))
-    lane = _clean(record.get("lane") or record.get("role") or record.get("dispatch_mode") or provenance_class)
-    telemetry_kind = _telemetry_kind(record, source_kind)
-    metrics = _record_metrics(record, source_kind, telemetry_kind)
+    executor = _clean(_ordered_alias(record, "executor_key", "executor", "agent"))
+    model = _clean(_ordered_alias(record, "model", "model_name", "model_label", "local_profile"))
+    provider = _clean(_ordered_alias(record, "provider_key", "provider"))
+    lane = _clean(_ordered_alias(record, "lane", "role", "dispatch_mode") or provenance_class)
+    kind = _telemetry_kind(record, source_kind)
+    metrics = _record_metrics(record, source_kind, kind)
     workerbees = _workerbee_record_fields(record)
     view = {
         "source_kind": source_kind,
-        "telemetry_kind": telemetry_kind,
-        "bead_id": _clean(record.get("bead_id") or record.get("work_unit_id")),
+        "telemetry_kind": kind,
+        "bead_id": _clean(_ordered_alias(record, "bead_id", "work_unit_id")),
         **_record_fields(record, ("epic_id", "work_unit_id", "packet_id", "session_id", "phase"), _clean),
         "convergence_event": _clean(record.get("event")),
         "call_category": _clean(record.get("call_category")),
-        "usage": dict(record["usage"]) if isinstance(record.get("usage"), dict) else None,
-        "graph_counters": dict(record["graph_counters"])
-        if isinstance(record.get("graph_counters"), dict)
-        else None,
+        "usage": _optional_mapping(record.get("usage"), copy=True),
+        "graph_counters": _optional_mapping(record.get("graph_counters"), copy=True),
         **_record_fields(record, ("dispatch_id", "event_type"), _clean),
-        "workerbee_planned_delegation": record.get("workerbee_planned_delegation")
-        if isinstance(record.get("workerbee_planned_delegation"), dict)
-        else None,
-        "route": record.get("route") if isinstance(record.get("route"), dict) else None,
+        "workerbee_planned_delegation": _optional_mapping(record.get("workerbee_planned_delegation")),
+        "route": _optional_mapping(record.get("route")),
         "work_unit_status": _status_from_record(record),
         "executor": executor,
         "model": model,
@@ -693,20 +687,16 @@ def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
         "hold_reasons": _strings(record.get("hold_reasons")),
         "hold_classification": _clean(record.get("hold_classification")),
         "human_adjudication_required": _optional_bool(record.get("human_adjudication_required")),
-        "recommended_disposition": _clean(record.get("recommended_disposition") or record.get("disposition")),
+        "recommended_disposition": _clean(_ordered_alias(record, "recommended_disposition", "disposition")),
         "recommended_synthesis_use": _synthesis_use(record),
         **workerbees,
         **_record_fields(record, ("workerbee_delegation_status", "workerbee_delegation_source"), _clean),
         "workerbee_delegation_gap_reasons": _strings(record.get("workerbee_delegation_gap_reasons")),
         **_record_fields(record, ("session_disposition", "artifact_disposition"), _clean),
-        "artifact_validation": record.get("artifact_validation")
-        if isinstance(record.get("artifact_validation"), dict)
-        else None,
+        "artifact_validation": _optional_mapping(record.get("artifact_validation")),
         "sol_breakfix_exception": record.get("event_type") == "sol_breakfix_authorized"
         or record.get("sol_breakfix_exception") is True,
-        "sol_breakfix_approval_source": _clean(
-            record.get("operator_approval_ref") or record.get("sol_breakfix_approval_source")
-        ),
+        "sol_breakfix_approval_source": _clean(_ordered_alias(record, "operator_approval_ref", "sol_breakfix_approval_source")),
         **_record_fields(record, ("sol_breakfix_scope", "sol_breakfix_expiry"), _clean),
         "sol_breakfix_automatic_selection_forbidden": _optional_bool(record.get("automatic_selection_forbidden")),
         **_supervision_record_view(record),
@@ -807,57 +797,32 @@ def _workerbee_accountability(records: list[dict[str, Any]]) -> dict[str, Any]:
     planned = {}
     for record in records:
         candidate = _normalize_workerbee_plan(record)
-        if (
-            candidate
-            and (
-                candidate.get("mode") != "none"
-                or candidate.get("model") is not None
-                or bool(candidate.get("lanes"))
-            )
-        ):
+        if candidate["mode"] != "none" or candidate["model"] is not None or candidate["lanes"]:
             planned = candidate
-    planned_lanes = _unique_items(planned.get("lanes") or [])
-    planned_lanes = [lane for lane in planned_lanes if lane]
+    planned_lanes = _unique_items(planned.get("lanes"))
     actual_by_lane = {lane: _new_workerbee_status_counter() for lane in planned_lanes}
     unmatched: dict[str, dict[str, int]] = {}
     for record in records:
         status = _status_from_record(record) or _clean(record.get("workerbee_delegation_status"))
         if status not in WORKERBEE_ACCOUNTABILITY_STATUS_KEYS:
             continue
-        actual_lanes = _workerbee_actual_accountability_lanes(record)
-        if not actual_lanes:
-            continue
-        for lane in actual_lanes:
-            matched = False
+        for lane in _workerbee_actual_accountability_lanes(record):
             for planned_lane in planned_lanes:
                 if _lane_matches_workerbee_plan(lane, planned_lane):
-                    actual_by_lane.setdefault(planned_lane, _new_workerbee_status_counter())
                     actual_by_lane[planned_lane][status] += 1
-                    matched = True
                     break
-            if matched:
-                continue
-            unmatched.setdefault(
-                lane,
-                _new_workerbee_status_counter(),
-            )[status] += 1
-    for lane in planned_lanes:
-        if all(actual_by_lane[lane][key] == 0 for key in WORKERBEE_ACCOUNTABILITY_STATUS_KEYS):
-            actual_by_lane[lane]["unavailable"] += 1
-    planned_rows = [
-        {
-            "lane": lane,
-            **actual_by_lane.get(lane, _new_workerbee_status_counter()),
-        }
-        for lane in planned_lanes
-    ]
+            else:
+                unmatched.setdefault(lane, _new_workerbee_status_counter())[status] += 1
+    for counts in actual_by_lane.values():
+        if not any(counts.values()):
+            counts["unavailable"] += 1
     return {
         "planned": {
-            "mode": planned.get("mode") or "none",
+            "mode": planned.get("mode", "none"),
             "model": planned.get("model"),
             "lanes": planned_lanes,
         },
-        "planned_vs_actual": planned_rows,
+        "planned_vs_actual": [{"lane": lane, **counts} for lane, counts in actual_by_lane.items()],
         "unplanned_activity": unmatched,
     }
 
@@ -898,34 +863,43 @@ def _lane_matches_workerbee_plan(actual_lane: str, planned_lane: str) -> bool:
 def _normalize_workerbee_plan(record: dict[str, Any]) -> dict[str, Any]:
     planned = record.get("workerbee_planned_delegation")
     if not isinstance(planned, dict):
-        route = record.get("route")
-        if isinstance(route, dict):
-            planned = route.get("workerbee_planned_delegation")
+        planned = _report_dict(record.get("route")).get("workerbee_planned_delegation")
         if not isinstance(planned, dict):
             planned = {
                 "mode": _clean(record.get("workerbee_planned_mode")),
                 "model": _clean(record.get("workerbee_planned_model")),
                 "lanes": record.get("workerbee_planned_lanes"),
             }
-    mode = str(planned.get("mode") or planned.get("recommended_mode") or "none") if isinstance(planned, dict) else "none"
-    model = planned.get("model") if isinstance(planned, dict) else None
-    if model is None and isinstance(planned, dict):
+    mode = str(planned.get("mode") or planned.get("recommended_mode") or "none")
+    model = planned.get("model")
+    if model is None:
         model = planned.get("recommended_model")
     if isinstance(model, str) and not model.strip():
         model = None
-    raw_lanes = planned.get("lanes") if isinstance(planned, dict) else None
-    if not isinstance(raw_lanes, list):
-        raw_lanes = []
-    lanes = _unique_items(raw_lanes)
     return {
         "mode": mode,
         "model": model,
-        "lanes": [str(lane) for lane in lanes if str(lane).strip()],
+        "lanes": _unique_items(planned.get("lanes")),
     }
 
 
 def _new_workerbee_status_counter() -> dict[str, int]:
     return {key: 0 for key in WORKERBEE_ACCOUNTABILITY_STATUS_KEYS}
+
+
+_TELEMETRY_SOURCE_KINDS = {
+    "readiness_workstream": "readiness",
+    "acceptance_decision": "evaluation",
+    "readiness_adjudication_record": "evaluation",
+    "contractor_return_bundle": "return_bundle",
+}
+_TELEMETRY_EVENT_KINDS = {
+    **dict.fromkeys(USAGE_IMPORT_EVENT_TYPES, "usage_import"),
+    "packet_built": "packet_build",
+    "return_evaluated": "evaluation",
+    "chatgpt_browser_dispatch": "browser_dispatch",
+    "harness_dispatch_rendered": "harness_render",
+}
 
 
 def _telemetry_kind(record: dict[str, Any], source_kind: str) -> str:
@@ -934,22 +908,8 @@ def _telemetry_kind(record: dict[str, Any], source_kind: str) -> str:
         return explicit
     event_type = str(record.get("event_type") or "").strip().lower()
     dispatch_mode = str(record.get("dispatch_mode") or "").strip().lower()
-    if source_kind == "readiness_workstream":
-        return "readiness"
-    if source_kind in {"acceptance_decision", "readiness_adjudication_record"}:
-        return "evaluation"
-    if source_kind == "contractor_return_bundle":
-        return "return_bundle"
-    if event_type in USAGE_IMPORT_EVENT_TYPES:
-        return "usage_import"
-    if event_type == "packet_built":
-        return "packet_build"
-    if event_type == "return_evaluated":
-        return "evaluation"
-    if event_type == "chatgpt_browser_dispatch":
-        return "browser_dispatch"
-    if event_type == "harness_dispatch_rendered":
-        return "harness_render"
+    if kind := _TELEMETRY_SOURCE_KINDS.get(source_kind) or _TELEMETRY_EVENT_KINDS.get(event_type):
+        return kind
     if event_type.startswith("native_supervision_"):
         return "native_supervision"
     if event_type == "dispatch_prepared":
@@ -1342,19 +1302,15 @@ def _native_supervision_states(records: list[dict[str, Any]]) -> list[dict[str, 
 
 
 def _native_supervision_detail_rows(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    calls = ("observed_tool_calls", "interrupt_tool_calls_threshold", "planned_tool_calls_hard")
+    runtime = ("observed_runtime_seconds", "interrupt_runtime_seconds_threshold", "planned_runtime_seconds_hard")
     rows: list[dict[str, Any]] = []
     for state in _native_supervision_states(records):
-        observed_calls = state["observed_tool_calls"]
-        threshold_calls = state["interrupt_tool_calls_threshold"]
-        hard_calls = state["planned_tool_calls_hard"]
-        observed_runtime = state["observed_runtime_seconds"]
-        threshold_runtime = state["interrupt_runtime_seconds_threshold"]
-        hard_runtime = state["planned_runtime_seconds_hard"]
         rows.append(
             {
                 **{field: state[field] for field in ("state_id", "bead_id", "dispatch_id", "lane", "model", "status", "decision")},
-                "calls": f"{_present(observed_calls)}/{_present(threshold_calls)}/{_present(hard_calls)}",
-                "runtime": f"{_present(observed_runtime)}/{_present(threshold_runtime)}/{_present(hard_runtime)}",
+                "calls": "/".join(_present(state[field]) for field in calls),
+                "runtime": "/".join(_present(state[field]) for field in runtime),
                 "compactions": state["compactions"],
                 "full_suite_runs": state["full_suite_runs"],
                 "armed_before_dispatch": _present(state["monitor_armed_before_dispatch"]),
@@ -1369,82 +1325,72 @@ def _native_supervision_detail_rows(records: list[dict[str, Any]]) -> list[dict[
     return rows
 
 
+def _supervision_numbers(states: list[dict[str, Any]], field: str) -> Iterator[int | float]:
+    # Retain the stored numeric type check for supervision rows, including legacy booleans.
+    return (state[field] for state in states if isinstance(state[field], (int, float)))
+
+
+def _supervision_call_summary(states: list[dict[str, Any]]) -> dict[str, int | float]:
+    pairs = [
+        (actual, limit, state["decision"]) for state in states
+        if isinstance(actual := state["observed_tool_calls"], (int, float))
+        and isinstance(limit := state["planned_tool_calls_hard"], (int, float))
+    ]
+    overruns = sum(actual > limit for actual, limit, _ in pairs)
+    planned = sum(_supervision_numbers(states, "planned_tool_calls_hard"))
+    observed = sum(_supervision_numbers(states, "observed_tool_calls"))
+    return {
+        "reserve_stops_before_hard_limit": sum(phase == "interrupt" and actual <= limit for actual, limit, phase in pairs),
+        "hard_limit_overruns": overruns,
+        "hard_limit_breach_rate_percent": _percentage_ratio(overruns, len(states)),
+        "planned_tool_calls_hard": planned,
+        "observed_tool_calls": observed,
+        "hard_budget_utilization_percent": _percentage_ratio(observed, planned),
+    }
+
+
+def _supervision_activity_summary(states: list[dict[str, Any]]) -> dict[str, int | float]:
+    compactions = [int(state["compactions"] or 0) for state in states]
+    compacted = sum(count > 0 for count in compactions)
+    first_attempt = [
+        state for state in states
+        if isinstance(attempt := state["validation_lineage_attempt"], (int, float)) and attempt == 0
+    ]
+    first_completed = sum(state["status"] == "completed" for state in first_attempt)
+    suite_runs = sum(int(state["full_suite_runs"] or 0) for state in states)
+    late_polls = [int(state["late_poll_count"] or 0) for state in states]
+    return {
+        "compaction_workers": compacted,
+        "compaction_worker_rate_percent": _percentage_ratio(compacted, len(states)),
+        "first_attempt_workers": len(first_attempt),
+        "first_attempt_completed": first_completed,
+        "first_attempt_completion_rate_percent": _percentage_ratio(first_completed, len(first_attempt)),
+        "context_compactions": sum(compactions),
+        "full_suite_runs": suite_runs,
+        "armed_before_dispatch": sum(state["monitor_armed_before_dispatch"] is True for state in states),
+        "late_poll_workers": sum(count > 0 for count in late_polls),
+        "late_poll_count": sum(late_polls),
+        "max_dispatch_to_first_poll_ms": max(_supervision_numbers(states, "dispatch_to_first_poll_ms"), default=0),
+        "max_poll_gap_ms": max(_supervision_numbers(states, "max_poll_gap_ms"), default=0),
+    }
+
+
 def _native_supervision_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     states = _native_supervision_states(records)
     complete = sum(state["status"] == "completed" for state in states)
-    interrupted = sum(
-        state["decision"] in {"interrupt", "control-lost"}
-        or state["status"] in {"closed", "control-failed"}
-        for state in states
-    )
-    control_lost_workers = sum(state["decision"] == "control-lost" for state in states)
-    completion_rate = _percentage_ratio(complete, len(states))
-    hard_overruns = sum(
-        isinstance(state["observed_tool_calls"], (int, float))
-        and isinstance(state["planned_tool_calls_hard"], (int, float))
-        and state["observed_tool_calls"] > state["planned_tool_calls_hard"]
-        for state in states
-    )
-    hard_limit_breach_rate = _percentage_ratio(hard_overruns, len(states))
-    reserve_stops = sum(
-        state["decision"] == "interrupt"
-        and isinstance(state["observed_tool_calls"], (int, float))
-        and isinstance(state["planned_tool_calls_hard"], (int, float))
-        and state["observed_tool_calls"] <= state["planned_tool_calls_hard"]
-        for state in states
-    )
-    planned_tool_calls_hard = sum(
-        state["planned_tool_calls_hard"] for state in states if isinstance(state["planned_tool_calls_hard"], (int, float))
-    )
-    observed_tool_calls = sum(
-        state["observed_tool_calls"] for state in states if isinstance(state["observed_tool_calls"], (int, float))
-    )
-    compaction_workers = sum(int(state["compactions"] or 0) > 0 for state in states)
-    compaction_rate = _percentage_ratio(compaction_workers, len(states))
-    first_attempt_workers = sum(
-        isinstance(state["validation_lineage_attempt"], (int, float)) and state["validation_lineage_attempt"] == 0
-        for state in states
-    )
-    first_attempt_completed = sum(
-        state["status"] == "completed"
-        and isinstance(state["validation_lineage_attempt"], (int, float))
-        and state["validation_lineage_attempt"] == 0
-        for state in states
-    )
-    first_attempt_completion_rate = _percentage_ratio(first_attempt_completed, first_attempt_workers)
-    control_loss_rate = _percentage_ratio(control_lost_workers, len(states))
-    hard_budget_utilization = _percentage_ratio(observed_tool_calls, planned_tool_calls_hard)
+    control_lost = sum(state["decision"] == "control-lost" for state in states)
     return {
         "workers_supervised": len(states),
         "completed": complete,
-        "interrupted_or_control_lost": interrupted,
-        "completion_rate_percent": completion_rate,
-        "control_lost_workers": control_lost_workers,
-        "control_loss_rate_percent": control_loss_rate,
-        "reserve_stops_before_hard_limit": reserve_stops,
-        "hard_limit_overruns": hard_overruns,
-        "hard_limit_breach_rate_percent": hard_limit_breach_rate,
-        "planned_tool_calls_hard": planned_tool_calls_hard,
-        "observed_tool_calls": observed_tool_calls,
-        "hard_budget_utilization_percent": hard_budget_utilization,
-        "compaction_workers": compaction_workers,
-        "compaction_worker_rate_percent": compaction_rate,
-        "first_attempt_workers": first_attempt_workers,
-        "first_attempt_completed": first_attempt_completed,
-        "first_attempt_completion_rate_percent": first_attempt_completion_rate,
-        "context_compactions": sum(int(state["compactions"] or 0) for state in states),
-        "full_suite_runs": sum(int(state["full_suite_runs"] or 0) for state in states),
-        "armed_before_dispatch": sum(state["monitor_armed_before_dispatch"] is True for state in states),
-        "late_poll_workers": sum(int(state["late_poll_count"] or 0) > 0 for state in states),
-        "late_poll_count": sum(int(state["late_poll_count"] or 0) for state in states),
-        "max_dispatch_to_first_poll_ms": max(
-            [state["dispatch_to_first_poll_ms"] for state in states if isinstance(state["dispatch_to_first_poll_ms"], (int, float))]
-            or [0]
+        "interrupted_or_control_lost": sum(
+            state["decision"] in {"interrupt", "control-lost"} or state["status"] in {"closed", "control-failed"}
+            for state in states
         ),
-        "max_poll_gap_ms": max(
-            [state["max_poll_gap_ms"] for state in states if isinstance(state["max_poll_gap_ms"], (int, float))]
-            or [0]
-        ),
+        "completion_rate_percent": _percentage_ratio(complete, len(states)),
+        "control_lost_workers": control_lost,
+        "control_loss_rate_percent": _percentage_ratio(control_lost, len(states)),
+        **_supervision_call_summary(states),
+        **_supervision_activity_summary(states),
     }
 
 
@@ -1492,17 +1438,17 @@ def _workerbee_delegation_detail_rows(records: list[dict[str, Any]], *, include_
         actual = _workerbee_fields(record, "actual")
         status = _clean(record.get("workerbee_delegation_status"))
         gap_reasons = _strings(record.get("workerbee_delegation_gap_reasons"))
-        if _workerbee_plan_present(planned) and not _workerbee_actual_present(actual, status):
-            gap_reasons = [*gap_reasons, "planned-workerbee-not-accounted"]
-            status = status or "planned-no-actual-telemetry"
-        elif _workerbee_actual_present(actual, status):
-            status = status or "actual-recorded"
-        if not (_workerbee_plan_present(planned) or _workerbee_actual_present(actual, status) or gap_reasons):
+        has_plan = _workerbee_plan_present(planned)
+        has_actual = _workerbee_actual_present(actual, status)
+        if not (has_plan or has_actual or gap_reasons):
             continue
+        if has_actual:
+            status = status or "actual-recorded"
+        elif has_plan:
+            gap_reasons = [*gap_reasons, "planned-workerbee-not-accounted"]
+            status = "planned-no-actual-telemetry"
         row = {
-            "dispatch_id": record.get("dispatch_id") or UNAVAILABLE,
-            "bead_id": record.get("bead_id") or UNAVAILABLE,
-            "lane": record.get("lane") or UNAVAILABLE,
+            **_record_fields(record, ("dispatch_id", "bead_id", "lane"), lambda value: value or UNAVAILABLE),
             "planned": _workerbee_format(planned),
             "actual": _workerbee_format(actual),
             "status": status or UNAVAILABLE,

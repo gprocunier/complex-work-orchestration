@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from fnmatch import fnmatch
 from math import isfinite
@@ -128,6 +128,11 @@ DERIVED_TASK_PROFILE_FIELDS = (
     "fit_evidence",
 )
 
+_DERIVED_V2_FIELDS = (
+    "semantic_scores", "v1_route", "semantic_route", "authority_route",
+    "operative_route", "route_conflict", "variance_metrics",
+)
+
 HARD_GATE_REASONS = (
     "unresolved-decisions",
     "reasoning-uncertainty-architect",
@@ -198,13 +203,7 @@ WORK_ESTIMATE_V2_ONLY_FIELDS = frozenset(
         "semantic_estimate",
         "pm_estimate",
         "domain_expert_estimate",
-        "semantic_scores",
-        "v1_route",
-        "semantic_route",
-        "authority_route",
-        "operative_route",
-        "route_conflict",
-        "variance_metrics",
+        *_DERIVED_V2_FIELDS,
     }
 )
 
@@ -312,14 +311,21 @@ def _ensure_mapping_exact(value: Any, *, path: str, required_fields: tuple[str, 
     return dict(mapping)
 
 
+def _validate_estimate_values(
+    estimate: Mapping[str, Any], path: str, *, fields: Iterable[str] | None = None,
+) -> None:
+    keys = estimate if fields is None else fields
+    for key in keys:
+        _ensure_int(estimate[key], path=f"{path}.{key}")
+    for measurement in ("tool_calls", "runtime_seconds"):
+        low, high = f"{measurement}_p50", f"{measurement}_p90"
+        if estimate[low] > estimate[high]:
+            raise ValueError(f"malformed source payload: {path}.{low} must be <= {path}.{high}")
+
+
 def _ensure_estimate_mapping(value: Any, *, path: str) -> dict[str, Any]:
     estimate = _ensure_mapping_exact(value, path=path, required_fields=COMMITMENT_ESTIMATE_KEYS)
-    for key in estimate:
-        _ensure_int(estimate[key], path=f"{path}.{key}", minimum=0)
-    if estimate["tool_calls_p50"] > estimate["tool_calls_p90"]:
-        raise ValueError(f"malformed source payload: {path}.tool_calls_p50 must be <= {path}.tool_calls_p90")
-    if estimate["runtime_seconds_p50"] > estimate["runtime_seconds_p90"]:
-        raise ValueError(f"malformed source payload: {path}.runtime_seconds_p50 must be <= {path}.runtime_seconds_p90")
+    _validate_estimate_values(estimate, path)
     return estimate
 
 
@@ -784,77 +790,59 @@ def _foundation_policy_section(
     return _ensure_mapping(foundation.get(name), label=label or name)
 
 
+def _malformed(detail: str) -> ValueError:
+    return ValueError(f"malformed source payload: {detail}")
+
+
 def _validate_refinement_lineage_shape(payload: Mapping[str, Any]) -> None:
     present = {field for field in REFINEMENT_LINEAGE_FIELDS if field in payload}
     if not present:
         return
     if present != set(REFINEMENT_LINEAGE_FIELDS):
         missing = sorted(set(REFINEMENT_LINEAGE_FIELDS) - present)
-        raise ValueError(
-            "malformed source payload: refinement lineage missing field(s) "
-            + ", ".join(missing)
-        )
+        raise _malformed("refinement lineage missing field(s) " + ", ".join(missing))
     if not is_sha256(payload.get("parent_estimate_sha256")):
-        raise ValueError(
-            "malformed source payload: parent_estimate_sha256 must be a lowercase SHA-256 hex digest"
-        )
+        raise _malformed("parent_estimate_sha256 must be a lowercase SHA-256 hex digest")
     authority_errors = validate_authority_provenance(
         payload.get("refinement_authority")
     )
     if authority_errors:
-        raise ValueError(
-            "malformed source payload: refinement_authority invalid: "
-            + "; ".join(authority_errors)
-        )
-    receipts = payload.get("operator_approval_receipts")
+        raise _malformed("refinement_authority invalid: " + "; ".join(authority_errors))
+    receipts = _validate_refinement_receipts(payload.get("operator_approval_receipts"))
+    _validate_refinement_audits(payload.get("protected_change_authorizations"), receipts)
+
+
+def _validate_refinement_receipts(receipts: Any) -> Mapping[str, Any]:
     if not isinstance(receipts, Mapping):
-        raise ValueError(
-            "malformed source payload: operator_approval_receipts must be an object"
-        )
+        raise _malformed("operator_approval_receipts must be an object")
     for change_type, receipt in receipts.items():
         if not isinstance(change_type, str) or not change_type:
-            raise ValueError(
-                "malformed source payload: operator approval receipt key invalid"
-            )
+            raise _malformed("operator approval receipt key invalid")
         if not isinstance(receipt, Mapping) or set(receipt) != OPERATOR_APPROVAL_FIELDS:
-            raise ValueError(
-                f"malformed source payload: operator approval receipt {change_type} fields invalid"
-            )
+            raise _malformed(f"operator approval receipt {change_type} fields invalid")
         if receipt.get("change_type") != change_type:
-            raise ValueError(
-                f"malformed source payload: operator approval receipt {change_type} key mismatch"
-            )
-    authorizations = payload.get("protected_change_authorizations")
+            raise _malformed(f"operator approval receipt {change_type} key mismatch")
+    return receipts
+
+
+def _validate_refinement_audits(authorizations: Any, receipts: Mapping[str, Any]) -> None:
     if not isinstance(authorizations, list):
-        raise ValueError(
-            "malformed source payload: protected_change_authorizations must be an array"
-        )
+        raise _malformed("protected_change_authorizations must be an array")
     audit_change_types: list[str] = []
     for index, audit in enumerate(authorizations):
         audit_errors = validate_operator_approval_audit(audit)
         if audit_errors:
-            raise ValueError(
-                f"malformed source payload: protected_change_authorizations[{index}] invalid: "
-                + "; ".join(audit_errors)
-            )
+            raise _malformed(f"protected_change_authorizations[{index}] invalid: {'; '.join(audit_errors)}")
         audit_change_types.append(str(audit["change_type"]))
         receipt = receipts.get(audit["change_type"])
         if not isinstance(receipt, Mapping):
-            raise ValueError(
-                f"malformed source payload: protected_change_authorizations[{index}] receipt missing"
-            )
+            raise _malformed(f"protected_change_authorizations[{index}] receipt missing")
         if audit.get("receipt_sha256") != canonical_authority_sha256(receipt):
-            raise ValueError(
-                f"malformed source payload: protected_change_authorizations[{index}] receipt hash mismatch"
-            )
+            raise _malformed(f"protected_change_authorizations[{index}] receipt hash mismatch")
     if len(audit_change_types) != len(set(audit_change_types)):
-        raise ValueError(
-            "malformed source payload: protected_change_authorizations change types must be unique"
-        )
+        raise _malformed("protected_change_authorizations change types must be unique")
     if set(audit_change_types) != set(receipts):
-        raise ValueError(
-            "malformed source payload: operator approval receipts and audit categories differ"
-        )
+        raise _malformed("operator approval receipts and audit categories differ")
 
 
 def worker_role_for_work_kind(kind: object) -> str | None:
@@ -1018,6 +1006,78 @@ def _size_tool_handoff(handoff: dict[str, Any], work_kind: str, project: Path | 
     return {**_tool_build_plan(run), "handoff": handoff}
 
 
+def _validate_estimate_metrics(estimates: Mapping[str, Any], scores: Mapping[str, Any]) -> None:
+    for dimension in DIMENSIONS:
+        _ensure_int(scores.get(dimension), path=f"scores.{dimension}", minimum=0, maximum=3)
+
+    expected_estimate_keys = {
+        "tool_calls_p50",
+        "tool_calls_p90",
+        "runtime_seconds_p50",
+        "runtime_seconds_p90",
+        "context_tokens_p90",
+    }
+    if set(estimates.keys()) != expected_estimate_keys:
+        raise ValueError("malformed source payload: estimates must contain exact keys tool_calls_p50, tool_calls_p90, runtime_seconds_p50, runtime_seconds_p90, context_tokens_p90")
+    _validate_estimate_values(estimates, "estimates", fields=expected_estimate_keys)
+    if set(scores.keys()) != set(DIMENSIONS):
+        raise ValueError("malformed source payload: scores must contain exact DIMENSIONS keys")
+
+
+def _normalize_semantic_metrics(estimate_payload: dict[str, Any]) -> None:
+    bounded_complexity_keys = {
+        "self_hosting_risk",
+        "live_control_risk",
+        "test_construction_complexity",
+        "command_complexity",
+    }
+    for key in SEMANTIC_ESTIMATE_KEYS:
+        if key == "read_to_mutation_ratio":
+            continue
+        _ensure_int(
+            estimate_payload[key],
+            path=f"semantic_estimate.{key}",
+            minimum=0,
+            maximum=3 if key in bounded_complexity_keys else None,
+        )
+    if estimate_payload["estimated_diff_p50"] > estimate_payload["estimated_diff_p90"]:
+        raise _malformed("semantic_estimate.estimated_diff_p50 must be <= estimated_diff_p90")
+    ratio = _validate_ratio_input(
+        estimate_payload["read_to_mutation_ratio"],
+        int(estimate_payload["expected_context_reads"]),
+        int(estimate_payload["expected_mutations"]),
+        path="semantic_estimate.read_to_mutation_ratio",
+    )
+    # Beads/Dolt stores JSON numbers, not their lexical spelling. Emit a
+    # stable integer for an integral ratio BEFORE any plan/receipt hash is
+    # frozen; never normalize or relax comparison of historical hashes.
+    estimate_payload["read_to_mutation_ratio"] = int(ratio) if ratio.is_integer() else ratio
+
+
+def _validate_semantic_estimates(payload: Mapping[str, Any], estimate_contract_version: int) -> dict[str, Any]:
+    semantic_payload = payload.get("semantic_estimate")
+    if semantic_payload is not None:
+        semantic_payload = _ensure_mapping_exact(
+            semantic_payload,
+            path="semantic_estimate",
+            required_fields=SEMANTIC_ESTIMATE_KEYS,
+        )
+    if estimate_contract_version == 2 and semantic_payload is None:
+        raise _malformed("semantic_estimate required for estimate_contract_version 2")
+    task_profile = _validate_task_profile(payload.get("task_profile"))
+    if task_profile is not None and estimate_contract_version != 2:
+        raise _malformed("task_profile requires estimate_contract_version 2")
+    if semantic_payload:
+        _normalize_semantic_metrics(semantic_payload)
+
+    comparisons = {key: _ensure_estimate_mapping(payload[key], path=key) if payload.get(key) is not None else None
+                   for key in ("pm_estimate", "domain_expert_estimate")}
+
+    if estimate_contract_version == 2 and any(payload.get(key) is None for key in comparisons):
+        raise _malformed("estimate_contract_version 2 requires pm_estimate and domain_expert_estimate")
+    return {"semantic_estimate": semantic_payload, **comparisons, "task_profile": task_profile}
+
+
 def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
     estimate_contract_version = _ensure_int(
         payload.get("estimate_contract_version", 1),
@@ -1038,9 +1098,8 @@ def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
     if payload.get("estimate_type") != "cwo-native-work-estimate":
         raise ValueError("malformed source payload: estimate_type must be cwo-native-work-estimate")
     _ensure_int(payload.get("version"), path="version", minimum=1, maximum=1)
-    _ensure_nonempty_str(payload.get("work_unit_id"), path="work_unit_id")
-    _ensure_nonempty_str(payload.get("bead_id"), path="bead_id")
-    _ensure_nonempty_str(payload.get("requested_model"), path="requested_model")
+    for field in ("work_unit_id", "bead_id", "requested_model"):
+        _ensure_nonempty_str(payload.get(field), path=field)
     validate_work_kind(payload)
     _ensure_nonempty_str(payload.get("primary_outcome"), path="primary_outcome")
     for key in (
@@ -1051,78 +1110,9 @@ def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
     estimates = _ensure_mapping(payload.get("estimates"), label="estimates")
     scores = _ensure_mapping(payload.get("scores"), label="scores")
     _validate_refinement_lineage_shape(payload)
-    for dimension in DIMENSIONS:
-        _ensure_int(scores.get(dimension), path=f"scores.{dimension}", minimum=0, maximum=3)
+    _validate_estimate_metrics(estimates, scores)
 
-    expected_estimate_keys = {
-        "tool_calls_p50",
-        "tool_calls_p90",
-        "runtime_seconds_p50",
-        "runtime_seconds_p90",
-        "context_tokens_p90",
-    }
-    if set(estimates.keys()) != expected_estimate_keys:
-        raise ValueError("malformed source payload: estimates must contain exact keys tool_calls_p50, tool_calls_p90, runtime_seconds_p50, runtime_seconds_p90, context_tokens_p90")
-    for key in expected_estimate_keys:
-        _ensure_int(estimates[key], path=f"estimates.{key}", minimum=0)
-    if estimates["tool_calls_p50"] > estimates["tool_calls_p90"]:
-        raise ValueError("malformed source payload: estimates.tool_calls_p50 must be <= estimates.tool_calls_p90")
-    if estimates["runtime_seconds_p50"] > estimates["runtime_seconds_p90"]:
-        raise ValueError("malformed source payload: estimates.runtime_seconds_p50 must be <= estimates.runtime_seconds_p90")
-
-    expected_context_keys = set(DIMENSIONS)
-    if set(scores.keys()) != expected_context_keys:
-        raise ValueError("malformed source payload: scores must contain exact DIMENSIONS keys")
-
-    semantic_payload = payload.get("semantic_estimate")
-    if semantic_payload is not None:
-        semantic_payload = _ensure_mapping_exact(
-            semantic_payload,
-            path="semantic_estimate",
-            required_fields=SEMANTIC_ESTIMATE_KEYS,
-        )
-    if estimate_contract_version == 2 and semantic_payload is None:
-        raise ValueError("malformed source payload: semantic_estimate required for estimate_contract_version 2")
-    task_profile = _validate_task_profile(payload.get("task_profile"))
-    if task_profile is not None and estimate_contract_version != 2:
-        raise ValueError("malformed source payload: task_profile requires estimate_contract_version 2")
-    if estimate_payload := semantic_payload:
-        bounded_complexity_keys = {
-            "self_hosting_risk",
-            "live_control_risk",
-            "test_construction_complexity",
-            "command_complexity",
-        }
-        for key in SEMANTIC_ESTIMATE_KEYS:
-            if key == "read_to_mutation_ratio":
-                continue
-            _ensure_int(
-                estimate_payload[key],
-                path=f"semantic_estimate.{key}",
-                minimum=0,
-                maximum=3 if key in bounded_complexity_keys else None,
-            )
-        if estimate_payload["estimated_diff_p50"] > estimate_payload["estimated_diff_p90"]:
-            raise ValueError(
-                "malformed source payload: semantic_estimate.estimated_diff_p50 must be <= estimated_diff_p90"
-            )
-        ratio = _validate_ratio_input(
-            estimate_payload["read_to_mutation_ratio"],
-            int(estimate_payload["expected_context_reads"]),
-            int(estimate_payload["expected_mutations"]),
-            path="semantic_estimate.read_to_mutation_ratio",
-        )
-        # Beads/Dolt stores JSON numbers, not their lexical spelling. Emit a
-        # stable integer for an integral ratio BEFORE any plan/receipt hash is
-        # frozen; never normalize or relax comparison of historical hashes.
-        estimate_payload["read_to_mutation_ratio"] = int(ratio) if ratio.is_integer() else ratio
-
-    comparisons = {key: _ensure_estimate_mapping(payload[key], path=key) if payload.get(key) is not None else None
-                   for key in ("pm_estimate", "domain_expert_estimate")}
-
-    if estimate_contract_version == 2:
-        if payload.get("pm_estimate") is None or payload.get("domain_expert_estimate") is None:
-            raise ValueError("malformed source payload: estimate_contract_version 2 requires pm_estimate and domain_expert_estimate")
+    semantic_estimates = _validate_semantic_estimates(payload, estimate_contract_version)
 
     for idx, item in enumerate(_ensure_list(payload.get("context_manifest"), path="context_manifest")):
         _ensure_context_item(item, index=idx)
@@ -1139,9 +1129,7 @@ def _validate_required_fields(payload: Mapping[str, Any]) -> dict[str, Any]:
         "estimates": estimates,
         "scores": scores,
         "estimate_contract_version": int(estimate_contract_version),
-        "semantic_estimate": semantic_payload if semantic_payload is not None else None,
-        **comparisons,
-        "task_profile": task_profile,
+        **semantic_estimates,
     }
 
 
@@ -1482,6 +1470,10 @@ def evaluate_work_estimate(payload: Any, policy: Mapping[str, Any] | None = None
     return estimate
 
 
+def _is_zero_integer(value: object) -> bool:
+    return type(value) is int and value == 0
+
+
 def is_read_only_work_estimate(value: Any) -> bool:
     """One consistent zero-mutation classification shared by packet and release.
 
@@ -1498,11 +1490,9 @@ def is_read_only_work_estimate(value: Any) -> bool:
         return False
     if value.get("task_class") not in {"literal-command", "read-only-validation", "diagnosis"}:
         return False
-    if (type(profile.get("source_mutation_count")) is not int or
-        profile["source_mutation_count"] != 0 or profile.get("source_mutation_paths") != []):
+    if not _is_zero_integer(profile.get("source_mutation_count")) or profile.get("source_mutation_paths") != []:
         return False
-    if semantic is not None and (type(semantic) is not dict or
-            type(semantic.get("expected_mutations")) is not int or semantic["expected_mutations"] != 0):
+    if semantic is not None and (type(semantic) is not dict or not _is_zero_integer(semantic.get("expected_mutations"))):
         return False
     commands = profile.get("commands")
     return (type(commands) is list and all(type(record) is dict and set(record) == {"argv"}
@@ -1519,7 +1509,6 @@ def validate_work_estimate(
         source = canonical_json_object(payload, label="work-estimate")
     except AuthorityProvenanceError as exc:
         return [str(exc)]
-    errors: list[str] = []
     if (
         any(field in source for field in REFINEMENT_LINEAGE_FIELDS)
         and not allow_refinement_inspection
@@ -1531,42 +1520,25 @@ def validate_work_estimate(
     try:
         computed = evaluate_work_estimate(source, policy=policy)
     except ValueError as exc:
-        errors.append(str(exc))
-        return errors
+        return [str(exc)]
 
-    for field in DERIVED_FIELDS:
-        if field not in source:
-            errors.append(f"malformed source payload: missing enriched field {field}")
-
-    if "task_profile" in source:
-        for field in DERIVED_TASK_PROFILE_FIELDS:
-            if field not in source:
-                errors.append(f"malformed source payload: missing enriched field {field}")
-
+    required = DERIVED_FIELDS + (DERIVED_TASK_PROFILE_FIELDS if "task_profile" in source else ())
+    errors = [f"malformed source payload: missing enriched field {field}" for field in required if field not in source]
     if errors:
         return errors
 
-    def exact_match(left: Any, right: Any) -> bool:
-        return canonical_authority_sha256(left) == canonical_authority_sha256(right)
+    def check(field: str, left: Any, right: Any) -> None:
+        if canonical_authority_sha256(left) != canonical_authority_sha256(right):
+            errors.append(f"derived check failed: {field} must equal computed {field}")
 
     for field in DERIVED_FIELDS:
-        if not exact_match(source[field], computed[field]):
-            errors.append(f"derived check failed: {field} must equal computed {field}")
+        check(field, source[field], computed[field])
     for field in DERIVED_TASK_PROFILE_FIELDS:
-        if field in source and not exact_match(source.get(field), computed.get(field)):
-            errors.append(f"derived check failed: {field} must equal computed {field}")
+        if field in source:
+            check(field, source.get(field), computed.get(field))
     if int(source.get("estimate_contract_version", 1)) >= 2:
-        for field in (
-            "semantic_scores",
-            "v1_route",
-            "semantic_route",
-            "authority_route",
-            "operative_route",
-            "route_conflict",
-            "variance_metrics",
-        ):
-            if not exact_match(source.get(field), computed.get(field)):
-                errors.append(f"derived check failed: {field} must equal computed {field}")
+        for field in _DERIVED_V2_FIELDS:
+            check(field, source.get(field), computed.get(field))
 
     return errors
 

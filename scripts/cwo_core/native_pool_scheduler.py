@@ -6,17 +6,16 @@ from dataclasses import dataclass
 import math
 from typing import Any, Iterable, Mapping, Sequence
 
-from .native_pool_contracts import canonical_sha256, zero_token_usage, zero_usage
-
-
-NUMERIC_USAGE_FIELDS = (
-    "tool_calls",
-    "runtime_seconds",
-    "compactions",
-    "full_suite_runs",
-    "mutations",
+from .native_pool_contracts import (
+    NUMERIC_USAGE_FIELDS as NUMERIC_USAGE_FIELDS,
+    TOKEN_COUNTER_FIELDS as TOKEN_COUNTER_FIELDS,
+    available_pool_tokens,
+    canonical_sha256,
+    sum_available_pool_tokens,
+    zero_token_usage,
+    zero_usage,
 )
-TOKEN_COUNTER_FIELDS = ("input", "cached_input", "output", "reasoning", "total")
+
 USAGE_FIELDS = {*NUMERIC_USAGE_FIELDS, "tokens"}
 TOKEN_FIELDS = {"availability", *TOKEN_COUNTER_FIELDS, "unavailable_reason"}
 
@@ -70,7 +69,11 @@ def normalize_usage(value: Any) -> dict[str, Any]:
         field: _nonnegative_int(value.get(field), f"usage-{field.replace('_', '-')}")
         for field in NUMERIC_USAGE_FIELDS
     }
-    tokens = value.get("tokens")
+    result["tokens"] = _normalize_token_usage(value.get("tokens"))
+    return result
+
+
+def _normalize_token_usage(tokens: Any) -> dict[str, Any]:
     if not isinstance(tokens, Mapping) or set(tokens) != TOKEN_FIELDS:
         raise PoolAccountingError("token-usage-fields-invalid")
     availability = tokens.get("availability")
@@ -85,25 +88,15 @@ def normalize_usage(value: Any) -> dict[str, Any]:
             normalized_tokens[field] for field in TOKEN_COUNTER_FIELDS if field != "total"
         ):
             raise PoolAccountingError("token-total-mismatch")
-        result["tokens"] = {
-            "availability": "available",
-            **normalized_tokens,
-            "unavailable_reason": None,
-        }
-    elif availability == "unavailable":
+        return available_pool_tokens(normalized_tokens)
+    if availability == "unavailable":
         if any(tokens.get(field) is not None for field in TOKEN_COUNTER_FIELDS):
             raise PoolAccountingError("unavailable-token-usage-has-counters")
         reason = tokens.get("unavailable_reason")
         if not isinstance(reason, str) or not reason.strip():
             raise PoolAccountingError("unavailable-token-usage-missing-reason")
-        result["tokens"] = {
-            "availability": "unavailable",
-            **{field: None for field in TOKEN_COUNTER_FIELDS},
-            "unavailable_reason": reason,
-        }
-    else:
-        raise PoolAccountingError("token-availability-invalid")
-    return result
+        return zero_token_usage(reason)
+    raise PoolAccountingError("token-availability-invalid")
 
 
 def usage_delta(previous: Any, current: Any) -> dict[str, Any]:
@@ -126,13 +119,7 @@ def usage_delta(previous: Any, current: Any) -> dict[str, Any]:
             if after_tokens[field] < before_tokens[field]:
                 raise PoolAccountingError(f"cumulative-token-{field.replace('_', '-')}-reset")
             counters[field] = after_tokens[field] - before_tokens[field]
-        delta["tokens"] = {
-            "availability": "available",
-            **counters,
-            "unavailable_reason": None,
-        }
-    else:
-        delta["tokens"] = zero_token_usage()
+        delta["tokens"] = available_pool_tokens(counters)
     return delta
 
 
@@ -144,16 +131,9 @@ def sum_cumulative_usage(values: Iterable[Any]) -> dict[str, Any]:
     result = zero_usage()
     for field in NUMERIC_USAGE_FIELDS:
         result[field] = sum(value[field] for value in normalized)
-    if all(value["tokens"]["availability"] == "available" for value in normalized):
-        counters = {
-            field: sum(value["tokens"][field] for value in normalized)
-            for field in TOKEN_COUNTER_FIELDS
-        }
-        result["tokens"] = {
-            "availability": "available",
-            **counters,
-            "unavailable_reason": None,
-        }
+    token_records = [value["tokens"] for value in normalized]
+    if all(tokens["availability"] == "available" for tokens in token_records):
+        result["tokens"] = sum_available_pool_tokens(token_records)
     return result
 
 

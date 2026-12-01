@@ -54,9 +54,11 @@ from .native_pool_contracts import (
     validate_completion_evidence_policy as validate_completion_evidence_policy,
     validate_matching_pool_fields,
     validate_pool_budget_totals,
+    validate_pool_child_identity,
     validate_pool_child_policy_records,
     validate_pool_completion_policy,
     validate_pool_contract,
+    validate_unique_pool_child_ids,
 )
 from .native_pool_admission import validate_reservation_receipt
 from .native_pool_schedulability import (
@@ -260,7 +262,7 @@ def validate_pool_render_request(
         return errors
     if _integer(cap, 1) and len(children) != cap:
         errors.append("fixed-cohort-size-mismatch")
-    identities: dict[str, list[Any]] = {field: [] for field in POOL_CHILD_ID_FIELDS}
+    identities: list[Mapping[str, Any]] = []
     for index, raw in enumerate(children):
         child = _strict_fields(
             raw,
@@ -270,13 +272,8 @@ def validate_pool_render_request(
         )
         if child is None:
             continue
-        for field in identities:
-            value_for_field = child.get(field)
-            identities[field].append(value_for_field)
-            if not _nonempty(value_for_field):
-                errors.append(f"invalid-child[{index}]-{field.replace('_', '-')}")
-        if not _sha256(child.get("packet_sha256")):
-            errors.append(f"invalid-child[{index}]-packet-sha256")
+        prefix = f"invalid-child[{index}]-"
+        identities.append(validate_pool_child_identity(child, prefix, errors))
         if admitted_v2:
             for field in ("bead_id", "work_unit_id", "requested_model"):
                 if not _nonempty(child.get(field)):
@@ -317,9 +314,7 @@ def validate_pool_render_request(
             child.get("declared_write_paths") or child.get("integration_target_paths")
         ):
             errors.append(f"read-only-child[{index}]-paths-must-be-empty")
-    for field, values in identities.items():
-        if len(values) != len(set(values)):
-            errors.append(f"duplicate-child-{field.replace('_', '-')}")
+    validate_unique_pool_child_ids(identities, POOL_CHILD_ID_FIELDS, errors)
     if budget is not None and _integer(budget.get("tool_calls"), 1):
         required_tool_calls = pool_minimum_tool_calls(children)
         if required_tool_calls > budget["tool_calls"]:

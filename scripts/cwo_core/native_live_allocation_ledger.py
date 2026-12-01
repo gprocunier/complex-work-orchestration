@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field as dataclass_field
 import fcntl
@@ -55,33 +56,37 @@ LEDGER_FIELDS = {
     "head_entry_sha256",
     "state_sha256",
 }
-_COMMON_BINDING_FIELDS = {
-    "bead_id",
-    "authorization_id",
+_BINDING_HASH_FIELDS = (
     "authorization_raw_sha256",
     "authorization_canonical_sha256",
-    "campaign_nonce",
-    "live_generation",
-    "predecessor_generation",
     "guarded_primary_diff_sha256",
     "predecessor_containment_sha256",
     "pre_mutation_steering_receipt_sha256",
     "pre_live_steering_receipt_sha256",
     "certification_policy_sha256",
-    "controller_identity",
     "connection_epoch_sha256",
+)
+_V2_BINDING_HASH_FIELDS = (
+    "campaign_manifest_sha256",
+    "frozen_release_patch_sha256",
+    "opus_review_sha256",
+)
+_BINDING_UUID_FIELDS = ("authorization_id", "campaign_nonce")
+_BINDING_OID_FIELDS = ("checkpoint_commit",)
+_V2_BINDING_OID_FIELDS = ("candidate_commit", "candidate_tree", "origin_main_commit")
+_COMMON_BINDING_FIELDS = {
+    *_BINDING_HASH_FIELDS,
+    *_BINDING_UUID_FIELDS,
+    "bead_id",
+    "live_generation",
+    "predecessor_generation",
+    "controller_identity",
     "retention_class",
     "expected_roles",
 }
-BINDING_FIELDS = _COMMON_BINDING_FIELDS | {"checkpoint_commit"}
+BINDING_FIELDS = _COMMON_BINDING_FIELDS | set(_BINDING_OID_FIELDS)
 BINDING_FIELDS_V2 = _COMMON_BINDING_FIELDS | {
-    "work_unit_id",
-    "campaign_manifest_sha256",
-    "candidate_commit",
-    "candidate_tree",
-    "origin_main_commit",
-    "frozen_release_patch_sha256",
-    "opus_review_sha256",
+    *_V2_BINDING_HASH_FIELDS, *_V2_BINDING_OID_FIELDS, "work_unit_id",
 }
 OWNER_FIELDS = {"pid", "start_ticks", "boot_id_sha256"}
 ENTRY_FIELDS = {
@@ -872,36 +877,15 @@ def _validate_bindings(
         for field in identity_fields
     ):
         errors.append("ledger-binding-work-unit-identity-invalid")
-    hash_fields = [
-        "authorization_raw_sha256",
-        "authorization_canonical_sha256",
-        "guarded_primary_diff_sha256",
-        "predecessor_containment_sha256",
-        "pre_mutation_steering_receipt_sha256",
-        "pre_live_steering_receipt_sha256",
-        "certification_policy_sha256",
-        "connection_epoch_sha256",
-    ]
+    hash_fields = _BINDING_HASH_FIELDS
     if version == LEDGER_VERSION_V2:
-        hash_fields.extend(
-            [
-                "campaign_manifest_sha256",
-                "frozen_release_patch_sha256",
-                "opus_review_sha256",
-            ]
-        )
-    for field in hash_fields:
-        if not _is_hash(bindings.get(field)):
-            errors.append(f"ledger-binding-{field}-invalid")
-    for field in ("authorization_id", "campaign_nonce"):
-        if not _is_uuid(bindings.get(field)):
-            errors.append(f"ledger-binding-{field}-invalid")
-    commit_fields = (
-        ["checkpoint_commit"]
-        if version == LEDGER_VERSION
-        else ["candidate_commit", "candidate_tree", "origin_main_commit"]
-    )
-    for field in commit_fields:
+        hash_fields += _V2_BINDING_HASH_FIELDS
+    for fields, valid in ((hash_fields, _is_hash), (_BINDING_UUID_FIELDS, _is_uuid)):
+        for field in fields:
+            if not valid(bindings.get(field)):
+                errors.append(f"ledger-binding-{field}-invalid")
+    oid_fields = _BINDING_OID_FIELDS if version == LEDGER_VERSION else _V2_BINDING_OID_FIELDS
+    for field in oid_fields:
         candidate = bindings.get(field)
         if (
             not isinstance(candidate, str)
@@ -1319,24 +1303,20 @@ def summarize_live_allocation_ledger(
     errors = validate_live_allocation_ledger(value)
     if errors:
         raise NativeLiveAllocationLedgerError("ledger-invalid:" + ";".join(errors))
-    entries = value["entries"]
-    allocation_entries = [
-        entry for entry in entries if entry["event"] == "allocation-intent"
-    ]
-    thread_entries = [entry for entry in entries if entry["event"] == "thread-bound"]
-    turn_intents = [entry for entry in entries if entry["event"] == "turn-intent"]
-    turn_entries = [entry for entry in entries if entry["event"] == "turn-bound"]
-    contained_turn_intents = [
-        entry
-        for entry in entries
-        if entry["event"] == "containment-audited"
-        and entry["outcome"] == "turn-intent-verified-absent"
-    ]
+    entries_by_event: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for entry in value["entries"]:
+        entries_by_event[entry["event"]].append(entry)
+    allocation_entries = entries_by_event["allocation-intent"]
+    thread_entries = entries_by_event["thread-bound"]
+    turn_intents = entries_by_event["turn-intent"]
+    turn_entries = entries_by_event["turn-bound"]
     bound_allocations = {entry["allocation_intent_id"] for entry in thread_entries}
-    resolved_turn_intents = {
+    resolved_turn_intents = {entry["turn_intent_id"] for entry in turn_entries}
+    resolved_turn_intents.update(
         entry["turn_intent_id"]
-        for entry in [*turn_entries, *contained_turn_intents]
-    }
+        for entry in entries_by_event["containment-audited"]
+        if entry["outcome"] == "turn-intent-verified-absent"
+    )
     return {
         "ledger_type": value["ledger_type"],
         "version": value["version"],

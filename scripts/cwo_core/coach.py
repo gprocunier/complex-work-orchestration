@@ -52,30 +52,25 @@ PROMPT_COACH_RESULT_REQUIRED_FIELDS = [
 
 
 def _normalize_workerbee_planned_delegation(workerbee_parallelism: dict[str, Any] | None) -> dict[str, Any]:
-    mode = str((workerbee_parallelism or {}).get("recommended_mode") or "none")
-    model = (workerbee_parallelism or {}).get("recommended_model")
+    signal = workerbee_parallelism or {}
+    mode = str(signal.get("recommended_mode") or "none")
+    model = signal.get("recommended_model")
     if model is not None and not str(model).strip():
         model = None
-    registry_tool_mismatch = bool((workerbee_parallelism or {}).get("registry_tool_mismatch"))
-    spark_operational_worker = bool((workerbee_parallelism or {}).get("spark_operational_worker"))
-    spark_dispatch = (workerbee_parallelism or {}).get("spark_dispatch")
+    registry_tool_mismatch = bool(signal.get("registry_tool_mismatch"))
+    spark_operational_worker = bool(signal.get("spark_operational_worker"))
+    spark_dispatch = signal.get("spark_dispatch")
     if not isinstance(spark_dispatch, dict):
         spark_dispatch = {}
-    raw_lanes = (workerbee_parallelism or {}).get("suggested_lanes")
-    if not isinstance(raw_lanes, list):
-        raw_lanes = []
-    lanes: list[str] = []
-    for lane in raw_lanes:
-        text = str(lane or "").strip()
-        if text and text not in lanes:
-            lanes.append(text)
+    raw_lanes = signal.get("suggested_lanes")
+    lanes = dict.fromkeys(str(lane or "").strip() for lane in raw_lanes) if isinstance(raw_lanes, list) else {}
     return {
         "mode": mode,
         "model": model,
-        "lanes": lanes,
+        "lanes": [lane for lane in lanes if lane],
         "registry_tool_mismatch": registry_tool_mismatch,
-        "hard_stop": bool((workerbee_parallelism or {}).get("hard_stop")),
-        "hard_stop_reason": str((workerbee_parallelism or {}).get("hard_stop_reason") or ""),
+        "hard_stop": bool(signal.get("hard_stop")),
+        "hard_stop_reason": str(signal.get("hard_stop_reason") or ""),
         "spark_operational_worker": spark_operational_worker,
         "spark_dispatch": spark_dispatch,
     }
@@ -1238,6 +1233,10 @@ def prompt_coach_beads_context_depth_signal(
     return signal
 
 
+_WORKERBEE_QUESTION = "Should CWO parallelize this work with subagent lanes?"
+_BEADS_CONTEXT_QUESTION = "How much Beads history should internal sidecar agents read?"
+
+
 def _missing_question(question_id: str, *, question: str, why: str, default: str) -> dict[str, str]:
     return {"id": question_id, "question": question, "why": why, "default": default}
 
@@ -1246,6 +1245,101 @@ def _operative_fallback(route: dict[str, Any]) -> dict[str, Any]:
     operative_route = route.get("operative_route")
     fallback = operative_route.get("fallback") if isinstance(operative_route, dict) else None
     return fallback if isinstance(fallback, dict) else {}
+
+
+def _missing_scope_questions(
+    lower: str, words: list[str], file_paths: list[str] | None,
+) -> list[dict[str, str]]:
+    checks = (
+        (
+            len(words) < 4, "goal_success_criteria",
+            "What is the concrete goal and what would make the work complete?",
+            "The task text is too short for reliable sizing.",
+            "Ask for goal, success criteria, and validation before scaffolding.",
+        ),
+        (
+            not file_paths and text_has_any(lower, ["repo", "code", "patch", "tests", "implementation", "publish", "release"]),
+            "repo_or_paths",
+            "Which repository, paths, or components are in scope?",
+            "Path context changes expert routing, blast radius, and validation.",
+            "Use the current working repository and ask before touching unclear paths.",
+        ),
+        (
+            text_has_any(lower, ["multi-session", "handoff", "parallel", "multiple agents", "epic", "work graph"])
+            and "beads" not in lower,
+            "beads_graph_size",
+            "Should this stay as a single Beads task or expand into an epic/work graph?",
+            "Beads tracking is mandatory; this only decides the amount of graph structure.",
+            "Start with one Beads task and escalate to an epic if independent work streams appear.",
+        ),
+    )
+    return [
+        _missing_question(key, question=question, why=why, default=default)
+        for needed, key, question, why, default in checks if needed
+    ]
+
+
+def _missing_review_questions(
+    route: dict[str, Any], lower: str, model_synthesis: dict[str, Any] | None,
+) -> list[dict[str, str]]:
+    local_terms = ["local inference", "local worker", "vllm", "openshift ai", "openai-compatible"]
+    checks = (
+        (
+            model_synthesis and model_synthesis.get("requires_user_acceptance"), "model_synthesis_opt_in",
+            "Should Codex add a model-synthesis lane for this work?",
+            "Synthesis changes the graph from independent review lanes to independent lanes plus a provenance-preserving consensus/disagreement artifact.",
+            "Offer CWO-native synthesis as an opt-in choice; if unselected, keep independent reviews and normal architect adjudication.",
+        ),
+        (
+            prompt_coach_has_contractor_sharing_signal(lower) and not route.get("external_opt_in"), "outside_sharing_boundary",
+            "Is outside model contracting allowed, and what may be shared?",
+            "Model preference is not enough to export context.",
+            "Default to no outside sharing until the user chooses redacted-packet, repo-readonly, or patch-branch.",
+        ),
+        (
+            text_has_any(lower, local_terms) and not route.get("local_worker_allowed"), "local_worker_opt_in",
+            "Should local inference be used, and which local profile should handle it?",
+            "Local worker use is explicit opt-in and still requires evaluator plus architect review.",
+            "Use --local-ok only for low-risk local-worker review; use openshift-ai-vllm when requested.",
+        ),
+        (
+            route.get("risk_level") in {"high", "critical"}
+            or text_has_any(lower, ["security", "release", "publish", "production"]),
+            "validation_bar",
+            "What validation commands or evidence are required before the work is accepted?",
+            "High-risk and publish/release work needs explicit acceptance evidence.",
+            "Require tests, repository validation, docs/examples checks, and publish sanitization when applicable.",
+        ),
+    )
+    return [
+        _missing_question(key, question=question, why=why, default=default)
+        for needed, key, question, why, default in checks if needed
+    ]
+
+
+def _workerbee_missing_default(workerbee_parallelism: dict[str, Any]) -> str:
+    mode = str(workerbee_parallelism.get("recommended_mode") or "none")
+    registry_tool_mismatch = bool(workerbee_parallelism.get("registry_tool_mismatch"))
+    spark_dispatch = workerbee_parallelism.get("spark_dispatch") or {}
+    if mode == "heavy-review":
+        default = "Use heavy review subagents for bounded docs-flow, terminology, web-design, validation, and publish-sanitization workstreams; keep implementation authority in the main thread."
+    elif mode == "implementation-capable":
+        default = "Use implementation subagents only for disjoint file scopes, with main-thread integration and acceptance."
+    elif mode == "review-only":
+        worker_dispatch_status = str(spark_dispatch.get("status") or "")
+        if worker_dispatch_status in TASK_SELECTED_DISPATCH_STATUSES:
+            default = f"Use exact model {workerbee_parallelism['recommended_model']} for the admitted native work. Keep integration and acceptance in the main thread."
+        elif worker_dispatch_status == "native-first":
+            default = "Use Codex 5.3 Spark for native workerbee dispatch; keep implementation authority in the main thread."
+        else:
+            default = "Use bounded workerbee reviews and keep implementation authority in the main thread."
+        if registry_tool_mismatch:
+            default += (
+                " If Spark is unavailable, execution stops and a registry/tool mismatch record must be written before dispatch."
+            )
+    else:
+        default = "Use no subagents by default for narrow work, but still present the parallelization choice so the user can opt into review subagents."
+    return default
 
 
 def prompt_coach_missing_questions(
@@ -1277,27 +1371,7 @@ def prompt_coach_missing_questions(
             default="Use until Spark is restored, then return new segments to Spark automatically.",
         ))
 
-    if len(words) < 4:
-        questions.append(_missing_question(
-            "goal_success_criteria",
-            question="What is the concrete goal and what would make the work complete?",
-            why="The task text is too short for reliable sizing.",
-            default="Ask for goal, success criteria, and validation before scaffolding.",
-        ))
-    if not file_paths and text_has_any(lower, ["repo", "code", "patch", "tests", "implementation", "publish", "release"]):
-        questions.append(_missing_question(
-            "repo_or_paths",
-            question="Which repository, paths, or components are in scope?",
-            why="Path context changes expert routing, blast radius, and validation.",
-            default="Use the current working repository and ask before touching unclear paths.",
-        ))
-    if text_has_any(lower, ["multi-session", "handoff", "parallel", "multiple agents", "epic", "work graph"]) and "beads" not in lower:
-        questions.append(_missing_question(
-            "beads_graph_size",
-            question="Should this stay as a single Beads task or expand into an epic/work graph?",
-            why="Beads tracking is mandatory; this only decides the amount of graph structure.",
-            default="Start with one Beads task and escalate to an epic if independent work streams appear.",
-        ))
+    questions.extend(_missing_scope_questions(lower, words, file_paths))
     if scaffold_sizing and scaffold_sizing.get("prompt_user_in_plan_mode"):
         if scaffold_sizing.get("recommended_size") == "tight":
             default = "Use a tight-chain scaffold with --scaffold-size tight; keep required gates and limit optional expert fan-out."
@@ -1310,78 +1384,24 @@ def prompt_coach_missing_questions(
             default=default,
         ))
     if workerbee_parallelism and not workerbee_parallelism.get("hard_stop"):
-        mode = str(workerbee_parallelism.get("recommended_mode") or "none")
-        registry_tool_mismatch = bool(workerbee_parallelism.get("registry_tool_mismatch"))
-        hard_stop = bool(workerbee_parallelism.get("hard_stop"))
-        spark_dispatch = workerbee_parallelism.get("spark_dispatch") or {}
-        if mode == "heavy-review":
-            default = "Use heavy review subagents for bounded docs-flow, terminology, web-design, validation, and publish-sanitization workstreams; keep implementation authority in the main thread."
-        elif mode == "implementation-capable":
-            default = "Use implementation subagents only for disjoint file scopes, with main-thread integration and acceptance."
-        elif mode == "review-only":
-            worker_dispatch_status = str(spark_dispatch.get("status") or "")
-            if worker_dispatch_status in TASK_SELECTED_DISPATCH_STATUSES:
-                default = f"Use exact model {workerbee_parallelism['recommended_model']} for the admitted native work. Keep integration and acceptance in the main thread."
-            elif worker_dispatch_status == "native-first":
-                default = "Use Codex 5.3 Spark for native workerbee dispatch; keep implementation authority in the main thread."
-            else:
-                default = "Use bounded workerbee reviews and keep implementation authority in the main thread."
-            if registry_tool_mismatch:
-                default += (
-                    " If Spark is unavailable, execution stops and a registry/tool mismatch record must be written before dispatch."
-                )
-        elif hard_stop:
-            default = (
-                "Spark registry/tool mismatch is active. Do not dispatch workerbees until the mismatch is recorded as a hard stop and resolved."
-            )
-        else:
-            default = "Use no subagents by default for narrow work, but still present the parallelization choice so the user can opt into review subagents."
         questions.append(_missing_question(
             "workerbee_parallelism",
-            question="Should CWO parallelize this work with subagent lanes?",
+            question=_WORKERBEE_QUESTION,
             why="Subagents can review docs, tests, routing, validation, terminology, or disjoint implementation workstreams while the selected lead owns integration.",
-            default=default,
+            default=_workerbee_missing_default(workerbee_parallelism),
         ))
     if beads_context_depth_signal and beads_context_depth_signal.get("prompt_user_in_plan_mode"):
         depth = str(beads_context_depth_signal.get("beads_context_depth") or "focused")
         questions.append(_missing_question(
             "beads_context_depth",
-            question="How much Beads history should internal sidecar agents read?",
+            question=_BEADS_CONTEXT_QUESTION,
             why="The answer controls durable-memory recall for internal sidecar agents without changing contractor redaction boundaries.",
             default=(
                 f"Use {depth} context. Use build_beads_brief.py for internal sidecar agents; "
                 "use build_contractor_packet.py for outside contractors."
             ),
         ))
-    if model_synthesis and model_synthesis.get("requires_user_acceptance"):
-        questions.append(_missing_question(
-            "model_synthesis_opt_in",
-            question="Should Codex add a model-synthesis lane for this work?",
-            why="Synthesis changes the graph from independent review lanes to independent lanes plus a provenance-preserving consensus/disagreement artifact.",
-            default="Offer CWO-native synthesis as an opt-in choice; if unselected, keep independent reviews and normal architect adjudication.",
-        ))
-    if prompt_coach_has_contractor_sharing_signal(lower) and not route.get("external_opt_in"):
-        questions.append(_missing_question(
-            "outside_sharing_boundary",
-            question="Is outside model contracting allowed, and what may be shared?",
-            why="Model preference is not enough to export context.",
-            default="Default to no outside sharing until the user chooses redacted-packet, repo-readonly, or patch-branch.",
-        ))
-    local_terms = ["local inference", "local worker", "vllm", "openshift ai", "openai-compatible"]
-    if text_has_any(lower, local_terms) and not route.get("local_worker_allowed"):
-        questions.append(_missing_question(
-            "local_worker_opt_in",
-            question="Should local inference be used, and which local profile should handle it?",
-            why="Local worker use is explicit opt-in and still requires evaluator plus architect review.",
-            default="Use --local-ok only for low-risk local-worker review; use openshift-ai-vllm when requested.",
-        ))
-    if route.get("risk_level") in {"high", "critical"} or text_has_any(lower, ["security", "release", "publish", "production"]):
-        questions.append(_missing_question(
-            "validation_bar",
-            question="What validation commands or evidence are required before the work is accepted?",
-            why="High-risk and publish/release work needs explicit acceptance evidence.",
-            default="Require tests, repository validation, docs/examples checks, and publish sanitization when applicable.",
-        ))
+    questions.extend(_missing_review_questions(route, lower, model_synthesis))
     return questions
 
 
@@ -1414,6 +1434,153 @@ def workerbee_use_phrase(workerbee_parallelism: dict[str, Any] | None) -> str:
     return f"Use {model}" if model else "Use subagents"
 
 
+_INTERACTIVE_QUESTION_TEXT = {
+    "operative_fallback": ("Worker", "Which operative fallback should CWO use?",
+        "Only an explicit user choice may authorize a live approved fallback after verified Spark quota/capacity failure.",
+    ),
+    "operative_fallback_scope": ("Scope", "How long should the fallback selection remain active?",
+        "The selected scope is persisted with actor, reason, evidence, and expiry provenance.",
+    ),
+    "orchestration_level": ("Harness", "How much orchestration should CWO use?",
+        "The answer changes graph size and review workstreams; Beads tracking remains mandatory.",
+    ),
+    "scaffold_size": ("Graph", "How large should the scaffold be?",
+        "The answer changes graph size and optional expert fan-out, not required policy gates.",
+    ),
+    "workerbee_parallelism": ("Subagents", _WORKERBEE_QUESTION,
+        "The answer changes whether sidecar review or disjoint implementation work runs in parallel.",
+    ),
+    "beads_context_depth": ("Context", _BEADS_CONTEXT_QUESTION,
+        "This sizes durable-memory recall for the active harness and subagents while keeping external contractor packets redacted.",
+    ),
+    "model_synthesis_opt_in": ("Synthesis", "Should CWO synthesize independent model outputs?",
+        "The answer adds or skips a synthesis/adjudication support lane after independent returns.",
+    ),
+    "outside_sharing_boundary": ("Sharing", "Is outside model contracting allowed for this work?",
+        "Codex must not export context until the sharing boundary is explicit.",
+    ),
+    "local_worker_opt_in": ("Local AI", "Should a local inference worker be used?",
+        "Local worker dispatch is opt-in and still needs evaluation plus architect adjudication.",
+    ),
+    "validation_bar": ("Validate", "What validation bar should this execution run apply?",
+        "The answer sets the acceptance evidence before implementation is considered complete.",
+    ),
+}
+
+
+def _fallback_interactive_options(fallback: dict[str, Any]) -> list[dict[str, str]]:
+    options = fallback.get("options")
+    if not isinstance(options, list):
+        return []
+    return dedupe_interactive_options([dict(item) for item in options if isinstance(item, dict)])
+
+
+def _orchestration_options(level: str) -> list[dict[str, str]]:
+    label, description = {
+        "in-thread": ("Beads task (Recommended)", "Use current-thread execution with one durable Beads task."),
+        "lightweight-beads": ("Light Beads (Recommended)", "Use a small Beads-backed plan without contractor workstreams."),
+        "full-harness": ("Full harness (Recommended)", "Use architect, PM, subagents, validation, and review workstreams."),
+        "publish-release": ("Publish gate (Recommended)", "Use full harness plus publish-sanitization before push, release, or tag."),
+    }.get(level, ("Full harness (Recommended)", "Use the full orchestration harness."))
+    alternative = (
+        ("Full harness", "full-harness", "Use the full architect, PM, workerbee, validation, and review graph.")
+        if level in {"in-thread", "lightweight-beads"}
+        else ("Light Beads", "lightweight-beads", "Track durable state with Beads while avoiding heavyweight review workstreams.")
+    )
+    return dedupe_interactive_options(_interactive_options(
+        (label, level, description),
+        ("Beads task", "in-thread", "Use normal current-thread execution while recording the work in one Beads task."),
+        alternative,
+    ))
+
+
+def _scaffold_size_options(scaffold_sizing: dict[str, Any] | None) -> list[dict[str, str]]:
+    recommended_size = str((scaffold_sizing or {}).get("recommended_size") or "full")
+    options = _interactive_options(
+        ("Full graph", "full-graph", "Create the full policy-shaped epic with all selected expert and validation lanes."),
+        ("Tight chain", "tight-chain", "Use --scaffold-size tight to keep required gates while limiting optional expert fan-out."),
+        ("Manual Bead", "manual-bead", "Create one focused Bead when there are no independent lanes to coordinate."),
+    )
+    if recommended_size == "tight":
+        options[0], options[1] = options[1], options[0]
+    options[0]["label"] += " (Recommended)"
+    return dedupe_interactive_options(options)
+
+
+def _workerbee_interactive_options(workerbee_parallelism: dict[str, Any] | None) -> list[dict[str, str]]:
+    mode = str((workerbee_parallelism or {}).get("recommended_mode") or "review-only")
+    use_phrase = workerbee_use_phrase(workerbee_parallelism)
+    option_map = {
+        "heavy-review": (
+            "Heavy review subagents (Recommended)", "heavy-review-subagents",
+            f"{use_phrase} for parallel docs-flow, terminology, web-design, validation, and publish checks.",
+        ),
+        "review-only": (
+            "Review subagents (Recommended)", "review-subagents",
+            f"{use_phrase} for bounded review or investigation workstreams.",
+        ),
+        "implementation-capable": (
+            "Split implementation (Recommended)", "implementation-subagents",
+            "Use subagents only for disjoint file scopes with main-thread integration.",
+        ),
+        "none": (
+            "No subagents (Recommended)", "no-subagents",
+            "Keep all work in the main thread while still using Beads tracking.",
+        ),
+    }
+    first = _interactive_option(*option_map.get(mode, option_map["review-only"]))
+    return workerbee_parallelism_options(mode, first, use_phrase)
+
+
+def _validation_options(level: str) -> list[dict[str, str]]:
+    first = (
+        ("Publish grade (Recommended)", "publish-grade", "Run tests, repository validation, docs/examples checks, and publish sanitization.")
+        if level == "publish-release"
+        else ("Repo validation (Recommended)", "repo-validation", "Run focused tests plus repository validation and report residual risk.")
+    )
+    return dedupe_interactive_options(_interactive_options(
+        first,
+        ("Basic tests", "basic-tests", "Run only the smallest focused test set appropriate to the change."),
+        ("Publish grade", "publish-grade", "Add docs/examples checks and publish-sanitization gates where applicable."),
+    ))
+
+
+def _interactive_review_questions(
+    level: str, route: dict[str, Any], missing_ids: set[str], model_synthesis: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    questions: list[dict[str, Any]] = []
+    if "model_synthesis_opt_in" in missing_ids:
+        pattern = str((model_synthesis or {}).get("synthesis_pattern") or "independent-then-synthesize")
+        questions.append(_interactive_question("model_synthesis_opt_in", options=_interactive_options(
+            ("Use synthesis (Recommended)", "model-synthesis",
+             f"Add a CWO-native {pattern} lane with provenance and disagreement tracking."),
+            ("Independent lanes", "independent-lanes",
+             "Keep separate review lanes and let the architect adjudicate them directly."),
+            ("No synthesis", "no-synthesis", "Use the normal route without a synthesis artifact."),
+        )))
+
+    if "outside_sharing_boundary" in missing_ids:
+        questions.append(_interactive_question("outside_sharing_boundary", options=_interactive_options(
+            ("No sharing (Recommended)", "no-outside-sharing",
+             "Keep all context inside the Codex session and do not contract outside models."),
+            ("Redacted packet", "redacted-packet", "Allow a minimal redacted contractor packet with no repo access."),
+            ("Repo-readonly", "repo-readonly", "Allow read-only repo context only after disclosure escalation approval."),
+            ("Patch-branch", "patch-branch", "Allow patch-proposal repo context only after disclosure escalation approval."),
+        )))
+
+    if "local_worker_opt_in" in missing_ids:
+        profile = route.get("local_profile") or "generic-openai-compatible"
+        questions.append(_interactive_question("local_worker_opt_in", options=_interactive_options(
+            ("No local (Recommended)", "no-local-worker", "Do not use local inference for this work."),
+            ("Local review", f"local-review:{profile}", "Use a bounded local read-only review workstream."),
+            ("Prefer local", f"prefer-local:{profile}", "Prefer local-worker routing when policy permits it."),
+        )))
+
+    if "validation_bar" in missing_ids:
+        questions.append(_interactive_question("validation_bar", options=_validation_options(level)))
+    return questions
+
+
 def prompt_coach_interactive_questions(
     level: str,
     route: dict[str, Any],
@@ -1426,249 +1593,48 @@ def prompt_coach_interactive_questions(
     missing_ids = {question["id"] for question in missing_questions}
     questions: list[dict[str, Any]] = []
     fallback = _operative_fallback(route)
-
     if "operative_fallback" in missing_ids:
-        options = fallback.get("options") if isinstance(fallback.get("options"), list) else []
-        questions.append(_interactive_question(
-            "operative_fallback",
-            header="Worker",
-            question="Which operative fallback should CWO use?",
-            why="Only an explicit user choice may authorize a live approved fallback after verified Spark quota/capacity failure.",
-            options=dedupe_interactive_options([dict(item) for item in options if isinstance(item, dict)]),
-        ))
+        questions.append(_interactive_question("operative_fallback", options=_fallback_interactive_options(fallback)))
     if "operative_fallback_scope" in missing_ids:
-        questions.append(_interactive_question(
-            "operative_fallback_scope",
-            header="Scope",
-            question="How long should the fallback selection remain active?",
-            why="The selected scope is persisted with actor, reason, evidence, and expiry provenance.",
-            options=[
-                _interactive_option("Until restored (Recommended)", "until-spark-restored", "Return new segments to Spark as soon as trusted evidence shows it available."),
-                _interactive_option("Current Bead", "current-bead", "Keep the fallback for fresh segments in only the named Bead."),
-                _interactive_option("Current wave", "current-wave", "Keep the fallback for fresh segments in only the named wave."),
-            ],
-        ))
+        questions.append(_interactive_question("operative_fallback_scope", options=_interactive_options(
+            ("Until restored (Recommended)", "until-spark-restored",
+             "Return new segments to Spark as soon as trusted evidence shows it available."),
+            ("Current Bead", "current-bead", "Keep the fallback for fresh segments in only the named Bead."),
+            ("Current wave", "current-wave", "Keep the fallback for fresh segments in only the named wave."),
+        )))
 
     if level in {"lightweight-beads", "full-harness", "publish-release"} or missing_ids & {
-        "goal_success_criteria",
-        "beads_graph_size",
+        "goal_success_criteria", "beads_graph_size",
     }:
-        recommended = {
-            "in-thread": ("Beads task (Recommended)", "Use current-thread execution with one durable Beads task."),
-            "lightweight-beads": ("Light Beads (Recommended)", "Use a small Beads-backed plan without contractor workstreams."),
-            "full-harness": ("Full harness (Recommended)", "Use architect, PM, subagents, validation, and review workstreams."),
-            "publish-release": ("Publish gate (Recommended)", "Use full harness plus publish-sanitization before push, release, or tag."),
-        }.get(level, ("Full harness (Recommended)", "Use the full orchestration harness."))
-        options = [
-            _interactive_option(recommended[0], level, recommended[1]),
-            _interactive_option(
-                "Beads task", "in-thread",
-                "Use normal current-thread execution while recording the work in one Beads task.",
-            ),
-            _interactive_option(
-                "Light Beads", "lightweight-beads",
-                "Track durable state with Beads while avoiding heavyweight review workstreams.",
-            ),
-        ]
-        if level in {"in-thread", "lightweight-beads"}:
-            options[2] = _interactive_option(
-                "Full harness", "full-harness",
-                "Use the full architect, PM, workerbee, validation, and review graph.",
-            )
-        questions.append(_interactive_question(
-            "orchestration_level",
-            header="Harness",
-            question="How much orchestration should CWO use?",
-            why="The answer changes graph size and review workstreams; Beads tracking remains mandatory.",
-            options=dedupe_interactive_options(options),
-        ))
+        questions.append(_interactive_question("orchestration_level", options=_orchestration_options(level)))
 
     if "scaffold_size" in missing_ids:
-        recommended_size = str((scaffold_sizing or {}).get("recommended_size") or "full")
-        full = _interactive_option(
-            "Full graph", "full-graph",
-            "Create the full policy-shaped epic with all selected expert and validation lanes.",
-        )
-        tight = _interactive_option(
-            "Tight chain", "tight-chain",
-            "Use --scaffold-size tight to keep required gates while limiting optional expert fan-out.",
-        )
-        manual = _interactive_option(
-            "Manual Bead", "manual-bead",
-            "Create one focused Bead when there are no independent lanes to coordinate.",
-        )
-        if recommended_size == "tight":
-            tight = {**tight, "label": "Tight chain (Recommended)"}
-            options = [tight, full, manual]
-        else:
-            full = {**full, "label": "Full graph (Recommended)"}
-            options = [full, tight, manual]
-        questions.append(_interactive_question(
-            "scaffold_size",
-            header="Graph",
-            question="How large should the scaffold be?",
-            why="The answer changes graph size and optional expert fan-out, not required policy gates.",
-            options=dedupe_interactive_options(options),
-        ))
+        questions.append(_interactive_question("scaffold_size", options=_scaffold_size_options(scaffold_sizing)))
 
-    if (
-        "workerbee_parallelism" in missing_ids
-        and not (workerbee_parallelism or {}).get("hard_stop")
-    ):
-        recommended = workerbee_parallelism or {}
-        recommended_mode = recommended.get("recommended_mode") or "review-only"
-        use_phrase = workerbee_use_phrase(workerbee_parallelism)
-        option_map = {
-            "heavy-review": _interactive_option(
-                "Heavy review subagents (Recommended)", "heavy-review-subagents",
-                f"{use_phrase} for parallel docs-flow, terminology, web-design, validation, and publish checks.",
-            ),
-            "review-only": _interactive_option(
-                "Review subagents (Recommended)", "review-subagents",
-                f"{use_phrase} for bounded review or investigation workstreams.",
-            ),
-            "implementation-capable": _interactive_option(
-                "Split implementation (Recommended)", "implementation-subagents",
-                "Use subagents only for disjoint file scopes with main-thread integration.",
-            ),
-            "none": _interactive_option(
-                "No subagents (Recommended)", "no-subagents",
-                "Keep all work in the main thread while still using Beads tracking.",
-            ),
-        }
-        first = option_map.get(str(recommended_mode), option_map["review-only"])
-        questions.append(_interactive_question(
-            "workerbee_parallelism",
-            header="Subagents",
-            question="Should CWO parallelize this work with subagent lanes?",
-            why="The answer changes whether sidecar review or disjoint implementation work runs in parallel.",
-            options=workerbee_parallelism_options(str(recommended_mode), first, use_phrase),
-        ))
+    if "workerbee_parallelism" in missing_ids and not (workerbee_parallelism or {}).get("hard_stop"):
+        options = _workerbee_interactive_options(workerbee_parallelism)
+        questions.append(_interactive_question("workerbee_parallelism", options=options))
 
     if "beads_context_depth" in missing_ids:
         recommended_depth = str((beads_context_depth_signal or {}).get("beads_context_depth") or "focused")
-        questions.append(_interactive_question(
-            "beads_context_depth",
-            header="Context",
-            question="How much Beads history should internal sidecar agents read?",
-            why="This sizes durable-memory recall for the active harness and subagents while keeping external contractor packets redacted.",
-            options=beads_context_depth_options(recommended_depth),
-        ))
+        options = beads_context_depth_options(recommended_depth)
+        questions.append(_interactive_question("beads_context_depth", options=options))
 
-    if "model_synthesis_opt_in" in missing_ids:
-        pattern = "independent-then-synthesize"
-        if model_synthesis:
-            pattern = str(model_synthesis.get("synthesis_pattern") or pattern)
-        questions.append(_interactive_question(
-            "model_synthesis_opt_in",
-            header="Synthesis",
-            question="Should CWO synthesize independent model outputs?",
-            why="The answer adds or skips a synthesis/adjudication support lane after independent returns.",
-            options=[
-                _interactive_option(
-                    "Use synthesis (Recommended)", "model-synthesis",
-                    f"Add a CWO-native {pattern} lane with provenance and disagreement tracking.",
-                ),
-                _interactive_option(
-                    "Independent lanes", "independent-lanes",
-                    "Keep separate review lanes and let the architect adjudicate them directly.",
-                ),
-                _interactive_option(
-                    "No synthesis", "no-synthesis",
-                    "Use the normal route without a synthesis artifact.",
-                ),
-            ],
-        ))
-
-    if "outside_sharing_boundary" in missing_ids:
-        questions.append(_interactive_question(
-            "outside_sharing_boundary",
-            header="Sharing",
-            question="Is outside model contracting allowed for this work?",
-            why="Codex must not export context until the sharing boundary is explicit.",
-            options=[
-                _interactive_option(
-                    "No sharing (Recommended)", "no-outside-sharing",
-                    "Keep all context inside the Codex session and do not contract outside models.",
-                ),
-                _interactive_option(
-                    "Redacted packet", "redacted-packet",
-                    "Allow a minimal redacted contractor packet with no repo access.",
-                ),
-                _interactive_option(
-                    "Repo-readonly", "repo-readonly",
-                    "Allow read-only repo context only after disclosure escalation approval.",
-                ),
-                _interactive_option(
-                    "Patch-branch", "patch-branch",
-                    "Allow patch-proposal repo context only after disclosure escalation approval.",
-                ),
-            ],
-        ))
-
-    if "local_worker_opt_in" in missing_ids:
-        profile = route.get("local_profile") or "generic-openai-compatible"
-        questions.append(_interactive_question(
-            "local_worker_opt_in",
-            header="Local AI",
-            question="Should a local inference worker be used?",
-            why="Local worker dispatch is opt-in and still needs evaluation plus architect adjudication.",
-            options=[
-                _interactive_option(
-                    "No local (Recommended)", "no-local-worker",
-                    "Do not use local inference for this work.",
-                ),
-                _interactive_option(
-                    "Local review", f"local-review:{profile}",
-                    "Use a bounded local read-only review workstream.",
-                ),
-                _interactive_option(
-                    "Prefer local", f"prefer-local:{profile}",
-                    "Prefer local-worker routing when policy permits it.",
-                ),
-            ],
-        ))
-
-    if "validation_bar" in missing_ids:
-        if level == "publish-release":
-            first = _interactive_option(
-                "Publish grade (Recommended)", "publish-grade",
-                "Run tests, repository validation, docs/examples checks, and publish sanitization.",
-            )
-        else:
-            first = _interactive_option(
-                "Repo validation (Recommended)", "repo-validation",
-                "Run focused tests plus repository validation and report residual risk.",
-            )
-        questions.append(_interactive_question(
-            "validation_bar",
-            header="Validate",
-            question="What validation bar should this execution run apply?",
-            why="The answer sets the acceptance evidence before implementation is considered complete.",
-            options=dedupe_interactive_options([
-                first,
-                _interactive_option(
-                    "Basic tests", "basic-tests",
-                    "Run only the smallest focused test set appropriate to the change.",
-                ),
-                _interactive_option(
-                    "Publish grade", "publish-grade",
-                    "Add docs/examples checks and publish-sanitization gates where applicable.",
-                ),
-            ]),
-        ))
-
+    questions.extend(_interactive_review_questions(level, route, missing_ids, model_synthesis))
     return questions
 
 
-def _interactive_question(
-    question_id: str, *, header: str, question: str, why: str, options: list[dict[str, str]],
-) -> dict[str, Any]:
+def _interactive_question(question_id: str, *, options: list[dict[str, str]]) -> dict[str, Any]:
+    header, question, why = _INTERACTIVE_QUESTION_TEXT[question_id]
     return {"id": question_id, "header": header, "question": question, "why": why, "options": options}
 
 
 def _interactive_option(label: str, value: str, description: str) -> dict[str, str]:
     return {"label": label, "value": value, "description": description}
+
+
+def _interactive_options(*rows: tuple[str, str, str]) -> list[dict[str, str]]:
+    return [_interactive_option(*row) for row in rows]
 
 
 def dedupe_interactive_options(options: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -1878,6 +1844,49 @@ def prompt_coach_disabled_levers(
     return sorted(set(levers))
 
 
+_ORCHESTRATION_RATIONALE = {
+    "in-thread": "The task can execute in the current thread, but it still requires a durable Beads record.",
+    "lightweight-beads": "Durable coordination is useful, but the full contractor/peer-review graph is not the default.",
+    "full-harness": "Risk, peer-review, or architecture signals justify architect/PM/validation workstreams.",
+    "external-contract": "External contracting is both policy-selected and explicitly allowed for the selected boundary.",
+    "local-worker": "A local-worker route is selected and local inference was explicitly allowed.",
+    "publish-release": "Publish or release language requires sanitization and explicit validation evidence.",
+}
+
+
+def _level_rationale(level: str, route: dict[str, Any]) -> list[str]:
+    explanation = _ORCHESTRATION_RATIONALE.get(level) if isinstance(level, str) else None
+    rationale = [explanation] if explanation else []
+    if level == "external-contract" and route.get("architecture_critic_contracts"):
+        rationale.append(
+            "Architecture second-opinion critics are independent evidence lanes; the Codex architect must adjudicate them."
+        )
+    return rationale
+
+
+def _synthesis_rationale(model_synthesis: dict[str, Any]) -> str | None:
+    if model_synthesis.get("active"):
+        return "CWO-native model synthesis is active; independent evidence lanes should be synthesized before architect adjudication."
+    mode = model_synthesis.get("recommended_mode")
+    return {
+        "recommended": "CWO-native model synthesis is recommended as an opt-in choice because risk, creativity, provider conflict, or multi-camp signals warrant more eyes.",
+        "disabled": "CWO-native model synthesis is explicitly disabled; keep independent evidence lanes and use direct architect adjudication.",
+    }.get(mode) if isinstance(mode, str) else None
+
+
+def _workerbee_rationale(workerbee_parallelism: dict[str, Any]) -> str:
+    model = workerbee_route_model(workerbee_parallelism)
+    if model and workerbee_parallelism.get("recommended_mode") != "blocked":
+        return (
+            f"Subagent parallelism is recommended as {workerbee_parallelism.get('recommended_mode')} using {model} "
+            "for bounded sidecar workstreams."
+        )
+    return (
+        "Subagent lanes would suit bounded sidecar workstreams, but none can run now. "
+        + workerbee_unavailable_reason(workerbee_parallelism)
+    )
+
+
 def prompt_coach_rationale(
     level: str,
     route: dict[str, Any],
@@ -1898,51 +1907,15 @@ def prompt_coach_rationale(
         rationale.append(
             "Codex coordinates as PM while GLM-5.2 BF16 Thinking is the primary architecture authority for this experimental profile."
         )
-    if level == "in-thread":
-        rationale.append("The task can execute in the current thread, but it still requires a durable Beads record.")
-    elif level == "lightweight-beads":
-        rationale.append("Durable coordination is useful, but the full contractor/peer-review graph is not the default.")
-    elif level == "full-harness":
-        rationale.append("Risk, peer-review, or architecture signals justify architect/PM/validation workstreams.")
-    elif level == "external-contract":
-        rationale.append("External contracting is both policy-selected and explicitly allowed for the selected boundary.")
-        critic_contracts = route.get("architecture_critic_contracts") or []
-        if critic_contracts:
-            rationale.append(
-                "Architecture second-opinion critics are independent evidence lanes; the Codex architect must adjudicate them."
-            )
-    elif level == "local-worker":
-        rationale.append("A local-worker route is selected and local inference was explicitly allowed.")
-    elif level == "publish-release":
-        rationale.append("Publish or release language requires sanitization and explicit validation evidence.")
+    rationale.extend(_level_rationale(level, route))
     if route.get("blocking_review_required"):
         rationale.append(
             "The user explicitly requested ChatGPT Pro master review. It is a blocking gate before implementation."
         )
     if workerbee_parallelism and workerbee_parallelism.get("recommended_mode") != "none":
-        model = workerbee_route_model(workerbee_parallelism)
-        if model and workerbee_parallelism.get("recommended_mode") != "blocked":
-            rationale.append(
-                f"Subagent parallelism is recommended as {workerbee_parallelism.get('recommended_mode')} using {model} "
-                "for bounded sidecar workstreams."
-            )
-        else:
-            rationale.append(
-                "Subagent lanes would suit bounded sidecar workstreams, but none can run now. "
-                + workerbee_unavailable_reason(workerbee_parallelism)
-            )
-    if model_synthesis and model_synthesis.get("active"):
-        rationale.append(
-            "CWO-native model synthesis is active; independent evidence lanes should be synthesized before architect adjudication."
-        )
-    elif model_synthesis and model_synthesis.get("recommended_mode") == "recommended":
-        rationale.append(
-            "CWO-native model synthesis is recommended as an opt-in choice because risk, creativity, provider conflict, or multi-camp signals warrant more eyes."
-        )
-    elif model_synthesis and model_synthesis.get("recommended_mode") == "disabled":
-        rationale.append(
-            "CWO-native model synthesis is explicitly disabled; keep independent evidence lanes and use direct architect adjudication."
-        )
+        rationale.append(_workerbee_rationale(workerbee_parallelism))
+    if model_synthesis and (explanation := _synthesis_rationale(model_synthesis)):
+        rationale.append(explanation)
     if scaffold_sizing and scaffold_sizing.get("recommended_size") == "tight":
         rationale.append("Tight-chain scaffold sizing is requested; optional expert fan-out should be limited.")
     if beads_context_depth_signal:
@@ -2166,6 +2139,31 @@ def execution_environment_prompt_line(route: dict[str, Any]) -> str:
     return " ".join(parts) + "\n"
 
 
+_COACHED_PROMPT_COPY = {
+    "in-thread": (
+        "Handle this in the current thread with mandatory Beads tracking, without the full $complex-work-orchestration harness.\n",
+        "Create or update one Beads task for the work story, evidence, validation, and handoff. "
+        "Keep the change bounded; escalate to a larger work graph only if architecture, release, safety risk, "
+        "or multiple independent work streams appear.\n",
+    ),
+    "lightweight-beads": (
+        "Use $complex-work-orchestration for lightweight Beads-backed coordination.\n",
+        "Create only the durable tasks needed for planning, implementation, validation, and handoff. "
+        "Do not create outside-contractor or local-worker beads unless the route is re-approved.\n",
+    ),
+    "full-harness": (
+        "Use $complex-work-orchestration to scaffold a full architect/PM/subagent/validation harness.\n",
+        "Create an epic with architect framing, PM coordination, implementation, validation, docs/handoff, "
+        "and any policy-required peer-review workstreams. Keep final decisions with the architect.\n",
+    ),
+    "publish-release": (
+        "Use $complex-work-orchestration for publish/release-ready execution.\n",
+        "Include architect framing, implementation, validation, docs/handoff, and publish-sanitization workstreams. "
+        "Do not push, release, or tag until validation and sanitization pass.\n",
+    ),
+}
+
+
 def render_coached_prompt(
     level: str,
     route: dict[str, Any],
@@ -2200,82 +2198,52 @@ def render_coached_prompt(
         f"{workerbees}{synthesis}{beads_context}{blocking_review}"
         f"{operator_line}{environment_line}{scaffold_line}"
     )
-    if level == "in-thread":
-        return (
-            "Handle this in the current thread with mandatory Beads tracking, without the full $complex-work-orchestration harness.\n"
-            f"{context}"
-            "Create or update one Beads task for the work story, evidence, validation, and handoff. "
-            "Keep the change bounded; escalate to a larger work graph only if architecture, release, safety risk, "
-            "or multiple independent work streams appear.\n"
-            f"{validation}{question_block}"
-        )
-    if level == "lightweight-beads":
-        return (
-            "Use $complex-work-orchestration for lightweight Beads-backed coordination.\n"
-            f"{context}"
-            "Create only the durable tasks needed for planning, implementation, validation, and handoff. "
-            "Do not create outside-contractor or local-worker beads unless the route is re-approved.\n"
-            f"{validation}{question_block}"
-        )
-    if level == "full-harness":
-        return (
-            "Use $complex-work-orchestration to scaffold a full architect/PM/subagent/validation harness.\n"
-            f"{context}"
-            "Create an epic with architect framing, PM coordination, implementation, validation, docs/handoff, "
-            "and any policy-required peer-review workstreams. Keep final decisions with the architect.\n"
-            f"{validation}{question_block}"
-        )
     if level == "external-contract":
-        expert = next(
-            (
-                item
-                for item in route.get("ranked_experts", [])
-                if isinstance(item, dict) and expert_uses_external_contract(item, route.get("recommended_executor"))
-            ),
-            (route.get("ranked_experts") or [{}])[0],
-        )
-        critic_contracts = route.get("architecture_critic_contracts") or []
-        if critic_contracts:
-            critic_lines = "\n".join(
-                f"- {contract.get('display_name', contract.get('executor'))}: {contract.get('manual_command', contract.get('executor'))}"
-                for contract in critic_contracts
-                if isinstance(contract, dict)
-            )
-            return (
-                "Use $complex-work-orchestration with outside architecture critic workstreams.\n"
-                f"{context}"
-                f"Share boundary: {route.get('share_boundary')}.\n"
-                "Create one contractor-only/no-codex-exec Bead per selected architecture critic, all using "
-                "contract-jd-architecture-reasoning. Dispatch them independently from the same Codex architect proposal:\n"
-                f"{critic_lines}\n"
-                "Evaluate each return, run peer review if required, and require Codex architect adjudication before "
-                "the plan changes or implementation begins. Add ChatGPT Pro master review only after explicit opt-in.\n"
-                f"{validation}{question_block}"
-            )
-        return (
-            "Use $complex-work-orchestration with an outside contractor workstream.\n"
-            f"{context}"
-            f"Share boundary: {route.get('share_boundary')}.\n"
-            f"Create one contractor-only bead with no-codex-exec and {expert.get('job_description_label', 'contract-jd-general-reasoning')}. "
-            "Build a boundary-gated contractor packet, evaluate the return, run peer review if required, "
-            "and require architect adjudication before implementation.\n"
-            f"{validation}{question_block}"
-        )
-    if level == "local-worker":
-        return (
-            "Use $complex-work-orchestration with a bounded local-worker review workstream.\n"
-            f"{context}"
+        opening, instructions = _external_coached_prompt_copy(route)
+    elif level == "local-worker":
+        opening = "Use $complex-work-orchestration with a bounded local-worker review workstream.\n"
+        instructions = (
             f"Local profile: {route.get('local_profile') or 'generic-openai-compatible'}.\n"
             "Create local-worker-only/no-codex-exec work, produce a local dispatch envelope, evaluate the return, "
             "and require architect adjudication before follow-up implementation.\n"
-            f"{validation}{question_block}"
+        )
+    else:
+        key = level if isinstance(level, str) else ""
+        opening, instructions = _COACHED_PROMPT_COPY.get(key, _COACHED_PROMPT_COPY["publish-release"])
+    return f"{opening}{context}{instructions}{validation}{question_block}"
+
+
+def _external_coached_prompt_copy(route: dict[str, Any]) -> tuple[str, str]:
+    expert = next(
+        (
+            item
+            for item in route.get("ranked_experts", [])
+            if isinstance(item, dict) and expert_uses_external_contract(item, route.get("recommended_executor"))
+        ),
+        (route.get("ranked_experts") or [{}])[0],
+    )
+    critic_contracts = route.get("architecture_critic_contracts") or []
+    if critic_contracts:
+        critic_lines = "\n".join(
+            f"- {contract.get('display_name', contract.get('executor'))}: {contract.get('manual_command', contract.get('executor'))}"
+            for contract in critic_contracts
+            if isinstance(contract, dict)
+        )
+        return (
+            "Use $complex-work-orchestration with outside architecture critic workstreams.\n",
+            f"Share boundary: {route.get('share_boundary')}.\n"
+            "Create one contractor-only/no-codex-exec Bead per selected architecture critic, all using "
+            "contract-jd-architecture-reasoning. Dispatch them independently from the same Codex architect proposal:\n"
+            f"{critic_lines}\n"
+            "Evaluate each return, run peer review if required, and require Codex architect adjudication before "
+            "the plan changes or implementation begins. Add ChatGPT Pro master review only after explicit opt-in.\n"
         )
     return (
-        "Use $complex-work-orchestration for publish/release-ready execution.\n"
-        f"{context}"
-        "Include architect framing, implementation, validation, docs/handoff, and publish-sanitization workstreams. "
-        "Do not push, release, or tag until validation and sanitization pass.\n"
-        f"{validation}{question_block}"
+        "Use $complex-work-orchestration with an outside contractor workstream.\n",
+        f"Share boundary: {route.get('share_boundary')}.\n"
+        f"Create one contractor-only bead with no-codex-exec and {expert.get('job_description_label', 'contract-jd-general-reasoning')}. "
+        "Build a boundary-gated contractor packet, evaluate the return, run peer review if required, "
+        "and require architect adjudication before implementation.\n"
     )
 
 

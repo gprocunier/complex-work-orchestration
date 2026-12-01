@@ -20,7 +20,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, TypeGuard
 
 BASELINE_RECORD_TYPE = "cwo-requirement-baseline"
 AMENDMENT_RECORD_TYPE = "cwo-requirement-amendment"
@@ -133,16 +133,71 @@ def _closed(value: Mapping[str, Any], allowed: Sequence[str], where: str) -> lis
     return errors
 
 
+def _header_errors(value: Any, record_type: str, label: str, object_name: str) -> list[str]:
+    if type(value) is not dict:
+        return [f"{object_name} must be a JSON object"]
+    if value.get("record_type") != record_type:
+        return [f"record_type must be {record_type}"]
+    version = value.get("version")
+    if version != RECORD_VERSION or not _is_int(version):
+        return [f"unsupported {label} version {version!r}; only {RECORD_VERSION} is supported"]
+    return []
+
+
+def _record_field_errors(
+    value: Mapping[str, Any], fields: tuple[str, ...], where: str, *, optional: tuple[str, ...] = (),
+) -> list[str]:
+    return _closed(value, (*fields, *optional), where) + [
+        f"{where} is missing {field}" for field in fields if field not in value
+    ]
+
+
+def _valid_criterion_id(value: object) -> TypeGuard[str]:
+    return type(value) is str and len(value) <= MAX_ID and _ID.fullmatch(value) is not None
+
+
+def _check_criterion(criterion: Any, index: int, seen: dict[str, str], errors: list[str]) -> bool:
+    """Append a criterion's diagnostics and report whether it is marked required."""
+    where = f"criteria[{index}]"
+    if type(criterion) is not dict:
+        errors.append(f"{where} must be an object")
+        return False
+    errors.extend(_record_field_errors(criterion, CRITERION_FIELDS, where, optional=(NOT_APPLICABLE_REASON,)))
+    criterion_id = criterion.get("id")
+    if _valid_criterion_id(criterion_id):
+        folded = criterion_id.casefold()
+        if folded in seen:
+            errors.append(f"{where}.id {criterion_id!r} repeats {seen[folded]!r}")
+        seen.setdefault(folded, criterion_id)
+        where = f"criterion {criterion_id}"
+    else:
+        errors.append(f"{where}.id must be a stable ID: a letter, then letters and digits, optionally joined "
+                      f"by single '.', '_' or '-', at most {MAX_ID} characters")
+    for field in ("requirement", "reference", "expected_outcome"):
+        if field in criterion:
+            errors.extend(_text_errors(criterion[field], f"{where} {field}"))
+    applicability = criterion.get("applicability")
+    required = False
+    if applicability not in APPLICABILITY:
+        errors.append(f"{where} applicability must be one of: {', '.join(APPLICABILITY)}")
+    elif applicability == "required":
+        required = True
+        if NOT_APPLICABLE_REASON in criterion:
+            errors.append(f"{where} is required, so it cannot carry {NOT_APPLICABLE_REASON}")
+    elif NOT_APPLICABLE_REASON not in criterion:
+        errors.append(f"{where} is not-applicable, so it needs {NOT_APPLICABLE_REASON}")
+    else:
+        errors.extend(_text_errors(criterion[NOT_APPLICABLE_REASON], f"{where} {NOT_APPLICABLE_REASON}"))
+    if criterion.get("evidence_kind") not in EVIDENCE_KINDS:
+        errors.append(f"{where} evidence_kind must be one of: {', '.join(EVIDENCE_KINDS)}")
+    return required
+
+
 def baseline_errors(record: Any) -> list[str]:
     """Every reason ``record`` is not a usable version 1 requirement baseline; empty when it is."""
-    if type(record) is not dict:
-        return ["a requirement baseline must be a JSON object"]
-    if record.get("record_type") != BASELINE_RECORD_TYPE:
-        return [f"record_type must be {BASELINE_RECORD_TYPE}"]
-    if record.get("version") != RECORD_VERSION or not _is_int(record.get("version")):
-        return [f"unsupported requirement baseline version {record.get('version')!r}; only {RECORD_VERSION} is supported"]
-    errors = _closed(record, BASELINE_FIELDS, "the baseline")
-    errors += [f"the baseline is missing {field}" for field in BASELINE_FIELDS if field not in record]
+    if errors := _header_errors(record, BASELINE_RECORD_TYPE, "requirement baseline", "a requirement baseline"):
+        return errors
+    errors = _record_field_errors(record, BASELINE_FIELDS, "the baseline")
     bead = record.get("bead_id")
     if type(bead) is not str or not _BEAD_ID.fullmatch(bead):
         errors.append("bead_id must be a Bead ID (letters, digits, '.', '_' and '-')")
@@ -154,42 +209,8 @@ def baseline_errors(record: Any) -> list[str]:
     if len(criteria) > MAX_CRITERIA:
         return errors + [f"criteria has more than {MAX_CRITERIA} entries"]
     seen: dict[str, str] = {}
-    required = 0
-    for index, criterion in enumerate(criteria):
-        where = f"criteria[{index}]"
-        if type(criterion) is not dict:
-            errors.append(f"{where} must be an object")
-            continue
-        allowed = (*CRITERION_FIELDS, NOT_APPLICABLE_REASON)
-        errors += _closed(criterion, allowed, where)
-        errors += [f"{where} is missing {field}" for field in CRITERION_FIELDS if field not in criterion]
-        criterion_id = criterion.get("id")
-        if type(criterion_id) is not str or len(criterion_id) > MAX_ID or not _ID.fullmatch(criterion_id):
-            errors.append(f"{where}.id must be a stable ID: a letter, then letters and digits, optionally joined "
-                          f"by single '.', '_' or '-', at most {MAX_ID} characters")
-        else:
-            folded = criterion_id.casefold()
-            if folded in seen:
-                errors.append(f"{where}.id {criterion_id!r} repeats {seen[folded]!r}")
-            seen.setdefault(folded, criterion_id)
-            where = f"criterion {criterion_id}"
-        for field in ("requirement", "reference", "expected_outcome"):
-            if field in criterion:
-                errors += _text_errors(criterion[field], f"{where} {field}")
-        applicability = criterion.get("applicability")
-        if applicability not in APPLICABILITY:
-            errors.append(f"{where} applicability must be one of: {', '.join(APPLICABILITY)}")
-        elif applicability == "required":
-            required += 1
-            if NOT_APPLICABLE_REASON in criterion:
-                errors.append(f"{where} is required, so it cannot carry {NOT_APPLICABLE_REASON}")
-        elif NOT_APPLICABLE_REASON not in criterion:
-            errors.append(f"{where} is not-applicable, so it needs {NOT_APPLICABLE_REASON}")
-        else:
-            errors += _text_errors(criterion[NOT_APPLICABLE_REASON], f"{where} {NOT_APPLICABLE_REASON}")
-        if criterion.get("evidence_kind") not in EVIDENCE_KINDS:
-            errors.append(f"{where} evidence_kind must be one of: {', '.join(EVIDENCE_KINDS)}")
-    if not required and type(criteria) is list:
+    required = sum(_check_criterion(criterion, index, seen, errors) for index, criterion in enumerate(criteria))
+    if not required:
         errors.append("the baseline has no required criterion")
     return errors
 
@@ -219,18 +240,12 @@ def amendment_errors(prior: Mapping[str, Any], amendment: Any) -> list[str]:
     even when every other field is consistent, because CWO cannot yet verify the authority that removing or
     weakening a recorded obligation needs, and it cannot tell a clarification from a weakening.
     """
-    if type(amendment) is not dict:
-        return ["an amendment must be a JSON object"]
-    if amendment.get("record_type") != AMENDMENT_RECORD_TYPE:
-        return [f"record_type must be {AMENDMENT_RECORD_TYPE}"]
-    if amendment.get("version") != RECORD_VERSION or not _is_int(amendment.get("version")):
-        return [f"unsupported amendment version {amendment.get('version')!r}; only {RECORD_VERSION} is supported"]
-    errors = _closed(amendment, AMENDMENT_FIELDS, "the amendment")
-    errors += [f"the amendment is missing {field}" for field in AMENDMENT_FIELDS if field not in amendment]
-    if errors:
+    if errors := _header_errors(amendment, AMENDMENT_RECORD_TYPE, "amendment", "an amendment"):
+        return errors
+    if errors := _record_field_errors(amendment, AMENDMENT_FIELDS, "the amendment"):
         return errors
     name = amendment["amendment_id"]
-    if type(name) is not str or len(name) > MAX_ID or not _ID.fullmatch(name):
+    if not _valid_criterion_id(name):
         return ["amendment_id must be a stable ID"]
     where = f"amendment {name}"
     prior_digest = record_digest(prior)
@@ -260,6 +275,14 @@ def amendment_errors(prior: Mapping[str, Any], amendment: Any) -> list[str]:
     errors += [f"{where} baseline: {error}" for error in new_errors]
     if errors:
         return errors
+    return _check_amendment_changes(prior, new, declared, where, prior_digest)
+
+
+def _check_amendment_changes(
+    prior: Mapping[str, Any], new: Mapping[str, Any], declared: Mapping[str, set[str]],
+    where: str, prior_digest: str,
+) -> list[str]:
+    errors: list[str] = []
     if new["bead_id"] != prior["bead_id"]:
         errors.append(f"{where} baseline is for Bead {new['bead_id']!r}, not {prior['bead_id']!r}")
     if new["baseline_version"] != prior["baseline_version"] + 1:

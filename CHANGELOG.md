@@ -6,10 +6,13 @@
 - Archive the retired v5 materialization verifier and sealer with their original fake evidence cases.
 - Archive the retired v1 `run_pool_canary` library entry with its version-matched source.
 - Deliver version 2 findings reports for review when an individual finding has invalid or too many citations. Allow up to eight citations per finding and recognize dependency-version pins in findings prose.
+- Share work-estimate and requirement-baseline format checks and simplify install manifest drift reporting.
+- Share native pool record validation and cumulative token accounting.
 - Archive the retired activation claim and ledger writers. Keep offline activation preview commands and activation ledger readback.
 - Archive the retired startup-scaffold producer and replay its original tests from the pinned source. Keep current calibration telemetry readback and remove unused v1 pool aliases.
 - Refuse retired native transaction, capability, retry and replanning versions, and include shared definitions in the current campaign and authorization schemas. Published records use their archived Git revisions and digests.
 - Maintain site pages in Markdown and generate the existing URLs offline. Find reference sections using local documentation search.
+- Consolidate Prompt Coach question assembly and workgraph rendering while preserving prompt text, option order, and defaults.
 - Select the registered single-worker host qualification model and effort from worker role policy. Bind any explicit development override and its reason to the signed operation.
 - Show supported repository searches in the read-only findings tool and retire the original command after verified cleanup, including when its output is refused.
 - Compare the [protected CI and pins tool runs](references/evaluation-evidence.md#protected-runs-on-the-accepted-ci-and-pins-tools) with direct findings, including citations, review, offline replay and estimated usage.
@@ -23,6 +26,7 @@
 - Attach evidence to findings from the retained command output, support common read-only inspection commands and bounded wrappers, and recognize ordinary Python source in fresh tool screening.
 - Explain [how CWO matches model roles to work](docs/explanation.html#why-model-choice) with a responsive workflow diagram and text alternative, plus [current assignments and second-opinion steps](docs/reference.html#model-choice).
 - Breaking change for `route_work.py --json` and `cwo route --json` consumers. The default is a routing summary with up to three rows per ranking. Use `--detail` to restore the previous JSON shape and `--include-catalog` for complete catalog records.
+- Simplify offline status reporting and telemetry import while preserving sparse records and the original precedence for joining telemetry to dispatches.
 
 ### Tests
 

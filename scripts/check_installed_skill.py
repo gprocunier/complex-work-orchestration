@@ -401,7 +401,7 @@ def compare_manifests(source: dict[str, Any], installed: dict[str, Any]) -> dict
         path for path, kind in expected.items() if found.get(path, "missing") not in ("missing", kind)
     )
     current = (
-        not missing and not extra and not changed and not missing_entries and not mismatched_entries
+        not any((missing, extra, changed, missing_entries, mismatched_entries))
         and source.get("content_sha256") == installed.get("content_sha256")
     )
     return {
