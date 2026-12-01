@@ -13,6 +13,7 @@ from .audit import iter_audit_events
 from .epic_convergence import CALL_CATEGORIES, DELIVERY_CLASSIFICATIONS, GRAPH_COUNTER_FIELDS
 from .model_identities import OPERATIVE_ROLES, SPARK_MODEL, model_family_role
 from .execution_enhancement_metrics import checked_command_details, checked_command_summary, native_progress_details, native_progress_summary
+from .telemetry import CONVERGENCE_IMPORT_IDENTITY_FIELDS, USAGE_DETAIL_FIELDS, WORKERBEE_IMPORT_FIELDS
 
 UNAVAILABLE = "?"
 NOT_APPLICABLE = "n/a"
@@ -35,15 +36,7 @@ STATUS_KEYS = (
     "unavailable",
 )
 WORKERBEE_ACCOUNTABILITY_STATUS_KEYS = ("started", "completed", "skipped", "deferred", "unavailable")
-TELEMETRY_GAP_KEYS = (
-    "agent_model_calls",
-    "retries",
-    "input_tokens",
-    "output_tokens",
-    "total_tokens",
-    "active_seconds",
-    "elapsed_seconds",
-)
+TELEMETRY_GAP_KEYS = ("agent_model_calls", *USAGE_DETAIL_FIELDS)
 METRIC_KEYS = TELEMETRY_GAP_KEYS + ("accepted_findings", "rejected_findings", "followup_beads")
 SYNTHESIS_DISPOSITIONS = (
     "primary",
@@ -73,12 +66,7 @@ USAGE_IMPORT_EVENT_TYPES = {
 USAGE_IMPORT_MERGE_KEYS = (
     "agent_model_calls",
     "retry_count",
-    "retries",
-    "input_tokens",
-    "output_tokens",
-    "total_tokens",
-    "active_seconds",
-    "elapsed_seconds",
+    *USAGE_DETAIL_FIELDS,
     "model",
     "model_label",
     "provider_family",
@@ -92,21 +80,8 @@ USAGE_IMPORT_MERGE_KEYS = (
     "telemetry_missing_reasons",
     "telemetry_source",
     "telemetry_target_event_hash",
-    "workerbee_planned_mode",
-    "workerbee_planned_model",
-    "workerbee_planned_lanes",
-    "workerbee_actual_mode",
-    "workerbee_actual_model",
-    "workerbee_actual_lanes",
-    "workerbee_delegation_status",
-    "workerbee_delegation_source",
-    "workerbee_delegation_gap_reasons",
-    "epic_id",
-    "work_unit_id",
-    "packet_id",
-    "session_id",
-    "phase",
-    "event",
+    *WORKERBEE_IMPORT_FIELDS,
+    *CONVERGENCE_IMPORT_IDENTITY_FIELDS,
     "call_category",
     "usage",
     "graph_counters",

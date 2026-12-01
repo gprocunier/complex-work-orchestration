@@ -507,7 +507,7 @@ ALLOWED_IMPORTS = {
     "native_worker_packet": {"checked_command_sequence", "model_identities", "native_containment", "native_disposition", "native_precommit", "native_release", "native_replanning", "native_tool_isolation", "native_worker_contracts", "operative_routing", "paths", "policy", "work_sizing"},
     "operative_routing": {"model_identities", "policy", "reasoning_effort", "work_sizing"},
     "execution_enhancement_metrics": set(),
-    "execution_status_report": {"audit", "epic_convergence", "execution_enhancement_metrics", "model_identities", "paths"},
+    "execution_status_report": {"audit", "epic_convergence", "execution_enhancement_metrics", "model_identities", "paths", "telemetry"},
     "work_sizing": {"accepted_tool_library", "checked_command", "model_identities", "native_authority", "native_containment",
                     "native_pool_qualification_patch", "native_precommit", "policy", "worker_findings"},
     "public_copy": set(),

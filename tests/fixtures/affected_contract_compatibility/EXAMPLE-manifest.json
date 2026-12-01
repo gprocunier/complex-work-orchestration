@@ -527,7 +527,7 @@
     "scripts/cwo_core/dispatch_workload.py": "f72c41b0334af2e7e46f089a6a40298c85a5e2eca53337ef122fae0072e44b9a",
     "scripts/cwo_core/epic_convergence.py": "04a2f6e9b14bd60e56bdb2960d695e3172f3086c9880afc55ca157386f53b226",
     "scripts/cwo_core/errors.py": "312e60e2cbdc320ad173bd7938d9bc89abac8699727d4c8b60fa0f6cb250faf2",
-    "scripts/cwo_core/execution_status_report.py": "7337090b670a685fb2ab507e11e8e37cb65aa2ea9cf2ce7e499fb2ed70d7d7e8",
+    "scripts/cwo_core/execution_status_report.py": "93b697d910ef51da1466c6108104b8e9c273ca521de3ee9e80a649e8bf16c398",
     "scripts/cwo_core/findings_follow_up.py": "260737fc6a8961ba40805612fd9cb92862cfbcaf45f1511cd5495e525801a0cd",
     "scripts/cwo_core/frozen_protocol.py": "ff7eec179506af5887ee9e7cbef2bd6156e65959b8ebdbf7ca8318b784132adc",
     "scripts/cwo_core/git_store.py": "694fbfded50282abaeae44014d5efabce4fd0ece896513f077cf6251c1afd3f6",
@@ -682,7 +682,7 @@
     "scripts/cwo_core/supervision/turn_observations.py": "1e28ced04c8a439287179e18a683e4be076d22ec23ed6ca5bbd09bcbc5c206f2",
     "scripts/cwo_core/synthesis.py": "41e150998008df1427fbe6062413926e86c6c7bceed4afa55d9e0d6742b294a2",
     "scripts/cwo_core/synthesis_inputs.py": "1ab5c6c75540c0d022df3151750d7fad8b4d523d0fa8ca1776f1f587679ebaeb",
-    "scripts/cwo_core/telemetry.py": "14b286b042b51f98c0e94e6f463744d81ad1a318abb65cb60105fddb5a72ebcf",
+    "scripts/cwo_core/telemetry.py": "5359ec14ec66e79efb8452e185d1c72ad29aaa6f63498239cf9ee6c6b7da0dac",
     "scripts/cwo_core/typed_artifact_requirement.py": "b193db816372482206aab6f34e06cf0239437761683880f49204b87c08ca0e2a",
     "scripts/cwo_core/types.py": "5179b434e0f264f34c77f61bcccea96df8c6922b4a67cb9a6d17dedefafa413f",
     "scripts/cwo_core/util.py": "ef58eee52930447e2f6dc743880e27de95c61890b38e7f932a8a386676703069",
@@ -700,7 +700,7 @@
     "scripts/evidence_use.py": "21aee9d16c4446e888bb54e855aab0ca006ea7bba3ab771fdd175d37b0e34906",
     "scripts/generate_manual_dispatch_prompt.py": "a8d969bc5c576d83d0cb712cb4f6e63cac4a0b2099dc6ca9761e4e2208b13a98",
     "scripts/guarded_artifact_target.py": "a199a7c574cb76789bdd3b5ec9cff608f75a4c49c122331ac3fbd39b1457f4c0",
-    "scripts/import_execution_telemetry.py": "46e451a5928b62652ffc1bbe2ea6569c1f8d8723bbd5f58816495a2acaac8ed2",
+    "scripts/import_execution_telemetry.py": "6d7bd3d6164741cee33ce8b8183d65881edb165f7a9dfeed6908a79f86e078ab",
     "scripts/install.sh": "0befb7520d9bc0efd7e5d0fad963501b6dbd3049d75dead9481ea68ccc5d874b",
     "scripts/linux_owned_children.py": "18e814e50c09df120afd7e490240e8cfc8a296b397ff7ee5d7b879676be5b693",
     "scripts/local_http_admission.py": "f6c643c9a93255ee4e54e4d41e0cf42057ede1f784b04d067a89a6b946f78155",
@@ -1124,7 +1124,8 @@
     "scripts/cwo_core/execution_status_report.py": [
       "scripts/cwo_core/audit.py",
       "scripts/cwo_core/epic_convergence.py",
-      "scripts/cwo_core/model_identities.py"
+      "scripts/cwo_core/model_identities.py",
+      "scripts/cwo_core/telemetry.py"
     ],
     "scripts/cwo_core/findings_follow_up.py": [
       "scripts/cwo_core/__init__.py",

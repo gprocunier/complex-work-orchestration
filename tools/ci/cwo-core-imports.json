@@ -705,7 +705,8 @@
     "epic_convergence",
     "execution_enhancement_metrics",
     "model_identities",
-    "paths"
+    "paths",
+    "telemetry"
   ],
   "execution_enhancement_metrics": [],
   "native_session": [

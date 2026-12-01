@@ -12,7 +12,10 @@ from cwo_core.audit import iter_audit_events, record_audit_event
 from cwo_core.epic_convergence import CALL_CATEGORIES, GRAPH_COUNTER_FIELDS
 from cwo_core.native_disposition import ARTIFACT_DISPOSITIONS, SESSION_DISPOSITIONS
 from cwo_core.host_records import configured_store
-from cwo_core.telemetry import SENSITIVE_AUDIT_FIELDS, TELEMETRY_USAGE_FIELDS, telemetry_fields
+from cwo_core.telemetry import (
+    CONVERGENCE_IMPORT_IDENTITY_FIELDS, SENSITIVE_AUDIT_FIELDS, TELEMETRY_USAGE_FIELDS,
+    USAGE_DETAIL_FIELDS, WORKERBEE_IMPORT_FIELDS, telemetry_fields,
+)
 from cwo_core.waivers import add_waiver_reason_argument, require_waiver_reason
 
 
@@ -52,6 +55,7 @@ STRING_FIELDS = {
     "session_disposition",
     "artifact_disposition",
 }
+# Retain set iteration for the first diagnostic when several identities are invalid.
 CONVERGENCE_IDENTITY_FIELDS = {
     "epic_id",
     "work_unit_id",
@@ -105,14 +109,10 @@ IMPORT_PROFILE_FIELDS = (
     "provider_family", "provider_retention_class", "job_description_label", "expert_profile", "expert_profile_path",
 )
 IMPORT_USAGE_FIELDS = (
-    "retries", "input_tokens", "output_tokens", "total_tokens", "active_seconds", "elapsed_seconds",
-    "telemetry_missing_reason", "telemetry_missing_reasons", "model", "model_label",
+    *USAGE_DETAIL_FIELDS, "telemetry_missing_reason", "telemetry_missing_reasons", "model", "model_label",
 )
 IMPORT_WORK_FIELDS = (
-    "epic_id", "work_unit_id", "packet_id", "session_id", "phase", "event", "call_category", "graph_counters", "usage",
-    "workerbee_planned_mode", "workerbee_planned_model", "workerbee_planned_lanes", "workerbee_actual_mode",
-    "workerbee_actual_model", "workerbee_actual_lanes", "workerbee_delegation_status",
-    "workerbee_delegation_source", "workerbee_delegation_gap_reasons",
+    *CONVERGENCE_IMPORT_IDENTITY_FIELDS, "call_category", "graph_counters", "usage", *WORKERBEE_IMPORT_FIELDS,
 )
 DISPATCH_EVENT_TYPES = {
     "chatgpt_browser_dispatch",
