@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Iterable, Iterator
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import ParseResult, urlparse
@@ -169,48 +170,23 @@ def validate_onboarding(contents: dict[str, str]) -> list[str]:
     return errors
 
 
-class FragmentContent(HTMLParser):
-    """Collect one real section, so a stray alias elsewhere cannot satisfy it."""
-    def __init__(self, target: str) -> None:
-        super().__init__()
-        self.target = target
-        self.depth = 0
-        self.found = False
-        self.hrefs: list[str | None] = []
-        self.text: list[str] = []
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        values = dict(attrs)
-        if tag == "section":
-            if self.depth:
-                self.depth += 1
-            elif values.get("id") == self.target:
-                self.depth = 1
-                self.found = True
-        if self.depth and tag == "a":
-            self.hrefs.append(values.get("href"))
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag == "section" and self.depth:
-            self.depth -= 1
-
-    def handle_data(self, data: str) -> None:
-        if self.depth:
-            self.text.append(data)
-
-
 def validate_semantic_routes(source: str) -> list[str]:
+    parser = SiteParser(fragment_ids=SEMANTIC_ROUTES)
+    parser.feed(source)
+    return _semantic_route_errors(parser)
+
+
+def _semantic_route_errors(parser: SiteParser) -> list[str]:
     errors = []
     for anchor, (href, command) in SEMANTIC_ROUTES.items():
-        section = FragmentContent(anchor)
-        section.feed(source)
-        if not section.found or href not in section.hrefs or (command and command not in "".join(section.text)):
+        hrefs, text = parser.fragments[anchor]
+        if anchor not in parser.found_fragments or href not in hrefs or (command and command not in "".join(text)):
             errors.append(f"docs/workflows.html#{anchor} must provide its promised task and exact continuation link")
     return errors
 
 
 class SiteParser(HTMLParser):
-    def __init__(self, *, allow_internal_labels: bool = False) -> None:
+    def __init__(self, *, allow_internal_labels: bool = False, fragment_ids: Iterable[str] = ()) -> None:
         super().__init__()
         self.allow_internal_labels = allow_internal_labels
         self.ids: set[str] = set()
@@ -226,24 +202,30 @@ class SiteParser(HTMLParser):
         self._pre_depth = 0
         self._code_depth = 0
         self._public_copy_allow = False
-        self._section_stack: list[str] = []
+        self._section_stack: list[str | None] = []
+        self.fragments: dict[str, tuple[list[str | None], list[str]]] = {anchor: ([], []) for anchor in fragment_ids}
+        self.found_fragments: set[str] = set()
         self._current_heading: str | None = None
         self._heading_text: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attrs_dict = {key: value or "" for key, value in attrs}
+        attrs_dict = dict(attrs)
         if tag in PROSE_BLOCKS:
             self.prose.append(PROSE_BREAK)
         if tag in NON_PROSE_TAGS:
             self._non_prose_depth += 1
             self.prose.append(PROSE_BREAK)
         if "id" in attrs_dict:
-            element_id = attrs_dict["id"]
+            element_id = attrs_dict["id"] or ""
             if element_id in self.ids:
                 self.duplicate_ids.add(element_id)
             self.ids.add(element_id)
-        if tag == "a" and attrs_dict.get("href"):
-            self.hrefs.append(attrs_dict["href"])
+        if tag == "a":
+            href = attrs_dict.get("href")
+            if href:
+                self.hrefs.append(href)
+            for hrefs, _ in self._active_fragments():
+                hrefs.append(href)
         if tag in LANDMARKS:
             self.landmarks.add(tag)
         if tag == "title":
@@ -253,7 +235,7 @@ class SiteParser(HTMLParser):
         if tag == "code":
             self._code_depth += 1
         if tag == "section":
-            self._section_stack.append(attrs_dict.get("id", ""))
+            self._open_section(attrs_dict.get("id"))
         if tag in {"h1", "h2", "h3"}:
             self._current_heading = tag
             self._heading_text = []
@@ -288,6 +270,8 @@ class SiteParser(HTMLParser):
             self._public_copy_allow = False
 
     def handle_data(self, data: str) -> None:
+        for _, text in self._active_fragments():
+            text.append(data)
         if not self._non_prose_depth:
             self.prose.append(data)
         if self._in_title:
@@ -296,10 +280,18 @@ class SiteParser(HTMLParser):
             self._heading_text.append(data)
         self._record_internal_copy_errors(data)
 
+    def _open_section(self, section_id: str | None) -> None:
+        self._section_stack.append(section_id)
+        if section_id is not None and section_id in self.fragments:
+            self.found_fragments.add(section_id)
+
+    def _active_fragments(self) -> Iterator[tuple[list[str | None], list[str]]]:
+        return (fragment for anchor, fragment in self.fragments.items() if anchor in self._section_stack)
+
     def _record_internal_copy_errors(self, data: str) -> None:
         if self._pre_depth or self._public_copy_allow:
             return
-        section = self._section_stack[-1] if self._section_stack else "document"
+        section = (self._section_stack[-1] or "") if self._section_stack else "document"
         for issue in find_public_copy_issues(
             data,
             allow_internal_labels=self.allow_internal_labels,
@@ -343,7 +335,7 @@ def _navigation_errors(text: str, relative: Path) -> list[str]:
     return errors
 
 
-def _page_errors(text: str, relative: Path) -> list[str]:
+def _page_errors(text: str, relative: Path, parser: SiteParser) -> list[str]:
     if relative.name == "prompt-coach.html":
         return [f"{relative} missing prompt-coach output level: {term}"
                 for term in ("External Contract", "Local Worker") if term not in text]
@@ -354,7 +346,7 @@ def _page_errors(text: str, relative: Path) -> list[str]:
                   if re.search(rf"\b{re.escape(term)}\b", first_screen_term_text(first_screen, term), re.IGNORECASE)]
         return errors + _missing_links(text, relative, INDEX_EXPERT_ROUTE_HREFS, "expert route")
     if relative.name == "workflows.html":
-        return validate_semantic_routes(text)
+        return _semantic_route_errors(parser)
     if relative.name in {"external-contracting.html", "local-workers.html"} and "Publication handoff" not in text:
         return [f"{relative} missing publication handoff note"]
     return []
@@ -396,7 +388,8 @@ def _link_errors(href: str, path: Path, relative: Path, ids: set[str]) -> list[s
 
 def validate_html(path: Path, statuses: dict[str, str] | None = None) -> list[str]:
     text = path.read_text(encoding="utf-8")
-    parser = SiteParser(allow_internal_labels=path.name in INTERNAL_LABEL_REFERENCE_PAGES)
+    fragment_ids = SEMANTIC_ROUTES if path.name == "workflows.html" else ()
+    parser = SiteParser(allow_internal_labels=path.name in INTERNAL_LABEL_REFERENCE_PAGES, fragment_ids=fragment_ids)
     parser.feed(text)
     relative = path.relative_to(ROOT)
     errors = validate_availability(parser.prose, relative, statuses)
@@ -407,7 +400,7 @@ def validate_html(path: Path, statuses: dict[str, str] | None = None) -> list[st
         errors.append(f"{relative} must contain exactly one h1; found {h1_count}")
     errors.extend(f"{relative} contains duplicate id: {element_id}" for element_id in sorted(parser.duplicate_ids))
     errors.extend(_navigation_errors(text, relative))
-    errors.extend(_page_errors(text, relative))
+    errors.extend(_page_errors(text, relative, parser))
     errors.extend(f"{relative} missing {landmark} landmark" for landmark in LANDMARKS if landmark not in parser.landmarks)
     for href in parser.hrefs:
         errors.extend(_link_errors(href, path, relative, parser.ids))

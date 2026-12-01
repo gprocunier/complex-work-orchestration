@@ -281,6 +281,15 @@ class ValidateSiteTests(unittest.TestCase):
             self.assertTrue(validate_semantic_routes(good.replace(f'<section id="{anchor}">', f'<section><span id="{anchor}"></span>')))
         self.assertTrue(validate_semantic_routes(good.replace('cat HANDOFF.md', 'A handoff exists')))
         self.assertTrue(validate_semantic_routes(good.replace('./external-contracting.html#collaboration', './index.html')))
+        nested = good.replace('bd show TASK_ID --json', 'bd show <section id="beads-graph">TASK_ID</section> --json')
+        self.assertEqual(validate_semantic_routes(nested), [])
+        duplicate = nested.replace('<a href="./beads-memory.html#example">',
+                                   '</section><section id="beads-graph"><a href="./beads-memory.html#example">')
+        self.assertEqual(validate_semantic_routes(duplicate), [])
+        misplaced = good.replace('cat HANDOFF.md', '</section>cat HANDOFF.md<section>')
+        self.assertEqual(validate_semantic_routes(misplaced), [
+            'docs/workflows.html#validate-handoff must provide its promised task and exact continuation link',
+        ])
 
     def test_allows_exact_official_prerequisite_source_not_lookalike(self) -> None:
         for url, allowed in [("https://learn.chatgpt.com/docs/codex/cli", True),
