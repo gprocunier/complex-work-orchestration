@@ -248,11 +248,13 @@ def amendment_errors(prior: Mapping[str, Any], amendment: Any) -> list[str]:
         errors += _closed(authority, AUTHORITY_FIELDS, f"{where} authority")
         for field in AUTHORITY_FIELDS:
             errors += _text_errors(authority.get(field), f"{where} authority {field}")
-    declared = {}
+    declared: dict[str, set[str]] = {}
     for field in ("added_criterion_ids", "removed_criterion_ids", "changed_criterion_ids"):
         field_errors = _id_list_errors(amendment[field], f"{where} {field}")
-        errors += field_errors
-        declared[field] = set(amendment[field]) if not field_errors else None
+        if field_errors:
+            errors += field_errors
+        else:
+            declared[field] = set(amendment[field])
     new = amendment["baseline"]
     new_errors = baseline_errors(new)
     errors += [f"{where} baseline: {error}" for error in new_errors]

@@ -5,7 +5,7 @@ import hashlib
 import json
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Mapping, cast
 
 from .model_identities import (
     GPT55_MODEL, LUNA_MODEL, OPERATIVE_ROLES, SPARK_MODEL, TERRA_MODEL,
@@ -268,7 +268,7 @@ def _validate_task_selected_rules(source: Mapping[str, Any], historical: bool, h
         "stopped_session_reuse": "forbidden",
         "session_substitution": "forbidden",
     }
-    selection = {
+    selection: dict[str, str | list[str]] = {
         "sizing": "neutral-before-exact-model-selection",
         "model_substitution": "forbidden",
     }
@@ -284,7 +284,7 @@ def _validate_task_selected_rules(source: Mapping[str, Any], historical: bool, h
             TERRA_MODEL: _HISTORICAL_TERRA_ROLE,
             SPARK_MODEL: NONOPERATIVE_ROLE,
         }
-        history = {"readable": True, "nonoperative_for_v3": True, "new_dispatch_authority": False}
+        history: dict[str, bool] | list[int] = {"readable": True, "nonoperative_for_v3": True, "new_dispatch_authority": False}
         attempt["qualification_required"] = True
     else:
         selection.update(
@@ -342,7 +342,7 @@ def task_selected_policy_sha256(
         if (key in TASK_SELECTED_EXECUTORS.values() if version == TASK_SELECTED_VERSION else
             _string(_mapping(registry.get(key)).get("model_label")) in _HISTORICAL_TASK_SELECTED_PORTFOLIO)
     }
-    projection = {
+    projection: dict[str, Any] = {
         "task_selected_routing": routing,
         "environment": _mapping(_mapping(environments.get(execution_environment)).get("operative_routing")),
         "executors": portfolio_executors,
@@ -1270,7 +1270,7 @@ def validate_task_selected_fit(
             return ["task selected fit policy version is invalid"]
         expected = build_task_selected_fit(
             work_estimate=work_estimate,
-            cache_profile=source.get("cache_profile"),
+            cache_profile=cast(Mapping[str, Any], source.get("cache_profile")),
             capability_evidence=capability_evidence,
             context=context,
             aggregate_budget=aggregate_budget,
@@ -1418,7 +1418,7 @@ def _validate_authorized_route_shape(route: Mapping[str, Any], version: int, err
     role = _shape_model_role(route.get("selected_model"), version)
     role_label = _route_role_label(role, route.get("selector_version"))
     _route_shape_error(errors, role_label is not None, "authorized route model is invalid for its selector")
-    _route_shape_error(errors, route.get("selected_executor") == TASK_SELECTED_EXECUTORS.get(role),
+    _route_shape_error(errors, route.get("selected_executor") == TASK_SELECTED_EXECUTORS.get(cast(str, role)),
                        "authorized route executor does not match model")
     _route_shape_error(errors, route.get("role") == role_label,
                        "authorized route role does not match model")
@@ -1445,9 +1445,9 @@ def _validate_authorized_route_shape(route: Mapping[str, Any], version: int, err
 
 def _route_role_label(role: str | None, selector_version: Any) -> str | None:
     if selector_version == 1:
-        return {"luna": _PRIOR_TASK_SELECTED_ROLES["luna"], "terra": _HISTORICAL_TERRA_ROLE}.get(role)
+        return {"luna": _PRIOR_TASK_SELECTED_ROLES["luna"], "terra": _HISTORICAL_TERRA_ROLE}.get(cast(str, role))
     roles = _PRIOR_TASK_SELECTED_ROLES if selector_version == 2 else TASK_SELECTED_ROLES
-    return roles.get(role)
+    return roles.get(cast(str, role))
 
 
 def _route_shape_worker_efforts(role: str | None, selector_version: Any) -> tuple[str, ...]:
@@ -1579,7 +1579,7 @@ def validate_task_selected_route_shape(value: Any) -> list[str]:
 
 
 def fallback_options(candidates: list[dict[str, Any]]) -> list[dict[str, str]]:
-    options = []
+    options: list[dict[str, str]] = []
     for item in candidates:
         if item.get("eligible") is not True:
             continue
@@ -1982,7 +1982,7 @@ def _work_kind_matches_authority(
     from .work_sizing import estimate_worker_role, worker_role_for_work_kind
 
     if "work_kind" in estimate:
-        return work_kind == estimate["work_kind"]
+        return cast(bool, work_kind == estimate["work_kind"])
     estimate_role = estimate_worker_role(estimate) or model_family_role(authority.get("bound_model"))
     return worker_role_for_work_kind(work_kind) == estimate_role
 
@@ -2068,7 +2068,7 @@ def _selected_task_route(
     model = authority.get("bound_model")
     if model not in operative_models():
         return None, "current-authority-bound-model-missing-or-invalid"
-    role = model_family_role(model)
+    role = cast(str, model_family_role(model))
     fit = build_task_selected_fit(
         work_estimate=_mapping(inputs.get("work_estimate")),
         cache_profile=_mapping(inputs.get("cache_profile")),

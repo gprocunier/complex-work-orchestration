@@ -7,7 +7,7 @@ import re
 import shlex
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from .errors import CWOPolicyError, UnknownExecutorError
 from .model_identities import resolve_model
@@ -197,11 +197,11 @@ _EXECUTOR_CODEX_MODELS = {
 
 
 def configured_claude_critic() -> dict[str, Any]:
-    return load_policy("executor-registry")["executors"][CLAUDE_CRITIC_EXECUTOR]["transport"]
+    return cast(dict[str, Any], load_policy("executor-registry")["executors"][CLAUDE_CRITIC_EXECUTOR]["transport"])
 
 
 def configured_gemini_critic() -> dict[str, Any]:
-    return load_policy("executor-registry")["executors"][GEMINI_CRITIC_EXECUTOR]["transport"]
+    return cast(dict[str, Any], load_policy("executor-registry")["executors"][GEMINI_CRITIC_EXECUTOR]["transport"])
 
 
 def gemini_critic_efforts(*, historical: bool = False) -> dict[str, str]:

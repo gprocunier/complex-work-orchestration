@@ -97,7 +97,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Callable, Iterator, NoReturn
+from typing import Any, Callable, Iterator, NoReturn, Protocol, cast
 
 from .policy import load_policy
 
@@ -409,6 +409,12 @@ def _percent_view(parent: _View, name: str) -> _View | None:
     return view
 
 
+class _EmptyMatchingPattern(Protocol):
+    """Pattern with a match even when the requested span is empty."""
+
+    def match(self, text: str, pos: int, endpos: int = ..., /) -> re.Match[str]: ...
+
+
 # A parameter is a name with an optional value, which may be quoted ("UTF-8" or 'UTF-8').
 # In JSON-encoded text the quotes are escaped (charset=\"UTF-8\").
 _DATA_URI_VALUE = r"""(?:"[^"\n]*"|'[^'\n]*'|\\"[^"\\\n]*\\"|\\'[^'\\\n]*\\'|[^,;\s"'<>]*)"""
@@ -426,7 +432,7 @@ _SCHEME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv
 # Metadata written with whitespace that declares base64 or a charset, whether or not it can be read.
 _DECLARES_ENCODING = re.compile(r"(?i);\s*(?:base64\s*$|charset\s*=)")
 _ANY_ENCODING = re.compile(r"(?i);\s*(?:base64|charset)")
-_PAYLOAD = re.compile(r"[^\s\"'<>)]*")
+_PAYLOAD = cast(_EmptyMatchingPattern, re.compile(r"[^\s\"'<>)]*"))
 # Python's data-URI handler decodes base64 leniently: it skips whitespace and joins
 # what follows. A base64 payload therefore runs on over any whitespace, line breaks
 # included, to further base64 text, and an empty one to the text after it.
@@ -444,14 +450,14 @@ _PROSE_WORD = re.compile(r"[A-Za-z][a-z]+")
 # the base64 alphabet, so a payload run that ends at such a character (a bracket, a quote, a full stop)
 # continues, for that decoder, through the rest of its token and over whitespace to further tokens.
 _TOKEN = re.compile(r"\s+(\S+)")
-_TOKEN_TAIL = re.compile(r"\S*")
+_TOKEN_TAIL = cast(_EmptyMatchingPattern, re.compile(r"\S*"))
 # The characters outside the base64 alphabet around a token, so an ordinary word in brackets or quotes,
 # or followed by punctuation ("(see", "next.") is still an ordinary word.
 _AROUND_TOKEN = re.compile(r"^[^A-Za-z0-9+/=]+|[^A-Za-z0-9+/=]+$")
 # A payload that ends at a quote or bracket with payload text right after it is split, not ended.
 _SPLIT_PAYLOAD = re.compile(r"""(?:\\?["']|[<>)])[A-Za-z0-9+/=%]""")
 # The rest of a token, for the span of a payload that cannot be read.
-_TOKEN_REST = re.compile(r"[^\s<>]*")
+_TOKEN_REST = cast(_EmptyMatchingPattern, re.compile(r"[^\s<>]*"))
 # Charsets a data URI may declare and still be read; any other declared charset
 # (UTF-7, UTF-16, legacy code pages) makes the content opaque, so it refuses.
 _DATA_URI_CHARSETS = {"utf-8": "utf-8", "utf8": "utf-8", "us-ascii": "ascii", "ascii": "ascii"}
@@ -507,9 +513,9 @@ def _data_uri_candidates(text: str, consumed: list[int]) -> Iterator[tuple[int, 
         start = match.start()
         if start < strict_end:
             continue  # inside the media type of a strict start, as a non-overlapping scan reads it
-        strict = _DATA_URI_START.match(text, start)
-        if strict:
-            strict_end = strict.end()
+        strict_start = _DATA_URI_START.match(text, start)
+        if strict_start:
+            strict_end = strict_start.end()
             tried.append((start, True))
         elif start == 0 or text[start - 1] not in _SCHEME_CHARACTERS:
             tried.append((start, False))
@@ -517,11 +523,11 @@ def _data_uri_candidates(text: str, consumed: list[int]) -> Iterator[tuple[int, 
         if start < consumed[0]:
             continue
         if strict:
-            match = _DATA_URI.match(text, start)
-            if match is None:
+            uri = _DATA_URI.match(text, start)
+            if uri is None:
                 yield start, None, start, _TOKEN_REST.match(text, start).end()
             else:
-                yield start, match.group(1), match.start(2), match.end(2)
+                yield start, uri.group(1), uri.start(2), uri.end(2)
             continue
         position = bisect.bisect_left(commas, start)
         if position == len(commas):
@@ -567,6 +573,7 @@ def _lenient_join_end(text: str, position: int) -> int:
     words after it, until the join ends at whitespace. Found without decoding anything, so a refusal
     for the run budget covers every run the decoder would join."""
     while position < len(text) and not text[position].isspace():
+        # The text length bounds the number of remaining runs, so this call returns a tuple.
         end = _lenient_continuation(text, position, 0, len(text))[0]  # type: ignore[index]
         words = _BASE64_CONTINUED.match(text, end)
         if not words:
@@ -852,6 +859,7 @@ class _JsonObject:
     span: tuple[int, int, str] | None = None  # raw start, raw end and the text read
 
 
+# Keep the runtime list base for arrays containing mixed JSON values.
 class _JsonArray(list):  # type: ignore[type-arg]
     """A JSON array, with the raw start, raw end and text it was read from."""
 
@@ -1468,7 +1476,7 @@ class _Detector:
     # The end of a line: a line break, or its escape in JSON-encoded text.
     _LINE_END = re.compile(r"[\r\n]|\\[nr]|\\u000[aAdD]")
     # Spaces and tabs after a value, escaped tabs included.
-    _SPACES = re.compile(r"(?:[ \t]|\\t)*")
+    _SPACES = cast(_EmptyMatchingPattern, re.compile(r"(?:[ \t]|\\t)*"))
     # The next member after a comma or semicolon: a quoted or bare name and its own separator.
     _NEXT_MEMBER = re.compile(r"""(?:"[^"\n]*"|'[^'\n]*'|[A-Za-z_][A-Za-z0-9_.\-]*)[ \t]*[:=]""")
 
@@ -1917,10 +1925,10 @@ class _Detector:
                 values.append((pieces[0][0], pieces[-1][1], "".join(value for _start, _end, value in values)))
             return values, self.continued(text, end)
         if text[start] in _OPENERS:
-            leaves, end = self.structure(text, start)
-            if end is None:
+            leaves, structure_end = self.structure(text, start)
+            if structure_end is None:
                 return None
-            return [(value_start, value_end, value) for value_start, value_end, quoted, value in leaves if quoted], self.continued(text, end)
+            return [(value_start, value_end, value) for value_start, value_end, quoted, value in leaves if quoted], self.continued(text, structure_end)
         return [], None
 
     def prose(self, text: str) -> Iterator[tuple[str, str, int, int]]:
@@ -2280,12 +2288,15 @@ class _Screen:
                 self.scan_decoded_json(decoded, nesting)
                 self.scan_text(decoded, depth=depth + 1, nesting=nesting)
         prefix = "" if source.name == "raw" else f"{source.name}+"
-        for pattern, make in ((_ESCAPE, lambda: _unescaped_view(source, f"{prefix}unescaped")),
-                              (_PERCENT, lambda: _percent_view(source, f"{prefix}percent-decoded"))):
-            if not (match := pattern.search(source.text)):
+        views: tuple[tuple[re.Pattern[str], Callable[[], _View | None]], ...] = (
+            (_ESCAPE, lambda: _unescaped_view(source, f"{prefix}unescaped")),
+            (_PERCENT, lambda: _percent_view(source, f"{prefix}percent-decoded")),
+        )
+        for pattern, make in views:
+            if not (encoded := pattern.search(source.text)):
                 continue
             if not self.allow_view():
-                self.record(source, "encoded-content", "uncertain", match.start(), match.end())
+                self.record(source, "encoded-content", "uncertain", encoded.start(), encoded.end())
                 continue
             derived = make()
             if derived is not None:
@@ -2573,7 +2584,8 @@ class ScreeningArgumentParser(argparse.ArgumentParser):
     """
 
     def __init__(self, command_name: str, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, prog=command_name, **kwargs)
+        # argparse still rejects an additional prog supplied through forwarded arguments.
+        super().__init__(*args, prog=command_name, **kwargs)  # type: ignore[misc]
         self.command_name = command_name
 
     def parse_known_args(self, args: Any = None, namespace: Any = None) -> Any:

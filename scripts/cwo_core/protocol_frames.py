@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import math
-from typing import Any
+from collections.abc import Iterable
+from typing import Any, cast
 
 
 class PreparationError(ValueError):
@@ -23,7 +24,7 @@ _SERVER_METHODS = APPROVAL_METHODS | frozenset({
 })
 
 
-def _shape(required: dict, optional: dict | None = None) -> dict:
+def _shape(required: dict[str, Any], optional: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     return {"required": required, "optional": optional or {}}
 
 
@@ -108,7 +109,7 @@ def _measure(value: Any, budget: list[int], depth: int = 0) -> None:
     if type(value) is dict:
         if len(value) > 256 or any(type(k) is not str or len(k) > 256 for k in value):
             raise PreparationError("message-object")
-        children = value.values()
+        children: Iterable[Any] = value.values()
     elif type(value) is list:
         if len(value) > 256:
             raise PreparationError("message-array")
@@ -126,7 +127,7 @@ def _scalar_ok(value: Any) -> bool:
     if kind is str:
         return len(value) <= 8192
     if kind is int:
-        return -(2**63) <= value < 2**63
+        return -(2**63) <= cast(int, value) < 2**63
     if kind is float:
         return math.isfinite(value)
     return value is None or kind is bool
@@ -178,7 +179,7 @@ class ServerRequest:
     params_json: str
 
 
-def _check_approval_params(method: str, params: dict) -> None:
+def _check_approval_params(method: str, params: dict[str, Any]) -> None:
     if not _valid(params, _PARAMS[method]):
         raise PreparationError("approval-params")
     if any(not is_protocol_text(params[name]) for name in ("threadId", "turnId", "itemId")):
@@ -194,7 +195,7 @@ def _check_response_error(error: Any) -> None:
         raise PreparationError("response-error")
 
 
-def _check_method_envelope(message: dict, keys: set[str]) -> None:
+def _check_method_envelope(message: dict[str, Any], keys: set[str]) -> None:
     if keys in ({"method", "params"}, {"id", "method", "params"}):
         return
     if keys != {"method", "params", "emittedAtMs"}:
@@ -242,7 +243,7 @@ class Correlation:
     approval_id: str | None
 
 
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict:
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = {}
     for key, value in pairs:
         if key in result:

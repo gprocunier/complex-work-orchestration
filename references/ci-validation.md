@@ -41,8 +41,8 @@ Run `python scripts/check_code_health.py` to compare the checkout with
 core-to-CLI imports. For code under `scripts/`, it also checks broad exception
 handlers, cross-module imports of private names, function complexity, function
 length and control nesting. It checks missing parameter and return annotations
-in registered and offline scripts, their pool qualification helpers, and the
-registered transport module.
+in registered and offline scripts, their pool qualification helpers, the
+registered transport module, and every file in the strict mypy roster.
 
 The maintenance runtime and `prepare_native_worker.py` use
 `cwo_core.native_worker_packet` for packet validation. The package import
@@ -57,8 +57,10 @@ Record reviewed definition moves in `policy/code-health-moves.json`. Use
 `refresh --admit REASON` after review when a change needs new debt.
 
 Use Python 3.12 to reproduce the type and coverage checks from the `quality`
-job. The strict type check starts with eight annotated helpers. Add modules as
-they pass strict checking.
+job. Strict mypy covers 24 modules, including findings, policy, model roles,
+work sizing, routing, packets, outbound screening and candidate identity. It
+reads type information from imported modules and reports diagnostics for the
+listed files. Add modules as they pass strict checking.
 [Type-check configuration](https://github.com/gprocunier/complex-work-orchestration/blob/main/tools/ci/mypy.ini)
 
 ```bash

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import re
-from typing import Any
+from typing import Any, TypeGuard
 
 from .frozen_protocol import canonical_json_bytes
 from .native_authority import canonical_authority_sha256, is_sha256
@@ -37,7 +37,7 @@ class FindingsReportError(ValueError):
     """A bounded refusal that withholds worker and transcript text."""
 
 
-def _bounded_text(value: object, maximum: int, *, allow_empty: bool = False) -> bool:
+def _bounded_text(value: object, maximum: int, *, allow_empty: bool = False) -> TypeGuard[str]:
     if type(value) is not str or len(value) > maximum or _CONTROL.search(value):
         return False
     try:
@@ -63,7 +63,7 @@ def _checked_report_text(raw: str | bytes) -> str:
 def _checked_transcript(transcript: object, command_budget: int, *, version: int) -> dict[str, dict[str, Any]]:
     if type(command_budget) is not int or not 1 <= command_budget <= MAX_COMMAND_COUNT:
         raise FindingsReportError("Findings command budget is invalid.")
-    if type(transcript) not in (list, tuple):
+    if type(transcript) is not list and type(transcript) is not tuple:
         raise FindingsReportError("Findings command transcript is invalid.")
     if len(transcript) > command_budget:
         raise FindingsReportError("Findings command transcript exceeds the approved command budget.")
@@ -123,7 +123,8 @@ def _check_report(
     if type(findings) is not list or len(findings) > MAX_FINDINGS:
         raise FindingsReportError("Findings report requires a bounded list of findings.")
     normalized = []
-    references = {**observed, **dict(enumerate(observed.values(), 1))}
+    references: dict[str | int, dict[str, Any]] = dict(observed.items())
+    references.update(enumerate(observed.values(), 1))
     for finding in findings:
         if (type(finding) is not dict or finding.keys() != {"claim", "confidence", "evidence"}
                 or not _bounded_text(finding["claim"], _MAX_CLAIM_BYTES)

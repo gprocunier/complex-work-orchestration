@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, cast
 from urllib.parse import urlsplit
 
 from .errors import CWOPolicyError
@@ -878,7 +878,7 @@ def _secret_spans(
 def _coalesced_secret_spans(
     value: str, *, require_policy_patterns: bool = False
 ) -> list[tuple[int, int, str]]:
-    merged: list[list[object]] = []
+    merged: list[tuple[int, int, str]] = []
     for start, end, reason in _secret_spans(value, require_policy_patterns=require_policy_patterns):
         if start >= end or value[start:end].strip() == REDACTION_SENTINEL:
             continue
@@ -891,11 +891,10 @@ def _coalesced_secret_spans(
                 if merged[-1][2] in _REASON_CONTAINER_REDACTION
                 else reason if reason in _REASON_CONTAINER_REDACTION else merged[-1][2]
             )
-            merged[-1][1] = merged_end
-            merged[-1][2] = merged_reason
+            merged[-1] = (merged[-1][0], merged_end, merged_reason)
         else:
-            merged.append([start, end, reason])
-    return [(start, end, reason) for start, end, reason in merged]
+            merged.append((start, end, reason))
+    return merged
 
 
 def _redaction_for_reason(reason: str) -> str:
@@ -985,7 +984,7 @@ def sanitize_bead(
         }
     if not isinstance(bead_json, dict):
         return {"raw_type": type(bead_json).__name__}
-    source = bead_json.get("issue") if isinstance(bead_json.get("issue"), dict) else bead_json
+    source = cast(dict[Any, Any], bead_json.get("issue")) if isinstance(bead_json.get("issue"), dict) else bead_json
     sanitized: dict[str, Any] = {}
     for key, value in source.items():
         if key in forbidden:
@@ -1878,7 +1877,7 @@ def verify_attestation(
     if expected_subject_id and attestation.get("subject_id") != expected_subject_id:
         errors.append("subject_id does not match expected context")
     if expected_predicate:
-        predicate = attestation.get("predicate") if isinstance(attestation.get("predicate"), dict) else {}
+        predicate = cast(dict[str, Any], attestation.get("predicate")) if isinstance(attestation.get("predicate"), dict) else {}
         for key, expected in expected_predicate.items():
             if predicate.get(key) != expected:
                 errors.append(f"predicate {key!r} does not match expected context")

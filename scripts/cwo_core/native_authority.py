@@ -21,7 +21,7 @@ import re
 import stat
 import tempfile
 from threading import RLock
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, cast
 import uuid
 
 
@@ -524,6 +524,13 @@ class ProtectedChangeAssessment:
         "_uncategorized_paths",
     )
 
+    _after_subject_json: str
+    _before_subject_json: str
+    _changed_json_pointers: tuple[str, ...]
+    _identity_json: str
+    _required_change_types: tuple[str, ...]
+    _uncategorized_paths: tuple[str, ...]
+
     def __init__(
         self,
         *,
@@ -553,15 +560,9 @@ class ProtectedChangeAssessment:
         object.__setattr__(self, "_before_subject_json", canonical_json_text(canonical_before))
         object.__setattr__(self, "_after_subject_json", canonical_json_text(canonical_after))
         object.__setattr__(self, "_identity_json", canonical_json_text(canonical_identity))
-        object.__setattr__(
-            self, "_changed_json_pointers", tuple(changed_json_pointers)
-        )
-        object.__setattr__(
-            self, "_required_change_types", tuple(required_change_types)
-        )
-        object.__setattr__(
-            self, "_uncategorized_paths", tuple(uncategorized_paths)
-        )
+        object.__setattr__(self, "_changed_json_pointers", tuple(changed_json_pointers))
+        object.__setattr__(self, "_required_change_types", tuple(required_change_types))
+        object.__setattr__(self, "_uncategorized_paths", tuple(uncategorized_paths))
         object.__setattr__(self, "_sealed", True)
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -573,15 +574,15 @@ class ProtectedChangeAssessment:
 
     @property
     def before_subject(self) -> dict[str, Any]:
-        return json.loads(self._before_subject_json)
+        return cast(dict[str, Any], json.loads(self._before_subject_json))
 
     @property
     def after_subject(self) -> dict[str, Any]:
-        return json.loads(self._after_subject_json)
+        return cast(dict[str, Any], json.loads(self._after_subject_json))
 
     @property
     def identity(self) -> dict[str, Any] | None:
-        return json.loads(self._identity_json)
+        return cast(dict[str, Any] | None, json.loads(self._identity_json))
 
     @property
     def changed_json_pointers(self) -> tuple[str, ...]:
@@ -829,7 +830,7 @@ def protected_change_identity(
         "packet_id": packet_id,
     }
     for field in ("artifact_type", "artifact_id"):
-        if type(result[field]) is not str or not result[field].strip():
+        if type(value := result[field]) is not str or not value.strip():
             raise AuthorityProvenanceError(f"protected-change-{field}-invalid")
     for field in ("work_unit_id", "bead_id", "packet_id"):
         value = result[field]

@@ -764,7 +764,7 @@ class InstalledServerFrameConsumerTests(unittest.TestCase):
         prepare_replacement(self)
 
     def assert_historical_reader_source(self):
-        # Reverse the decoder move and original rename to recover the pinned reader input.
+        # Reverse the decoder move, rename, and return annotation change to recover the pinned reader input.
         decoder = (ROOT / DECODER_SOURCE).read_bytes()
         first_helper = b"def _unique_object("
         self.assertEqual(decoder.count(first_helper), 1)
@@ -775,6 +775,8 @@ class InstalledServerFrameConsumerTests(unittest.TestCase):
             (b"from dataclasses import dataclass, field\n", b"from dataclasses import dataclass, field\nimport json\n"),
             (b"from cwo_core.protocol_frames import decode_protocol_frame\n", b""),
             (b"class FakeFrameReader:", definitions + b"\n\nclass FakeFrameReader:"),
+            (b"def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:",
+             b"def _unique_object(pairs: list[tuple[str, Any]]) -> dict:"),
             (b"def decode_protocol_frame(", b"def _decode("),
             (b"value = decode_protocol_frame(raw)", b"value = _decode(raw)"),
             (b', "decode_protocol_frame",\n', b',\n'),
