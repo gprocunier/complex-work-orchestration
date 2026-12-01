@@ -1,5 +1,5 @@
 {
-  "capability_receipt_validator_sha256": "ede59a3cc29d6fdff6f5b34cf4a0b5c03ab229dac26b1835dc3346d6d7cef2d7",
+  "capability_receipt_validator_sha256": "59cf702e1fe19ec66b43230cf27cc041a2dda7d70a87cc0fd6ae8ef0820ec44d",
   "lazy_import_additions": {
     "bindings": [
       "cwo_core.accepted_tool_library:_append:record_audit_event=other:cwo_core.audit.record_audit_event",
