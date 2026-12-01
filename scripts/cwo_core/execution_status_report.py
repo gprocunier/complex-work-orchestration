@@ -368,15 +368,12 @@ def _coerce_nullable_counts(
             continue
         if item is None:
             normalized[clean_key] = None
+        elif isinstance(item, bool):
             continue
-        if isinstance(item, bool):
-            continue
-        if isinstance(item, int):
+        elif isinstance(item, int):
             normalized[clean_key] = item if item >= 0 else None
         elif isinstance(item, float) and math.isfinite(item):
             normalized[clean_key] = int(item) if item.is_integer() and item >= 0 else None
-        else:
-            continue
     return normalized
 
 
@@ -1573,7 +1570,7 @@ def _collect(group: dict[str, Any], key: str, value: Any) -> None:
 
 
 def _collect_numeric(group: dict[str, Any], key: str, value: Any) -> None:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
+    if _has_numeric_metric(value):
         group.setdefault(key, set()).add(_format_number(value))
 
 

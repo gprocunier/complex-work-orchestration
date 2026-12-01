@@ -4,6 +4,7 @@
 
 - Approve a screened line range for unified-diff edits in existing files up to 64 KiB. Bind the full starting file and retain the 8 KiB source disclosure limit.
 - Share convergence metrics and telemetry gap filtering across terminal status layouts.
+- Reuse numeric checks in execution status reports and preserve nullable convergence counts.
 - Share prompt coach lane matching and planning projections while preserving continuation and scaffold output.
 - Share Prompt Coach lever and warning formatting while preserving text and order.
 - Share route text, status summaries, numeric readback, and model identity checks while preserving output and diagnostic order.
