@@ -23,7 +23,6 @@ from cwo_core.native_activation_preview import (  # noqa: E402
     activation_dry_run,
     approve_activation_plan,
     canonical_activation_sha256,
-    fixed_activation_tool_trace,
     generate_activation_key,
     prepare_activation_plan,
     read_activation_key,
@@ -33,6 +32,7 @@ from cwo_core.native_tool_activation import (  # noqa: E402
     verify_tool_enforcement_activation,
 )
 from run_native_pool_activation_preview import parser  # noqa: E402
+from tests.activation_trace_fixture import fixed_activation_tool_trace
 from tests.real_beads_fixture import configure_git_fixture
 
 

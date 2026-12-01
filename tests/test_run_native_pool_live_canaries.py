@@ -30,13 +30,11 @@ from cwo_core.supervision import live_thread as LIVE_THREAD  # noqa: E402
 from cwo_core.native_tool_isolation import (  # noqa: E402
     seal_tool_enforcement_override,
 )
-from cwo_core.native_activation_preview import (  # noqa: E402
-    MUTABLE_PATCH_INPUT,
-    fixed_activation_tool_trace,
-)
+from cwo_core.native_activation_preview import MUTABLE_PATCH_INPUT  # noqa: E402
 from cwo_core.native_worker_contracts import (  # noqa: E402
     canonical_argument_hash,
 )
+from tests.activation_trace_fixture import fixed_activation_tool_trace
 from tests.real_beads_fixture import configure_git_fixture
 
 SPEC = importlib.util.spec_from_file_location(

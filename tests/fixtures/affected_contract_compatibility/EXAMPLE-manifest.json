@@ -351,6 +351,7 @@
     "scripts/setup_delegation.py": 420,
     "scripts/setup_workspace_database.py": 420,
     "scripts/validate_run_readiness_plan.py": 493,
+    "tests/activation_trace_fixture.py": 420,
     "tests/fixtures/affected_contract_compatibility/EXAMPLE-admission-v1.json": 420,
     "tests/fixtures/affected_contract_compatibility/legacy-transport-before-bounds.txt": 420,
     "tests/fixtures/outbound_screening/seed-corpus.json": 420,
@@ -362,6 +363,7 @@
     "tests/historical_campaign_launcher.py": 420,
     "tests/historical_policy_fixtures.py": 420,
     "tests/native_precommit_fixtures.py": 420,
+    "tests/offline_profile_input_fixture.py": 420,
     "tests/real_beads_fixture.py": 420,
     "tests/test_affected_contract_compatibility.py": 420,
     "tests/test_beads_ready_set.py": 420,
@@ -550,7 +552,7 @@
     "scripts/cwo_core/model_catalog_startup.py": "0eab2e78e670d470619c4709d18fc14cc548a0d9ed96233b923229484e30c6f2",
     "scripts/cwo_core/model_identities.py": "da7e7c8e3b9c41c602665e5abc4aae2c572d6abafb0a616c481904afc4c68a08",
     "scripts/cwo_core/native_activation_ledger.py": "ed74204c343d2d1353ded76070567c7b816fea85f68ea06f64dc75c53fb107a9",
-    "scripts/cwo_core/native_activation_preview.py": "8fcbbd1cf1248d697ca827ae8655eaf6b1b5e6b0aa5047449d1e74e1d62cafa5",
+    "scripts/cwo_core/native_activation_preview.py": "d0340ebcb07604515240863266d483bb0bd8813d0dff3c5722b4a5ca7915b688",
     "scripts/cwo_core/native_authority.py": "e30b37b41089d7ba303623752119d04a01a8bd971748fae891561ceb4c51950c",
     "scripts/cwo_core/native_canary_contracts.py": "a7f9fa06fa9d5af8caf5d3025a4ff898a442834f8d419beba03c819ae0e43bef",
     "scripts/cwo_core/native_capability.py": "f10d2e65336389a029f378f094c6919f6d53d6c20554d233642014ee4f6be088",
@@ -706,7 +708,7 @@
     "scripts/offline_admitted_n1.py": "3c0d4ea7493a1ba0adb21241e1c4864ac4a19a9f9a3a27c7a742b617e6a2632e",
     "scripts/offline_artifact_validation.py": "36cd288c8bacffaba8172d302fc89a8dae949334d5f6e5ae02ac4eb6d6d1a392",
     "scripts/offline_n1_host.py": "6a065bada427e90c267fd6bc00c75a48b344d36c8e4a2cc38a442c3aa3ecb032",
-    "scripts/offline_profile_input.py": "ab6d831536548b307b47c5604c4b2001a846b327831cb27efeed51f449241ac1",
+    "scripts/offline_profile_input.py": "3dbe6ed105823fffbb81baa44edb753e5868e29aebc1c8358bea52f642337362",
     "scripts/prepare_artifact_acceptance.py": "16548aae670b44a48c1db930ae6b03694d1f8de918aacb6846cc711e619f1ba3",
     "scripts/prepare_combined_review_binding.py": "16c1fd2b3f41d568c0ee067b5f08aaa01005d55951e4e56245b971c938308c65",
     "scripts/prepare_delivery_closure.py": "6d7e46012fa2323941fc999efdbf154884225149c2638595269fa87529dd8a60",
@@ -750,6 +752,7 @@
     "scripts/setup_delegation.py": "ef0e549c3dc23361272afeda4840bb2a1ffd8c773687d80dc0035dbf89389f2e",
     "scripts/setup_workspace_database.py": "f5af6548951d5ee165c040ef83ddd175c048ca30207c21c7a7a084bee82f10dd",
     "scripts/validate_run_readiness_plan.py": "8cb2c13cbbcc7cf383299104a964cb6027ff1158993ab88a0e625f465744dafe",
+    "tests/activation_trace_fixture.py": "16e4ec30ac1596e02730022e83e6b4504317c42671428365b469df2836de6fc0",
     "tests/fixtures/affected_contract_compatibility/EXAMPLE-admission-v1.json": "ec2603cd9279b3e3504eacc3f53887e854c97f496164e35a61a5ca0b8a383796",
     "tests/fixtures/affected_contract_compatibility/legacy-transport-before-bounds.txt": "264522cef555c0682227edf927ec1ab57dbee8776d8e360722c3d2e8fd874566",
     "tests/fixtures/outbound_screening/seed-corpus.json": "7411ec379fc63e8d84a138f547d46d35fef8b8fde46af1c7c7910c944410f822",
@@ -761,6 +764,7 @@
     "tests/historical_campaign_launcher.py": "4ff44a370132da3244a577fd75da50ffedae91ea817c98a1be09962868b8ecb1",
     "tests/historical_policy_fixtures.py": "8419f9bb4bbca4f030630eaee21d6f40e5605bf014de2e8f63ab9653e6005040",
     "tests/native_precommit_fixtures.py": "28221028c68294b88337fe9d16173a85468e82575098dc6afe5e298e174403dd",
+    "tests/offline_profile_input_fixture.py": "09a74c90c83c448e15e34d57d5bb3c815793f50735faa9b64ce87ea323a6151b",
     "tests/real_beads_fixture.py": "621010bda8a7af24cde1b453ceb4f549e874396b4b59c15c87bf8ab163282857",
     "tests/test_affected_contract_compatibility.py": "55db098c70eb3674ebb40965fa719cc47351d2ab55c0eca90afd4b53bb8506ad",
     "tests/test_beads_ready_set.py": "f0d40bac7c5596fbef8e9d2739b0823eb3df1abd1b10fe8a5bca183d2983a8cc",
@@ -807,7 +811,7 @@
     "tests/test_registered_startup_publication.py": "7a1373dbc5d536b33f70c398726119713675afb8a851bcdd02b574d2ccb766e7",
     "tests/test_route_feasibility_preparation.py": "45b615f5e7ad013c166846ba499c34c525452011539ed5de4eecbab6c8a5416f",
     "tests/test_run_admitted_native_pool_transaction.py": "98b6799ea447f7c668e8777fbcff09ddf7b93e58e3226c4c523cbdc842f08269",
-    "tests/test_run_native_pool_live_canaries.py": "3f1323fca233236dc81385ac0c5c4d5520a0b0b99674399d94bf42a035715ede",
+    "tests/test_run_native_pool_live_canaries.py": "ed725fe219cb658d5c4b24790c25e8035458d597e468a9c73c252bedf6c029d6",
     "tests/test_run_readiness_plan.py": "e6e91c1894e4ce096eba5e5e92501ea05a9f60804c0425552ae4f5a7f9ffb8b7",
     "tests/test_selected_native_containment.py": "b4953f1faacc9cd55e99f29c900ee457943b8a2ce89c100d3edb91762d9a5e1a",
     "tests/test_w20_affected_contract_w13.py": "3d884c66793ef73c699063759d9f134beaaafc7f566202099cb870ad0a74a713",
@@ -2390,15 +2394,9 @@
     ],
     "scripts/offline_profile_input.py": [
       "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/server_request_preparation.py",
       "scripts/cwo_core/supervision/__init__.py",
       "scripts/cwo_core/supervision/offline_profile_adapter.py",
-      "scripts/offline_admitted_n1.py",
-      "scripts/prepare_delivery_closure.py",
-      "scripts/prepare_server_request_frames.py",
-      "scripts/profile_preparation_diagnostics.py",
-      "tests/test_invocation_ledger.py",
-      "tests/test_offline_admitted_n1.py"
+      "scripts/offline_admitted_n1.py"
     ],
     "scripts/prepare_artifact_acceptance.py": [
       "scripts/cwo_core/__init__.py",
@@ -2708,6 +2706,10 @@
       "scripts/cwo_core/__init__.py",
       "scripts/cwo_core/requirement_baseline.py"
     ],
+    "tests/activation_trace_fixture.py": [
+      "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/native_activation_preview.py"
+    ],
     "tests/historical_campaign_launcher.py": [
       "scripts/cwo_core/__init__.py",
       "scripts/cwo_core/workspace_capture.py"
@@ -2722,6 +2724,17 @@
       "scripts/cwo_core/native_precommit.py",
       "scripts/cwo_core/paths.py",
       "tests/real_beads_fixture.py"
+    ],
+    "tests/offline_profile_input_fixture.py": [
+      "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/server_request_preparation.py",
+      "scripts/offline_admitted_n1.py",
+      "scripts/offline_profile_input.py",
+      "scripts/prepare_delivery_closure.py",
+      "scripts/prepare_server_request_frames.py",
+      "scripts/profile_preparation_diagnostics.py",
+      "tests/test_invocation_ledger.py",
+      "tests/test_offline_admitted_n1.py"
     ],
     "tests/real_beads_fixture.py": [],
     "tests/test_affected_contract_compatibility.py": [
@@ -3095,6 +3108,7 @@
       "scripts/cwo_core/supervision/transport/__init__.py",
       "scripts/cwo_core/supervision/transport/app_server.py",
       "scripts/cwo_core/workspace_capture.py",
+      "tests/activation_trace_fixture.py",
       "tests/real_beads_fixture.py",
       "tests/test_native_live_allocation_ledger.py",
       "tests/test_native_pool.py"
