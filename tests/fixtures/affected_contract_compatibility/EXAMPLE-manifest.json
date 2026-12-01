@@ -758,7 +758,7 @@
     "tests/fixtures/outbound_screening/seed-corpus.json": "7411ec379fc63e8d84a138f547d46d35fef8b8fde46af1c7c7910c944410f822",
     "tests/fixtures/registered-provider-network/EXAMPLE-local-tls.pem": "48bc9ff28b36e10206f4d2d8755b191a04e2a9f28ae6659a3b93c25cbce56ec7",
     "tests/fixtures/route-feasibility-preparation.json": "b3f153e8fe9ee01a74974514a7a582dffa2f15f2dc4f335bbe3ddec323ca1b05",
-    "tests/fixtures/w20_affected_contract_w13/current-source-bindings.json": "c722a59e0fd510b64d972416726ef519ed5fdafe1f2148b4a8881b5c0024cd00",
+    "tests/fixtures/w20_affected_contract_w13/current-source-bindings.json": "877f74f357ffafbfc0d8769dced07f679db14c4572d529196a00a9a9368828e1",
     "tests/fixtures/w20_affected_contract_w13/golden-b8f6251.json": "30e5c8c25946135c84d636b75cad81091395d006448f8b2e2e4f7b41858259af",
     "tests/fixtures/w20_affected_contract_w13/source-pins-2026-10-23.json": "0f2576ba8ed904551de6508ce98f639d445abe68c5d3261f3acb5d21536ecbe8",
     "tests/historical_campaign_launcher.py": "4ff44a370132da3244a577fd75da50ffedae91ea817c98a1be09962868b8ecb1",
