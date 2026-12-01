@@ -9,11 +9,7 @@ import unicodedata
 from typing import Callable
 
 from cwo_core.paths import REPO_ROOT
-from cwo_core.public_copy import validate_markdown_public_copy
-from validate_repository import (
-    iter_public_copy_markdown_docs,
-    public_copy_allows_internal_labels,
-)
+from validate_repository import iter_public_copy_markdown_docs, validate_public_copy_markdown_docs
 from validate_site import validate_html
 
 
@@ -1354,17 +1350,9 @@ def retired_claim_errors(source: str, *, source_name: str) -> list[str]:
 
 def main() -> int:
     errors: list[str] = []
-    markdown_docs = list(iter_public_copy_markdown_docs(REPO_ROOT))
+    markdown_docs = iter_public_copy_markdown_docs(REPO_ROOT)
     pages = sorted((REPO_ROOT / "docs").glob("*.html"))
-    for path in markdown_docs:
-        relative = path.relative_to(REPO_ROOT).as_posix()
-        errors.extend(
-            validate_markdown_public_copy(
-                path,
-                source_name=relative,
-                allow_internal_labels=public_copy_allows_internal_labels(relative),
-            )
-        )
+    validate_public_copy_markdown_docs(errors, markdown_docs, REPO_ROOT)
     for path in pages:
         errors.extend(validate_html(path))
     maintained = [*markdown_docs, *sorted((REPO_ROOT / "experts").glob("*.md")), *pages]

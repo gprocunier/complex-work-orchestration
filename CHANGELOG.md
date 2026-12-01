@@ -59,6 +59,7 @@
 - Break down login interlock sync and projection receipt persistence in signed pool close test failures.
 - Publish terminal notifications and late approvals together in the registered request fixtures.
 - Consolidate public-copy and site validation while preserving their checks and diagnostics.
+- Share Markdown public-copy checks between the standalone and repository validators.
 
 ## 1.53.0 - 2026-11-30
 
