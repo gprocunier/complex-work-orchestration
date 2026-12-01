@@ -689,15 +689,19 @@ controller excluded terminal, failed, declined, rerouted, compacted, malformed,
 duplicate, truncated, or rewritten telemetry. The same turn had to confirm
 interruption within five seconds.
 
-Historical v5 materialization evidence contains only identities, fresh nonces,
-timestamps, status classes, record and item indices, counts, offsets, and
-domain-separated hashes. Raw prompts, commands, output, responses, reasoning,
-content, paths, and path hashes are forbidden. The verifier, sealer, and fake
-witnesses use the matching archived Git tree. The v5 schema is packaged for
-record inspection. [Archived materialization verifier and sealer](https://github.com/gprocunier/complex-work-orchestration/blob/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa/scripts/cwo_core/native_canary_contracts.py#L519-L980).
+The packaged v5 materialization schema describes the record shape, including
+the evidence type, allowed control phases and limit of 192 observations.
+To authenticate a recorded v5 artifact, use the archived verifier to recompute
+its digest and check the original privacy, correlation, session boundary and
+timing rules. Compare the verified digest with the trusted recorded digest.
+[Archived v5 materialization verifier and sealer](https://github.com/gprocunier/complex-work-orchestration/blob/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa/scripts/cwo_core/native_canary_contracts.py).
 
-The historical authorization latch used mode
-0600 and moved monotonically through its states. A protected fault changed
+The offline suite replays the verifier cases from that tree and the
+provider-fake cases from the post-Stage-2 campaign tree.
+[Archived provider-fake cases](https://github.com/gprocunier/complex-work-orchestration/blob/bd458b84e9ab1ef7161fe43f555c11f6ebac8c41/tests/test_run_native_pool_live_canaries.py).
+
+The historical authorization latch used mode 0600 and moved monotonically
+through its states. A protected fault changed
 `active` to `containment-only` before returning. The latch's executor is
 archived with the release canary in v1.37.0.
 
