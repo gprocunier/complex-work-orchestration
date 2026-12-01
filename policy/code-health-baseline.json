@@ -3613,7 +3613,7 @@
     "scripts/cwo_core/native_pool_proportionality.py::_modeled_economics_and_reasons": 111,
     "scripts/cwo_core/native_pool_proportionality.py::_validated_cohorts": 127,
     "scripts/cwo_core/native_pool_proportionality.py::validate_pool_proportionality_assessment": 361,
-    "scripts/cwo_core/native_pool_reporting.py::build_pool_status_report": 132,
+    "scripts/cwo_core/native_pool_reporting.py::build_pool_status_report": 129,
     "scripts/cwo_core/native_pool_transaction.py::execute_native_pool_transaction": 487,
     "scripts/cwo_core/native_pool_transaction.py::validate_transaction_plan": 108,
     "scripts/cwo_core/native_precommit.py::create_precommit_state": 155,

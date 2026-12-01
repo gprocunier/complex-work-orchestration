@@ -9,6 +9,7 @@
 - Share installer projection readback and simplify the code-health scanner diagnostic for unsupported files.
 - Share offline protocol fact checks and status report projections while preserving diagnostics and output.
 - Share ordered usage and worker delegation fields between telemetry import and status reporting.
+- Share the usage and duration fields in native pool status and audit reports.
 - Share return and sprint continuation report formatting while preserving their text and output order.
 - Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
 - Move the Pages agent tools comparison's source-check and AutoGen archive dates to the [repository reference](references/reviews-and-requirements.md#sources-for-the-agent-tools-comparison).

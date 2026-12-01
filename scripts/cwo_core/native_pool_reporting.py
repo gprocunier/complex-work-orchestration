@@ -16,6 +16,8 @@ from .native_pool_contracts import (
 
 STATUS_REPORT_TYPE = "cwo-native-supervision-pool-status"
 STATUS_REPORT_VERSION = 1
+_USAGE_FIELDS = ("tool_calls", "runtime_seconds", "compactions", "full_suite_runs", "mutations")
+_DURATION_FIELDS = ("pool_wall_seconds", "worker_seconds", "poll_overhead_seconds")
 _EXECUTING_CHILD_STATUSES = {
     "armed",
     "running",
@@ -68,14 +70,13 @@ def build_pool_status_report(
 
     hard_budget = dict(contract["aggregate_hard_budget"])
     usage = dict(state["aggregate_usage"])
-    usage_fields = ("tool_calls", "runtime_seconds", "compactions", "full_suite_runs", "mutations")
     usage_view = {
         field: {
             "used": usage[field],
             "limit": hard_budget[field],
             "remaining": _remaining(hard_budget[field], usage[field]),
         }
-        for field in usage_fields
+        for field in _USAGE_FIELDS
     }
     usage_view["tokens"] = dict(usage["tokens"])
 
@@ -150,9 +151,7 @@ def build_pool_status_report(
         "aggregate_usage": usage_view,
         "timing": {
             "pool_started_monotonic_ns": state["pool_started_monotonic_ns"],
-            "pool_wall_seconds": state["pool_wall_seconds"],
-            "worker_seconds": state["worker_seconds"],
-            "poll_overhead_seconds": state["poll_overhead_seconds"],
+            **{field: state[field] for field in _DURATION_FIELDS},
             "max_callback_latency_ms": receipt_fields.get("timing", {}).get("max_callback_latency_ms"),
             "max_poll_gap_ms": receipt_fields.get("timing", {}).get("max_poll_gap_ms"),
             "poll_interval_ms": contract["scheduler"]["poll_interval_ms"],
@@ -188,14 +187,8 @@ def native_pool_audit_summary(report: Mapping[str, Any]) -> dict[str, Any]:
         "admitted_workers": capacity.get("admitted_workers"),
         "executing_workers": capacity.get("executing_workers"),
         "terminal_workers": capacity.get("terminal_workers"),
-        "aggregate_tool_calls": aggregate.get("tool_calls", {}).get("used"),
-        "aggregate_runtime_seconds": aggregate.get("runtime_seconds", {}).get("used"),
-        "aggregate_compactions": aggregate.get("compactions", {}).get("used"),
-        "aggregate_full_suite_runs": aggregate.get("full_suite_runs", {}).get("used"),
-        "aggregate_mutations": aggregate.get("mutations", {}).get("used"),
-        "pool_wall_seconds": timing.get("pool_wall_seconds"),
-        "worker_seconds": timing.get("worker_seconds"),
-        "poll_overhead_seconds": timing.get("poll_overhead_seconds"),
+        **{f"aggregate_{field}": aggregate.get(field, {}).get("used") for field in _USAGE_FIELDS},
+        **{field: timing.get(field) for field in _DURATION_FIELDS},
         "lease_states": [
             item.get("lifecycle_state") or "active"
             for item in leases
