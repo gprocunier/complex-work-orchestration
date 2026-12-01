@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Callable
+from typing import Any, Callable, Iterator, TypeGuard
 
 from .model_identities import SPARK_MODEL, resolve_model
 from .operative_routing import TASK_SELECTED_VERSION
@@ -1671,67 +1671,36 @@ def beads_context_depth_options(recommended_depth: str) -> list[dict[str, str]]:
     return dedupe_interactive_options(options)
 
 
-def prompt_coach_enabled_levers(
-    level: str,
-    route: dict[str, Any],
-    workerbee_parallelism: dict[str, Any] | None = None,
-    model_synthesis: dict[str, Any] | None = None,
-    scaffold_sizing: dict[str, Any] | None = None,
-    beads_context_depth_signal: dict[str, Any] | None = None,
-    operator_calibration: dict[str, Any] | None = None,
-) -> list[str]:
-    levers = [
-        f"route={route.get('route')}",
-        f"risk={route.get('risk_level')}",
-        f"execution-environment={route.get('execution_environment')}",
-        f"primary_expert={(route.get('ranked_experts') or [{}])[0].get('name', 'unknown')}",
-        f"executor={route.get('recommended_executor')}",
-        "beads-durable-state",
-        "beads-minimum-tracking",
-        "subagent-parallelism-question-required",
-    ]
-    if scaffold_sizing:
-        levers.append(f"scaffold-size={scaffold_sizing.get('recommended_size', 'full')}")
-    if beads_context_depth_signal:
-        depth = beads_context_depth_signal.get("beads_context_depth", "focused")
-        levers.append(f"beads-context-depth={depth}")
-        levers.append(f"beads-context-source={beads_context_depth_signal.get('beads_context_depth_source', 'autosized')}")
-    if level in {"full-harness", "external-contract", "local-worker", "publish-release"}:
-        levers.extend(["architect-review", "validation-lane"])
-    if level == "external-contract":
-        levers.extend(["contractor-only-bead", f"share-boundary={route.get('share_boundary')}"])
+def _flagged_report_lines(record: dict[str, Any], **lines: str) -> Iterator[str]:
+    return (line for field, line in lines.items() if record.get(field))
+
+
+def _model_synthesis_reported(model_synthesis: dict[str, Any] | None) -> TypeGuard[dict[str, Any]]:
+    if model_synthesis:
+        return model_synthesis.get("recommended_mode") not in {"none", "disabled"}
+    return False
+
+
+def _architecture_review_levers(route: dict[str, Any]) -> Iterator[str]:
     if route.get("blocking_review_required"):
-        levers.append("chatgpt-pro-master-review-blocking-gate")
-        if route.get("blocking_review_active"):
-            levers.append("chatgpt-pro-master-review-active")
-        if route.get("blocking_review_waiver_required"):
-            levers.append("operator-waiver-required-for-chatgpt-pro-skip")
+        yield "chatgpt-pro-master-review-blocking-gate"
+        yield from _flagged_report_lines(
+            route,
+            blocking_review_active="chatgpt-pro-master-review-active",
+            blocking_review_waiver_required="operator-waiver-required-for-chatgpt-pro-skip",
+        )
     critic_contracts = route.get("architecture_critic_contracts") or []
     if critic_contracts:
-        levers.append("architecture-second-opinion-critics")
+        yield "architecture-second-opinion-critics"
         if len(critic_contracts) > 1:
-            levers.append("parallel-architecture-critic-contracts")
+            yield "parallel-architecture-critic-contracts"
         for contract in critic_contracts:
-            if isinstance(contract, dict) and contract.get("executor"):
-                levers.append(f"architecture-critic={contract['executor']}")
-            if isinstance(contract, dict) and contract.get("claude_effort"):
-                levers.append(f"claude-effort={contract['claude_effort']}")
-    if level == "local-worker":
-        levers.append(f"local-profile={route.get('local_profile') or 'generic-openai-compatible'}")
-    executor_levers = (
-        ("primary-architect", route.get("primary_architect_executor")),
-        ("project-manager", route.get("project_manager_executor")),
-        ("architecture-counter-review", route.get("architecture_counter_review_executor")),
-    )
-    levers.extend(f"{lever}={executor}" for lever, executor in executor_levers if executor)
-    if level == "publish-release":
-        levers.append("publish-sanitization")
-    review_levers = (
-        ("peer_review_required", "peer-review-required"),
-        ("sabotage_review_required", "sabotage-review-required"),
-        ("provider_conflict_detected", "provider-conflict-review"),
-    )
-    levers.extend(lever for key, lever in review_levers if route.get(key))
+            for field, label in (("executor", "architecture-critic"), ("claude_effort", "claude-effort")):
+                if isinstance(contract, dict) and contract.get(field):
+                    yield f"{label}={contract[field]}"
+
+
+def _append_workerbee_levers(levers: list[str], workerbee_parallelism: dict[str, Any] | None) -> None:
     if workerbee_parallelism and workerbee_parallelism.get("recommended_mode") != "none":
         levers.append(f"subagent-parallelism={workerbee_parallelism.get('recommended_mode')}")
         levers.append(f"workerbee-parallelism={workerbee_parallelism.get('recommended_mode')}")
@@ -1759,7 +1728,53 @@ def prompt_coach_enabled_levers(
                 levers.append("workerbee-dispatch-stopped")
         elif status == "native-first":
             levers.append("codex-5.3-spark-workerbees-native-first")
-    if model_synthesis and model_synthesis.get("recommended_mode") not in {"none", "disabled"}:
+
+
+def prompt_coach_enabled_levers(
+    level: str,
+    route: dict[str, Any],
+    workerbee_parallelism: dict[str, Any] | None = None,
+    model_synthesis: dict[str, Any] | None = None,
+    scaffold_sizing: dict[str, Any] | None = None,
+    beads_context_depth_signal: dict[str, Any] | None = None,
+    operator_calibration: dict[str, Any] | None = None,
+) -> list[str]:
+    levers = [
+        f"route={route.get('route')}",
+        f"risk={route.get('risk_level')}",
+        f"execution-environment={route.get('execution_environment')}",
+        f"primary_expert={(route.get('ranked_experts') or [{}])[0].get('name', 'unknown')}",
+        f"executor={route.get('recommended_executor')}",
+        "beads-durable-state",
+        "beads-minimum-tracking",
+        "subagent-parallelism-question-required",
+    ]
+    if scaffold_sizing:
+        levers.append(f"scaffold-size={scaffold_sizing.get('recommended_size', 'full')}")
+    if beads_context_depth_signal:
+        levers.append(f"beads-context-depth={beads_context_depth_signal.get('beads_context_depth', 'focused')}")
+        levers.append(f"beads-context-source={beads_context_depth_signal.get('beads_context_depth_source', 'autosized')}")
+    if level in {"full-harness", "external-contract", "local-worker", "publish-release"}:
+        levers.extend(["architect-review", "validation-lane"])
+    if level == "external-contract":
+        levers.extend(["contractor-only-bead", f"share-boundary={route.get('share_boundary')}"])
+    levers.extend(_architecture_review_levers(route))
+    if level == "local-worker":
+        levers.append(f"local-profile={route.get('local_profile') or 'generic-openai-compatible'}")
+    executor_levers = (
+        ("primary-architect", route.get("primary_architect_executor")),
+        ("project-manager", route.get("project_manager_executor")),
+        ("architecture-counter-review", route.get("architecture_counter_review_executor")),
+    )
+    levers.extend(f"{lever}={executor}" for lever, executor in executor_levers if executor)
+    if level == "publish-release":
+        levers.append("publish-sanitization")
+    levers.extend(_flagged_report_lines(
+        route, peer_review_required="peer-review-required", sabotage_review_required="sabotage-review-required",
+        provider_conflict_detected="provider-conflict-review",
+    ))
+    _append_workerbee_levers(levers, workerbee_parallelism)
+    if _model_synthesis_reported(model_synthesis):
         mode = str(model_synthesis.get("recommended_mode"))
         levers.append(f"model-synthesis={mode}")
         levers.append(f"synthesis-pattern={model_synthesis.get('synthesis_pattern')}")
@@ -1904,6 +1919,29 @@ def prompt_coach_rationale(
     return rationale
 
 
+def _dispatch_report_warnings(
+    route: dict[str, Any], workerbee_parallelism: dict[str, Any] | None,
+) -> Iterator[str]:
+    hard_stops = route.get("hard_stops") or []
+    for stop in hard_stops:
+        # A route stop blocks dispatching models for this work; planning and manual preparation can continue.
+        yield f"Model dispatch is unavailable for this work ({stop}); planning and manual preparation can continue."
+    if "registry_tool_mismatch" in [str(stop) for stop in hard_stops]:
+        yield ("Spark registry/tool mismatch is a hard stop: execution of Spark-dependent workerbees is blocked "
+               "until the mismatch is recorded and resolved.")
+    if not workerbee_parallelism:
+        return
+    spark_dispatch = workerbee_parallelism.get("spark_dispatch")
+    if isinstance(spark_dispatch, dict) and str(spark_dispatch.get("status") or "") == "hard-stop":
+        if workerbee_parallelism.get("hard_stop_reason") == "native_precommit_containment":
+            yield ("Native operative dispatch remains contained until fsh.3 releases validated precommit supervision; "
+                   "do not substitute another operative model.")
+        elif route.get("operative_route", {}).get("version") in TASK_SELECTED_ROUTE_VERSIONS:
+            yield "Current task-selected operative routing is unavailable. Diagnose the failed gate before retrying."
+        else:
+            yield "Native Spark is hard-stopped; do not substitute Sol or another model unless native capability is re-proven."
+
+
 def prompt_coach_warnings(
     route: dict[str, Any],
     missing_questions: list[dict[str, str]],
@@ -1912,52 +1950,23 @@ def prompt_coach_warnings(
     beads_context_depth_signal: dict[str, Any] | None = None,
     operator_calibration: dict[str, Any] | None = None,
 ) -> list[str]:
-    warnings: list[str] = []
-    hard_stops = route.get("hard_stops") or []
-    for stop in hard_stops:
-        # A route stop blocks dispatching models for this work; planning and manual preparation can continue.
-        warnings.append(f"Model dispatch is unavailable for this work ({stop}); planning and manual preparation can continue.")
-    if "registry_tool_mismatch" in [str(stop) for stop in hard_stops]:
-        warnings.append(
-            "Spark registry/tool mismatch is a hard stop: execution of Spark-dependent workerbees is blocked until the mismatch is recorded and resolved."
-        )
-    if workerbee_parallelism:
-        spark_dispatch = workerbee_parallelism.get("spark_dispatch")
-        if isinstance(spark_dispatch, dict):
-            status = str(spark_dispatch.get("status") or "")
-            if status == "hard-stop":
-                if workerbee_parallelism.get("hard_stop_reason") == "native_precommit_containment":
-                    warnings.append(
-                        "Native operative dispatch remains contained until fsh.3 releases validated precommit supervision; "
-                        "do not substitute another operative model."
-                    )
-                elif route.get("operative_route", {}).get("version") in TASK_SELECTED_ROUTE_VERSIONS:
-                    warnings.append("Current task-selected operative routing is unavailable. Diagnose the failed gate before retrying.")
-                else:
-                    warnings.append(
-                        "Native Spark is hard-stopped; do not substitute Sol or another model unless native capability is re-proven."
-                    )
-    review_warnings = (
-        (
-            "provider_conflict_detected",
-            "Provider conflict detected; keep peer review and architect adjudication in the flow.",
-        ),
-        ("peer_review_required", "Peer review is required before findings become implementation direction."),
-        (
-            "sabotage_review_required",
+    warnings = list(_dispatch_report_warnings(route, workerbee_parallelism))
+    warnings.extend(_flagged_report_lines(
+        route,
+        provider_conflict_detected="Provider conflict detected; keep peer review and architect adjudication in the flow.",
+        peer_review_required="Peer review is required before findings become implementation direction.",
+        sabotage_review_required=(
             "Sabotage-review routing is active; evaluate any return for work rerouting, "
-            "objective dilution, critical-path deferral, and non-equivalent substitution before use.",
+            "objective dilution, critical-path deferral, and non-equivalent substitution before use."
         ),
-        (
-            "blocking_review_required",
+        blocking_review_required=(
             "ChatGPT Pro master review is blocking when explicitly requested. If the desktop route is unavailable "
-            "or any required step fails, stop for operator action or an explicit waiver.",
+            "or any required step fails, stop for operator action or an explicit waiver."
         ),
-    )
-    warnings.extend(warning for key, warning in review_warnings if route.get(key))
+    ))
     if any(question["id"] == "outside_sharing_boundary" for question in missing_questions):
         warnings.append("Do not export context to outside models until the sharing boundary is explicitly answered.")
-    if model_synthesis and model_synthesis.get("recommended_mode") not in {"none", "disabled"}:
+    if _model_synthesis_reported(model_synthesis):
         warnings.append("Model synthesis is evidence collation; it must preserve per-model provenance and cannot replace architect adjudication.")
     if (
         route.get("has_external_expert_contracts")
