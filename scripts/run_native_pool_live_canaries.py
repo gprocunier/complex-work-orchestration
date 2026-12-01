@@ -259,30 +259,6 @@ def build_pool_inputs(
     _refuse_retired_campaign()
 
 
-def run_pool_canary(
-    server: AppServer,
-    capability_receipt: Mapping[str, Any],
-    campaign_manifest: Mapping[str, Any],
-    *,
-    root: Path,
-    integration: Path,
-    pool_name: str,
-    worktrees: list[Path],
-    mutable: bool,
-    prompts: list[str],
-    expected_tokens: list[str],
-    completion_evidence_policies: list[Mapping[str, Any]] | None = None,
-    tool_policies: list[Mapping[str, Any]] | None = None,
-    read_only_command_authorities: list[list[Mapping[str, Any]] | None] | None = None,
-    pre_thread_start_check: Callable[[], Mapping[str, Any] | None],
-    pre_allocation_check: Callable[[], None] | None = None,
-    expected_bound_manifest_validation: Mapping[str, Any] | None = None,
-    interrupt_after: list[int | None] | None = None,
-) -> dict[str, Any]:
-    """Refuse the retired v1 pool canary before preparing a worker."""
-    _refuse_retired_campaign()
-
-
 def acquire_global_campaign_claim(
     inputs: Any,
     *,

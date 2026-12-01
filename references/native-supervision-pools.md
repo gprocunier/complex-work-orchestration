@@ -606,8 +606,10 @@ The current `scripts/run_native_pool_live_canaries.py` command emits a sealed
 zero-allocation refusal on stderr and exits 1. It refuses before reading inputs,
 claiming authority, allocating workers or writing evidence. The detailed flags
 are archived in [v1.48.0](https://github.com/gprocunier/complex-work-orchestration/blob/v1.48.0/scripts/run_native_pool_live_canaries.py).
-The legacy pool entry points share that refusal. The release canary at
-`v1.37.0` used the same command as a single-shot
+The `build_pool_inputs` library entry refuses with the same holds before any
+server call. The v1 `run_pool_canary` refusal is in the
+[pinned v1.48.0 source](https://github.com/gprocunier/complex-work-orchestration/blob/7b2f3db802d7b1d1c4c555960d65d2502220f93b/scripts/run_native_pool_live_canaries.py#L286-L307).
+The release canary at `v1.37.0` used the same command as a single-shot
 controller. Its evidence chain required the immutable campaign
 authorization artifact, the active outer authority, the exact predecessor authorization
 and campaign manifest, an accepting independent Spark receipt, plus

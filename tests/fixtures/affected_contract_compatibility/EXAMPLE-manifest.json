@@ -744,7 +744,7 @@
     "scripts/routing_cli_options.py": "f0f2e417121853ac8aa031c2da1c4906162d77a55701b34892bbb640594e6019",
     "scripts/run_admitted_native_pool_transaction.py": "dced051231ce6c58964679d689eed0e3855f78e52cdfd77730cc579a1f0745c6",
     "scripts/run_native_pool_activation_preview.py": "33d6dfbf35ba77fa2fe205e70361fe949be1b8d5cf7f7b132e1539806eaef19e",
-    "scripts/run_native_pool_live_canaries.py": "885a04e1091fbe731da19ddf17b473a2b0a57df012846b64bf8209e6f5b58001",
+    "scripts/run_native_pool_live_canaries.py": "3e5381b1df2004bb1df5d6c413386f446f9f739ef005ac6c9cc770ae927136ea",
     "scripts/scaffold_workgraph.py": "4479989b4553366898d5b3a030005bac32b96934cbb65427a97229204525fbcb",
     "scripts/selected_native_containment.py": "2f6e98ee6af6d903fb5c2a9e4679edd86ca1b9604ef77bd16726c52be00ee486",
     "scripts/setup_delegation.py": "ef0e549c3dc23361272afeda4840bb2a1ffd8c773687d80dc0035dbf89389f2e",
