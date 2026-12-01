@@ -261,6 +261,15 @@ class NativePrecommitPacketTests(unittest.TestCase):
             [],
         )
 
+    def test_commitment_v2_reports_first_receipt_binding_mismatch(self) -> None:
+        commitment = build_worker_commitment_from_receipt(self.plan, self.receipt)
+        commitment["attempt_nonce"] = "different"
+        commitment["session_id"] = "different"
+        self.assertEqual(
+            validate_worker_commitment(commitment, self.plan, precommit_receipt=self.receipt),
+            ["commitment.attempt_nonce must derive exclusively from the validated precommit receipt and work plan"],
+        )
+
     def test_commitment_v1_is_historical_only(self) -> None:
         legacy = {
             "commitment_type": "cwo-native-worker-fit-commitment",
