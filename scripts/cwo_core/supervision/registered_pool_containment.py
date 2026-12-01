@@ -44,6 +44,7 @@ from cwo_core.native_pool_admission import canonical_admission_sha256
 from cwo_core.outbound_screen import OutboundRefused, require_clean, screen_outbound
 from cwo_core.worker_findings import MAX_COMMAND_COUNT
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, build_host_worker_diff, encode_worker_replacement
+from cwo_core.worker_sections import MAX_SECTION_FILE_BYTES, Section, encode_section_replacements, splice_sections
 from . import offline_host_files as native, registered_containment as n1
 from . import registered_n1_qualification as qualification
 from . import registered_pool_configuration as config
@@ -93,9 +94,8 @@ finally:
 print('fixed qualification file written')
 """
 # The retained child receives this program as a single bounded argument.
-_PATCH_WRITER = f"""import base64, hashlib, json, os, re, stat, sys
-
-LIMIT = {MAX_WORKER_PATCH_BYTES}
+_PATCH_WRITER_HEADER = "import base64, hashlib, json, os, re, stat, sys\n\n"
+_PATCH_WRITER_BODY = f"""
 ENCODED_LIMIT = 4 * ((LIMIT + 2) // 3)
 FIELDS = {_PATCH_STAT_FIELDS!r}
 PIN_FLAGS = os.O_NOFOLLOW | os.O_CLOEXEC
@@ -182,6 +182,8 @@ except (OSError, ValueError):
     raise SystemExit("The checked patch writer refused.") from None
 print({_WRITTEN!r}, end="")
 """
+_PATCH_WRITER = _PATCH_WRITER_HEADER + f'LIMIT = {MAX_WORKER_PATCH_BYTES}' + _PATCH_WRITER_BODY
+_SECTION_PATCH_WRITER = _PATCH_WRITER_HEADER + f'LIMIT = {MAX_SECTION_FILE_BYTES}' + _PATCH_WRITER_BODY
 
 
 @contextmanager
@@ -630,7 +632,8 @@ class PoolWorkerContainment:
                  write_path, expected_utf8, require_effect, peer_worktrees=(), model_catalog=None,
                  patch_preimage_sha256: str | None = None, whole_file: bool = False,
                  findings_command_cap: int | None = None, new_output: bool = False, tool_build: bool = False,
-                 pinned_tool: findings.PinnedTool | None = None, source_range: PatchSourceRange | None = None):
+                 pinned_tool: findings.PinnedTool | None = None, source_range: PatchSourceRange | None = None,
+                 sections: tuple[Section, ...] = ()):
         require(type(worker_id) is str and _ID.fullmatch(worker_id) is not None,
                 'The original protected worker and effect check are required.')
         login_home, login_homes, self._selection = _require_original_worker(require_effect, worker_id, worktree, spool, login_slot)
@@ -662,13 +665,16 @@ class PoolWorkerContainment:
                 'The pinned tool requires an approved findings assignment.')
         if findings_command_cap is not None:
             require(type(findings_command_cap) is int and 1 <= findings_command_cap <= MAX_COMMAND_COUNT
-                    and write_path is expected_utf8 is patch_preimage_sha256 is None and not (whole_file or new_output)
+                    and write_path is expected_utf8 is patch_preimage_sha256 is None and not any((whole_file, new_output, sections))
                     and self._catalog is not None, 'Findings require their bounded read-only configuration and catalog.')
-        self._configure_spec()
+        self._configure_spec(section_edit=bool(sections))
         self._output_path = write_path
         self._patch_preimage_sha256 = patch_preimage_sha256
         self._whole_file = whole_file
         self._source_range = source_range
+        self._sections = sections
+        self._section_names = tuple(section.name for section in sections)
+        self._patch_file_limit = MAX_SECTION_FILE_BYTES if sections else MAX_WORKER_PATCH_BYTES
         self._new_output, self._tool_build = new_output, tool_build
         self._new_parent = self._new_request = None
         self._output = None if findings_command_cap is not None else self._select_output(expected_utf8)
@@ -686,6 +692,9 @@ class PoolWorkerContainment:
     def _select_output(self, expected_utf8: str | None) -> bytes | None:
         require(self._source_range is None or (self._patch_preimage_sha256 is not None and not self._whole_file),
                 'An excerpt requires the original unified-diff writer.')
+        require(not self._sections or (self._patch_preimage_sha256 is not None and not self._whole_file
+                                      and self._source_range is None and not self._new_output),
+                'Named sections require the original section writer.')
         if self._new_output:
             require(self._whole_file and self._patch_preimage_sha256 is expected_utf8 is None
                     and pool_patch_path(self._output_path), 'A new whole file requires one exact absent path.')
@@ -729,12 +738,13 @@ class PoolWorkerContainment:
         config.require_trimmed_model_catalog(raw, digest, model=self._selection[0])
         return raw
 
-    def _configure_spec(self):
+    def _configure_spec(self, *, section_edit: bool) -> None:
         keys = ('executable', 'launcher', 'validator')
         spec = {key: pin[0] for key, pin in zip(keys, self._executables)}
         spec.update({key + '_sha256': pin[1] for key, pin in zip(keys, self._executables)})
-        self._files = config.configuration_files(self.host.worker, self.home, self._selection, catalog=self._catalog)
-        config.require_named_deny_policy(self.host.worker, self._files['config.toml'])
+        self._files = config.configuration_files(self.host.worker, self.home, self._selection, catalog=self._catalog,
+                                                 section_edit=section_edit)
+        config.require_named_deny_policy(self.host.worker, self._files['config.toml'], section_edit=section_edit)
         self.spec = MappingProxyType(dict(spec, configuration_files=tuple(self._files)))
 
     def _paths_disjoint(self):
@@ -829,7 +839,7 @@ class PoolWorkerContainment:
     def thread_start_selectors(self):
         return config.thread_start_selectors(self.host.worker, self._selection,
                                              patch_mode=self._patch_preimage_sha256 is not None or self._new_output, whole_file=self._whole_file,
-                                             findings_mode=self.findings_command_cap is not None)
+                                             findings_mode=self.findings_command_cap is not None, section_names=self._section_names)
 
     def require_thread_start(self, params):
         require(type(params) is dict and n1._snapshot(self.thread_start_selectors()) == n1._snapshot(params),
@@ -979,19 +989,40 @@ class PoolWorkerContainment:
             guard.release()
 
     def _prepare_patch(self, arguments: object, request_sha256: object, deadline: float) -> _PreparedPatch:
-        field = 'content' if self._whole_file else 'diff'
+        field = 'sections' if self._sections else 'content' if self._whole_file else 'diff'
         require(type(arguments) is dict and arguments.keys() == {field}
                 and type(request_sha256) is str and _SHA256.fullmatch(request_sha256) is not None,
                 'The checked patch requires the original bounded callback.')
-        source_cap = MAX_POOL_PATCH_SOURCE_BYTES if self._whole_file else MAX_WORKER_PATCH_BYTES
+        source_cap = MAX_POOL_PATCH_SOURCE_BYTES if self._whole_file else self._patch_file_limit
         before, info = _read_patch_target(self.host.worker, self._output_path, deadline=deadline, maximum_bytes=source_cap)
         preimage_sha256 = sha256(before).hexdigest()
         require(preimage_sha256 == self._patch_preimage_sha256, 'The checked patch preimage changed.')
-        diff = arguments[field]
+        if self._sections:
+            content, diff = self._prepare_section_patch(before, arguments)
+        else:
+            content, diff = self._prepare_legacy_patch(before, arguments[field])
+        return _PreparedPatch(content, preimage_sha256, request_sha256, sha256(diff.encode('utf-8')).hexdigest(),
+                              _patch_mark(info), stat.S_IMODE(info.st_mode))
+
+    def _prepare_section_patch(self, before: bytes, arguments: dict) -> tuple[bytes, str]:
+        try:
+            replacements = encode_section_replacements(arguments, self._section_names)
+            for replacement in replacements.values():
+                require_clean(replacement, surface='registered pool replacement')
+            content, diff = splice_sections(self._output_path, before, self._sections, replacements)
+            require_clean(diff, surface='registered pool host diff')
+        except OutboundRefused:
+            raise PoolPatchRefused('section output failed screening') from None
+        except WorkerPatchError as failure:
+            raise PoolPatchRefused(str(failure)) from failure
+        return content, diff
+
+    def _prepare_legacy_patch(self, before: bytes, replacement: str) -> tuple[bytes, str]:
+        diff = replacement
         try:
             if self._whole_file:
                 diff = build_host_worker_diff(self._output_path, before, diff)
-                require_clean(arguments[field], surface='registered pool replacement')
+                require_clean(replacement, surface='registered pool replacement')
                 require_clean(diff, surface='registered pool host diff')
             content = apply_pool_patch(diff, self._output_path, before, host_generated=self._whole_file,
                                        source_range=self._source_range)
@@ -999,10 +1030,9 @@ class PoolWorkerContainment:
             raise PoolPatchRefused('whole-file output failed screening') from None
         except WorkerPatchError as failure:
             raise PoolPatchRefused(str(failure)) from failure
-        require(not self._whole_file or content.decode('utf-8') == arguments[field],
+        require(not self._whole_file or content.decode('utf-8') == replacement,
                 'The checked diff differs from the complete replacement.')
-        return _PreparedPatch(content, preimage_sha256, request_sha256, sha256(diff.encode('utf-8')).hexdigest(),
-                              _patch_mark(info), stat.S_IMODE(info.st_mode))
+        return content, diff
 
     def _writer_command(self, patch: _PreparedPatch | None, stage_name: str | None) -> tuple[list[str], str]:
         command = [self.spec['validator'], '-I', '-S', '-c']
@@ -1012,7 +1042,8 @@ class PoolWorkerContainment:
                 return command, b64encode(self._output).decode('ascii')
             command += [_WRITER, self._output_path, b64encode(self._output).decode('ascii')]
             return command, ''
-        command += [_PATCH_WRITER, self._output_path, patch.preimage_sha256,
+        program = _SECTION_PATCH_WRITER if self._sections else _PATCH_WRITER
+        command += [program, self._output_path, patch.preimage_sha256,
                     sha256(patch.content).hexdigest(), json.dumps(patch.target_mark, separators=(',', ':')), stage_name]
         # Only the host supplies these checked bytes after the one-byte gate.
         return command, b64encode(patch.content).decode('ascii')
@@ -1096,7 +1127,7 @@ class PoolWorkerContainment:
             require(native._read(target, path, _MAX_WRITE_BYTES) == content,
                     'The original worktree does not contain the fixed writer output.')
         else:
-            content, info = _read_patch_target(target, path, deadline=deadline)
+            content, info = _read_patch_target(target, path, deadline=deadline, maximum_bytes=self._patch_file_limit)
             require(content == patch.content and stat.S_IMODE(info.st_mode) == patch.mode,
                     'The original worktree does not contain the checked patch output.')
             observation.update(patch_preimage_sha256=patch.preimage_sha256, request_sha256=patch.request_sha256,

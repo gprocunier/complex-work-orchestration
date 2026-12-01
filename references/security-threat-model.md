@@ -74,10 +74,15 @@ An explicit signed line range limits context sent to the provider and
 the bytes the diff may replace. The host checks the full preimage digest
 on a file of up to 64 KiB, sends up to 8 KiB of screened selected source,
 and preserves the bytes outside the selected lines.
-Both modes use the checked patch and the isolated writer, which can change
-only the assigned file and rechecks its signed starting digest before
-replacement. The host verifies the resulting bytes. The pool report exposes
-bounded failure reasons from the checked writer. Codex's read-only tool
+With `section-replacements` output, the host resolves and signs the selected
+ranges against the exact starting file. It screens and sends only those
+ranges and bounded read-only context, up to 8 KiB combined. It screens the
+worker's replacement text and builds the patch while preserving every byte
+outside the signed ranges. Each mode uses the checked patch and the isolated
+writer, which can change only the assigned file and rechecks its signed
+starting digest before replacement. The host verifies the resulting bytes.
+The pool report exposes bounded failure reasons from the checked writer.
+Codex's read-only tool
 profile adds another layer in the pool: stock tool names can still appear in the
 reported catalog. The catalog records what was declared. The containment claim
 rests on the host mounts, network isolation, checked profile and authorized writer effects.

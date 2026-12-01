@@ -159,6 +159,7 @@ __all__ = [
     "workgraph_markdown",
     "worker_findings",
     "worker_patch",
+    "worker_sections",
     "workspace",
     "workspace_capture",
     "workspace_transition",

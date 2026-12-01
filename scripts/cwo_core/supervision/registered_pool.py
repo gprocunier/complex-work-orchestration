@@ -175,6 +175,10 @@ class _PoolWorker:
         return self.task.get("output_mode") == WHOLE_FILE_OUTPUT
 
     @property
+    def section_names(self) -> tuple[str, ...]:
+        return tuple(section.name for section in self.task.get("sections", ()))
+
+    @property
     def findings_mode(self) -> bool:
         return self.task.get("output_mode") == FINDINGS_REPORT
 
@@ -237,6 +241,7 @@ class _PoolWorker:
             expected_utf8=expected_utf8, patch_preimage_sha256=patch_preimage_sha256,
             whole_file=self.whole_file, new_output=self.task.get("new_output") is True,
             tool_build=self.task.get("tool_build") is True, source_range=self.task.get("source_range"),
+            sections=self.task.get("sections", ()),
             require_effect=self.require_effect, peer_worktrees=self._peer_worktrees(),
             **self.parent.host_inputs, **findings_options,
         )
@@ -414,7 +419,8 @@ class _PoolWorker:
         acknowledgement = {"child_id": self.child_id, "thread_id": self.thread_id, "turn_id": self.turn_id}
         self._writer_prefix = boundary
         return attest_deferred_turn(self._startup, turn_ack=acknowledgement, evidence=evidence,
-                                    pending_callback=callback, patch_mode=self.patch_mode, whole_file=self.whole_file)
+                                    pending_callback=callback, patch_mode=self.patch_mode, whole_file=self.whole_file,
+                                    section_names=self.section_names)
 
     def write(self, pending):
         _require(not self.findings_mode, "findings-writer-closed")

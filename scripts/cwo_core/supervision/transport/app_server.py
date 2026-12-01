@@ -3336,7 +3336,9 @@ class _WorkerWire(RegisteredAppServer):
     def _project_writer_message(self, message: object) -> object:
         from .registered_tool_observations import FINITE_TOOL_NAMESPACE
 
-        if not self.factory.whole_file:
+        section_names = getattr(self.factory, "section_names", ())
+        whole_file = self.factory.whole_file
+        if not (whole_file or section_names):
             return message
         match message:
             case {"method": "item/tool/call", "params": dict() as params}:
@@ -3347,11 +3349,13 @@ class _WorkerWire(RegisteredAppServer):
             case _:
                 return message
         arguments = item.get("arguments")
+        field = "sections" if section_names else "content"
         if ((item.get("namespace"), item.get("tool")) != (FINITE_TOOL_NAMESPACE, WRITER_TOOL)
-                or type(arguments) is not dict or arguments.keys() != {"content"}):
+                or type(arguments) is not dict or arguments.keys() != {field}):
             return message
-        _require_pool_qualification(writer_arguments_match(arguments, patch_mode=True, whole_file=True), "writer-policy")
-        projected = dict(item, arguments={"content": ""})
+        _require_pool_qualification(writer_arguments_match(arguments, patch_mode=True, whole_file=whole_file,
+                                                           section_names=section_names), "writer-policy")
+        projected = dict(item, arguments={field: {} if section_names else ""})
         projected_params = projected if item is params else dict(params, item=projected)
         return dict(message, params=projected_params)
 
@@ -3453,7 +3457,9 @@ class _WorkerWire(RegisteredAppServer):
             classify=self._classify_ingress)
         if not self._findings_mode:
             _require_pool_qualification(writer_arguments_match(params["arguments"], patch_mode=self.factory.patch_mode,
-                                                               whole_file=self.factory.whole_file), "writer-policy")
+                                                               whole_file=self.factory.whole_file,
+                                                               section_names=getattr(self.factory, "section_names", ())),
+                                        "writer-policy")
         classified, digest = self._ingress
         _require_pool_qualification(request == classified, "callback-without-original-frame")
         identity = self._identity(params)

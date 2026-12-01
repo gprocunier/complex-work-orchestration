@@ -168,11 +168,12 @@ dots, underscores or hyphens. Supply the task and baseline as usual.
 | --- | --- | --- |
 | Whole-file edit (default) | Omit `output_text`. Omit `output_mode` or set it to `whole-file`. | Send the complete updated text in `content`, up to 64 KiB of UTF-8. The assigned path comes from the approval. |
 | Unified-diff edit | Set `output_mode` to `unified-diff` and omit `output_text`. Optionally set `source_range` on one existing file. | Send a patch in `diff`, up to 8 KiB, for a resulting file of up to 64 KiB. |
+| Section edit | Set `output_mode` to `section-replacements` and supply `sections` on one existing file. Omit `output_text` and `source_range`. | Send the complete replacement text for every assigned section in `sections`, up to 64 KiB of UTF-8 in total. |
 | Worker-authored file creation | Set `new_output: true` and supply an absent `output_path` under a parent directory in the committed checkout. Omit `output_text` and tool fields. | Send the complete new text in `content`, from 1 to 8 KiB of UTF-8 bytes. |
 | Fixed-text file creation | In a concurrent cohort, supply the exact `output_text` and a fresh `output_path`. | Request creation of the file with the approved text. |
 | Read-only findings | Set `output_mode` to `findings-report` and `command_count_cap` to an integer from 1 to 12. Choose `review_mode: lead` or `review_mode: hand`. Omit file output fields. | Submit a structured report of up to 16 KiB with claims, confidence and references to observed command results. The host attaches evidence. |
 
-For either edit mode, the host binds the starting file's digest into the
+For each edit mode, the host binds the starting file's digest into the
 approval and includes up to 8 KiB of screened source in the worker turn.
 The cohort approval covers disclosure of that source to the model provider.
 A full-file patch approval starts from at most 8 KiB. The host refuses a
@@ -193,11 +194,11 @@ line numbers. The host checks the whole starting file digest and applies
 the patch to the selected lines, including insertions immediately before
 or after them. The rest of the file keeps its original bytes.
 
-The diff string requires a final line feed. For patch parser refusals and whole-file output
-screening refusals, the host captures the bounded reason before shutting down
-the app server.
-After cleanup, find the `transport-failed` entry in the worker's
-`host.observations` under `validation.worker_observations` in the pool report.
+The diff string requires a final line feed. For patch parsing and output
+screening refusals, the host captures a bounded reason before shutting down
+the app server. After cleanup, find the `transport-failed` entry in the
+worker's `host.observations` under `validation.worker_observations` in the
+pool report.
 
 Review the ordered tasks, file scope, OpenAI disclosure, model, effort,
 service tier, allowance and expiry in Codex's foreground approval form.
@@ -224,6 +225,58 @@ rejects an earlier signed approval before recording an execution intent or
 claiming any Bead. Use `authorize_pool` to approve the assignment against the
 installed sources. The callback digest also changes when bound source is
 refactored with the same validation rules.
+
+## Edit sections of a large file
+
+Use `section-replacements` when an existing file exceeds the whole-file
+source limit or when you want to approve several separate edits to one file.
+Supply 1 to 16 `sections` with unique names. A name starts with an ASCII
+letter and can have up to 64 ASCII letters, digits, underscores or hyphens
+in total. Use `symbol` to select a function or class in a `.py` file, with
+a dotted name for a nested definition. Use `start_line` and `end_line` for
+a one-based inclusive range of lines separated by LF. The following example
+shows the fields to add to an assignment alongside its task and baseline.
+
+```json
+{
+  "output_path": "src/transport.py",
+  "output_mode": "section-replacements",
+  "sections": [
+    {"name": "open", "symbol": "Transport.open"},
+    {"name": "close", "start_line": 120, "end_line": 134}
+  ]
+}
+```
+
+The host resolves the selectors against the exact starting file. A symbol
+must identify a single definition, whose range includes its decorators.
+The host refuses overlapping sections and ranges outside the file. Review
+the resolved lines and names in the approval form. The starting file and
+the result can each be up to 1 MiB. The worker turn includes only the
+selected sections and up to three read-only context lines before and after
+each section, within a combined 8 KiB UTF-8 source limit. The host screens
+that source and the rendered turn for disclosure. The section worker disables
+automatic project instruction loading.
+
+The worker submits a `sections` object keyed by the approved names. Supply
+the complete replacement for each section, retaining indentation and line
+endings. An empty string deletes a section. A nonempty replacement must end
+in a line feed if any original lines follow the section. For the example
+above, a callback may look like this.
+
+```json
+{
+  "sections": {
+    "open": "    def open(self):\n        self._open()\n",
+    "close": "    def close(self):\n        self._close()\n"
+  }
+}
+```
+
+The host refuses missing or extra names and screens the replacement text.
+It checks the full starting digest, replaces only the signed ranges and
+derives the unified diff itself. The isolated writer checks the exact starting
+file again before writing. Bytes outside the approved sections are preserved.
 
 ## Review read-only findings
 
@@ -395,11 +448,11 @@ after a successful handoff.
 For an edit or worker-authored creation, find each worker under the report's
 `validation.worker_observations`. Read its `host.worktree` and the
 `writer-output` entry in `host.observations`. The receipt's `path` identifies
-the assigned file and `content_sha256` identifies the resulting bytes. For a
-whole-file edit, `diff_sha256` identifies the patch derived by the host.
-Compare the file's SHA-256 to the receipt and check the edited or new content
-against the approved task. For a new file, verify the path is still absent in
-the original checkout before integrating it there. Check that
+the assigned file and `content_sha256` identifies the resulting bytes. For
+whole-file and section edits, `diff_sha256` identifies the patch derived by
+the host. Compare the file's SHA-256 to the receipt and check the edited or
+new content against the approved task. For a new file, verify the path is
+still absent in the original checkout before integrating it there. Check that
 the integrated file still matches the receipt's `content_sha256` before
 recording the candidate.
 
@@ -499,11 +552,12 @@ the isolated registered writer may change the assigned output file.
 
 For a patch assignment, the worker reads the source supplied in the turn. The
 host refuses a changed starting file or source that fails outbound screening.
-For whole-file output it builds the unified diff from the approved source and
-the returned text. Both patch modes check the exact file name, hunk context
-and signed starting digest. A ranged diff can edit only its signed excerpt
-and adjacent insertion points. The isolated writer rechecks the full starting file
-and replaces it atomically while preserving its mode. Settlement uses the
+For whole-file and section output it builds the unified diff from the exact
+starting file and the returned text. For a worker-authored diff it checks the
+exact file name and hunk context. A ranged diff can edit only its signed
+excerpt and adjacent insertion points. A section edit replaces only the
+signed ranges. The isolated writer rechecks the full starting file and
+replaces it atomically while preserving its mode. Settlement uses the
 host's original callback and output digests and a reread of the resulting
 file.
 

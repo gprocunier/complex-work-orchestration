@@ -28,7 +28,7 @@ from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core.native_pool_qualification_patch import (
-    parse_patch_source_range, read_pool_patch_source, render_pool_new_file_prompt, render_pool_patch_prompt,
+    parse_patch_source_range, read_pool_patch_file, read_pool_patch_source, render_pool_new_file_prompt, render_pool_patch_prompt,
     require_absent_pool_target,
 )
 from cwo_core.native_pool_transaction import execution_authoritative_bead_projection, execution_authoritative_bead_sha256
@@ -37,7 +37,12 @@ from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER, READ_ONLY_TOOL
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES
 from cwo_core.work_sizing import normalize_tool_handoff, worker_role_for_work_kind
-from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, PATCH_OUTPUT_MODES, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT
+from cwo_core.worker_patch import (
+    MAX_WORKER_PATCH_BYTES, PATCH_OUTPUT_MODES, SECTION_REPLACEMENTS_OUTPUT, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT,
+)
+from cwo_core.worker_sections import (
+    MAX_SECTION_FILE_BYTES, SECTION_SELECTORS_SCHEMA, parse_sections, render_sections_prompt, resolve_sections,
+)
 from cwo_core.workspace_capture import trusted_git_completed
 from registered_delegation_preparation import (
     PendingOrdinaryPool, clone_worker_checkout as _clone, new_custody_ticket as _custody_ticket,
@@ -84,6 +89,7 @@ _ASSIGNMENT_PROPERTIES = {
                        for key in ("start_line", "end_line")},
         "required": ["start_line", "end_line"], "additionalProperties": False,
     },
+    "sections": SECTION_SELECTORS_SCHEMA,
     "new_output": {"type": "boolean", "const": True,
                    "description": "Create one absent file as worker-authored whole-file output."},
     "command_count_cap": {"type": "integer", "minimum": 1, "maximum": MAX_COMMAND_COUNT,
@@ -105,6 +111,12 @@ _ASSIGNMENT_RANGE = {
     "if": {"required": ["source_range"]},
     "then": {"required": ["output_mode"], "properties": {"output_mode": {"const": UNIFIED_DIFF_OUTPUT}},
              "not": {"anyOf": [{"required": [field]} for field in _RANGE_EXCLUSIONS]}},
+}
+_ASSIGNMENT_SECTIONS = {
+    "if": {"required": ["sections"]},
+    "then": {"required": ["output_mode"], "properties": {"output_mode": {"const": SECTION_REPLACEMENTS_OUTPUT}},
+             "not": {"anyOf": [{"required": [field]} for field in (*_RANGE_EXCLUSIONS, "source_range")]}},
+    "else": {"not": {"required": ["output_mode"], "properties": {"output_mode": {"const": SECTION_REPLACEMENTS_OUTPUT}}}},
 }
 _ASSIGNMENT_MODES = [
     {"required": ["output_mode", "command_count_cap"], "properties": {"output_mode": {"const": FINDINGS_REPORT}},
@@ -129,7 +141,7 @@ TOOL = {
                 "type": "array", "minItems": 1, "maxItems": 3,
                 "items": {"type": "object", "properties": _ASSIGNMENT_PROPERTIES,
                           "required": sorted(_ASSIGNMENT_REQUIRED), "additionalProperties": False,
-                          "oneOf": _ASSIGNMENT_MODES, "allOf": [_ASSIGNMENT_RANGE]},
+                          "oneOf": _ASSIGNMENT_MODES, "allOf": [_ASSIGNMENT_RANGE, _ASSIGNMENT_SECTIONS]},
             },
         },
         "required": ["epic_id", "assignments"],
@@ -178,6 +190,8 @@ def _proposal(args, *, providerless: bool = False, paired: bool = False):
 def _assignment_output(proposal: dict[str, object], task: str, project: Path | None = None,
                        database: str | None = None, *, providerless: bool = False) -> dict[str, object]:
     pool.require(not {"output_mode", "output_text"} <= proposal.keys(), "Supply either output_mode or output_text.")
+    if "sections" in proposal or proposal.get("output_mode") == SECTION_REPLACEMENTS_OUTPUT:
+        return _section_edit_output(proposal, task, project)
     if "source_range" in proposal:
         return _ranged_edit_output(proposal, task, project)
     if "new_output" in proposal:
@@ -207,6 +221,15 @@ def _ranged_edit_output(proposal: dict[str, object], task: str, project: Path | 
     source_range = proposal["source_range"]
     parse_patch_source_range(source_range)
     return {**_edit_or_fixed_output(proposal, task, project, None), "source_range": source_range}
+
+
+def _section_edit_output(proposal: dict[str, object], task: str, project: Path | None) -> dict[str, object]:
+    pool.require(proposal.get("output_mode") == SECTION_REPLACEMENTS_OUTPUT
+                 and not set((*_RANGE_EXCLUSIONS, "source_range")) & proposal.keys(),
+                 "Named sections require a standalone section-replacements assignment.")
+    sections = proposal.get("sections")
+    parse_sections(sections)
+    return {**_edit_or_fixed_output(proposal, task, project, None), "sections": sections}
 
 
 def _edit_or_fixed_output(proposal: dict[str, object], task: str, project: Path | None, handoff: dict | None) -> dict[str, object]:
@@ -423,6 +446,8 @@ def _bind_output(worktree: Path, row: dict, marker: str) -> dict:
         outbound_screen.require_clean(prompt, surface="registered pool findings prompt")
         return {**row, "prompt": prompt}
     path = row["write_path"]
+    if row.get("output_mode") == SECTION_REPLACEMENTS_OUTPUT:
+        return _bind_section_output(worktree, row, marker)
     if row.get('new_output') is True:
         require_absent_pool_target(worktree, path)
         prompt = render_pool_new_file_prompt(row['task'], path, marker, row.get('tool_handoff'), follow_up=row.get('findings_follow_up'))
@@ -442,6 +467,16 @@ def _bind_output(worktree: Path, row: dict, marker: str) -> dict:
               f"The registered writer creates only {path} in your read-only assigned checkout. "
               f"Return this exact marker only when the writer reports success:\n{marker}")
     return {**row, "prompt": prompt}
+
+
+def _bind_section_output(worktree: Path, row: dict, marker: str) -> dict:
+    path = row["write_path"]
+    before = read_pool_patch_file(worktree, path, maximum_bytes=MAX_SECTION_FILE_BYTES)
+    digest = sha256(before).hexdigest()
+    sections = resolve_sections(path, before, parse_sections(row["sections"]))
+    prompt = render_sections_prompt(row["task"], path, marker, before, digest, sections)
+    outbound_screen.require_clean(prompt, surface="registered pool section prompt")
+    return {**row, "sections": [section.as_scope() for section in sections], "patch_preimage_sha256": digest, "prompt": prompt}
 
 
 def _workspace(root, project, row, mount, index):

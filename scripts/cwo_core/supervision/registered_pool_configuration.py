@@ -71,7 +71,8 @@ def require_trimmed_model_catalog(catalog: bytes, sha256_pin: str, *, model: str
             'The selected trimmed model catalog differs from its pin or projection.')
 
 
-def configuration_files(worktree: Path, spool: Path, selection: tuple[str, str, str], *, catalog: bytes | None = None) -> dict[str, bytes]:
+def configuration_files(worktree: Path, spool: Path, selection: tuple[str, str, str], *,
+                        catalog: bytes | None = None, section_edit: bool = False) -> dict[str, bytes]:
     """Return the complete operation-owned configuration to stage read-only."""
     model, effort, tier = selection
     strings = {'default_permissions': PROFILE, 'approval_policy': APPROVAL_POLICY,
@@ -81,6 +82,8 @@ def configuration_files(worktree: Path, spool: Path, selection: tuple[str, str, 
     if catalog is not None:
         strings['model_catalog_json'] = str(spool / CATALOG_NAME)
     lines = [f'{key} = {json.dumps(value, ensure_ascii=False)}' for key, value in strings.items()]
+    if section_edit:
+        lines.append('project_doc_max_bytes = 0')
     lines.extend(('', '[features]'))
     lines.extend(f'{name} = false' for name in _DISABLED_FEATURES)
     # The stock model's Code Mode routing needs this table to expose the writer directly.
@@ -105,7 +108,7 @@ def configuration_files(worktree: Path, spool: Path, selection: tuple[str, str, 
     return files
 
 
-def require_named_deny_policy(worktree: Path, content: bytes) -> None:
+def require_named_deny_policy(worktree: Path, content: bytes, *, section_edit: bool = False) -> None:
     """Verify the complete policy for the named, read-only worker profile."""
     try:
         settings = tomllib.loads(content.decode('utf-8'))
@@ -115,33 +118,46 @@ def require_named_deny_policy(worktree: Path, content: bytes) -> None:
                 'network': {'enabled': False}}
     require(settings.get('default_permissions') == PROFILE and settings.get('permissions') == {PROFILE: expected},
             'The named login deny policy or its worker scope differs.')
+    if section_edit:
+        limit = settings.get('project_doc_max_bytes')
+        require(type(limit) is int and limit == 0, 'The section worker must disable automatic project instructions.')
 
 
-def _writer_registration(*, patch_mode: bool, whole_file: bool) -> list[dict[str, object]]:
+def _writer_registration(*, patch_mode: bool, whole_file: bool, section_names: tuple[str, ...]) -> list[dict[str, object]]:
     input_schema: dict[str, object] = {'type': 'object', 'properties': {}, 'additionalProperties': False}
     namespace = 'Registered qualification writer.'
     description = 'The controller writes the signed fixture already selected for this worker.'
     if patch_mode:
         namespace = 'Registered one-file patch writer.'
-        if whole_file:
-            argument, bounds = 'content', {'maxLength': MAX_WORKER_PATCH_BYTES}
+        if section_names:
+            argument, schema = 'sections', _section_writer_schema(section_names)
+            description = 'Submit the complete replacement text for each signed section.'
+        elif whole_file:
+            argument, schema = 'content', {'type': 'string', 'maxLength': MAX_WORKER_PATCH_BYTES}
             description = 'Submit the complete new UTF-8 contents of the one signed file.'
         else:
-            argument, bounds = 'diff', {'minLength': 1, 'maxLength': MAX_WORKER_DIFF_BYTES}
+            argument, schema = 'diff', {'type': 'string', 'minLength': 1, 'maxLength': MAX_WORKER_DIFF_BYTES}
             description = 'Submit a unified text diff for the signed file already selected for this worker.'
-        input_schema.update(properties={argument: {'type': 'string', **bounds}}, required=[argument])
+        input_schema.update(properties={argument: schema}, required=[argument])
     tool = {'type': 'function', 'name': WRITER_TOOL, 'inputSchema': input_schema,
             'description': description + ' The worker shell and checkout stay read-only.'}
     return [{'type': 'namespace', 'name': FINITE_TOOL_NAMESPACE, 'description': namespace, 'tools': [tool]}]
 
 
+def _section_writer_schema(names: tuple[str, ...]) -> dict[str, object]:
+    return {'type': 'object', 'additionalProperties': False, 'required': list(names),
+            'properties': {name: {'type': 'string', 'maxLength': MAX_WORKER_PATCH_BYTES} for name in names}}
+
+
 def thread_start_selectors(worktree: str | Path, selection: tuple[str, str, str], *, patch_mode: bool = False,
-                           whole_file: bool = False, findings_mode: bool = False) -> dict[str, object]:
+                           whole_file: bool = False, findings_mode: bool = False,
+                           section_names: tuple[str, ...] = ()) -> dict[str, object]:
     require(type(patch_mode) is type(whole_file) is bool and (patch_mode or not whole_file), 'The original writer mode is required.')
+    require(not section_names or (patch_mode and not whole_file), 'The original section writer mode is required.')
     require(type(findings_mode) is bool and not (findings_mode and patch_mode), 'The original findings mode is required.')
     tools = ([{'type': 'namespace', 'name': FINITE_TOOL_NAMESPACE, 'description': 'Read-only findings tools.',
                'tools': findings_registrations()}] if findings_mode
-             else _writer_registration(patch_mode=patch_mode, whole_file=whole_file))
+             else _writer_registration(patch_mode=patch_mode, whole_file=whole_file, section_names=section_names))
     return {'cwd': str(worktree), 'runtimeWorkspaceRoots': [str(worktree)], 'permissions': PROFILE,
             'approvalPolicy': APPROVAL_POLICY, 'approvalsReviewer': 'user', 'ephemeral': False,
             'model': selection[0], 'modelProvider': PROVIDER, 'serviceTier': selection[2], 'historyMode': HISTORY_MODE,
