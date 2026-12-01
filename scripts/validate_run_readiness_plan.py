@@ -98,6 +98,15 @@ def _indexed_rows(name: str, rows: list[Any]) -> Iterator[tuple[str, dict[str, A
         yield f"{name}[{index}]", _dict(item)
 
 
+def _required_rows(
+    errors: list[str], plan: dict[str, Any], name: str, expectation: str,
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    rows = _list(plan.get(name))
+    if not rows:
+        errors.append(f"{name} must {expectation}")
+    return _indexed_rows(name, rows)
+
+
 def _require_strings(errors: list[str], prefix: str, item: dict[str, Any], *fields: str) -> None:
     errors.extend(f"{prefix}.{field} is required" for field in fields if not _nonempty_string(item.get(field)))
 
@@ -107,6 +116,11 @@ def _check_choice(errors: list[str], name: str, value: Any, allowed: set[str]) -
         return True
     errors.append(f"{name} must be one of: " + ", ".join(sorted(allowed)))
     return False
+
+
+def _report_missing(errors: list[str], expected: set[str], present: set[str], message: str) -> None:
+    if missing := sorted(expected - present):
+        errors.append(f"{message}: {', '.join(missing)}")
 
 
 def validate_plan(plan: dict[str, Any]) -> list[str]:
@@ -126,8 +140,24 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
     if beads_scope.get("canonical_source") != "beads":
         errors.append("beads_scope.canonical_source must be beads")
     _require_strings(errors, "beads_scope", beads_scope, "epic_id")
+    _validate_artifact_authority(errors, _dict(plan.get("artifact_authority")))
 
-    authority = _dict(plan.get("artifact_authority"))
+    for prefix, workstream in _required_rows(errors, plan, "workstreams", "contain at least one workstream"):
+        _require_strings(errors, prefix, workstream, "name", "owner", "exit_condition")
+        for field in ("validation_refs", "handoff_evidence"):
+            if not _list(workstream.get(field)):
+                errors.append(f"{prefix}.{field} must not be empty")
+
+    _validate_criterion_evidence(errors, plan)
+    _validate_provenance_and_boundaries(errors, plan)
+    _validate_handoff_evidence(errors, plan)
+    _validate_adjudication_evidence(errors, _dict(plan.get("adjudication_record")))
+    if "requirement_baseline" in plan:
+        errors.extend(requirement_baseline_reference_errors(plan["requirement_baseline"]))
+    return errors
+
+
+def _validate_artifact_authority(errors: list[str], authority: dict[str, Any]) -> None:
     for field, expected in (
         ("canonical_source", "beads"),
         ("external_returns", "evidence"),
@@ -147,132 +177,98 @@ def validate_plan(plan: dict[str, Any]) -> list[str]:
             errors.append(f"{prefix}.canonical_source must be beads")
         if not _nonempty_string(projection.get("source_command")) and not _nonempty_string(projection.get("source_bead")):
             errors.append(f"{prefix} must declare source_command or source_bead")
-    missing_projections = sorted(REQUIRED_PROJECTION_TYPES - projection_types)
-    if missing_projections:
-        errors.append("artifact_authority.projections missing required projection type(s): " + ", ".join(missing_projections))
+    _report_missing(errors, REQUIRED_PROJECTION_TYPES, projection_types,
+                    "artifact_authority.projections missing required projection type(s)")
 
-    workstreams = _list(plan.get("workstreams"))
-    if not workstreams:
-        errors.append("workstreams must contain at least one workstream")
-    for prefix, workstream in _indexed_rows("workstreams", workstreams):
-        _require_strings(errors, prefix, workstream, "name", "owner", "exit_condition")
-        for field in ("validation_refs", "handoff_evidence"):
-            if not _list(workstream.get(field)):
-                errors.append(f"{prefix}.{field} must not be empty")
 
+def _rubric_ids(rubric: dict[str, Any]) -> Iterator[str]:
+    return (str(item).strip() for item in _list(rubric.get("criterion_ids")))
+
+
+def _validate_criterion_evidence(errors: list[str], plan: dict[str, Any]) -> None:
     rubric = _dict(plan.get("rubric"))
     _require_strings(errors, "rubric", rubric, "version", "owner", "schema_ref")
     for field in ("immutable_per_run", "evaluation_uses_version"):
         if rubric.get(field) is not True:
             errors.append(f"rubric.{field} must be true")
-    rubric_criterion_ids = {
-        str(item).strip()
-        for item in _list(rubric.get("criterion_ids"))
-        if str(item).strip()
-    }
+    rubric_criterion_ids = set(filter(None, _rubric_ids(rubric)))
     if not rubric_criterion_ids:
         errors.append("rubric.criterion_ids must not be empty")
 
-    matrix = _list(plan.get("criterion_evidence_matrix"))
-    if not matrix:
-        errors.append("criterion_evidence_matrix must contain at least one criterion")
     matrix_criteria: set[str] = set()
-    for prefix, criterion in _indexed_rows("criterion_evidence_matrix", matrix):
+    matrix = _required_rows(errors, plan, "criterion_evidence_matrix", "contain at least one criterion")
+    for prefix, criterion in matrix:
         _require_strings(errors, prefix, criterion, "criterion", "evidence", "owner")
         if _nonempty_string(criterion.get("criterion")):
             matrix_criteria.add(str(criterion.get("criterion")).strip())
         if criterion.get("evidence_type") not in {"artifact", "validator", "review-gate"}:
             errors.append(f"{prefix}.evidence_type must be artifact, validator, or review-gate")
-    missing_matrix_criteria = sorted(rubric_criterion_ids - matrix_criteria)
-    if missing_matrix_criteria:
-        errors.append("criterion_evidence_matrix missing rubric criterion id(s): " + ", ".join(missing_matrix_criteria))
-    extra_matrix_criteria = sorted(matrix_criteria - rubric_criterion_ids)
-    if rubric_criterion_ids and extra_matrix_criteria:
-        errors.append("criterion_evidence_matrix has criterion id(s) not declared in rubric: " + ", ".join(extra_matrix_criteria))
+    _report_missing(errors, rubric_criterion_ids, matrix_criteria,
+                    "criterion_evidence_matrix missing rubric criterion id(s)")
+    if rubric_criterion_ids:
+        _report_missing(errors, matrix_criteria, rubric_criterion_ids,
+                        "criterion_evidence_matrix has criterion id(s) not declared in rubric")
 
-    if not _list(plan.get("provider_provenance")):
-        errors.append("provider_provenance must record at least one provider or internal source")
-    for prefix, source in _indexed_rows("provider_provenance", _list(plan.get("provider_provenance"))):
+
+def _validate_provenance_and_boundaries(errors: list[str], plan: dict[str, Any]) -> None:
+    provenance = _required_rows(errors, plan, "provider_provenance", "record at least one provider or internal source")
+    for prefix, source in provenance:
         _require_strings(errors, prefix, source, "provider_key", "provider_family")
         _check_choice(errors, f"{prefix}.provenance_class", source.get("provenance_class"), ALLOWED_PROVIDER_PROVENANCE_CLASSES)
         _check_choice(errors, f"{prefix}.disposition", source.get("disposition"), ALLOWED_PROVIDER_DISPOSITIONS)
 
-    quarantine_rules = _list(plan.get("quarantine_rules"))
-    if not quarantine_rules:
-        errors.append("quarantine_rules must contain at least one rule")
-    for prefix, rule in _indexed_rows("quarantine_rules", quarantine_rules):
+    for prefix, rule in _required_rows(errors, plan, "quarantine_rules", "contain at least one rule"):
         _require_strings(errors, prefix, rule, "trigger")
         if rule.get("disposition") != "quarantine-until-adjudicated":
             errors.append(f"{prefix}.disposition must be quarantine-until-adjudicated")
         _require_strings(errors, prefix, rule, "release_condition")
 
-    boundary_inputs = {
-        str(item.get("prohibited_input"))
-        for item in _list(plan.get("boundary_negative_tests"))
-        if isinstance(item, dict)
-    }
-    for prefix, boundary_test in _indexed_rows("boundary_negative_tests", _list(plan.get("boundary_negative_tests"))):
+    boundary_tests = _list(plan.get("boundary_negative_tests"))
+    boundary_inputs = {str(item.get("prohibited_input")) for item in boundary_tests if isinstance(item, dict)}
+    for prefix, boundary_test in _indexed_rows("boundary_negative_tests", boundary_tests):
         _require_strings(errors, prefix, boundary_test, "name", "validator")
         _check_choice(errors, f"{prefix}.expected_result", boundary_test.get("expected_result"), ALLOWED_BOUNDARY_EXPECTED_RESULTS)
-    missing_boundary = sorted(REQUIRED_BOUNDARY_TEST_INPUTS - boundary_inputs)
-    if missing_boundary:
-        errors.append("boundary_negative_tests missing prohibited input(s): " + ", ".join(missing_boundary))
+    _report_missing(errors, REQUIRED_BOUNDARY_TEST_INPUTS, boundary_inputs,
+                    "boundary_negative_tests missing prohibited input(s)")
 
     for prefix, entry in _indexed_rows("next_version_rail", _list(plan.get("next_version_rail"))):
         _check_choice(errors, f"{prefix}.reason_type", entry.get("reason_type"), ALLOWED_NEXT_VERSION_REASONS)
         _require_strings(errors, prefix, entry, "followup_bead")
 
+
+def _validate_handoff_evidence(errors: list[str], plan: dict[str, Any]) -> None:
     patrol = _dict(plan.get("patrol_stopping_rule"))
     if patrol.get("research_only_until_accepted") is not True:
         errors.append("patrol_stopping_rule.research_only_until_accepted must be true")
     patrol_evidence = {
-        str(item)
-        for item in _list(patrol.get("required_acceptance_evidence"))
-        if str(item).strip()
+        evidence for item in _list(patrol.get("required_acceptance_evidence")) if (evidence := str(item)).strip()
     }
     if not patrol_evidence:
         errors.append("patrol_stopping_rule.required_acceptance_evidence must not be empty")
-    missing_patrol_evidence = sorted(REQUIRED_PATROL_EVIDENCE - patrol_evidence)
-    if missing_patrol_evidence:
-        errors.append(
-            "patrol_stopping_rule.required_acceptance_evidence missing required evidence type(s): "
-            + ", ".join(missing_patrol_evidence)
-        )
-    unknown_patrol_evidence = sorted(patrol_evidence - REQUIRED_PATROL_EVIDENCE)
-    if unknown_patrol_evidence:
-        errors.append(
-            "patrol_stopping_rule.required_acceptance_evidence has unknown evidence type(s): "
-            + ", ".join(unknown_patrol_evidence)
-        )
+    evidence_path = "patrol_stopping_rule.required_acceptance_evidence"
+    _report_missing(errors, REQUIRED_PATROL_EVIDENCE, patrol_evidence, f"{evidence_path} missing required evidence type(s)")
+    _report_missing(errors, patrol_evidence, REQUIRED_PATROL_EVIDENCE, f"{evidence_path} has unknown evidence type(s)")
 
     if not _list(plan.get("handoff_evidence_requirements")):
         errors.append("handoff_evidence_requirements must not be empty")
 
-    adjudication = _dict(plan.get("adjudication_record"))
+
+def _validate_adjudication_evidence(errors: list[str], adjudication: dict[str, Any]) -> None:
     if adjudication.get("decision_owner") != "architect":
         errors.append("adjudication_record.decision_owner must be architect")
-    for field in ["accepted_findings", "rejected_findings", "quarantined_findings"]:
+    findings_fields = ("accepted_findings", "rejected_findings", "quarantined_findings")
+    for field in findings_fields:
         if not isinstance(adjudication.get(field), list):
             errors.append(f"adjudication_record.{field} must be a list")
-    adjudicated_findings = [
-        item
-        for field in ["accepted_findings", "rejected_findings", "quarantined_findings"]
-        for item in _list(adjudication.get(field))
-        if str(item).strip()
-    ]
+    finding_count = sum(bool(str(item).strip()) for field in findings_fields for item in _list(adjudication.get(field)))
     evidence_refs = _list(adjudication.get("evidence_refs"))
-    if adjudicated_findings and not evidence_refs:
+    if finding_count and not evidence_refs:
         errors.append("adjudication_record.evidence_refs must bind adjudicated findings to evaluator/adjudication artifacts")
     for prefix, ref in _indexed_rows("adjudication_record.evidence_refs", evidence_refs):
         _require_strings(errors, prefix, ref, "artifact")
         _check_choice(errors, f"{prefix}.artifact_type", ref.get("artifact_type"), ALLOWED_ADJUDICATION_EVIDENCE_TYPES)
         if not re.fullmatch(r"[0-9a-f]{64}", str(ref.get("sha256", ""))):
             errors.append(f"{prefix}.sha256 must be a lowercase SHA-256 hex digest")
-
-    if "requirement_baseline" in plan:
-        errors.extend(requirement_baseline_reference_errors(plan["requirement_baseline"]))
-
-    return errors
 
 
 REQUIREMENT_BASELINE_REFERENCE_FIELDS = ("record_type", "bead_id", "version", "digest")
@@ -326,10 +322,14 @@ def baseline_continuity_errors(plan: dict[str, Any], chain: dict[str, Any] | Non
         )
     if errors:
         return errors
-    baseline = chain["baseline"]
+    return _criterion_continuity_errors(plan, chain["baseline"])
+
+
+def _criterion_continuity_errors(plan: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
     criteria = criteria_by_id(baseline)
     required = required_criterion_ids(baseline)
-    rubric_ids = [str(item).strip() for item in _list(_dict(plan.get("rubric")).get("criterion_ids"))]
+    rubric_ids = list(_rubric_ids(_dict(plan.get("rubric"))))
     for criterion_id in required:
         if criterion_id not in rubric_ids:
             errors.append(f"rubric.criterion_ids omits required baseline criterion {criterion_id}")
@@ -395,9 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         plan = load_plan(path)
         errors = validate_plan(plan)
-        if args.amendment and not args.baseline:
-            errors.append("--amendment needs --baseline")
-        elif args.baseline:
+        if args.baseline:
             try:
                 chain = load_baseline_chain(Path(args.baseline), [Path(item) for item in args.amendment])
             except RequirementBaselineError as exc:
@@ -405,9 +403,11 @@ def main(argv: list[str] | None = None) -> int:
                 chain = None
             else:
                 errors.extend(baseline_continuity_errors(plan, chain))
-        if not args.baseline:
+        else:
+            if args.amendment:
+                errors.append("--amendment needs --baseline")
             errors.extend(baseline_continuity_errors(plan, None))
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         errors = [str(exc)]
 
     result = {
@@ -418,10 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     if chain is not None:
         result["requirement_baseline"] = {
-            "bead_id": chain["bead_id"],
-            "digest": chain["digest"],
-            "version": chain["version"],
-            "amendment_ids": chain["amendment_ids"],
+            key: chain[key] for key in ("bead_id", "digest", "version", "amendment_ids")
         }
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))

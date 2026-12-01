@@ -8,7 +8,7 @@ import re
 import stat
 import sys
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 import scaffold_workgraph
 from site_code import without_token_spans
@@ -91,6 +91,10 @@ RETIRED_BEADS_CONTEXT_ALIAS_PATTERNS = [
 ]
 
 
+def _display_path(path: Path, root: Path) -> Path:
+    return path.relative_to(root) if path.is_relative_to(root) else path
+
+
 def load_json(path: Path) -> Any:
     """Load JSON-compatible policy/schema files, including .yaml policy files.
 
@@ -100,8 +104,7 @@ def load_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        name = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
-        raise ValueError(f"{name} is not valid JSON: {exc}") from exc
+        raise ValueError(f"{_display_path(path, REPO_ROOT)} is not valid JSON: {exc}") from exc
 
 
 def validate_retired_beads_context_aliases(
@@ -109,17 +112,16 @@ def validate_retired_beads_context_aliases(
     *,
     repo_root: Path = REPO_ROOT,
 ) -> None:
-    allowed_names = {"CHANGELOG.md"}
     skipped_dirs = {".git", "__pycache__"}
     candidates: list[tuple[Path, Path]] = []
     for path in sorted(repo_root.rglob("*")):
-        if not path.is_file() or path.name in allowed_names:
+        if not path.is_file() or path.name == "CHANGELOG.md":
             continue
         try:
             relative = path.relative_to(repo_root)
         except ValueError:
             continue
-        if any(part in skipped_dirs for part in relative.parts):
+        if not skipped_dirs.isdisjoint(relative.parts):
             continue
         if path.suffix not in {".py", ".json", ".md", ".html", ".sh", ".yaml", ".yml"}:
             continue
@@ -779,10 +781,6 @@ def validate_policy_validation_boundaries(errors: list[str], policy_dir: Path = 
     for name in sorted(present):
         try:
             value = load_json_compatible_yaml(policy_dir / name)
-        except SystemExit as exc:
-            errors.append(str(exc))
-            continue
-        try:
             schema_errors = policy_document_errors(name, value)
         except SystemExit as exc:
             errors.append(str(exc))
@@ -1078,16 +1076,23 @@ def validate_ci_workflow(errors: list[str], ci_path: Path | None = None) -> None
         content = workflow_path.read_text(encoding="utf-8")
         for match in re.finditer(r"uses:\s*([\w.-]+/[\w.-]+)(?:/[^@\s]+)?@([^\s]+)(?:\s+#\s*(\S+))?", content):
             action, reference, comment = match.groups()
-            base = action if action in APPROVED_ACTION_PINS else action.split("/", 2)[0] + "/" + action.split("/", 2)[1]
-            expected = APPROVED_ACTION_PINS.get(base)
+            expected = APPROVED_ACTION_PINS.get(action)
             if expected is None:
                 errors.append(f"workflow uses unknown action: {action}")
             elif reference != expected[0] or comment != expected[1] or len(reference) != 40:
                 errors.append(f"workflow action pin is invalid: {action}@{reference}")
-    if "contents: read" not in ci or "cancel-in-progress: true" not in ci:
-        errors.append("CI workflow is missing least privilege or cancellable concurrency")
-    if "timeout-minutes:" not in ci or "codeql:" not in ci or "shellcheck:" not in ci:
-        errors.append("CI workflow is missing timeout, CodeQL, or ShellCheck controls")
+    for terms, message in (
+        (("contents: read", "cancel-in-progress: true"), "least privilege or cancellable concurrency"),
+        (("timeout-minutes:", "codeql:", "shellcheck:"), "timeout, CodeQL, or ShellCheck controls"),
+    ):
+        if any(term not in ci for term in terms):
+            errors.append(f"CI workflow is missing {message}")
+
+
+def _require_schema_fields(errors: list[str], fields: Iterable[str], available: Iterable[str], message: str) -> None:
+    present = set(available)
+    if missing := sorted(set(fields) - present):
+        errors.append(f"{message}: {', '.join(missing)}")
 
 
 def require_schema_properties(
@@ -1097,18 +1102,15 @@ def require_schema_properties(
     schema: dict[str, Any],
     properties: list[str],
 ) -> None:
-    available = set(schema.get("properties", {}))
-    missing = sorted(set(properties) - available)
-    if missing:
-        errors.append(f"schema {schema_name} is missing properties: {', '.join(missing)}")
+    _require_schema_fields(errors, properties, schema.get("properties", {}), f"schema {schema_name} is missing properties")
+
+
+def _text_list(value: Any, *, allow_empty: bool = False) -> bool:
+    return isinstance(value, list) and (allow_empty or bool(value)) and all(isinstance(item, str) and item for item in value)
 
 
 def _valid_schema_roster_entry(name: str, fields: Any) -> bool:
-    return (
-        re.fullmatch(r"[a-z0-9][a-z0-9-]*\.schema\.json", name) is not None
-        and isinstance(fields, list) and bool(fields)
-        and all(isinstance(field, str) and field for field in fields)
-    )
+    return re.fullmatch(r"[a-z0-9][a-z0-9-]*\.schema\.json", name) is not None and _text_list(fields)
 
 
 def _require_checkout_schema_properties(
@@ -1128,18 +1130,15 @@ def _require_checkout_schema_properties(
         schema = loaded[schema_name] if loaded and schema_name in loaded else load_json(REPO_ROOT / "schemas" / schema_name)
         require_schema_properties(errors, schema_name=schema_name, schema=schema, properties=properties)
         if check_required:
-            missing_required = sorted(set(properties) - set(schema.get("required", [])))
-            if missing_required:
-                errors.append(f"schema {schema_name} does not require properties: {', '.join(missing_required)}")
+            _require_schema_fields(
+                errors, properties, schema.get("required", []), f"schema {schema_name} does not require properties",
+            )
 
 
 def _require_runtime_schema_fields(
     errors: list[str], label: str, schema: dict[str, Any], fields: list[str],
 ) -> None:
-    required = set(schema.get("required", []))
-    missing = sorted(set(fields) - required)
-    if missing:
-        errors.append(f"{label} schema is missing runtime required fields: {', '.join(missing)}")
+    _require_schema_fields(errors, fields, schema.get("required", []), f"{label} schema is missing runtime required fields")
 
 
 def _validate_documentation_group(errors: list[str], group: str) -> None:
@@ -1154,12 +1153,7 @@ def _validate_documentation_group(errors: list[str], group: str) -> None:
         errors.append(f"Missing documentation requirements for {group!r}")
         return
     for rule in rules:
-        if not isinstance(rule, dict) or not all(
-            isinstance(values := rule.get(key), list)
-            and values
-            and all(isinstance(value, str) and value for value in values)
-            for key in ("files", "terms")
-        ):
+        if not isinstance(rule, dict) or not all(_text_list(rule.get(key)) for key in ("files", "terms")):
             errors.append(f"Invalid documentation requirements for {group!r}")
             continue
         for relative_path in rule["files"]:
@@ -1244,10 +1238,7 @@ def iter_public_copy_markdown_docs(repo_root: Path = REPO_ROOT) -> list[Path]:
 
 def validate_public_copy_docs(errors: list[str], repo_root: Path = REPO_ROOT) -> None:
     for path in iter_public_copy_markdown_docs(repo_root):
-        try:
-            relative = path.relative_to(repo_root).as_posix()
-        except ValueError:
-            relative = path.as_posix()
+        relative = _display_path(path, repo_root).as_posix()
         errors.extend(
             validate_markdown_public_copy(
                 path,
@@ -1273,12 +1264,8 @@ def validate_public_docs_do_not_expose_hardware_categories(
             if term.lower() in lowered
         ]
         if forbidden:
-            try:
-                relative = path.relative_to(REPO_ROOT)
-            except ValueError:
-                relative = path
             errors.append(
-                f"{relative} exposes hardware-specific public category terms: {', '.join(forbidden)}"
+                f"{_display_path(path, REPO_ROOT)} exposes hardware-specific public category terms: {', '.join(forbidden)}"
             )
 
 
@@ -1393,7 +1380,7 @@ def _valid_waiver_roster_entry(path: str, spec: Any) -> bool:
         and isinstance(flags, list) and bool(flags)
         and all(isinstance(flag, str) and flag.startswith("--") and len(flag) > 2 for flag in flags)
         and isinstance(spec.get("audit_fields", False), bool)
-        and isinstance(terms, list) and all(isinstance(term, str) and term for term in terms)
+        and _text_list(terms, allow_empty=True)
     )
 
 

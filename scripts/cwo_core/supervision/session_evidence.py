@@ -60,47 +60,52 @@ CALIBRATION_READ_RECOVERY_TELEMETRY_TYPE = (
 CALIBRATION_READ_RECOVERY_POLICY = (
     "single-application-retry-for-pinned-pre-attestation-startup-scaffold"
 )
+# The second column marks fields required after recovery.
+_CALIBRATION_RECOVERY_FIELDS = (
+    ("method", False),
+    ("code", False),
+    ("phase", False),
+    ("failed_callback_latency_ms", True),
+    ("remaining_deadline_ms_before_scheduling", True),
+    ("remaining_deadline_ms_before_attempt", True),
+    ("attestation_observed_at_fault", False),
+    ("prior_source_identity_sha256", False),
+    ("fault_boundary_record_count", True),
+    ("fault_boundary_byte_offset", True),
+    ("pre_attempt_source_identity_sha256", False),
+    ("pre_attempt_boundary_sha256", True),
+    ("pre_attempt_boundary_record_count", True),
+    ("pre_attempt_boundary_byte_offset", True),
+    ("fault_boundary_classification", True),
+    ("pre_dispatch_source_identity_sha256", True),
+    ("pre_dispatch_boundary_sha256", True),
+    ("pre_dispatch_boundary_record_count", True),
+    ("pre_dispatch_boundary_byte_offset", True),
+    ("pre_dispatch_boundary_classification", True),
+    ("wire_request_id", True),
+    ("wire_request_sha256", True),
+    ("wire_response_correlation_sha256", True),
+    ("post_read_boundary_sha256", True),
+    ("post_read_boundary_record_count", True),
+    ("post_read_boundary_byte_offset", True),
+    ("fault_workspace_sha256", False),
+    ("pre_dispatch_workspace_sha256", False),
+    ("post_read_workspace_sha256", False),
+)
+
 CALIBRATION_READ_RECOVERY_TELEMETRY_FIELDS = {
+    *(field for field, _ in _CALIBRATION_RECOVERY_FIELDS),
     "telemetry_type",
     "version",
     "policy",
-    "method",
-    "code",
     "replacement_attempt_max",
     "token_consumed",
     "replacement_attempt_count",
-    "phase",
-    "failed_callback_latency_ms",
-    "remaining_deadline_ms_before_scheduling",
-    "remaining_deadline_ms_before_attempt",
-    "attestation_observed_at_fault",
     "connection_epoch_sha256",
-    "prior_source_identity_sha256",
     "prior_boundary_sha256",
-    "fault_boundary_record_count",
-    "fault_boundary_byte_offset",
-    "pre_attempt_source_identity_sha256",
-    "pre_attempt_boundary_sha256",
-    "pre_attempt_boundary_record_count",
-    "pre_attempt_boundary_byte_offset",
-    "fault_boundary_classification",
-    "pre_dispatch_source_identity_sha256",
-    "pre_dispatch_boundary_sha256",
-    "pre_dispatch_boundary_record_count",
-    "pre_dispatch_boundary_byte_offset",
-    "pre_dispatch_boundary_classification",
     "wire_dispatch_count",
-    "wire_request_id",
-    "wire_request_sha256",
-    "wire_response_correlation_sha256",
-    "post_read_boundary_sha256",
-    "post_read_boundary_record_count",
-    "post_read_boundary_byte_offset",
     "workspace_monitoring_status",
     "workspace_baseline_sha256",
-    "fault_workspace_sha256",
-    "pre_dispatch_workspace_sha256",
-    "post_read_workspace_sha256",
     "workspace_mutation_observed",
     "transport_outcome",
     "outcome",
@@ -193,22 +198,12 @@ def validate_calibration_read_recovery_telemetry(
             or float(current) < 0
         ):
             errors.append(f"read-recovery-{field.replace('_', '-')}-invalid")
-    for field in ("connection_epoch_sha256", "prior_boundary_sha256"):
-        current = telemetry.get(field)
-        if not isinstance(current, str) or re.fullmatch(r"[0-9a-f]{64}", current) is None:
-            errors.append(f"read-recovery-{field.replace('_', '-')}-invalid")
+    required_digests = ("connection_epoch_sha256", "prior_boundary_sha256")
     for field in (
+        *required_digests,
         "prior_source_identity_sha256",
         "pre_attempt_source_identity_sha256",
         "pre_dispatch_source_identity_sha256",
-    ):
-        current = telemetry.get(field)
-        if current is not None and (
-            not isinstance(current, str)
-            or re.fullmatch(r"[0-9a-f]{64}", current) is None
-        ):
-            errors.append(f"read-recovery-{field.replace('_', '-')}-invalid")
-    for field in (
         "pre_attempt_boundary_sha256",
         "pre_dispatch_boundary_sha256",
         "wire_request_sha256",
@@ -220,10 +215,9 @@ def validate_calibration_read_recovery_telemetry(
         "post_read_workspace_sha256",
     ):
         current = telemetry.get(field)
-        if current is not None and (
-            not isinstance(current, str)
-            or re.fullmatch(r"[0-9a-f]{64}", current) is None
-        ):
+        if current is None and field not in required_digests:
+            continue
+        if not isinstance(current, str) or re.fullmatch(r"[0-9a-f]{64}", current) is None:
             errors.append(f"read-recovery-{field.replace('_', '-')}-invalid")
     for field in (
         "fault_boundary_record_count",
@@ -243,18 +237,16 @@ def validate_calibration_read_recovery_telemetry(
     outcome = telemetry.get("outcome")
     if outcome not in {"not-needed", "recovered"}:
         errors.append("read-recovery-outcome-invalid")
-    if telemetry.get("fault_boundary_classification") not in {
-        None,
-        "exact-empty-pinned-source",
-        "canonical-session-meta-task-started",
-    }:
-        errors.append("read-recovery-fault-classification-invalid")
-    if telemetry.get("pre_dispatch_boundary_classification") not in {
-        None,
-        "exact-empty-pinned-source",
-        "canonical-session-meta-task-started",
-    }:
-        errors.append("read-recovery-predispatch-classification-invalid")
+    for field, position in (
+        ("fault_boundary_classification", "fault"),
+        ("pre_dispatch_boundary_classification", "predispatch"),
+    ):
+        if telemetry.get(field) not in {
+            None,
+            "exact-empty-pinned-source",
+            "canonical-session-meta-task-started",
+        }:
+            errors.append(f"read-recovery-{position}-classification-invalid")
     wire_dispatch_count = telemetry.get("wire_dispatch_count")
     if type(wire_dispatch_count) is not int or wire_dispatch_count not in {0, 1}:
         errors.append("read-recovery-wire-dispatch-count-invalid")
@@ -280,40 +272,7 @@ def validate_calibration_read_recovery_telemetry(
     elif telemetry.get("workspace_baseline_sha256") is not None:
         errors.append("read-recovery-workspace-baseline-unexpected")
     if outcome == "not-needed":
-        if any(
-            telemetry.get(field) is not None
-            for field in (
-                "method",
-                "code",
-                "phase",
-                "failed_callback_latency_ms",
-                "remaining_deadline_ms_before_scheduling",
-                "remaining_deadline_ms_before_attempt",
-                "attestation_observed_at_fault",
-                "prior_source_identity_sha256",
-                "fault_boundary_record_count",
-                "fault_boundary_byte_offset",
-                "pre_attempt_source_identity_sha256",
-                "pre_attempt_boundary_sha256",
-                "pre_attempt_boundary_record_count",
-                "pre_attempt_boundary_byte_offset",
-                "fault_boundary_classification",
-                "pre_dispatch_source_identity_sha256",
-                "pre_dispatch_boundary_sha256",
-                "pre_dispatch_boundary_record_count",
-                "pre_dispatch_boundary_byte_offset",
-                "pre_dispatch_boundary_classification",
-                "wire_request_id",
-                "wire_request_sha256",
-                "wire_response_correlation_sha256",
-                "post_read_boundary_sha256",
-                "post_read_boundary_record_count",
-                "post_read_boundary_byte_offset",
-                "fault_workspace_sha256",
-                "pre_dispatch_workspace_sha256",
-                "post_read_workspace_sha256",
-            )
-        ):
+        if any(telemetry.get(field) is not None for field, _ in _CALIBRATION_RECOVERY_FIELDS):
             errors.append("read-recovery-unused-fields-invalid")
         if (
             telemetry.get("token_consumed") is not False
@@ -351,29 +310,7 @@ def validate_calibration_read_recovery_telemetry(
         elif any(current is not None for current in workspace_hashes):
             errors.append("read-recovery-workspace-boundary-unexpected")
         if any(
-            telemetry.get(field) is None
-            for field in (
-                "failed_callback_latency_ms",
-                "remaining_deadline_ms_before_scheduling",
-                "remaining_deadline_ms_before_attempt",
-                "fault_boundary_record_count",
-                "fault_boundary_byte_offset",
-                "pre_attempt_boundary_sha256",
-                "pre_attempt_boundary_record_count",
-                "pre_attempt_boundary_byte_offset",
-                "fault_boundary_classification",
-                "pre_dispatch_source_identity_sha256",
-                "pre_dispatch_boundary_sha256",
-                "pre_dispatch_boundary_record_count",
-                "pre_dispatch_boundary_byte_offset",
-                "pre_dispatch_boundary_classification",
-                "wire_request_id",
-                "wire_request_sha256",
-                "wire_response_correlation_sha256",
-                "post_read_boundary_sha256",
-                "post_read_boundary_record_count",
-                "post_read_boundary_byte_offset",
-            )
+            telemetry.get(field) is None for field, required in _CALIBRATION_RECOVERY_FIELDS if required
         ):
             errors.append("read-recovery-timing-missing")
         prior_source = telemetry.get("prior_source_identity_sha256")
