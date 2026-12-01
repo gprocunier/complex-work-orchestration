@@ -18,6 +18,12 @@ UNAVAILABLE = "?"
 NOT_APPLICABLE = "n/a"
 REPORT_TYPE = "cwo-execution-status-report"
 REPORT_VERSION = 7
+_CONVERGENCE_COUNT_FIELDS = {
+    "accepted": ("segments", "calls"),
+    "nonaccepted": ("segments", "calls"),
+    "preventable": ("segments", "calls"),
+    "protected_stops": ("count", "calls", "preserved"),
+}
 
 STATUS_KEYS = (
     "completed",
@@ -191,7 +197,7 @@ def build_execution_status_report(
     bundles = return_bundles or []
     readiness_records = _readiness_records(readiness_plan or {})
     convergence_inputs = [item for item in convergence_summaries or [] if isinstance(item, dict)]
-    latest_convergence_summary = _latest_convergence_summary(convergence_inputs)
+    latest_convergence_summary = convergence_inputs[-1] if convergence_inputs else None
     records = (
         [_record_view(item, "audit_event") for item in events]
         + [_record_view(item, "acceptance_decision") for item in decisions]
@@ -249,15 +255,6 @@ def build_execution_status_report(
     return report
 
 
-def _latest_convergence_summary(convergence_summaries: list[dict[str, Any]] | None) -> dict[str, Any] | None:
-    if not convergence_summaries:
-        return None
-    for summary in reversed(convergence_summaries):
-        if isinstance(summary, dict):
-            return summary
-    return None
-
-
 def _call_category_summary(records: list[dict[str, Any]], convergence_summary: dict[str, Any] | None) -> dict[str, Any]:
     if convergence_summary:
         return _call_category_summary_from_convergence(convergence_summary)
@@ -265,29 +262,21 @@ def _call_category_summary(records: list[dict[str, Any]], convergence_summary: d
 
 
 def _call_category_summary_from_convergence(summary: dict[str, Any]) -> dict[str, Any]:
-    categories = summary.get("categories", {})
-    if not isinstance(categories, dict):
-        categories = {}
+    categories = _report_dict(summary.get("categories", {}))
     call_totals = categories.get("call_totals", {})
     record_counts = categories.get("record_counts", {})
-    call_category_summary = {}
-    for category in CALL_CATEGORIES:
-        call_category_summary[category] = {
+    categories_by_name = {
+        category: {
             "agent_model_calls": _coerce_non_negative_numeric(call_totals.get(category)),
             "record_count": _coerce_non_negative_int(record_counts.get(category)),
         }
-    return {
-        "authority": "convergence-replay",
-        "categories": call_category_summary,
-        "total_calls": sum(item["agent_model_calls"] for item in call_category_summary.values()),
-        "total_records": sum(item["record_count"] for item in call_category_summary.values()),
-        "missing_call_category_records": _coerce_non_negative_int(summary.get("unknown_call_records")),
-        "missing_call_records": _coerce_non_negative_int(
-            (summary.get("historical_null_counts") or {}).get("tool_calls")
-            if isinstance(summary.get("historical_null_counts"), dict)
-            else None
-        ),
+        for category in CALL_CATEGORIES
     }
+    return _category_totals(
+        "convergence-replay", categories_by_name,
+        missing_categories=_coerce_non_negative_int(summary.get("unknown_call_records")),
+        missing_calls=_coerce_non_negative_int(_report_dict(summary.get("historical_null_counts")).get("tool_calls")),
+    )
 
 
 def _call_category_summary_from_audit(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -313,13 +302,22 @@ def _call_category_summary_from_audit(records: list[dict[str, Any]]) -> dict[str
     for summary in call_category_summary.values():
         if isinstance(summary["agent_model_calls"], float) and float(summary["agent_model_calls"]).is_integer():
             summary["agent_model_calls"] = int(summary["agent_model_calls"])
+    return _category_totals(
+        "audit-projection", call_category_summary,
+        missing_categories=missing_call_category_records, missing_calls=missing_call_records,
+    )
+
+
+def _category_totals(
+    authority: str, categories: dict[str, Any], *, missing_categories: int, missing_calls: int,
+) -> dict[str, Any]:
     return {
-        "authority": "audit-projection",
-        "categories": call_category_summary,
-        "total_calls": sum(summary["agent_model_calls"] for summary in call_category_summary.values()),
-        "total_records": sum(summary["record_count"] for summary in call_category_summary.values()),
-        "missing_call_category_records": missing_call_category_records,
-        "missing_call_records": missing_call_records,
+        "authority": authority,
+        "categories": categories,
+        "total_calls": sum(item["agent_model_calls"] for item in categories.values()),
+        "total_records": sum(item["record_count"] for item in categories.values()),
+        "missing_call_category_records": missing_categories,
+        "missing_call_records": missing_calls,
     }
 
 
@@ -328,39 +326,20 @@ def _epic_convergence_summary(
     *,
     source_count: int,
 ) -> dict[str, Any]:
-    if not isinstance(summary, dict):
-        return _unavailable_epic_convergence_summary()
+    available = isinstance(summary, dict)
+    source = _report_dict(summary)
     return {
-        "available": True,
-        "source_count": source_count,
-        "record_count": _coerce_non_negative_int(summary.get("record_count")),
-        "latest_graph_counters": _coerce_nullable_counts(
-            summary.get("latest_graph_counters"),
-            allowed_fields=GRAPH_COUNTER_FIELDS,
-        ),
-        "accepted": _coerce_pair(summary.get("accepted"), ("segments", "calls")),
-        "nonaccepted": _coerce_pair(summary.get("nonaccepted"), ("segments", "calls")),
-        "preventable": _coerce_pair(summary.get("preventable"), ("segments", "calls")),
-        "protected_stops": _coerce_pair(summary.get("protected_stops"), ("count", "calls", "preserved")),
-        "delivery_accounting": _delivery_accounting_summary(summary.get("delivery_accounting")),
-        "historical_null_counts": _coerce_nullable_counts(summary.get("historical_null_counts")),
-        "targets": summary.get("targets") if isinstance(summary.get("targets"), dict) else _unavailable_targets(),
-    }
-
-
-def _unavailable_epic_convergence_summary() -> dict[str, Any]:
-    return {
-        "available": False,
-        "source_count": 0,
-        "record_count": None,
-        "latest_graph_counters": {},
-        "accepted": {"segments": None, "calls": None},
-        "nonaccepted": {"segments": None, "calls": None},
-        "preventable": {"segments": None, "calls": None},
-        "protected_stops": {"count": None, "calls": None, "preserved": None},
-        "delivery_accounting": None,
-        "historical_null_counts": {},
-        "targets": _unavailable_targets(),
+        "available": available,
+        "source_count": source_count if available else 0,
+        "record_count": _coerce_non_negative_int(source.get("record_count")) if available else None,
+        "latest_graph_counters": _coerce_nullable_counts(source.get("latest_graph_counters"), allowed_fields=GRAPH_COUNTER_FIELDS),
+        **{
+            group: _coerce_pair(source.get(group), fields) if available else dict.fromkeys(fields)
+            for group, fields in _CONVERGENCE_COUNT_FIELDS.items()
+        },
+        "delivery_accounting": _delivery_accounting_summary(source.get("delivery_accounting")),
+        "historical_null_counts": _coerce_nullable_counts(source.get("historical_null_counts")),
+        "targets": source.get("targets") if isinstance(source.get("targets"), dict) else {"status": "unavailable"},
     }
 
 
@@ -383,10 +362,6 @@ def _delivery_accounting_summary(value: Any) -> dict[str, Any] | None:
         "corrective_passes": counts.get("corrective_passes"),
         "first_pass": dict(first_pass, rate_percent=rate),
     }
-
-
-def _unavailable_targets() -> dict[str, Any]:
-    return {"status": "unavailable"}
 
 
 def _coerce_non_negative_int(value: Any, *, default: int = 0) -> int:
@@ -441,9 +416,8 @@ def _coerce_nullable_counts(
 
 
 def _coerce_pair(value: Any, keys: tuple[str, ...]) -> dict[str, int]:
-    if not isinstance(value, dict):
-        return {key: 0 for key in keys}
-    return {key: _coerce_non_negative_int(value.get(key)) for key in keys}
+    values = _report_dict(value)
+    return {key: _coerce_non_negative_int(values.get(key)) for key in keys}
 
 
 def render_terminal(report: dict[str, Any], *, width: int | None = None, layout: str = "dashboard") -> str:
@@ -538,43 +512,26 @@ def _render_rows(
 
 def _expanded_native_lines(report: dict[str, Any], width: int) -> list[str]:
     identity_columns = [("Dispatch", "dispatch_id"), ("Bead", "bead_id"), ("Lane", "lane")]
-    lines = _detail_rows(
-        "Workerbee Delegation Details",
-        identity_columns + [
+    supervision_columns = [
+        ("State", "state_id"), ("Bead", "bead_id"), ("Lane", "lane"), ("Model", "model"),
+        ("Status", "status"), ("Decision", "decision"), ("Calls actual/interrupt/hard", "calls"),
+        ("Runtime actual/interrupt/hard", "runtime"), ("Compactions", "compactions"),
+        ("Full suites", "full_suite_runs"), ("Armed before dispatch", "armed_before_dispatch"),
+        ("Arm to dispatch ms", "arm_to_dispatch_ms"), ("First poll ms", "first_poll_ms"),
+        ("Max poll gap ms", "max_poll_gap_ms"), ("Late polls", "late_polls"),
+        ("Receipts", "control_receipts"), ("Reasons", "reasons"),
+    ]
+    lines = []
+    for title, key, columns in (
+        ("Workerbee Delegation Details", "workerbee_delegation_details", identity_columns + [
             ("Planned", "planned"), ("Actual", "actual"), ("Status", "status"), ("Gaps", "gap_reasons"),
-        ],
-        report.get("workerbee_delegation_details", []), width,
-    )
-    lines.extend(_detail_rows(
-        "Native Disposition Details",
-        identity_columns + [
+        ]),
+        ("Native Disposition Details", "native_disposition_details", identity_columns + [
             ("Session", "session_disposition"), ("Artifact", "artifact_disposition"), ("Validation", "validation"),
-        ],
-        report.get("native_disposition_details", []), width,
-    ))
-    lines.extend(_detail_rows(
-        "Native Supervision Details",
-        [
-            ("State", "state_id"),
-            ("Bead", "bead_id"),
-            ("Lane", "lane"),
-            ("Model", "model"),
-            ("Status", "status"),
-            ("Decision", "decision"),
-            ("Calls actual/interrupt/hard", "calls"),
-            ("Runtime actual/interrupt/hard", "runtime"),
-            ("Compactions", "compactions"),
-            ("Full suites", "full_suite_runs"),
-            ("Armed before dispatch", "armed_before_dispatch"),
-            ("Arm to dispatch ms", "arm_to_dispatch_ms"),
-            ("First poll ms", "first_poll_ms"),
-            ("Max poll gap ms", "max_poll_gap_ms"),
-            ("Late polls", "late_polls"),
-            ("Receipts", "control_receipts"),
-            ("Reasons", "reasons"),
-        ],
-        report.get("native_supervision_details", []), width,
-    ))
+        ]),
+        ("Native Supervision Details", "native_supervision_details", supervision_columns),
+    ):
+        lines.extend(_detail_rows(title, columns, report.get(key, []), width))
     return lines
 
 
@@ -2207,17 +2164,12 @@ def _text_box(title: str, body_lines: list[str], width: int) -> list[str]:
 
 
 def _detail_rows(title: str, fields: list[tuple[str, str]], rows: Any, width: int) -> list[str]:
-    if not isinstance(rows, list):
-        rows = []
-    lines = [_section_top(title, width)]
-    if not rows:
-        lines.extend(_wrapped_box_lines("None recorded.", width))
-        lines.append(_section_bottom(width))
-        return lines
+    if not isinstance(rows, list) or not rows:
+        return _text_box(title, [], width)
 
+    lines = [_section_top(title, width)]
     for index, row in enumerate(rows, start=1):
-        if not isinstance(row, dict):
-            row = {}
+        row = _report_dict(row)
         for field_index, (label, key) in enumerate(fields):
             prefix = f"{index}. {label}: " if field_index == 0 else f"   {label}: "
             lines.extend(_wrapped_box_lines(prefix + _cell(row.get(key)), width))

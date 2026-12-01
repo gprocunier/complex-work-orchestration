@@ -9,7 +9,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import tempfile
-from typing import Any, Callable, Iterable, Mapping
+from typing import AbstractSet, Any, Callable, Iterable, Mapping
 
 from .native_control import validate_control_turn_receipt
 from .native_authority import canonical_ascii_json_sha256 as canonical_sha256
@@ -352,18 +352,19 @@ def write_private_artifact(path: Path, value: Mapping[str, Any]) -> None:
 
 
 def _strict(
-    value: Any, fields: set[str], prefix: str, errors: list[str]
+    value: Any, fields: AbstractSet[str], prefix: str | None, errors: list[str]
 ) -> Mapping[str, Any] | None:
+    label = "" if prefix is None else f"{prefix}-"
     if not isinstance(value, Mapping):
-        errors.append(f"{prefix}-must-be-object")
+        errors.append(f"{label}must-be-object")
         return None
     keys = set(value)
     missing = sorted(fields - keys)
     unknown = sorted(keys - fields)
     if missing:
-        errors.append(f"{prefix}-missing-fields:" + ",".join(missing))
+        errors.append(f"{label}missing-fields:" + ",".join(missing))
     if unknown:
-        errors.append(f"{prefix}-unknown-fields:" + ",".join(unknown))
+        errors.append(f"{label}unknown-fields:" + ",".join(unknown))
     return value
 
 
@@ -868,6 +869,21 @@ def _validate_first_protected_fault(
     return fault
 
 
+def _read_first_protected_fault(
+    value: Any, *, state_sequence: Any, reasons: Any, errors: list[str],
+) -> Mapping[str, Any] | None:
+    fault = _validate_first_protected_fault(
+        value, state_sequence=state_sequence, prefix="first-protected-fault", errors=errors,
+    )
+    if fault is None and reasons:
+        errors.append("reasons-require-first-protected-fault")
+    if fault is not None and not reasons:
+        errors.append("first-protected-fault-requires-reason")
+    if fault is not None and reasons and fault.get("code") not in reasons:
+        errors.append("first-protected-fault-reason-mismatch")
+    return fault
+
+
 def _identity_key(value: Any) -> str:
     if not isinstance(value, Mapping):
         return ""
@@ -1032,14 +1048,20 @@ def validate_unique_pool_child_ids(
             errors.append(f"duplicate-child-{field.replace('_', '-')}")
 
 
+def invalid_pool_hard_budget_fields(value: Mapping[str, Any]) -> Iterable[str]:
+    """Yield invalid hard-budget counters in pool contract diagnostic order."""
+    for field, minimum in _HARD_BUDGET_MINIMUMS.items():
+        if not _is_int(value.get(field), minimum):
+            yield field
+
+
 def read_pool_hard_budget(
     value: object, prefix: str, errors: list[str], *, field_prefix: str | None = None,
 ) -> Mapping[str, Any] | None:
     budget = _strict(value, set(_HARD_BUDGET_MINIMUMS), prefix, errors)
     if budget is not None:
-        for field, minimum in _HARD_BUDGET_MINIMUMS.items():
-            if not _is_int(budget.get(field), minimum):
-                errors.append(f"invalid-{field_prefix or prefix}-{field.replace('_', '-')}")
+        for field in invalid_pool_hard_budget_fields(budget):
+            errors.append(f"invalid-{field_prefix or prefix}-{field.replace('_', '-')}")
     return budget
 
 
@@ -1390,16 +1412,8 @@ def validate_capability_receipt(
         errors.append("invalid-requested-cap")
     if receipt.get("clock") != "monotonic_ns":
         errors.append("invalid-clock")
-    callbacks = receipt.get("callbacks")
-    if not isinstance(callbacks, Mapping):
-        errors.append("callbacks-must-be-object")
-    else:
-        missing = sorted(set(REQUIRED_CAPABILITY_CALLBACKS) - set(callbacks))
-        unknown = sorted(set(callbacks) - set(REQUIRED_CAPABILITY_CALLBACKS))
-        if missing:
-            errors.append("callbacks-missing-fields:" + ",".join(missing))
-        if unknown:
-            errors.append("callbacks-unknown-fields:" + ",".join(unknown))
+    callbacks = _strict(receipt.get("callbacks"), set(REQUIRED_CAPABILITY_CALLBACKS), "callbacks", errors)
+    if callbacks is not None:
         for name in REQUIRED_CAPABILITY_CALLBACKS:
             if name in callbacks:
                 _validate_stats(callbacks[name], f"callback-{name}", errors)
@@ -1672,18 +1686,12 @@ def validate_pool_state(
     if not _nonempty_text_list(reasons):
         errors.append("invalid-reasons")
         reasons = []
-    first_fault = _validate_first_protected_fault(
+    _read_first_protected_fault(
         state.get("first_protected_fault"),
         state_sequence=state.get("state_sequence"),
-        prefix="first-protected-fault",
+        reasons=reasons,
         errors=errors,
     )
-    if first_fault is None and reasons:
-        errors.append("reasons-require-first-protected-fault")
-    if first_fault is not None and not reasons:
-        errors.append("first-protected-fault-requires-reason")
-    if first_fault is not None and reasons and first_fault.get("code") not in reasons:
-        errors.append("first-protected-fault-reason-mismatch")
     if state.get("control_loss_scope") not in (None, "child", "pool"):
         errors.append("invalid-control-loss-scope")
     errors.extend(validate_stop_metadata(_field_values(state, STOP_METADATA_FIELDS)))
@@ -2232,20 +2240,14 @@ def validate_pool_receipt(
     reasons = receipt.get("reasons")
     if not _nonempty_text_list(reasons):
         errors.append("invalid-reasons")
-    first_fault = _validate_first_protected_fault(
+    first_fault = _read_first_protected_fault(
         receipt.get("first_protected_fault"),
         state_sequence=(terminal_state or {}).get("state_sequence")
         if terminal_state
         else None,
-        prefix="first-protected-fault",
+        reasons=reasons,
         errors=errors,
     )
-    if first_fault is None and reasons:
-        errors.append("reasons-require-first-protected-fault")
-    if first_fault is not None and not reasons:
-        errors.append("first-protected-fault-requires-reason")
-    if first_fault is not None and reasons and first_fault.get("code") not in reasons:
-        errors.append("first-protected-fault-reason-mismatch")
     errors.extend(validate_stop_metadata(_field_values(receipt, STOP_METADATA_FIELDS)))
     _validate_reason_records(
         receipt.get("reason_records"),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
+
 ## 1.54.0 - 2026-12-01
 
 - Share readiness, repository and calibration readback validation checks while preserving their diagnostics. Refresh the code-health baseline against current definitions.
