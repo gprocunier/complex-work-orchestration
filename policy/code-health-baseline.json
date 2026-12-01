@@ -163,7 +163,6 @@
     "scripts/cwo_core/native_pool_proportionality.py::_validated_cohorts": 32,
     "scripts/cwo_core/native_pool_proportionality.py::load_pool_proportionality_policy": 18,
     "scripts/cwo_core/native_pool_proportionality.py::validate_pool_proportionality_assessment": 154,
-    "scripts/cwo_core/native_pool_reporting.py::build_pool_status_report": 18,
     "scripts/cwo_core/native_pool_scheduler.py::select_earliest_deadline": 19,
     "scripts/cwo_core/native_pool_transaction.py::TransactionJournal.read": 19,
     "scripts/cwo_core/native_pool_transaction.py::execute_native_pool_transaction": 49,

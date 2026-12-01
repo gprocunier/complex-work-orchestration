@@ -36,20 +36,13 @@ class ReturnLanguageResult(TypedDict, total=False):
     unicode_normalization_changed: bool
 
 
-class SabotageSignalResult(TypedDict, total=False):
+class SabotageSignalResult(ReturnLanguageResult, total=False):
     sabotage_score: int
     sabotage_signals: list[ReturnSignal]
     sabotage_signal_categories: list[str]
     sabotage_review_recommended: bool
     sabotage_architect_escalation_recommended: bool
     quarantine_recommended: bool
-    expected_return_language: str | None
-    expected_return_language_source: str
-    return_language_status: str
-    return_language_findings: list[ReturnSignal]
-    detected_letter_scripts: list[str]
-    unexpected_script_ratio: float
-    unicode_normalization_changed: bool
 
 
 class MalpracticeSignalResult(TypedDict, total=False):
@@ -316,7 +309,12 @@ class EvidenceQuality(TypedDict, total=False):
     evidence_quality_signal_categories: list[str]
 
 
-class ContractorReturnBundle(TypedDict, total=False):
+class ContractorReturnBundle(
+    ReturnLanguageResult,
+    ReturnProvenance,
+    ProceduralHoldMetadata,
+    total=False,
+):
     bundle_type: str
     version: int
     bead_id: str | None
@@ -324,28 +322,7 @@ class ContractorReturnBundle(TypedDict, total=False):
     share_boundary: str | None
     job_description_label: str | None
     packet_sha256: str | None
-    expected_return_language: str | None
-    expected_return_language_source: str
-    return_language_status: str
-    return_language_findings: list[ReturnSignal]
-    detected_letter_scripts: list[str]
-    unexpected_script_ratio: float
-    unicode_normalization_changed: bool
     sections: dict[str, str]
-    executor: str | None
-    provider_key: str | None
-    provider_trust_tier: str | None
-    configured_provider_access_class: str | None
-    generated_output_trust: Literal["evidence-requires-validation"]
-    provider_metadata_authority: Literal["informational-not-access-grant"]
-    provider_family: str | None
-    provider_retention_class: str | None
-    provider_external: bool | None
-    dispatch_mode: str | None
-    local_profile: str | None
-    model_profile: str | None
-    provenance_class: str
-    provenance_warnings: list[str]
     boundary_taint_status: str
     boundary_taint_findings: list[str]
     required_sections_missing: list[str]
@@ -353,9 +330,6 @@ class ContractorReturnBundle(TypedDict, total=False):
     evidence_items: list[dict[str, str]]
     research_evidence_rejections: list[ResearchEvidenceRejection]
     workspace_mutation: dict[str, Any] | None
-    implementation_blocked: bool
-    hold_reasons: list[str]
-    hold_classification: str
     review_surface: str
     source_inspection: str
     sources_inspected: str
@@ -365,32 +339,18 @@ class ContractorReturnBundle(TypedDict, total=False):
     bundle_sha256: str
 
 
-class AcceptanceDecision(TypedDict, total=False):
+class AcceptanceDecision(
+    SabotageSignalResult,
+    ReturnProvenance,
+    ProceduralHoldMetadata,
+    MalpracticeSignalResult,
+    EvidenceQuality,
+    total=False,
+):
     dispatch_id: str | None
     bead_id: str | None
     share_boundary: str | None
     packet_sha256: str | None
-    expected_return_language: str | None
-    expected_return_language_source: str
-    return_language_status: str
-    return_language_findings: list[ReturnSignal]
-    detected_letter_scripts: list[str]
-    unexpected_script_ratio: float
-    unicode_normalization_changed: bool
-    executor: str | None
-    provider_key: str | None
-    provider_trust_tier: str | None
-    configured_provider_access_class: str | None
-    generated_output_trust: Literal["evidence-requires-validation"]
-    provider_metadata_authority: Literal["informational-not-access-grant"]
-    provider_family: str | None
-    provider_retention_class: str | None
-    provider_external: bool | None
-    dispatch_mode: str | None
-    local_profile: str | None
-    model_profile: str | None
-    provenance_class: str
-    provenance_warnings: list[str]
     verdict: AcceptanceVerdict
     score: int
     recommended_disposition: str
@@ -411,19 +371,6 @@ class AcceptanceDecision(TypedDict, total=False):
     penalty_reasons: list[str]
     hard_disqualifiers: list[str]
     research_evidence_rejections: list[ResearchEvidenceRejection]
-    sabotage_score: int
-    sabotage_signals: list[ReturnSignal]
-    sabotage_signal_categories: list[str]
-    sabotage_review_recommended: bool
-    sabotage_architect_escalation_recommended: bool
-    malpractice_score: int
-    malpractice_signals: list[ReturnSignal]
-    malpractice_signal_categories: list[str]
-    malpractice_review_recommended: bool
-    malpractice_reject_recommended: bool
-    evidence_quality_score: int
-    evidence_quality_signals: list[ReturnSignal]
-    evidence_quality_signal_categories: list[str]
     signal_categories: list[str]
     peer_review_required: bool
     peer_review_status: str
@@ -443,16 +390,12 @@ class AcceptanceDecision(TypedDict, total=False):
     review_surface_required_evidence_missing: bool
     review_surface_mismatch_reasons: list[str]
     master_review_packet_only_go_hold: bool
-    implementation_blocked: bool
-    hold_reasons: list[str]
-    hold_classification: str
     patch_authorization_state: str
     provider_conflict_domains: list[str]
     boundary_taint_status: str
     boundary_taint_findings: list[str]
     workspace_mutation: dict[str, Any] | None
     human_adjudication_required: bool
-    quarantine_recommended: bool
     escalation_flagged: bool
     architect_review_required: bool
     sections: dict[str, str]
