@@ -728,8 +728,12 @@ N>=4 remains non-operative.
 The accepted campaign proved same-epoch application-level recovery for the
 observed pre-attestation startup scaffold, with one guarded wire request, one
 consumed retry token, unchanged identity and workspace, and the normal trusted
-validators restored afterward. The following work is deliberately deferred and
-tracked separately:
+validators restored afterward. The startup-scaffold producer and its matching
+tests are available with the archived calibration. Current code retains the
+calibration telemetry reader and sealer.
+[Archived calibration and witnesses](native-live-route-holds.md#historical-calibration-and-activation-preview).
+
+The following work is deliberately deferred and tracked separately:
 
 - transport-level exactly-once guarantees below the app-server API;
 - atomic serialization with concurrent session-log ingestion;

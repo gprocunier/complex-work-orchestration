@@ -23,20 +23,3 @@ def is_legacy_capability_certification(value: Any) -> bool:
         and value.get("scheduler_model") == LEGACY_SCHEDULER_MODEL
         and value.get("response_time_equation") == LEGACY_RESPONSE_TIME_EQUATION
     )
-
-
-def historical_release_snapshot(
-    *,
-    status: Any,
-    released_max_active_workers: Any,
-) -> dict[str, Any]:
-    """Project generalized policy into a frozen v1 campaign field set."""
-
-    return {
-        "status": status,
-        "cap_two_operative_release": (
-            isinstance(released_max_active_workers, int)
-            and not isinstance(released_max_active_workers, bool)
-            and released_max_active_workers >= LEGACY_CONCURRENT_CAPACITY
-        ),
-    }

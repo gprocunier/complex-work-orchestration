@@ -18,7 +18,7 @@ import linux_owned_children as ownership
 import offline_admitted_n1 as admitted
 import offline_artifact_validation as validation
 import offline_effect_profile as effects
-import offline_fake_artifact_promotion as promotion
+from tests import offline_fake_artifact_promotion as promotion
 
 # Independently selected validator expectation, separate from the child program.
 EXPECTED = b"EXAMPLE_RESULT: useful offline fixture output\n"

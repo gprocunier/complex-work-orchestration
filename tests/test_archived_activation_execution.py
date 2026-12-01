@@ -28,6 +28,7 @@ class ArchivedActivationExecutionTests(unittest.TestCase):
         run_archived_cases(
             self, REVIEWED_SOURCE,
             "tests.test_generation12_empty_session_recovery.Generation12CalibrationRecoveryTests",
+            "tests.test_generation12_empty_session_recovery.Generation12EmptySessionBoundaryTests",
         )
 
     def test_archived_activation_entry_witnesses(self) -> None:

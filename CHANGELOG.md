@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Archive the retired startup-scaffold producer and replay its original tests from the pinned source. Keep current calibration telemetry readback and remove unused v1 pool aliases.
 - Refuse retired native transaction, capability, retry and replanning versions, and include shared definitions in the current campaign and authorization schemas. Published records use their archived Git revisions and digests.
 - Maintain site pages in Markdown and generate the existing URLs offline. Find reference sections using local documentation search.
 - Select the registered single-worker host qualification model and effort from worker role policy. Bind any explicit development override and its reason to the signed operation.
@@ -20,6 +21,7 @@
 
 ### Tests
 
+- Move the cooperative fake promotion and offline adjudication drivers to source-checkout test support. The installed skill retains their shared runtime components.
 - Report callback phase timings when the signed three-worker patch settlement test fails.
 - Break down login interlock sync and projection receipt persistence in signed pool close test failures.
 - Publish terminal notifications and late approvals together in the registered request fixtures.
