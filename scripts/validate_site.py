@@ -5,7 +5,7 @@ import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 from cwo_core.policy_schema import strict_json_loads
 from cwo_core.public_copy import find_public_copy_issues
@@ -32,6 +32,8 @@ SOURCE_LINK_PATTERNS = [*SOURCE_LINKS["sources"], *sorted(SOURCE_BLOB_LINK_ALLOW
 REQUIRED_PAGES = list(PAGES)
 PRIMARY_NAV_HREFS = [href for href, _ in PRIMARY_NAV]
 FOOTER_HREFS = [href for href, _ in FOOTER_NAV]
+PRIMARY_PAGES = {"index.html", "get-started.html", "workflows.html", "use-cases.html", "reference.html", "explanation.html"}
+LANDMARKS = ("main", "nav", "header", "footer")
 
 PRIVATE_PATTERNS = [
     re.compile(r"/home/[A-Za-z0-9_.-]+"),
@@ -169,30 +171,30 @@ def validate_onboarding(contents: dict[str, str]) -> list[str]:
 
 class FragmentContent(HTMLParser):
     """Collect one real section, so a stray alias elsewhere cannot satisfy it."""
-    def __init__(self, target):
+    def __init__(self, target: str) -> None:
         super().__init__()
         self.target = target
         self.depth = 0
         self.found = False
-        self.hrefs = []
-        self.text = []
+        self.hrefs: list[str | None] = []
+        self.text: list[str] = []
 
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
         if tag == "section":
             if self.depth:
                 self.depth += 1
-            elif attrs.get("id") == self.target:
+            elif values.get("id") == self.target:
                 self.depth = 1
                 self.found = True
         if self.depth and tag == "a":
-            self.hrefs.append(attrs.get("href"))
+            self.hrefs.append(values.get("href"))
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         if tag == "section" and self.depth:
             self.depth -= 1
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.depth:
             self.text.append(data)
 
@@ -242,7 +244,7 @@ class SiteParser(HTMLParser):
             self.ids.add(element_id)
         if tag == "a" and attrs_dict.get("href"):
             self.hrefs.append(attrs_dict["href"])
-        if tag in {"main", "nav", "header", "footer"}:
+        if tag in LANDMARKS:
             self.landmarks.add(tag)
         if tag == "title":
             self._in_title = True
@@ -324,110 +326,96 @@ def first_screen_term_text(first_screen: str, term: str) -> str:
     return re.sub(r"<[^>]+>", " ", first_screen)
 
 
-def validate_html(path: Path, statuses: dict[str, str] | None = None) -> list[str]:
+def _missing_links(text: str, relative: Path, hrefs: list[str], label: str) -> list[str]:
+    return [f"{relative} missing {label} link: {href}" for href in hrefs if f'href="{href}"' not in text]
+
+
+def _navigation_errors(text: str, relative: Path) -> list[str]:
     errors: list[str] = []
+    if '<aside class="page-nav"' in text:
+        errors.append(f"{relative} uses aside for page navigation instead of nav")
+    if '<div class="nav-links">' in text:
+        errors.extend(_missing_links(text, relative, PRIMARY_NAV_HREFS, "primary navigation"))
+        if relative.name in PRIMARY_PAGES and f'href="./{relative.name}" aria-current="page"' not in text:
+            errors.append(f"{relative} missing current-page navigation state")
+    if '<footer class="site-footer">' in text:
+        errors.extend(_missing_links(text, relative, FOOTER_HREFS, "footer navigation"))
+    return errors
+
+
+def _page_errors(text: str, relative: Path) -> list[str]:
+    if relative.name == "prompt-coach.html":
+        return [f"{relative} missing prompt-coach output level: {term}"
+                for term in ("External Contract", "Local Worker") if term not in text]
+    if relative.name == "index.html":
+        first_screen = text.split('<section id="walk"', 1)[0]
+        errors = [f"{relative} introduces advanced term before novice ramp: {term}"
+                  for term in INDEX_FIRST_SCREEN_FORBIDDEN_TERMS
+                  if re.search(rf"\b{re.escape(term)}\b", first_screen_term_text(first_screen, term), re.IGNORECASE)]
+        return errors + _missing_links(text, relative, INDEX_EXPERT_ROUTE_HREFS, "expert route")
+    if relative.name == "workflows.html":
+        return validate_semantic_routes(text)
+    if relative.name in {"external-contracting.html", "local-workers.html"} and "Publication handoff" not in text:
+        return [f"{relative} missing publication handoff note"]
+    return []
+
+
+def _external_link_errors(href: str, parsed: ParseResult, relative: Path) -> list[str]:
+    errors: list[str] = []
+    if parsed.scheme in {"http", "https"} and not any(
+        href == pattern or href.startswith(pattern + "#") for pattern in SOURCE_LINK_PATTERNS
+    ):
+        errors.append(f"{relative} links to non-source external URL: {href}")
+    if parsed.hostname in GITHUB_HOSTS:
+        if "/blob/main/" in parsed.path and href not in SOURCE_BLOB_LINK_ALLOWLIST:
+            errors.append(f"{relative} links to GitHub markdown/source blob instead of local docs: {href}")
+        if "/tree/main/" in parsed.path:
+            errors.append(f"{relative} links to GitHub tree instead of local docs: {href}")
+    return errors
+
+
+def _link_errors(href: str, path: Path, relative: Path, ids: set[str]) -> list[str]:
+    parsed = urlparse(href)
+    if parsed.scheme in {"http", "https", "mailto"}:
+        return _external_link_errors(href, parsed, relative)
+    if href.startswith("#"):
+        anchor = href[1:]
+        return [f"{relative} links to missing anchor {href}"] if anchor and anchor not in ids else []
+    target = (path.parent / parsed.path).resolve()
+    errors = [f"{relative} link leaves published docs directory: {href}"] if parsed.path.startswith("../") else []
+    if not target.is_relative_to(ROOT):
+        errors.append(f"{relative} links outside repo: {href}")
+    elif parsed.path and not target.exists():
+        errors.append(f"{relative} links to missing file: {href}")
+    elif parsed.fragment and target.suffix == ".html":
+        fragment = re.escape(parsed.fragment)
+        if not re.search(rf'\bid=["\']{fragment}["\']', target.read_text(encoding="utf-8")):
+            errors.append(f"{relative} links to missing fragment: {href}")
+    return errors
+
+
+def validate_html(path: Path, statuses: dict[str, str] | None = None) -> list[str]:
     text = path.read_text(encoding="utf-8")
     parser = SiteParser(allow_internal_labels=path.name in INTERNAL_LABEL_REFERENCE_PAGES)
     parser.feed(text)
-    errors.extend(validate_availability(parser.prose, path.relative_to(ROOT), statuses))
-
+    relative = path.relative_to(ROOT)
+    errors = validate_availability(parser.prose, relative, statuses)
     if not parser.title.strip():
-        errors.append(f"{path.relative_to(ROOT)} missing <title>")
+        errors.append(f"{relative} missing <title>")
     h1_count = sum(tag == "h1" for tag, _ in parser.headings)
     if h1_count != 1:
-        errors.append(f"{path.relative_to(ROOT)} must contain exactly one h1; found {h1_count}")
-    for element_id in sorted(parser.duplicate_ids):
-        errors.append(f"{path.relative_to(ROOT)} contains duplicate id: {element_id}")
-    if '<aside class="page-nav"' in text:
-        errors.append(f"{path.relative_to(ROOT)} uses aside for page navigation instead of nav")
-    if '<div class="nav-links">' in text:
-        for href in PRIMARY_NAV_HREFS:
-            if f'href="{href}"' not in text:
-                errors.append(f"{path.relative_to(ROOT)} missing primary navigation link: {href}")
-        primary_pages = {
-            "index.html",
-            "get-started.html",
-            "workflows.html",
-            "use-cases.html",
-            "reference.html",
-            "explanation.html",
-        }
-        if path.name in primary_pages:
-            expected = f'href="./{path.name}" aria-current="page"'
-            if expected not in text:
-                errors.append(f"{path.relative_to(ROOT)} missing current-page navigation state")
-    if '<footer class="site-footer">' in text:
-        for href in FOOTER_HREFS:
-            if f'href="{href}"' not in text:
-                errors.append(f"{path.relative_to(ROOT)} missing footer navigation link: {href}")
-    if path.name == "prompt-coach.html":
-        for term in ["External Contract", "Local Worker"]:
-            if term not in text:
-                errors.append(f"{path.relative_to(ROOT)} missing prompt-coach output level: {term}")
-    if path.name == "index.html":
-        first_screen = text.split('<section id="walk"', 1)[0]
-        for term in INDEX_FIRST_SCREEN_FORBIDDEN_TERMS:
-            first_screen_plain = first_screen_term_text(first_screen, term)
-            if re.search(rf"\b{re.escape(term)}\b", first_screen_plain, re.IGNORECASE):
-                errors.append(
-                    f"{path.relative_to(ROOT)} introduces advanced term before novice ramp: {term}"
-                )
-        for href in INDEX_EXPERT_ROUTE_HREFS:
-            if f'href="{href}"' not in text:
-                errors.append(f"{path.relative_to(ROOT)} missing expert route link: {href}")
-    if path.name == "workflows.html":
-        errors.extend(validate_semantic_routes(text))
-    if path.name in {"external-contracting.html", "local-workers.html"} and "Publication handoff" not in text:
-        errors.append(f"{path.relative_to(ROOT)} missing publication handoff note")
-    for landmark in ["main", "nav", "header", "footer"]:
-        if landmark not in parser.landmarks:
-            errors.append(f"{path.relative_to(ROOT)} missing {landmark} landmark")
+        errors.append(f"{relative} must contain exactly one h1; found {h1_count}")
+    errors.extend(f"{relative} contains duplicate id: {element_id}" for element_id in sorted(parser.duplicate_ids))
+    errors.extend(_navigation_errors(text, relative))
+    errors.extend(_page_errors(text, relative))
+    errors.extend(f"{relative} missing {landmark} landmark" for landmark in LANDMARKS if landmark not in parser.landmarks)
     for href in parser.hrefs:
-        parsed = urlparse(href)
-        if parsed.scheme in {"http", "https", "mailto"}:
-            if parsed.scheme in {"http", "https"} and not any(
-                href == pattern or href.startswith(pattern + "#") for pattern in SOURCE_LINK_PATTERNS
-            ):
-                errors.append(f"{path.relative_to(ROOT)} links to non-source external URL: {href}")
-            if (
-                parsed.hostname in GITHUB_HOSTS
-                and "/blob/main/" in parsed.path
-                and href not in SOURCE_BLOB_LINK_ALLOWLIST
-            ):
-                errors.append(f"{path.relative_to(ROOT)} links to GitHub markdown/source blob instead of local docs: {href}")
-            if parsed.hostname in GITHUB_HOSTS and "/tree/main/" in parsed.path:
-                errors.append(f"{path.relative_to(ROOT)} links to GitHub tree instead of local docs: {href}")
-            continue
-        if href.startswith("#"):
-            anchor = href[1:]
-            if anchor and anchor not in parser.ids:
-                errors.append(f"{path.relative_to(ROOT)} links to missing anchor #{anchor}")
-            continue
-        target = (path.parent / parsed.path).resolve()
-        if parsed.path.startswith("../"):
-            errors.append(f"{path.relative_to(ROOT)} link leaves published docs directory: {href}")
-        try:
-            target.relative_to(ROOT)
-        except ValueError:
-            errors.append(f"{path.relative_to(ROOT)} links outside repo: {href}")
-            continue
-        if parsed.path and not target.exists():
-            errors.append(f"{path.relative_to(ROOT)} links to missing file: {href}")
-        elif parsed.fragment and target.suffix == ".html":
-            target_text = target.read_text(encoding="utf-8")
-            fragment = re.escape(parsed.fragment)
-            if not re.search(rf'\bid=["\']{fragment}["\']', target_text):
-                errors.append(
-                    f"{path.relative_to(ROOT)} links to missing fragment: {href}"
-                )
-
-    for pattern in PRIVATE_PATTERNS:
-        if pattern.search(text):
-            errors.append(f"{path.relative_to(ROOT)} contains private or secret-looking content: {pattern.pattern}")
-    for error in parser.internal_copy_errors:
-        errors.append(f"{path.relative_to(ROOT)} contains {error}")
+        errors.extend(_link_errors(href, path, relative, parser.ids))
+    errors.extend(f"{relative} contains private or secret-looking content: {pattern.pattern}"
+                  for pattern in PRIVATE_PATTERNS if pattern.search(text))
+    errors.extend(f"{relative} contains {error}" for error in parser.internal_copy_errors)
     if parser._public_copy_allow:
-        errors.append(f"{path.relative_to(ROOT)} contains unclosed public-copy allow block")
+        errors.append(f"{relative} contains unclosed public-copy allow block")
     return errors
 
 

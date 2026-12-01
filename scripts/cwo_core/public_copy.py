@@ -31,51 +31,20 @@ PUBLIC_COPY_FORBIDDEN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("internal editorial wording", re.compile(r"\bRed Hat UX reference\b", re.IGNORECASE)),
     ("internal editorial wording", re.compile(r"\bRed Hat UX design corpus\b", re.IGNORECASE)),
     ("internal editorial wording", re.compile(r"\bdesign corpus\b", re.IGNORECASE)),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("Publication", " gate")) + r"\b", re.IGNORECASE),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("first-reader", " walkthrough")) + r"\b", re.IGNORECASE),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("rendered", " first-reader")) + r"\b", re.IGNORECASE),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("README", " alignment")) + r"\b", re.IGNORECASE),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("canonical", " Reference home")) + r"\b", re.IGNORECASE),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(
-            r"\b" + re.escape(_text("before publishing", " public docs")) + r"\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(
-            r"\b" + re.escape(_text("inventory the existing", " page URLs")) + r"\b",
-            re.IGNORECASE,
-        ),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("authority-boundary", " wording")) + r"\b", re.IGNORECASE),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("execution-profile", " limits")) + r"\b", re.IGNORECASE),
-    ),
-    (
-        "internal editorial wording",
-        re.compile(r"\b" + re.escape(_text("maintainer", " checklist")) + r"\b", re.IGNORECASE),
+    *(
+        ("internal editorial wording", re.compile(r"\b" + re.escape(_text(*parts)) + r"\b", re.IGNORECASE))
+        for parts in (
+            ("Publication", " gate"),
+            ("first-reader", " walkthrough"),
+            ("rendered", " first-reader"),
+            ("README", " alignment"),
+            ("canonical", " Reference home"),
+            ("before publishing", " public docs"),
+            ("inventory the existing", " page URLs"),
+            ("authority-boundary", " wording"),
+            ("execution-profile", " limits"),
+            ("maintainer", " checklist"),
+        )
     ),
     (
         "internal publication-maintenance monologue",
@@ -184,9 +153,7 @@ def validate_markdown_public_copy(
     in_fence: str | None = None
     in_comment = False
     in_allow_block = False
-    for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        line = raw_line.rstrip("\n")
-        stripped = line.strip()
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         if MARKDOWN_ALLOW_START_MISSING_REASON.search(line):
             errors.append(f"{source}: public-copy allow-start on line {line_number} is missing reason")
         if MARKDOWN_ALLOW_START.search(line):
@@ -201,13 +168,12 @@ def validate_markdown_public_copy(
             continue
         if in_allow_block:
             continue
-        fence = FENCE_START.match(stripped)
-        if fence and in_fence is None:
-            in_fence = fence.group(1)[0]
+        if fence := FENCE_START.match(line.strip()):
+            marker = fence.group(1)[0]
+            # The matching marker closes the fence, and a different marker leaves it open.
+            in_fence = {None: marker, marker: None}.get(in_fence, in_fence)
             continue
         if in_fence is not None:
-            if stripped.startswith(in_fence * 3):
-                in_fence = None
             continue
         visible, in_comment = strip_html_comments(line, in_comment=in_comment)
         visible = strip_inline_code(visible)
