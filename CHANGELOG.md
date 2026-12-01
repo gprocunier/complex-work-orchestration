@@ -6,6 +6,7 @@
 - Verify that the local HTTP deadline interrupts a partial response and preserves the full timeout charge.
 - Move the synthetic activation trace and profile-input fixtures into test support. The `offline_profile_input` server, selection and delivery fixture names now live in `tests/offline_profile_input_fixture.py`. The installed preview and fixed cooperative input process retain their current behavior.
 - Share installer projection readback and simplify the code-health scanner diagnostic for unsupported files.
+- Share offline protocol fact checks and status report projections while preserving diagnostics and output.
 - Share return and sprint continuation report formatting while preserving their text and output order.
 - Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
 - Move the Pages agent tools comparison's source-check and AutoGen archive dates to the [repository reference](references/reviews-and-requirements.md#sources-for-the-agent-tools-comparison).

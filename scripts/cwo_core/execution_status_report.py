@@ -214,6 +214,8 @@ def build_execution_status_report(
         "convergence_summaries": len(convergence_inputs),
     }
     main_thread_summary = _main_thread_summary(records)
+    dispositions = _native_disposition_records(records)
+    supervision_states = _native_supervision_states(records)
     report: dict[str, Any] = {
         "result_type": REPORT_TYPE,
         "version": REPORT_VERSION,
@@ -229,12 +231,11 @@ def build_execution_status_report(
         "agent_model_utilization": _agent_model_rows(records),
         "agent_model_utilization_details": _agent_model_rows(records, detail=True),
         "main_thread_architect_productivity": main_thread_summary,
-        "workerbee_delegation_summary": _workerbee_delegation_summary(records),
-        "workerbee_delegation_details": _workerbee_delegation_detail_rows(records),
-        "native_disposition_summary": _native_disposition_summary(records),
-        "native_disposition_details": _native_disposition_detail_rows(records),
-        "native_supervision_summary": _native_supervision_summary(records),
-        "native_supervision_details": _native_supervision_detail_rows(records),
+        **_workerbee_delegation_report(records),
+        "native_disposition_summary": _native_disposition_summary(dispositions),
+        "native_disposition_details": _native_disposition_detail_rows(dispositions),
+        "native_supervision_summary": _native_supervision_summary(supervision_states),
+        "native_supervision_details": _native_supervision_detail_rows(supervision_states),
         "native_progress_summary": native_progress_summary(records),
         "native_progress_details": native_progress_details(records),
         "checked_command_summary": checked_command_summary(records),
@@ -365,26 +366,15 @@ def _delivery_accounting_summary(value: Any) -> dict[str, Any] | None:
 
 
 def _coerce_non_negative_int(value: Any, *, default: int = 0) -> int:
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return default
-    if isinstance(value, int):
-        return value if value >= 0 else default
-    if isinstance(value, float) and math.isfinite(value):
-        return int(value) if value.is_integer() else default
-    return default
+    # The legacy integer projection accepts signed integral floats.
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        return int(value)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else default
 
 
 def _coerce_non_negative_numeric(value: Any, *, default: int = 0) -> int | float:
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return default
-    if isinstance(value, int):
-        return value if value >= 0 else default
-    if isinstance(value, float) and math.isfinite(value):
-        return value if value >= 0 else default
+    if _has_numeric_metric(value) and (not isinstance(value, float) or math.isfinite(value)) and value >= 0:
+        return value
     return default
 
 
@@ -594,6 +584,54 @@ def _optional_mapping(value: Any, *, copy: bool = False) -> dict[str, Any] | Non
     return dict(value) if copy else value
 
 
+_ENHANCEMENT_RECORD_FIELDS = (
+    "native_progress_outcome",
+    "native_progress_pm_action",
+    "native_progress_reasons",
+    "native_progress_warnings",
+    "progress_validation_complete",
+    "progress_pure_waste",
+    "planned_tool_calls_p50",
+    "planned_tool_calls_p90",
+    "planned_runtime_seconds_p50",
+    "planned_runtime_seconds_p90",
+    "observed_tokens",
+    "planned_context_reads",
+    "observed_context_reads",
+    "planned_mutations",
+    "observed_mutations",
+    "observed_tests_run",
+    "observed_artifacts_completed",
+    "projected_tool_calls",
+    "projected_runtime_seconds",
+    "planned_read_to_mutation_ratio",
+    "actual_read_to_mutation_ratio",
+    "retained_productive_artifacts",
+    "retained_artifacts",
+    "tool_call_calibration_error",
+    "runtime_calibration_error_seconds",
+    "checked_command_id",
+    "checked_command_spec_sha256",
+    "checked_command_mode",
+    "checked_command_preflight_status",
+    "checked_command_linter",
+    "checked_command_execution_status",
+    "checked_command_failure_class",
+    "checked_command_linted_sha256",
+    "checked_command_executed_sha256",
+    "checked_command_hash_match",
+    "checked_command_execution_started",
+    "checked_command_mutation_started",
+    "checked_command_quarantine_required",
+    "checked_command_quoting_error_prevented",
+    "checked_command_complexity_score",
+    "checked_command_exit_code",
+    "checked_command_avoided_retry_cycles",
+    "checked_command_complexity_reasons",
+    "checked_command_mutated_paths",
+)
+
+
 def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
     provider_external = record.get("provider_external")
     if provider_external is None:
@@ -612,7 +650,7 @@ def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
     kind = _telemetry_kind(record, source_kind)
     metrics = _record_metrics(record, source_kind, kind)
     workerbees = _workerbee_record_fields(record)
-    view = {
+    return {
         "source_kind": source_kind,
         "telemetry_kind": kind,
         "bead_id": _clean(_ordered_alias(record, "bead_id", "work_unit_id")),
@@ -657,58 +695,8 @@ def _record_view(record: dict[str, Any], source_kind: str) -> dict[str, Any]:
         **_record_fields(record, ("sol_breakfix_scope", "sol_breakfix_expiry"), _clean),
         "sol_breakfix_automatic_selection_forbidden": _optional_bool(record.get("automatic_selection_forbidden")),
         **_supervision_record_view(record),
+        **{field: record[field] for field in _ENHANCEMENT_RECORD_FIELDS if field in record},
     }
-    enhancement_fields = (
-        "native_progress_outcome",
-        "native_progress_pm_action",
-        "native_progress_reasons",
-        "native_progress_warnings",
-        "progress_validation_complete",
-        "progress_pure_waste",
-        "planned_tool_calls_p50",
-        "planned_tool_calls_p90",
-        "planned_runtime_seconds_p50",
-        "planned_runtime_seconds_p90",
-        "observed_tokens",
-        "planned_context_reads",
-        "observed_context_reads",
-        "planned_mutations",
-        "observed_mutations",
-        "observed_tests_run",
-        "observed_artifacts_completed",
-        "projected_tool_calls",
-        "projected_runtime_seconds",
-        "planned_read_to_mutation_ratio",
-        "actual_read_to_mutation_ratio",
-        "retained_productive_artifacts",
-        "retained_artifacts",
-        "tool_call_calibration_error",
-        "runtime_calibration_error_seconds",
-        "checked_command_id",
-        "checked_command_spec_sha256",
-        "checked_command_mode",
-        "checked_command_preflight_status",
-        "checked_command_linter",
-        "checked_command_execution_status",
-        "checked_command_failure_class",
-        "checked_command_linted_sha256",
-        "checked_command_executed_sha256",
-        "checked_command_hash_match",
-        "checked_command_execution_started",
-        "checked_command_mutation_started",
-        "checked_command_quarantine_required",
-        "checked_command_quoting_error_prevented",
-        "checked_command_complexity_score",
-        "checked_command_exit_code",
-        "checked_command_avoided_retry_cycles",
-        "checked_command_complexity_reasons",
-        "checked_command_mutated_paths",
-    )
-    for field in enhancement_fields:
-        if field in record:
-            view[field] = record[field]
-
-    return view
 
 
 def _record_metrics(
@@ -1076,8 +1064,8 @@ def _second_opinion_rows(records: list[dict[str, Any]], *, detail: bool = False)
     return rows
 
 
-def _workerbee_delegation_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
-    details = _workerbee_delegation_detail_rows(records, include_internal=True)
+def _workerbee_delegation_report(records: list[dict[str, Any]]) -> dict[str, Any]:
+    rows = _workerbee_delegation_detail_rows(records)
     planned_lanes: set[str] = set()
     actual_lanes: set[str] = set()
     planned_models: set[str] = set()
@@ -1086,15 +1074,13 @@ def _workerbee_delegation_summary(records: list[dict[str, Any]]) -> dict[str, An
     gap_counts: dict[str, int] = {}
     planned_records = 0
     actual_records = 0
-    for row in details:
-        planned = row.get("_planned") if isinstance(row.get("_planned"), dict) else {}
-        actual = row.get("_actual") if isinstance(row.get("_actual"), dict) else {}
+    for row in rows:
+        planned, actual = row["_planned"], row["_actual"]
         if _workerbee_plan_present(planned):
             planned_records += 1
-        row_status = _clean(row.get("status"))
-        if row_status != "planned-no-actual-telemetry" and (
-            _workerbee_actual_present(actual)
-            or (isinstance(row_status, str) and row_status in WORKERBEE_ACCOUNTABILITY_STATUS_KEYS)
+        status = row["status"]
+        if status != "planned-no-actual-telemetry" and (
+            _workerbee_actual_present(actual) or status in WORKERBEE_ACCOUNTABILITY_STATUS_KEYS
         ):
             actual_records += 1
         planned_lanes.update(_strings(planned.get("lanes")))
@@ -1105,32 +1091,35 @@ def _workerbee_delegation_summary(records: list[dict[str, Any]]) -> dict[str, An
             planned_models.add(planned_model)
         if actual_model:
             actual_models.add(actual_model)
-        status = _clean(row.get("status")) or "unknown"
         status_counts[status] = status_counts.get(status, 0) + 1
-        for reason in _strings(row.get("_gap_reasons")):
+        for reason in row["_gap_reasons"]:
             gap_counts[reason] = gap_counts.get(reason, 0) + 1
 
     unfulfilled = sorted(planned_lanes - actual_lanes)
     return {
-        "records_considered": len(details),
-        "planned_records": planned_records,
-        "actual_records": actual_records,
-        "planned_lanes": _joined_values(planned_lanes),
-        "actual_lanes": _joined_values(actual_lanes),
-        "planned_models": _joined_values(planned_models),
-        "actual_models": _joined_values(actual_models),
-        "unfulfilled_lane_count": len(unfulfilled),
-        "unfulfilled_lanes": _joined_values(unfulfilled),
-        "status_summary": _count_summary(status_counts),
-        "gap_reasons": _count_summary(gap_counts),
+        "workerbee_delegation_summary": {
+            "records_considered": len(rows),
+            "planned_records": planned_records,
+            "actual_records": actual_records,
+            "planned_lanes": _joined_values(planned_lanes),
+            "actual_lanes": _joined_values(actual_lanes),
+            "planned_models": _joined_values(planned_models),
+            "actual_models": _joined_values(actual_models),
+            "unfulfilled_lane_count": len(unfulfilled),
+            "unfulfilled_lanes": _joined_values(unfulfilled),
+            "status_summary": _count_summary(status_counts),
+            "gap_reasons": _count_summary(gap_counts),
+        },
+        "workerbee_delegation_details": [
+            {key: value for key, value in row.items() if not key.startswith("_")}
+            for row in rows
+        ],
     }
 
 
-def _native_disposition_detail_rows(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _native_disposition_detail_rows(dispositions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for record in _native_disposition_records(records):
-        session = _clean(record.get("session_disposition"))
-        artifact = _clean(record.get("artifact_disposition"))
+    for record in dispositions:
         validation = record.get("artifact_validation")
         validation_text = UNAVAILABLE
         if isinstance(validation, dict):
@@ -1146,50 +1135,37 @@ def _native_disposition_detail_rows(records: list[dict[str, Any]]) -> list[dict[
                 "dispatch_id": record.get("dispatch_id") or UNAVAILABLE,
                 "bead_id": record.get("bead_id") or UNAVAILABLE,
                 "lane": record.get("lane") or UNAVAILABLE,
-                "session_disposition": session or UNAVAILABLE,
-                "artifact_disposition": artifact or UNAVAILABLE,
+                "session_disposition": record.get("session_disposition") or UNAVAILABLE,
+                "artifact_disposition": record.get("artifact_disposition") or UNAVAILABLE,
                 "validation": validation_text,
             }
         )
     return rows
 
 
-def _native_disposition_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
-    session_counts = {key: 0 for key in ("accepted", "accepted-with-warning", "quarantined", "unknown")}
-    artifact_counts = {
-        key: 0
-        for key in (
-            "accepted",
-            "independent-validation-required",
-            "architect-adjudication-required",
-            "rejected",
-            "unknown",
-        )
+def _native_disposition_summary(dispositions: list[dict[str, Any]]) -> dict[str, Any]:
+    session_fields = {
+        "accepted": "session_accepted",
+        "accepted-with-warning": "session_warning",
+        "quarantined": "session_quarantined",
     }
+    artifact_fields = {
+        "accepted": "artifact_accepted",
+        "independent-validation-required": "artifact_validation_required",
+        "architect-adjudication-required": "artifact_adjudication_required",
+        "rejected": "artifact_rejected",
+    }
+    counts = dict.fromkeys(
+        (*session_fields.values(), "session_unknown", *artifact_fields.values(), "artifact_unknown"), 0
+    )
     eligible = 0
-    considered = 0
-    for record in _native_disposition_records(records):
-        session = _clean(record.get("session_disposition"))
-        artifact = _clean(record.get("artifact_disposition"))
+    for record in dispositions:
+        counts[session_fields.get(record.get("session_disposition"), "session_unknown")] += 1
+        counts[artifact_fields.get(record.get("artifact_disposition"), "artifact_unknown")] += 1
         validation = record.get("artifact_validation")
-        considered += 1
-        session_counts[session if session in session_counts else "unknown"] += 1
-        artifact_counts[artifact if artifact in artifact_counts else "unknown"] += 1
         if isinstance(validation, dict) and validation.get("eligible") is True:
             eligible += 1
-    return {
-        "records_considered": considered,
-        "session_accepted": session_counts["accepted"],
-        "session_warning": session_counts["accepted-with-warning"],
-        "session_quarantined": session_counts["quarantined"],
-        "session_unknown": session_counts["unknown"],
-        "artifact_accepted": artifact_counts["accepted"],
-        "artifact_validation_required": artifact_counts["independent-validation-required"],
-        "artifact_adjudication_required": artifact_counts["architect-adjudication-required"],
-        "artifact_rejected": artifact_counts["rejected"],
-        "artifact_unknown": artifact_counts["unknown"],
-        "validation_eligible": eligible,
-    }
+    return {"records_considered": len(dispositions), **counts, "validation_eligible": eligible}
 
 
 def _native_disposition_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1258,11 +1234,11 @@ def _native_supervision_states(records: list[dict[str, Any]]) -> list[dict[str, 
     return [grouped[key] for key in sorted(grouped)]
 
 
-def _native_supervision_detail_rows(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _native_supervision_detail_rows(states: list[dict[str, Any]]) -> list[dict[str, Any]]:
     calls = ("observed_tool_calls", "interrupt_tool_calls_threshold", "planned_tool_calls_hard")
     runtime = ("observed_runtime_seconds", "interrupt_runtime_seconds_threshold", "planned_runtime_seconds_hard")
     rows: list[dict[str, Any]] = []
-    for state in _native_supervision_states(records):
+    for state in states:
         rows.append(
             {
                 **{field: state[field] for field in ("state_id", "bead_id", "dispatch_id", "lane", "model", "status", "decision")},
@@ -1332,8 +1308,7 @@ def _supervision_activity_summary(states: list[dict[str, Any]]) -> dict[str, int
     }
 
 
-def _native_supervision_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
-    states = _native_supervision_states(records)
+def _native_supervision_summary(states: list[dict[str, Any]]) -> dict[str, Any]:
     complete = sum(state["status"] == "completed" for state in states)
     control_lost = sum(state["decision"] == "control-lost" for state in states)
     return {
@@ -1388,7 +1363,7 @@ def _sol_breakfix_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _workerbee_delegation_detail_rows(records: list[dict[str, Any]], *, include_internal: bool = False) -> list[dict[str, Any]]:
+def _workerbee_delegation_detail_rows(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for record in records:
         planned = _workerbee_fields(record, "planned")
@@ -1417,9 +1392,6 @@ def _workerbee_delegation_detail_rows(records: list[dict[str, Any]], *, include_
         }
         rows.append(row)
     rows.sort(key=lambda row: (str(row.get("bead_id")), str(row.get("dispatch_id")), str(row.get("lane"))))
-    if include_internal:
-        return rows
-    rows = [{key: value for key, value in row.items() if not key.startswith("_")} for row in rows]
     return rows
 
 

@@ -20,6 +20,7 @@ import math
 import os
 import re
 import stat
+from collections import Counter
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
@@ -483,6 +484,29 @@ _UNION_KEYS = frozenset({"oneOf", "description", "title"})
 _ALLOWED_BESIDE_REF = frozenset({"$ref", "description", "title", "default"})
 
 
+def _is_string_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _is_decision_object(branch: dict[str, Any]) -> bool:
+    return (
+        branch.get("type") == "object" and set(branch) <= _OBJECT_BRANCH_KEYS
+        and branch.get("additionalProperties") is False and isinstance(branch.get("properties"), dict)
+        and len(branch["properties"]) == 1 and branch.get("required") == list(branch["properties"])
+    )
+
+
+def _decision_value_problems(label: str, seen: list[str], expected: set[str]) -> list[str]:
+    duplicated = sorted(value for value, count in Counter(seen).items() if count > 1)
+    missing = sorted(expected - set(seen))
+    problems = [f"duplicate {label} decisions {duplicated}"] if duplicated else []
+    if missing:
+        problems.append(f"missing {label} decisions {missing}")
+    if label == "string" and (added := sorted(set(seen) - expected)):
+        problems.append(f"unpinned {label} decisions {added}")
+    return problems
+
+
 def _decision_union_problems(union: Any, strings: list[str], objects: Mapping[str, Any]) -> list[str]:
     """Differences between a decision schema and the complete pinned union of string values and amendment objects.
 
@@ -497,12 +521,10 @@ def _decision_union_problems(union: Any, strings: list[str], objects: Mapping[st
     for index, branch in enumerate(union["oneOf"]):
         if not isinstance(branch, dict):
             problems.append(f"branch {index} is not a schema")
-        elif branch.get("type") == "string" and set(branch) <= _STRING_BRANCH_KEYS and isinstance(branch.get("enum"), list) \
-                and branch["enum"] and all(isinstance(value, str) for value in branch["enum"]):
+        elif branch.get("type") == "string" and set(branch) <= _STRING_BRANCH_KEYS \
+                and _is_string_list(branch.get("enum")) and branch["enum"]:
             seen_strings.extend(branch["enum"])
-        elif branch.get("type") == "object" and set(branch) <= _OBJECT_BRANCH_KEYS \
-                and branch.get("additionalProperties") is False and isinstance(branch.get("properties"), dict) \
-                and len(branch["properties"]) == 1 and branch.get("required") == list(branch["properties"]):
+        elif _is_decision_object(branch):
             name, shape = next(iter(branch["properties"].items()))
             if name not in objects:
                 problems.append(f"branch {index} is an unpinned object {name!r}")
@@ -512,14 +534,8 @@ def _decision_union_problems(union: Any, strings: list[str], objects: Mapping[st
         else:
             problems.append(f"branch {index} is neither a string enum nor an amendment object "
                             f"(type {branch.get('type')!r})")
-    for label, seen, expected in (("string", seen_strings, list(strings)), ("object", seen_objects, list(objects))):
-        duplicated = sorted({value for value in seen if seen.count(value) > 1})
-        missing = sorted(set(expected) - set(seen))
-        added = sorted(set(seen) - set(expected))
-        problems += [f"duplicate {label} decisions {duplicated}"] if duplicated else []
-        problems += [f"missing {label} decisions {missing}"] if missing else []
-        problems += [f"unpinned {label} decisions {added}"] if added and label == "string" else []
-    return problems
+    return problems + _decision_value_problems("string", seen_strings, set(strings)) \
+        + _decision_value_problems("object", seen_objects, set(objects))
 
 
 def _enum_includes_problem(schema: Mapping[str, Any], fact: Mapping[str, Any]) -> str | None:
@@ -528,6 +544,89 @@ def _enum_includes_problem(schema: Mapping[str, Any], fact: Mapping[str, Any]) -
     _decisions(target, found)
     missing = sorted(set(fact["values"]) - found)
     return None if not missing else f"{fact['id']}: missing decisions {missing}"
+
+
+def _response_filename(params_name: str) -> str | None:
+    return params_name.removesuffix("Params") + "Response.json" if params_name.endswith("Params") else None
+
+
+def _method_fact_problem(
+    schema: Mapping[str, Any], fact: Mapping[str, Any], manifest: Mapping[str, Mapping[str, str]],
+) -> str | None:
+    kind = fact["kind"]
+    if kind == "methods-equal":
+        actual = sorted(_methods(schema))
+        return None if actual == sorted(fact["values"]) else f"{fact['id']}: methods are {actual}"
+    if kind == "methods-include":
+        missing = sorted(set(fact["values"]) - set(_methods(schema)))
+        return None if not missing else f"{fact['id']}: missing methods {missing}"
+    if kind == "responses-present":
+        files = manifest[fact["bundle"]]
+        missing = [method for method, params in _methods(schema).items()
+                   if (response := _response_filename(params)) is None or response not in files]
+        return None if not missing else f"{fact['id']}: no response schema for {missing}"
+    method_name = fact["method"]
+    params_name = _methods(schema).get(method_name)
+    if not params_name:
+        return f"{fact['id']}: method {method_name} not found"
+    params_schema = schema.get("definitions", {}).get(params_name, {})
+    if not params_schema:
+        return f"{fact['id']}: params definition {params_name} not found in schema"
+    required_params = params_schema.get("required", [])
+    forbidden = sorted(set(fact["forbidden_required"]) & set(required_params))
+    return None if not forbidden else f"{fact['id']}: {method_name} requires forbidden params {forbidden}"
+
+
+def _param_enum_problem(schema: Mapping[str, Any], fact: Mapping[str, Any]) -> str | None:
+    if fact.get("method"):
+        resolved = _method_params(schema, fact["method"])
+        if isinstance(resolved, str):
+            return f"{fact['id']}: {resolved}"
+        params = resolved[1]
+    else:
+        params = schema
+    params_properties = params.get("properties") if isinstance(params, dict) else None
+    prop = params_properties.get(fact["property"]) if isinstance(params_properties, dict) else None
+    if not isinstance(prop, dict):
+        return f"{fact['id']}: the params have no {fact['property']} property"
+    target = _follow(schema, prop)
+    if target is None:
+        return f"{fact['id']}: {fact['property']} does not resolve"
+    name, definition = target
+    if name != fact["definition"]:
+        return f"{fact['id']}: {fact['property']} refers to {name!r}, not {fact['definition']!r}"
+    enum = definition.get("enum")
+    if definition.get("type") != "string" or not _is_string_list(enum) or sorted(enum) != sorted(fact["values"]):
+        return f"{fact['id']}: {fact['property']} allows {enum!r} of type {definition.get('type')!r}"
+    default = prop.get("default", definition.get("default"))
+    return None if _json_data_equal(default, fact["default"]) else f"{fact['id']}: {fact['property']} defaults to {default!r}"
+
+
+def _response_union_problem(
+    schema: Mapping[str, Any], fact: Mapping[str, Any], schema_root: Path, manifest: Mapping[str, Mapping[str, str]],
+) -> str | None:
+    bundle = fact["bundle"]
+    params_name = _methods(schema).get(fact["method"], "")
+    response_file = _response_filename(params_name)
+    if response_file is None:
+        return f"{fact['id']}: method {fact['method']} not found"
+    if response_file not in manifest.get(bundle, {}):
+        return f"{fact['id']}: response schema {response_file} not in manifest"
+    try:
+        response_schema = _schema(schema_root, f"{bundle}/{response_file}")
+    except (OSError, ValueError) as exc:
+        return f"{fact['id']}: response schema {bundle}/{response_file} unreadable ({exc})"
+    # Each response must be an object that can contain the decision field.
+    if response_schema.get("type") != "object":
+        return f"{fact['id']}: response root type is {response_schema.get('type')!r}, not exactly 'object'"
+    field = fact["decision_field"]
+    if field not in response_schema.get("required", []):
+        return f"{fact['id']}: decision field {field} is not required"
+    target = _follow(response_schema, response_schema.get("properties", {}).get(field))
+    if target is None:
+        return f"{fact['id']}: decision field {field} does not resolve"
+    problems = _decision_union_problems(target[1], fact["strings"], fact["objects"])
+    return None if not problems else f"{fact['id']}: " + "; ".join(problems)
 
 
 def evaluate_fact(fact: Mapping[str, Any], schema_root: Path, manifest: Mapping[str, Mapping[str, str]]) -> str | None:
@@ -539,17 +638,8 @@ def evaluate_fact(fact: Mapping[str, Any], schema_root: Path, manifest: Mapping[
         return f"{fact['id']}: schema unreadable ({exc})"
     properties = schema.get("properties", {})
     kind = fact["kind"]
-    if kind == "methods-equal":
-        actual = sorted(_methods(schema))
-        return None if actual == sorted(fact["values"]) else f"{fact['id']}: methods are {actual}"
-    if kind == "methods-include":
-        missing = sorted(set(fact["values"]) - set(_methods(schema)))
-        return None if not missing else f"{fact['id']}: missing methods {missing}"
-    if kind == "responses-present":
-        files = manifest[fact["bundle"]]
-        missing = [method for method, params in _methods(schema).items()
-                   if not params.endswith("Params") or params[: -len("Params")] + "Response.json" not in files]
-        return None if not missing else f"{fact['id']}: no response schema for {missing}"
+    if kind in ("methods-equal", "methods-include", "responses-present", "method-params-exclude"):
+        return _method_fact_problem(schema, fact, manifest)
     if kind == "required-includes":
         missing = sorted(set(fact["names"]) - set(schema.get("required", [])))
         return None if not missing else f"{fact['id']}: not required: {missing}"
@@ -562,66 +652,10 @@ def evaluate_fact(fact: Mapping[str, Any], schema_root: Path, manifest: Mapping[
     if kind == "property-description-contains":
         description = str(properties.get(fact["property"], {}).get("description", ""))
         return None if fact["text"] in description else f"{fact['id']}: description of {fact['property']} changed"
-    if kind == "method-params-exclude":
-        method_name = fact["method"]
-        methods = _methods(schema)
-        params_name = methods.get(method_name)
-        if not params_name:
-            return f"{fact['id']}: method {method_name} not found"
-        params_schema = schema.get("definitions", {}).get(params_name, {})
-        if not params_schema:
-            return f"{fact['id']}: params definition {params_name} not found in schema"
-        required_params = params_schema.get("required", [])
-        forbidden = sorted(set(fact["forbidden_required"]) & set(required_params))
-        return None if not forbidden else f"{fact['id']}: {method_name} requires forbidden params {forbidden}"
     if kind == "param-property-enum":
-        if fact.get("method"):
-            resolved = _method_params(schema, fact["method"])
-            if isinstance(resolved, str):
-                return f"{fact['id']}: {resolved}"
-            params = resolved[1]
-        else:
-            params = schema
-        params_properties = params.get("properties") if isinstance(params, dict) else None
-        prop = params_properties.get(fact["property"]) if isinstance(params_properties, dict) else None
-        if not isinstance(prop, dict):
-            return f"{fact['id']}: the params have no {fact['property']} property"
-        target = _follow(schema, prop)
-        if target is None:
-            return f"{fact['id']}: {fact['property']} does not resolve"
-        name, definition = target
-        if name != fact["definition"]:
-            return f"{fact['id']}: {fact['property']} refers to {name!r}, not {fact['definition']!r}"
-        enum = definition.get("enum")
-        if definition.get("type") != "string" or not isinstance(enum, list) \
-                or not all(isinstance(value, str) for value in enum) or sorted(enum) != sorted(fact["values"]):
-            return f"{fact['id']}: {fact['property']} allows {enum!r} of type {definition.get('type')!r}"
-        default = prop.get("default", definition.get("default"))
-        return None if _json_data_equal(default, fact["default"]) else f"{fact['id']}: {fact['property']} defaults to {default!r}"
+        return _param_enum_problem(schema, fact)
     if kind == "response-decision-union":
-        bundle = fact["bundle"]
-        params_name = _methods(schema).get(fact["method"])
-        if not params_name or not params_name.endswith("Params"):
-            return f"{fact['id']}: method {fact['method']} not found"
-        response_file = params_name[: -len("Params")] + "Response.json"
-        if response_file not in manifest.get(bundle, {}):
-            return f"{fact['id']}: response schema {response_file} not in manifest"
-        try:
-            response_schema = _schema(schema_root, f"{bundle}/{response_file}")
-        except (OSError, ValueError) as exc:
-            return f"{fact['id']}: response schema {bundle}/{response_file} unreadable ({exc})"
-        # The response root must be exactly type "object" (not a union with other types, not missing).
-        # This ensures every response is an object that can contain the decision field.
-        if response_schema.get("type") != "object":
-            return f"{fact['id']}: response root type is {response_schema.get('type')!r}, not exactly 'object'"
-        field = fact["decision_field"]
-        if field not in response_schema.get("required", []):
-            return f"{fact['id']}: decision field {field} is not required"
-        target = _follow(response_schema, response_schema.get("properties", {}).get(field))
-        if target is None:
-            return f"{fact['id']}: decision field {field} does not resolve"
-        problems = _decision_union_problems(target[1], fact["strings"], fact["objects"])
-        return None if not problems else f"{fact['id']}: " + "; ".join(problems)
+        return _response_union_problem(schema, fact, schema_root, manifest)
     if kind == "enum-includes":
         return _enum_includes_problem(schema, fact)
     raise PinError("codex-protocol-pins: unsupported fact kind")

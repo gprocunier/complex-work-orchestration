@@ -298,6 +298,34 @@ class ExpectedJsonDataTests(unittest.TestCase):
     refused_before_io = FactMetadataTests.refused_before_io
     positive = FactMetadataTests.positive
 
+    def test_union_reports_branch_problems_before_sorted_decision_differences(self):
+        fact, schemas = union_case({"type": "object"})
+        fact["objects"]["other"] = {"type": "object"}
+        union = schemas["stable/SyntheticResponse.json"]["definitions"]["Decision"]
+        amend = union["oneOf"][1]
+        amend["properties"] = {"amend": {"type": "integer"}}
+        unknown = {**amend, "properties": {"unknown": {}}, "required": ["unknown"]}
+        union.update(title="Allowed annotation", minimum=0, maximum=1, oneOf=[
+            None, {"type": "string", "enum": ["z", "z", "b"]},
+            amend, unknown, unknown, {"type": "integer"},
+        ])
+        property_fact = {
+            "id": "synthetic-property", "kind": "properties-present", "schema": fact["schema"], "names": ["z", "a"],
+        }
+        expected = [
+            "synthetic-union: unexpected union keywords ['maximum', 'minimum']; "
+            "branch 0 is not a schema; branch 2 changes the shape of 'amend'; "
+            "branch 3 is an unpinned object 'unknown'; branch 4 is an unpinned object 'unknown'; "
+            "branch 5 is neither a string enum nor an amendment object (type 'integer'); "
+            "duplicate string decisions ['z']; missing string decisions ['accept']; "
+            "unpinned string decisions ['b', 'z']; duplicate object decisions ['unknown']; "
+            "missing object decisions ['other']",
+            "synthetic-property: missing properties ['a', 'z']",
+        ]
+        with patch.object(pins, "_schema", side_effect=lambda root, relative: schemas[relative]):
+            manifest = {"stable": {"SyntheticResponse.json": ""}}
+            self.assertEqual(pins.check_facts({"facts": [fact, property_fact]}, Path("unused"), manifest), expected)
+
     def test_synthetic_false_to_zero_shape_change_is_a_mismatch(self):
         shape = {"type": "object", "properties": {}, "additionalProperties": False}
         with synthetic_union(shape) as (fact, root, manifest):
