@@ -119,15 +119,6 @@ POOL_ALLOWED_ACTIONS = (
     "finalize",
     "release-leases",
 )
-REQUIRED_CAPABILITY_CALLBACKS = (
-    "arm",
-    "send_input",
-    "mark_dispatched",
-    "check",
-    "interrupt",
-    "close",
-    "finalize",
-)
 MAX_CAPABILITY_TTL_SECONDS = 3600
 CAPABILITY_CERTIFICATION_VERSION = "live-thread-adapter-callback-certification:v2"
 CAPABILITY_CERTIFICATION_ENVELOPE = "live-thread-adapter-callback-v1"
@@ -143,6 +134,7 @@ CERTIFIED_CALLBACK_MAX_MS = {
     "close": 250,
     "finalize": 100,
 }
+REQUIRED_CAPABILITY_CALLBACKS = tuple(CERTIFIED_CALLBACK_MAX_MS)
 CALLBACK_WARNING_THRESHOLD_MS = {
     "send_input": 250,
 }
@@ -709,6 +701,18 @@ def sum_available_pool_tokens(token_records: list[Mapping[str, Any]]) -> dict[st
     })
 
 
+def classify_pool_relative_path(path: PurePosixPath, spelling: str) -> tuple[str | None, str]:
+    """Return the lexical issue and normalized spelling of an already parsed path."""
+    if (
+        path.is_absolute()
+        or spelling in {".", ".."}
+        or any(part in {"", ".", ".."} for part in path.parts)
+    ):
+        return "unsafe", ""
+    normalized = path.as_posix()
+    return ("noncanonical" if normalized != spelling else None), normalized
+
+
 def _validate_relative_paths(
     value: Any, prefix: str, *, allow_empty: bool, errors: list[str]
 ) -> list[str]:
@@ -722,17 +726,9 @@ def _validate_relative_paths(
         if not _nonempty(item):
             errors.append(f"invalid-{prefix}[{index}]")
             continue
-        path = PurePosixPath(item)
-        if (
-            path.is_absolute()
-            or item in {".", ".."}
-            or any(part in {"", ".", ".."} for part in path.parts)
-        ):
-            errors.append(f"unsafe-{prefix}[{index}]")
-            continue
-        normalized = path.as_posix()
-        if normalized != item:
-            errors.append(f"noncanonical-{prefix}[{index}]")
+        issue, normalized = classify_pool_relative_path(PurePosixPath(item), item)
+        if issue is not None:
+            errors.append(f"{issue}-{prefix}[{index}]")
             continue
         paths.append(normalized)
     if len(paths) != len(set(paths)):

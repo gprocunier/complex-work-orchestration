@@ -115,7 +115,6 @@
     "scripts/cwo_core/native_pool_config.py::_validate_render_admission": 19,
     "scripts/cwo_core/native_pool_config.py::build_pool_contract": 38,
     "scripts/cwo_core/native_pool_config.py::validate_pool_render_request": 46,
-    "scripts/cwo_core/native_pool_contracts.py::_validate_relative_paths": 16,
     "scripts/cwo_core/native_pool_contracts.py::validate_capability_receipt": 48,
     "scripts/cwo_core/native_pool_contracts.py::validate_completion_evidence_policy": 38,
     "scripts/cwo_core/native_pool_contracts.py::validate_lease": 19,

@@ -41,6 +41,7 @@ from .native_pool_contracts import (
     admission_child_render_hashes,
     canonical_sha256,
     callback_certification_policy_sha256,
+    classify_pool_relative_path,
     nonempty_pool_text as _nonempty,
     pool_admission_record_indexes,
     pool_datetime,
@@ -135,16 +136,9 @@ def _validate_paths(
         if not _nonempty(item):
             errors.append(f"{prefix}-contains-invalid-path")
             continue
-        path = PurePosixPath(item)
-        if (
-            path.is_absolute()
-            or item in {".", ".."}
-            or any(part in {"", ".", ".."} for part in path.parts)
-        ):
-            errors.append(f"{prefix}-contains-unsafe-path")
-            continue
-        if path.as_posix() != item:
-            errors.append(f"{prefix}-contains-noncanonical-path")
+        issue, _ = classify_pool_relative_path(PurePosixPath(item), item)
+        if issue is not None:
+            errors.append(f"{prefix}-contains-{issue}-path")
             continue
         normalized.append(item)
     if len(normalized) != len(set(normalized)):

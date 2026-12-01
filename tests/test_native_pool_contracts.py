@@ -13,6 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from cwo_core import native_pool_config, native_pool_contracts, native_pool_preflight  # noqa: E402
 from cwo_core.native_pool_contracts import (  # noqa: E402
     CAPABILITY_CERTIFICATION_ENVELOPE,
     CAPABILITY_CERTIFICATION_VERSION,
@@ -556,6 +557,43 @@ class NativePoolContractTest(unittest.TestCase):
             "replay-detected",
             validate_pool_control_request(request, seen_hashes={request["request_sha256"]}),
         )
+
+    def test_lexical_pool_paths_keep_caller_diagnostics(self) -> None:
+        paths = ["", "dir/../file", "./dir/file", ".", "dir/file", "dir/file", "dir", 4]
+
+        render_errors: list[str] = []
+        native_pool_config._validate_paths(paths, "target", allow_empty=False, errors=render_errors)
+        self.assertEqual(render_errors, [
+            "target-contains-invalid-path",
+            "target-contains-unsafe-path",
+            "target-contains-noncanonical-path",
+            "target-contains-unsafe-path",
+            "target-contains-invalid-path",
+            "target-contains-duplicate-path",
+        ])
+
+        contract_errors: list[str] = []
+        normalized = native_pool_contracts._validate_relative_paths(
+            paths, "target", allow_empty=False, errors=contract_errors,
+        )
+        self.assertEqual(normalized, ["dir/file", "dir/file", "dir"])
+        self.assertEqual(contract_errors, [
+            "invalid-target[0]",
+            "unsafe-target[1]",
+            "noncanonical-target[2]",
+            "unsafe-target[3]",
+            "invalid-target[7]",
+            "duplicate-target",
+            "overlapping-target:dir/file:dir/file",
+            "overlapping-target:dir/file:dir",
+            "overlapping-target:dir/file:dir",
+        ])
+
+        self.assertEqual(native_pool_preflight._validate_relative_paths(paths), [
+            "contains-duplicate-path",
+            "contains-invalid-path",
+            "contains-unsafe-path",
+        ])
 
     def test_duplicate_identity_nonce_and_overlapping_targets_fail(self) -> None:
         contract, _ = pool_contract()
