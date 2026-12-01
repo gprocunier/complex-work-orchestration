@@ -236,6 +236,7 @@ class _PoolWorker:
             protected_roots=self.parent.protected_roots, write_path=self.task["write_path"],
             expected_utf8=expected_utf8, patch_preimage_sha256=patch_preimage_sha256,
             whole_file=self.whole_file, new_output=self.task.get("new_output") is True,
+            tool_build=self.task.get("tool_build") is True,
             require_effect=self.require_effect, peer_worktrees=self._peer_worktrees(),
             **self.parent.host_inputs, **findings_options,
         )

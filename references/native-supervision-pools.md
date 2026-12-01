@@ -2,7 +2,7 @@
 
 A registered contained pool lets one trusted host supervise two or three
 workers on independent, approved assignments. The same approval workflow
-also runs a single worker on one approved existing-file edit. Each app server
+also runs a single worker on one approved file creation or edit. Each app server
 has a read-only checkout, a dedicated worker login and provider-only
 connectivity. Only the registered writer may put the approved bytes in its
 assigned worker checkout. Assignment preparation, integration and publication
@@ -104,7 +104,7 @@ The public contract is deliberately small:
 
 ## Start an approved cohort
 
-For one patch assignment, use the existing single-worker login. To configure
+For one file assignment, use the existing single-worker login. To configure
 that login, run `python3 scripts/setup_delegation.py` from the installed skill
 directory and complete device sign-in. Add `--worker-home` with a path to use
 a custom directory.
@@ -138,13 +138,13 @@ Use the installed launcher to open the foreground approval tool.
 cwo-codex -C "$PWD"
 ```
 
-Ask the architect to prepare one existing-file edit or two or three
-independent assignments under one epic. Use a ready, unassigned Bead with a
+Ask the architect to prepare one to three independent assignments under one
+epic. Use a ready, unassigned Bead with a
 recorded [requirement baseline](run-readiness.md#requirement-baselines) for each
-assignment and distinct project-relative output paths for file edits. The host
+assignment and distinct project-relative paths for file creations and edits. The host
 derives work plans and the allowance before showing the approval. The lead calls
 `cwo-delegation.authorize_pool` with `epic_id` and the ordered `assignments`.
-For one worker, pass one patch or findings assignment in `assignments`. Each
+For one worker, pass one worker-authored file or findings assignment in `assignments`. Each
 assignment supplies `task`, the `baseline` JSON path, any `amendments` in the
 order applied, and its output scope. The host creates the worker checkouts.
 
@@ -158,8 +158,8 @@ If you supply a `model`, use the exact configured ID. Set `effort` and
 `default`. The host checks the app-server settings and rollout for the same
 selection and records it in `worker_selection` in the final report.
 
-For a worker-authored edit, set `output_path` to one existing UTF-8 file in
-the assigned checkout. Use a relative path such as `src/check.py`. The path
+For worker-authored output, set `output_path` to one relative path such as
+`src/check.py` in the assigned checkout. The path
 can be at most 240 characters. Each component can be at most 128 characters
 and starts with an ASCII letter or digit, followed by ASCII letters, digits,
 dots, underscores or hyphens. Supply the task and baseline as usual.
@@ -168,7 +168,8 @@ dots, underscores or hyphens. Supply the task and baseline as usual.
 | --- | --- | --- |
 | Whole-file edit (default) | Omit `output_text`. Omit `output_mode` or set it to `whole-file`. | Send the complete updated text in `content`, up to 64 KiB of UTF-8. The assigned path comes from the approval. |
 | Unified-diff edit | Set `output_mode` to `unified-diff` and omit `output_text`. | Send a patch in `diff`, up to 8 KiB, for a resulting file of up to 64 KiB. |
-| Fixed-text file creation | Supply the exact `output_text` and a fresh `output_path`. | Request creation of the file with the approved text. |
+| Worker-authored file creation | Set `new_output: true` and supply an absent `output_path` under a parent directory in the committed checkout. Omit `output_text` and tool fields. | Send the complete new text in `content`, from 1 to 8 KiB of UTF-8 bytes. |
+| Fixed-text file creation | In a concurrent cohort, supply the exact `output_text` and a fresh `output_path`. | Request creation of the file with the approved text. |
 | Read-only findings | Set `output_mode` to `findings-report` and `command_count_cap` to an integer from 1 to 12. Choose `review_mode: lead` or `review_mode: hand`. Omit file output fields. | Submit a structured report of up to 16 KiB with claims, confidence and references to observed command results. The host attaches evidence. |
 
 For either edit mode, the host binds the starting file's digest into the
@@ -203,7 +204,7 @@ python3 "$CWO/scripts/cwo.py" delegate-pool --pool-request "$pool_request"
 
 Add `--validate-only` to check the request and retained project authority before
 execution. The controller checks the configured worker logins before admission.
-A signed one-worker patch or findings request reserves one productive session and skips
+A signed one-worker file or findings request reserves one productive session and skips
 concurrency calibration. A two- or three-worker pool calibrates its callbacks
 under the approved shared allowance before productive work can start.
 A calibration close overrun records the total close and lease release durations
@@ -382,13 +383,14 @@ confirmed releases and the first unconfirmed Bead under `manual_review_handoff`.
 The lead integrates the changes and posts the delivered candidates for review
 after a successful handoff.
 
-For a patch assignment in either mode, find each worker under the report's
+For an edit or worker-authored creation, find each worker under the report's
 `validation.worker_observations`. Read its `host.worktree` and the
 `writer-output` entry in `host.observations`. The receipt's `path` identifies
-the assigned file and `content_sha256` identifies the resulting bytes. In
-whole-file mode, `diff_sha256` identifies the patch derived by the host.
-Compare the file's SHA-256 to the receipt, check the diff against the approved
-task, and apply only that change in the original project checkout. Check that
+the assigned file and `content_sha256` identifies the resulting bytes. For a
+whole-file edit, `diff_sha256` identifies the patch derived by the host.
+Compare the file's SHA-256 to the receipt and check the edited or new content
+against the approved task. For a new file, verify the path is still absent in
+the original checkout before integrating it there. Check that
 the integrated file still matches the receipt's `content_sha256` before
 recording the candidate.
 
@@ -493,6 +495,10 @@ and signed starting digest. The isolated writer rechecks the starting file
 and replaces it atomically while preserving its mode. Settlement uses the
 host's original callback and output digests and a reread of the resulting
 file.
+
+For worker-authored creation, the writer pins the existing parent directory
+and creates the approved absent path exclusively. Settlement checks the
+original callback and content digests against the resulting file.
 
 For findings, the host grants no writer authority. It checks the exact
 read-only callback and reserves it against the approved command ceiling before

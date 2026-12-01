@@ -75,6 +75,8 @@ _ASSIGNMENT_PROPERTIES = {
     "output_text": {"type": "string"},
     "output_mode": {"type": "string", "enum": [*PATCH_OUTPUT_MODES, FINDINGS_REPORT],
                     "description": "Choose findings-report for read-only work. File edits default to whole-file."},
+    "new_output": {"type": "boolean", "const": True,
+                   "description": "Create one absent file as worker-authored whole-file output."},
     "command_count_cap": {"type": "integer", "minimum": 1, "maximum": MAX_COMMAND_COUNT,
                           "description": "Maximum command launches for a findings report."},
     "review_mode": {"type": "string", "enum": list(FINDINGS_REVIEW_MODES), "default": "lead",
@@ -91,14 +93,17 @@ _ASSIGNMENT_PROPERTIES = {
 _ASSIGNMENT_REQUIRED = {"task", "baseline"}
 _ASSIGNMENT_MODES = [
     {"required": ["output_mode", "command_count_cap"], "properties": {"output_mode": {"const": FINDINGS_REPORT}},
-     "not": {"anyOf": [{"required": ["output_path"]}, {"required": ["output_text"]}]}},
+     "not": {"anyOf": [{"required": ["output_path"]}, {"required": ["output_text"]}, {"required": ["new_output"]}]}},
     {"required": ["output_path"], "properties": {"output_mode": {"enum": list(PATCH_OUTPUT_MODES)}},
      "not": {"anyOf": [{"required": ["output_text", "output_mode"]}, {"required": ["command_count_cap"]},
-                       {"required": ["review_mode"]}]}},
+                       {"required": ["review_mode"]}, *({"required": ["new_output", field]}
+                        for field in ("output_text", "tool_handoff", "tool_run", "findings_follow_up")),
+                       {"required": ["new_output", "output_mode"],
+                        "properties": {"output_mode": {"const": "unified-diff"}}}]}},
 ]
 TOOL = {
     "name": "authorize_pool",
-    "description": "Approve one registered patch or findings assignment, or a contained pool of two or three assignments.",
+    "description": "Approve one registered file or findings assignment, or a contained pool of two or three assignments.",
     "inputSchema": {
         "type": "object",
         "properties": {
@@ -140,7 +145,7 @@ def _proposal(args, *, providerless: bool = False, paired: bool = False):
                  "A tool handoff or findings follow-up requires one registered assignment per phase.")
     if len(assignments) == 1 and not findings_count:
         pool.require(type(assignments[0]) is dict and "output_text" not in assignments[0],
-                     "A single contained assignment requires a patch to an existing file.")
+                     "A single contained assignment requires a patch or worker-authored file creation.")
     if providerless:
         pool.require(len(assignments) == findings_count == 1 and not ({*WORKER_FIELDS, 'service_tier'} & args.keys()),
                      'Approve one read-only host run without a worker selection.')
@@ -158,23 +163,28 @@ def _proposal(args, *, providerless: bool = False, paired: bool = False):
 def _assignment_output(proposal: dict[str, object], task: str, project: Path | None = None,
                        database: str | None = None, *, providerless: bool = False) -> dict[str, object]:
     pool.require(not {"output_mode", "output_text"} <= proposal.keys(), "Supply either output_mode or output_text.")
+    if "new_output" in proposal:
+        return _creation_output(proposal, task, project)
     handoff = normalize_tool_handoff(proposal['tool_handoff']) if 'tool_handoff' in proposal else None
     if handoff is not None:
         pool.require(None not in (project, database), 'A tool handoff requires its original project and database.')
+    if proposal.get("output_mode") != FINDINGS_REPORT:
+        return _edit_or_fixed_output(proposal, task, project, handoff)
     binding = {} if handoff is None else {'tool_handoff': handoff}
-    scripted = handoff is not None and 'override_reason' not in handoff
-    if proposal.get("output_mode") == FINDINGS_REPORT:
-        pool.require("output_path" not in proposal, "A findings report has no output path.")
-        scope = {"output_mode": FINDINGS_REPORT, "tool_profile": READ_ONLY_TOOL_PROFILE,
-                 "command_count_cap": proposal.get("command_count_cap"), "report_max_bytes": MAX_REPORT_BYTES,
-                 "review_mode": proposal.get("review_mode", "lead"), "work_kind": _proposed_work_kind(proposal)}
-        require_findings_scope(scope)
-        _screen(task, "")
-        if scripted:
-            pool.require(handoff['result'] == ('host' if providerless else 'findings') and scope['command_count_cap'] == handoff['command_count_cap'],
-                         'A scripted run requires the original result mode and command cap.')
-            binding['tool_handoff'] = accepted_tool_library.pin(project, database, handoff)
-        return {**scope, **binding}
+    pool.require("output_path" not in proposal, "A findings report has no output path.")
+    scope = {"output_mode": FINDINGS_REPORT, "tool_profile": READ_ONLY_TOOL_PROFILE,
+             "command_count_cap": proposal.get("command_count_cap"), "report_max_bytes": MAX_REPORT_BYTES,
+             "review_mode": proposal.get("review_mode", "lead"), "work_kind": _proposed_work_kind(proposal)}
+    require_findings_scope(scope)
+    _screen(task, "")
+    if handoff is not None and 'override_reason' not in handoff:
+        pool.require(handoff['result'] == ('host' if providerless else 'findings') and scope['command_count_cap'] == handoff['command_count_cap'],
+                     'A scripted run requires the original result mode and command cap.')
+        binding['tool_handoff'] = accepted_tool_library.pin(project, database, handoff)
+    return {**scope, **binding}
+
+
+def _edit_or_fixed_output(proposal: dict[str, object], task: str, project: Path | None, handoff: dict | None) -> dict[str, object]:
     pool.require("output_path" in proposal and not {"command_count_cap", "review_mode"} & proposal.keys(),
                  "File assignments need an output path. Command caps and review modes apply to findings reports.")
     if "output_text" not in proposal:
@@ -183,8 +193,9 @@ def _assignment_output(proposal: dict[str, object], task: str, project: Path | N
         path, _ = _known_output_data(proposal["output_path"], task)
         pool.require(pool_patch_path(path), "A patch requires one canonical relative file path.")
         _screen(task, "")
+        binding = {} if handoff is None else {'tool_handoff': handoff}
         row = {"write_path": path, "expected_utf8": None, "output_mode": mode, **binding}
-        if scripted:
+        if handoff is not None and 'override_reason' not in handoff:
             pool.require(mode == WHOLE_FILE_OUTPUT and handoff['path'] == path and not os.path.lexists(project / path),
                          'A tool build requires an absent path and the exact whole-file assignment.')
             row['new_output'] = True
@@ -195,6 +206,18 @@ def _assignment_output(proposal: dict[str, object], task: str, project: Path | N
     _writer_bytes(path, text)
     _screen(task, text)
     return {"write_path": path, "expected_utf8": text}
+
+
+def _creation_output(proposal: dict[str, object], task: str, project: Path | None) -> dict[str, object]:
+    pool.require(proposal["new_output"] is True and proposal.get("output_mode", WHOLE_FILE_OUTPUT) == WHOLE_FILE_OUTPUT,
+                 "Set new_output to true with whole-file output.")
+    pool.require(not {"output_text", "tool_handoff", "tool_run", "findings_follow_up", "command_count_cap", "review_mode"}
+                 & proposal.keys(), "An ordinary new file requires worker-authored output without tool or findings fields.")
+    pool.require(project is not None and "output_path" in proposal, "Supply the project and exact new output path.")
+    path, _ = _known_output_data(proposal["output_path"], task)
+    require_absent_pool_target(project, path)
+    _screen(task, "")
+    return {"write_path": path, "expected_utf8": None, "output_mode": WHOLE_FILE_OUTPUT, "new_output": True}
 
 
 def _baseline_chain(project: Path, proposal: dict) -> dict:
@@ -211,7 +234,7 @@ def require_current_findings_follow_up(project: Path, row: dict) -> dict | None:
     from registered_findings_review import review_findings
 
     follow_up = row["findings_follow_up"]
-    tool_build = row.get("new_output") is True
+    tool_build = "tool_run" in row
     pool.require(tool_build or (row.get("output_mode") == FINDINGS_REPORT and "tool_handoff" not in row),
                  "Use a direct findings assignment or a paired build-the-tool assignment for these retained gaps.")
     plan = validate_follow_up_approval(project, follow_up, bead_id=row["bead_id"], task=row["task"],
@@ -242,7 +265,7 @@ def _assignment(project, proposal, run, claim, database: str, *, providerless: b
         "work_kind": _proposed_work_kind(proposal),
         "bead_projection_sha256": execution_authoritative_bead_sha256(issue),
     }
-    if row.get('new_output'):
+    if row.get('new_output') and 'tool_handoff' in row:
         row['tool_run'] = _paired_run(project, proposal.get('tool_run'), run, claim, epic, bead_id, row['tool_handoff'])
     else:
         pool.require('tool_run' not in proposal, 'Only a tool build may approve a dependent run.')
@@ -377,7 +400,7 @@ def _bind_output(worktree: Path, row: dict, marker: str) -> dict:
     path = row["write_path"]
     if row.get('new_output') is True:
         require_absent_pool_target(worktree, path)
-        prompt = render_pool_new_file_prompt(row['task'], path, marker, row['tool_handoff'], follow_up=row.get('findings_follow_up'))
+        prompt = render_pool_new_file_prompt(row['task'], path, marker, row.get('tool_handoff'), follow_up=row.get('findings_follow_up'))
         outbound_screen.require_clean(prompt, surface='registered pool new-file prompt')
         return {**row, 'prompt': prompt}
     if (mode := row.get("output_mode")) in PATCH_OUTPUT_MODES:
@@ -510,7 +533,7 @@ def prepare_pool(project, args, *, checkout_source: Path | None = None, paired_s
     claim = BeadsClaimAdapter(directory=project, database=database["selector"], actor=pool.actor())
     rows = [_assignment(project, proposal, run, claim, digest, providerless=providerless, epic=epic) for proposal in proposals]
     _check_paired_preparation(rows[0], database, paired_scope)
-    if rows[0].get('new_output'):
+    if 'tool_run' in rows[0]:
         pool.require(configured_pool_role(selection) == 'terra' and selection[1] == 'medium',
                      'The paired whole-file tool build requires Terra medium.')
     paths = [row["write_path"] for row in rows if "write_path" in row]

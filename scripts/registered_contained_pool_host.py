@@ -384,7 +384,7 @@ class RegisteredContainedPoolHost:
                         handoff["released"].append(bead_id)
                         del handoff["unconfirmed"]
                     for child in approved.children.values():
-                        if child.new_output:
+                        if child.tool_run is not None:
                             handoff["tool_build_sha256"] = retain_tool_build(approved, child, result)
             except (OSError, ValueError, SystemExit, native_live_availability.NativeLiveUnavailable) as exc:
                 handoff["error"] = str(exc)
