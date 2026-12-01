@@ -1266,7 +1266,11 @@ def iter_public_copy_markdown_docs(repo_root: Path = REPO_ROOT) -> list[Path]:
 
 
 def validate_public_copy_docs(errors: list[str], repo_root: Path = REPO_ROOT) -> None:
-    for path in iter_public_copy_markdown_docs(repo_root):
+    validate_public_copy_markdown_docs(errors, iter_public_copy_markdown_docs(repo_root), repo_root)
+
+
+def validate_public_copy_markdown_docs(errors: list[str], documents: Iterable[Path], repo_root: Path) -> None:
+    for path in documents:
         relative = _display_path(path, repo_root).as_posix()
         errors.extend(
             validate_markdown_public_copy(
