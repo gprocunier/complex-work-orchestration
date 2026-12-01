@@ -531,7 +531,7 @@
     "scripts/cwo_core/findings_follow_up.py": "260737fc6a8961ba40805612fd9cb92862cfbcaf45f1511cd5495e525801a0cd",
     "scripts/cwo_core/frozen_protocol.py": "ff7eec179506af5887ee9e7cbef2bd6156e65959b8ebdbf7ca8318b784132adc",
     "scripts/cwo_core/git_store.py": "694fbfded50282abaeae44014d5efabce4fd0ece896513f077cf6251c1afd3f6",
-    "scripts/cwo_core/harness.py": "c8a05a630f4210b4931e6384e3b6d892798f76e02eb2abafd6b6085f008a279f",
+    "scripts/cwo_core/harness.py": "79f90fecf842c0b7f8bdb41b840900dc1a56a5ae13e6d77a47d56a04bb1bfa37",
     "scripts/cwo_core/host_acceptance.py": "5db20e11bddcf4caa0718afdee37a25286c002231a33dd58eef140d145a50f1d",
     "scripts/cwo_core/host_record_inventory.py": "f278c0b50c2d931f3378769af398fdfc2fa93040b4af325aef13620c2b415f1c",
     "scripts/cwo_core/host_record_quarantine.py": "b24245510057165541917fdcbf93f4827e5eef8e025949ae6357b76ecf71d72a",
