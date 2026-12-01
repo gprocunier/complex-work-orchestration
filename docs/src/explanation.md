@@ -108,9 +108,7 @@ CWO packages a workflow for Codex projects. Agree on requirements, give speciali
 </tbody>
 </table>
 
-Microsoft archived AutoGen on November 20, 2026. Its repository directs new users to Microsoft Agent Framework and links a migration guide for existing users. [AutoGen archive notice](https://github.com/microsoft/autogen).
-
-The Deep Agents, Microsoft Agent Framework, OpenHands SDK and AutoGen sources were checked on November 28, 2026.
+Microsoft archived AutoGen. Its repository directs new users to Microsoft Agent Framework and links a migration guide for existing users. [AutoGen archive notice](https://github.com/microsoft/autogen).
 
 </section>
 <section id="diversity">

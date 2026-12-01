@@ -4,6 +4,7 @@
 
 - Move the synthetic activation trace and profile-input fixtures into test support. The `offline_profile_input` server, selection and delivery fixture names now live in `tests/offline_profile_input_fixture.py`. The installed preview and fixed cooperative input process retain their current behavior.
 - Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
+- Move the Pages agent tools comparison's source-check and AutoGen archive dates to the [repository reference](references/reviews-and-requirements.md#sources-for-the-agent-tools-comparison).
 - Reuse documentation anchor parsing and SVG generation checks across the maintainer commands.
 - Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
 
