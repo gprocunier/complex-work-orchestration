@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep the unwired spool snapshot helper with its fixture tests.
 - Archive the retired v5 materialization verifier and sealer with their original fake evidence cases.
 - Archive the retired v1 `run_pool_canary` library entry with its version-matched source.
 - Deliver version 2 findings reports for review when an individual finding has invalid or too many citations. Allow up to eight citations per finding and recognize dependency-version pins in findings prose.
