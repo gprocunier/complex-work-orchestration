@@ -21,14 +21,11 @@ class ReferenceSliceTests(unittest.TestCase):
         self.assertEqual(validate_onboarding(pages), [])
         self.assertEqual(validate_semantic_routes(pages['workflows.html']), [])
 
-    def test_shared_article_scope_and_parent_navigation_are_explicit(self):
+    def test_shared_article_scope_is_explicit(self):
         self.assertEqual(generate_site.ARTICLE_PAGES, set(generate_site.PAGES) - {'index.html'})
         self.assertIn('use-cases.html', generate_site.ARTICLE_PAGES)
         self.assertIn('native-supervision.html', generate_site.ARTICLE_PAGES)
         self.assertIn('first-project.html', generate_site.PAGES)
-        self.assertIn('aria-current="true"', generate_site.render_link('./get-started.html', 'Start Here', 'first-project.html'))
-        self.assertNotIn('aria-current', generate_site.render_link('./reference.html', 'Reference', 'first-project.html'))
-        self.assertIn('aria-current="page"', generate_site.render_link('./workflows.html', 'Guides', 'workflows.html'))
 
     def test_legacy_get_started_urls_are_visible_specific_migration_notices(self):
         source=(ROOT/'docs/get-started.html').read_text()
@@ -46,9 +43,8 @@ class ReferenceSliceTests(unittest.TestCase):
             self.assertIn(target,parser.anchors[anchor])
 
     def test_local_contents_enhancement_is_shared_and_progressive(self):
-        root=ROOT/'docs'
-        new=generate_site.render_page(root/'first-project.html')
-        old=generate_site.render_page(root/'local-workers.html')
+        new = generate_site.run(['--stdout', 'first-project.html'], capture=True).stdout
+        old = generate_site.run(['--stdout', 'local-workers.html'], capture=True).stdout
         self.assertIn('<script src="./site.js" defer>',new)
         self.assertIn('<script src="./site.js" defer>',old)
         self.assertIn('<details class="contents" open>',new)

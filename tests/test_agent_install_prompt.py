@@ -14,8 +14,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'scripts'))
-from site_code import CodeBlocks
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from tests.site_test_support import CodeBlocks
 
 TITLE = 'If you want your agent to install this skill, give it this'
 COMMANDS = [

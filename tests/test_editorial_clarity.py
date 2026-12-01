@@ -12,6 +12,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from tests.site_test_support import CodeBlocks
 
 class Text(HTMLParser):
     def __init__(self):
@@ -109,8 +112,6 @@ class EditorialClarityTests(unittest.TestCase):
         self.assertIn('CONTAINED state label does not prove cleanup finished', page)
 
     def local_capture_block(self):
-        sys.path.insert(0, str(ROOT / 'scripts'))
-        from site_code import CodeBlocks
         parser = CodeBlocks(); parser.feed((ROOT / 'docs/local-workers.html').read_text())
         return next(code for _, code in parser.blocks if 'No usable final answer;' in code)
 

@@ -90,16 +90,34 @@ class SharedSiteLayoutTests(unittest.TestCase):
 </div></div></main>'''
 
     def test_all_pages_use_the_same_main_frame_and_shared_shell(self):
+        current_links = {
+            'first-project.html': {'./get-started.html': 'true', './reference.html': None},
+            'workflows.html': {'./workflows.html': 'page'},
+        }
+        self.assertTrue(current_links.keys() <= set(generate_site.PAGES))
         for page in generate_site.PAGES:
             with self.subTest(page=page):
-                source = (ROOT / 'docs' / page).read_text()
+                source = generate_site.run(['--stdout', page], capture=True).stdout
+                self.assertEqual(source, (ROOT / 'docs' / page).read_text())
                 layout = Layout(source)
                 main = layout.one(lambda n: n.tag == 'main')
                 layout.one(lambda n: n.has('page-shell') and n.parent is main)
                 self.assertEqual(source.count('src="./site.js"'), 1)
                 self.assertIn('<details class="site-menu" open>', source)
                 self.assertIn('class="page-shell footer-grid"', source)
-                self.assertEqual(generate_site.render_page(ROOT / 'docs' / page), source)
+                if page in current_links:
+                    primary = layout.one(lambda n: n.tag == 'nav' and n.attrs.get('aria-label') == 'Primary')
+                    menu = layout.one(
+                        lambda n: n.has('nav-links') and n.parent is not None and n.parent.parent is primary
+                    )
+                    for href, current in current_links[page].items():
+                        link = layout.one(
+                            lambda n: n.tag == 'a' and n.parent is menu and n.attrs.get('href') == href
+                        )
+                        if current is None:
+                            self.assertNotIn('aria-current', link.attrs)
+                        else:
+                            self.assertEqual(link.attrs.get('aria-current'), current)
 
     def test_every_article_places_contents_after_its_title_in_the_shared_grid(self):
         self.assertEqual(generate_site.ARTICLE_PAGES, set(generate_site.PAGES) - {'index.html'})

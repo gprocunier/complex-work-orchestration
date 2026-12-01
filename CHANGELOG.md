@@ -14,6 +14,7 @@
 - Move the Pages agent tools comparison's source-check and AutoGen archive dates to the [repository reference](references/reviews-and-requirements.md#sources-for-the-agent-tools-comparison).
 - Group repository validation checks by contract while preserving their diagnostics and order.
 - Reuse documentation anchor parsing and SVG generation checks across the maintainer commands.
+- Keep site inspection helpers with their tests and verify navigation against the current page generator.
 - Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
 - Pin the archived canary command reference and identify the materialization verifier cases replayed offline.
 
