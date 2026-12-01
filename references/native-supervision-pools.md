@@ -893,7 +893,12 @@ max_lifecycle_ms + N * certified_check_max_ms
 ```
 
 Peer-deadline protection includes both the proposed operation ceiling and the
-certified scheduler overhead. The first protected fault is latched before
+certified scheduler overhead. After the first protected check and a full
+workspace scan, a peer can advance its startup within the existing poll lag
+allowance. This keeps slow scans from repeatedly delaying a ready peer.
+The scheduler still enforces the maximum poll gap.
+
+The first protected fault is latched before
 interrupt and is hash-bound into pool state and receipt; later telemetry,
 cleanup, or close failures can add reasons but cannot replace it. Exactly
 missing or zero-byte telemetry after interrupt/close is represented only as a

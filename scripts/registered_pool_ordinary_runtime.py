@@ -59,7 +59,7 @@ from cwo_core.native_tool_isolation import (
 )
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.worker_findings import FindingsReportError, verify_findings_receipt
-from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WHOLE_FILE_OUTPUT
+from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from cwo_core.worker_sections import MAX_SECTION_FILE_BYTES
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
@@ -420,8 +420,10 @@ def _read_productive_output(child: OrdinaryPoolChild, workers: object) -> bool:
     receipt = _original_patch_observation(child, workers.get(child.worker_id, {}))
     _require(receipt["content_sha256"] != child.patch_preimage_sha256, "ordinary-patch-output-unchanged")
     assert child.write_path is not None
-    maximum_bytes = MAX_SECTION_FILE_BYTES if getattr(child, 'sections', ()) else MAX_WORKER_PATCH_BYTES
-    data = read_pool_patch_file(child.worktree, child.write_path, maximum_bytes=maximum_bytes)
+    if getattr(child, 'sections', ()):
+        data = read_pool_patch_file(child.worktree, child.write_path, maximum_bytes=MAX_SECTION_FILE_BYTES)
+    else:
+        data = read_pool_patch_file(child.worktree, child.write_path)
     _require(sha256(data).hexdigest() == receipt["content_sha256"], "ordinary-patch-output-digest-drift")
     return True
 

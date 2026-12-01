@@ -128,8 +128,7 @@ three units or six reads warn; four or eleven require replanning.
 - [Use checked tools](references/native-supervision-pools.md#build-and-run-a-tool) for repeatable procedures and complete answers. Luna interprets results. Hosts return direct answers.
 - Patch approvals default to `whole-file` (64 KiB output, 8 KiB screened source).
   Use `source_range` with `unified-diff` for [ranged edits](references/native-supervision-pools.md#start-an-approved-cohort).
-  Use `section-replacements` with named functions, classes or line ranges for
-  [section edits](references/native-supervision-pools.md#edit-sections-of-a-large-file).
+  Use `section-replacements` for [named sections](references/native-supervision-pools.md#edit-sections-of-a-large-file).
 - Direct v2 launch requires trusted factory authority. Renew approvals after upgrades.
 - Maintenance transactions use the explicit version-8 plan and opaque owner
   capabilities. Missing authority rejects before runtime adapter execution,

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Approve edits to named functions, classes or line ranges in one large file. The worker returns complete section replacements and the host derives the patch from the exact starting file.
+- Approve edits to named functions, classes or line ranges in one large file. The worker returns complete section replacements and the host derives the patch from the exact starting file. Pool startup progresses within the existing hard poll limits when workspace scans are slow.
 - Let operators enable AI evaluator acceptance for specific evaluation projects, bind each decision to the exact baseline and candidate, and record acceptance and closure as distinct audit events.
 - Approve a screened line range for unified-diff edits in existing files up to 64 KiB. Bind the full starting file and retain the 8 KiB source disclosure limit.
 - Share convergence metrics and telemetry gap filtering across terminal status layouts.

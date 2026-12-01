@@ -1658,6 +1658,70 @@ class NativePoolCoordinatorTests(unittest.TestCase):
             )
             self.assertIn("after-child-0-check", harness.compare_phases)
 
+    def test_slow_mutable_workspace_check_does_not_starve_peer_submission(self) -> None:
+        barrier_checks: list[FakeAdapter] = []
+        check_comparisons: list[str] = []
+        peer_calls_at_first_check: list[tuple[str, ...]] = []
+
+        def all_turns_submitted() -> bool:
+            return all("send_input" in worker.calls for worker in harness.adapters.values())
+
+        def check_at_writer_barrier(worker: FakeAdapter, **_kwargs):
+            if not all_turns_submitted():
+                return worker._call("check", {"decision": "continue"})
+            barrier_checks.append(worker)
+            return worker._call("check", {"decision": "complete"})
+
+        def compare_workspaces(*, contract: dict, phase: str) -> dict:
+            if phase.endswith("-check"):
+                if not check_comparisons:
+                    peer_calls_at_first_check.append(tuple(harness.adapters["child-1"].calls))
+                check_comparisons.append(phase)
+                harness.clock.advance_ms(1200)
+            return harness.compare_workspaces(contract=contract, phase=phase)
+
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(FakeAdapter, "check", check_at_writer_barrier):
+            harness = PoolHarness(temporary, cap=2)
+            self.addCleanup(harness.coordinator._release_state_lock)
+            harness.coordinator.pool_callbacks["compare_workspaces"] = compare_workspaces
+            for _ in range(24):
+                progress = harness.coordinator.step()
+                if len(barrier_checks) == 2:
+                    break
+                if progress["wait_required"]:
+                    harness.clock.sleep(seconds=progress["wait_seconds"])
+
+            calls = {child_id: adapter.calls for child_id, adapter in harness.adapters.items()}
+            self.assertTrue(all_turns_submitted(), calls)
+            self.assertCountEqual(barrier_checks, harness.adapters.values())
+            self.assertEqual(peer_calls_at_first_check, [()])
+            self.assertEqual(check_comparisons, ["after-child-0-check", "after-child-1-check", "after-child-0-check"])
+            receipt = harness.coordinator.run()
+            self.assertTrue(receipt["accepting"], receipt["reasons"])
+            self.assertLessEqual(receipt["timing"]["max_poll_gap_ms"], 2500)
+
+    def test_slow_workspace_check_preserves_earliest_hard_poll_deadline(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=2, decisions=[["continue", "complete"], ["complete"]])
+            self.addCleanup(harness.coordinator._release_state_lock)
+
+            def compare_workspaces(*, contract: dict, phase: str) -> dict:
+                if phase == "after-child-0-check" and phase not in harness.compare_phases:
+                    # Arm plus the certified check and overhead cannot fit in the 300 ms of slack.
+                    harness.clock.advance_ms(2200)
+                return harness.compare_workspaces(contract=contract, phase=phase)
+
+            harness.coordinator.pool_callbacks["compare_workspaces"] = compare_workspaces
+            for _ in range(12):
+                harness.coordinator.step()
+                if harness.adapters["child-0"].calls.count("check") == 2:
+                    break
+            self.assertEqual(harness.adapters["child-0"].calls.count("check"), 2)
+            self.assertEqual(harness.adapters["child-1"].calls, [])
+            receipt = harness.coordinator.run()
+            self.assertTrue(receipt["accepting"], receipt["reasons"])
+            self.assertLessEqual(receipt["timing"]["max_poll_gap_ms"], 2500)
+
     def test_mocked_n3_startup_reaches_all_first_checks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             harness = PoolHarness(
