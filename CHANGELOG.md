@@ -21,6 +21,10 @@
 - Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
 - Pin the archived canary command reference and identify the materialization verifier cases replayed offline.
 
+### Tests
+
+- Identify the repository qualification reason in registered pool fixture failures while keeping paths and Git output out of CI logs.
+
 ## 1.54.0 - 2026-12-01
 
 - Share readiness, repository and calibration readback validation checks while preserving their diagnostics. Refresh the code-health baseline against current definitions.
