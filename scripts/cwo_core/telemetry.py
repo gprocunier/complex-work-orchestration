@@ -10,6 +10,16 @@ from .peer_review_identity import validate_separation
 from .policy import load_policy
 
 
+# Ordered fields copied by the usage importer and report merge.
+USAGE_DETAIL_FIELDS = ("retries", "input_tokens", "output_tokens", "total_tokens", "active_seconds", "elapsed_seconds")
+CONVERGENCE_IMPORT_IDENTITY_FIELDS = ("epic_id", "work_unit_id", "packet_id", "session_id", "phase", "event")
+WORKERBEE_IMPORT_FIELDS = (
+    "workerbee_planned_mode", "workerbee_planned_model", "workerbee_planned_lanes",
+    "workerbee_actual_mode", "workerbee_actual_model", "workerbee_actual_lanes",
+    "workerbee_delegation_status", "workerbee_delegation_source", "workerbee_delegation_gap_reasons",
+)
+
+
 _FIELD_GROUPS = load_policy("telemetry-fields")
 TELEMETRY_NUMERIC_FIELDS = set(_FIELD_GROUPS["TELEMETRY_NUMERIC_FIELDS"])
 TELEMETRY_SIGNED_NUMERIC_FIELDS = set(_FIELD_GROUPS["TELEMETRY_SIGNED_NUMERIC_FIELDS"])
