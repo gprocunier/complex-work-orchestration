@@ -89,7 +89,14 @@ def json_route(route: RouteResult, *, include_catalog: bool, detail: bool = Fals
     return result
 
 
-def print_human(route: dict[str, Any], top_n: int) -> None:
+def _print_optional_fields(route: dict[str, Any], *fields: tuple[str, str], joined: bool = False) -> None:
+    for title, key in fields:
+        if value := route.get(key):
+            text = ", ".join(str(item) for item in value) if joined else value
+            print(f"{title}: {text}")
+
+
+def _print_route_context(route: dict[str, Any]) -> None:
     print(f"Route: {route['route']}")
     print(f"Task class: {route['task_class']}")
     if route.get("work_kind"):
@@ -98,26 +105,27 @@ def print_human(route: dict[str, Any], top_n: int) -> None:
         print("Tool procedure: " + json.dumps(plan, ensure_ascii=False))
     elif route.get("worker_model_role"):
         print(f"Worker: {route['worker_model_role']} at {route['worker_reasoning_effort']} effort")
-    print(f"Risk: {route['risk_level']}")
-    print(f"Data sensitivity: {route['data_sensitivity']}")
-    print(f"Data sensitivity source: {route.get('data_sensitivity_source')}")
-    print(f"Data sensitivity heuristic: {route.get('data_sensitivity_heuristic')}")
-    print(f"Dispatch sensitivity: {route['dispatch_sensitivity']}")
-    print(f"Share boundary: {route['share_boundary']}")
-    print(f"Execution environment: {route.get('execution_environment')}")
-    for key, title in {
-        "project_manager_executor": "Project manager executor",
-        "primary_architect_executor": "Primary architect executor",
-        "architecture_counter_review_executor": "Architecture counter-review executor",
-    }.items():
-        if value := route.get(key):
-            print(f"{title}: {value}")
+    for title, key, required in (
+        ("Risk", "risk_level", True), ("Data sensitivity", "data_sensitivity", True),
+        ("Data sensitivity source", "data_sensitivity_source", False),
+        ("Data sensitivity heuristic", "data_sensitivity_heuristic", False),
+        ("Dispatch sensitivity", "dispatch_sensitivity", True), ("Share boundary", "share_boundary", True),
+        ("Execution environment", "execution_environment", False),
+    ):
+        print(f"{title}: {route[key] if required else route.get(key)}")
+    _print_optional_fields(route,
+        ("Project manager executor", "project_manager_executor"),
+        ("Primary architect executor", "primary_architect_executor"),
+        ("Architecture counter-review executor", "architecture_counter_review_executor"),
+    )
     print(f"Recommended executor: {route['recommended_executor']}")
     print(f"Provider conflict detected: {route.get('provider_conflict_detected')}")
-    if conflicts := route.get("provider_conflict_domains"):
-        print(f"Provider conflict domains: {', '.join(str(item) for item in conflicts)}")
+    _print_optional_fields(route, ("Provider conflict domains", "provider_conflict_domains"), joined=True)
     print(f"Peer review required: {route.get('peer_review_required')}")
     print(f"Peer review count: {route.get('peer_review_count')}")
+
+
+def _print_review_controls(route: dict[str, Any]) -> None:
     synthesis = route.get("model_synthesis") if isinstance(route.get("model_synthesis"), dict) else {}
     if synthesis:
         print(f"Model synthesis: {synthesis.get('recommended_mode')} active={synthesis.get('active')}")
@@ -133,8 +141,7 @@ def print_human(route: dict[str, Any], top_n: int) -> None:
     print(f"External contract allowed: {route['external_contract_allowed']}")
     print(f"Local worker allowed: {route['local_worker_allowed']}")
     print(f"Prefer local worker: {route['prefer_local_worker']}")
-    if profile := route.get("local_profile"):
-        print(f"Local profile: {profile}")
+    _print_optional_fields(route, ("Local profile", "local_profile"))
     if critics := route.get("requested_architecture_critic_executors"):
         print("Requested architecture critics: " + ", ".join(str(item) for item in critics))
         print(f"Architecture review complexity: {route.get('architecture_review_complexity')}")
@@ -142,8 +149,7 @@ def print_human(route: dict[str, Any], top_n: int) -> None:
     print(f"Has external expert contracts: {route.get('has_external_expert_contracts')}")
     print(f"Has local worker contracts: {route.get('has_local_worker_contracts')}")
     print(f"Editor gate required: {route.get('editor_gate_required')}")
-    if editors := route.get("editor_gate_experts"):
-        print(f"Editor gate experts: {', '.join(str(item) for item in editors)}")
+    _print_optional_fields(route, ("Editor gate experts", "editor_gate_experts"), joined=True)
     print(f"Evaluator required: {route['evaluator_required']}")
     print(f"Architect adjudication required: {route['architect_adjudication_required']}")
 
@@ -157,13 +163,14 @@ def print_human(route: dict[str, Any], top_n: int) -> None:
     if peer:
         print(f"Peer-review route is evidence-only: {peer.get('evidence_only')}")
 
-    for key, title in {
-        "external_experts": "External experts", "local_worker_experts": "Local worker experts",
-        "internal_experts": "Internal experts", "acceptance_required_experts": "Acceptance required experts",
-    }.items():
-        if experts := route.get(key):
-            print(f"{title}: {', '.join(str(item) for item in experts)}")
+    _print_optional_fields(route,
+        ("External experts", "external_experts"), ("Local worker experts", "local_worker_experts"),
+        ("Internal experts", "internal_experts"), ("Acceptance required experts", "acceptance_required_experts"),
+        joined=True,
+    )
 
+
+def _print_route_rankings(route: dict[str, Any], top_n: int) -> None:
     if hard_stops := route.get("hard_stops"):
         print("\nHard stops:")
         for stop in hard_stops:
@@ -202,6 +209,12 @@ def print_human(route: dict[str, Any], top_n: int) -> None:
     if labels := route.get("guard_labels"):
         print("\nContract labels:")
         print(",".join(labels))
+
+
+def print_human(route: dict[str, Any], top_n: int) -> None:
+    _print_route_context(route)
+    _print_review_controls(route)
+    _print_route_rankings(route, top_n)
 
 
 def main() -> None:

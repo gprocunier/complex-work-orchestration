@@ -4,7 +4,7 @@ import math
 from typing import Any
 
 from .util import artifact_hash
-from .epic_convergence import CALL_CATEGORIES, GRAPH_COUNTER_FIELDS
+from .epic_convergence import CALL_CATEGORIES, GRAPH_COUNTER_FIELDS, nonnegative_integer_or_null
 from .peer_review import peer_review_result_fields, validate_peer_review_request
 from .peer_review_identity import validate_separation
 from .policy import load_policy
@@ -59,16 +59,6 @@ def _sanitize_nullable_short_text(value: Any) -> str | None:
     return normalize_short_text(value)
 
 
-def _nonnegative_integer_or_null(value: Any, path: str) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{path} must be a non-negative integer or null")
-    if value < 0:
-        raise ValueError(f"{path} must be non-negative")
-    return value
-
-
 def _sanitize_telemetry_usage(value: Any) -> dict[str, int | float | None] | None:
     if value is None or not isinstance(value, dict):
         return None
@@ -88,7 +78,7 @@ def _sanitize_telemetry_usage(value: Any) -> dict[str, int | float | None] | Non
             continue
         if field in {"tool_calls", "context_compactions", "full_suite_runs"}:
             try:
-                sanitized[field] = _nonnegative_integer_or_null(candidate, f"usage.{field}")
+                sanitized[field] = nonnegative_integer_or_null(candidate, f"usage.{field}")
             except (TypeError, ValueError):
                 return None
             continue
@@ -107,7 +97,7 @@ def _sanitize_graph_counters(value: Any) -> dict[str, int | None] | None:
     sanitized: dict[str, int | None] = {}
     for field, candidate in value.items():
         try:
-            sanitized[field] = _nonnegative_integer_or_null(candidate, f"graph_counters.{field}")
+            sanitized[field] = nonnegative_integer_or_null(candidate, f"graph_counters.{field}")
         except (TypeError, ValueError):
             return None
     return sanitized

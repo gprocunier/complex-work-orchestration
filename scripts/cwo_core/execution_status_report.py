@@ -5,7 +5,7 @@ import math
 import re
 import shutil
 import textwrap
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -188,7 +188,7 @@ def build_execution_status_report(
         "readiness_records": len(readiness_records),
         "convergence_summaries": len(convergence_inputs),
     }
-    main_thread_summary = _main_thread_summary(records)
+    main_thread_summary = _summarize_records(record for record in records if not _is_second_opinion(record))
     dispositions = _native_disposition_records(records)
     supervision_states = _native_supervision_states(records)
     report: dict[str, Any] = {
@@ -537,7 +537,9 @@ def _optional_bool(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _record_fields(record: dict[str, Any], fields: tuple[str, ...], convert: Callable[[Any], Any]) -> dict[str, Any]:
+def _record_fields(
+    record: dict[str, Any], fields: tuple[str, ...], convert: Callable[[Any], Any] = lambda value: value or UNAVAILABLE,
+) -> dict[str, Any]:
     return {field: convert(record.get(field)) for field in fields}
 
 
@@ -912,22 +914,14 @@ def _readiness_records(plan: dict[str, Any]) -> list[dict[str, Any]]:
 def _executive_summary(
     records: list[dict[str, Any]], main_thread_summary: dict[str, Any],
 ) -> dict[str, Any]:
-    group = _new_group()
-    for record in records:
-        _add_record(group, record)
-    summary = _finalize_group(group)
-    second = _new_group()
-    for record in records:
-        if _is_second_opinion(record):
-            _add_record(second, record)
-    summary.update(
-        {
-            "main_thread_calls": main_thread_summary["agent_model_calls"],
-            "second_opinion_calls": _finalize_group(second)["agent_model_calls"],
-            "missing_telemetry_cells": UNAVAILABLE,
-        }
-    )
-    return summary
+    summary = _summarize_records(records)
+    second = _summarize_records(record for record in records if _is_second_opinion(record))
+    return {
+        **summary,
+        "main_thread_calls": main_thread_summary["agent_model_calls"],
+        "second_opinion_calls": second["agent_model_calls"],
+        "missing_telemetry_cells": UNAVAILABLE,
+    }
 
 
 def _group_record(
@@ -999,11 +993,10 @@ def _agent_model_rows(records: list[dict[str, Any]], *, detail: bool = False) ->
     return rows
 
 
-def _main_thread_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+def _summarize_records(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     group = _new_group()
     for record in records:
-        if not _is_second_opinion(record):
-            _add_record(group, record)
+        _add_record(group, record)
     return _finalize_group(group)
 
 
@@ -1107,11 +1100,7 @@ def _native_disposition_detail_rows(dispositions: list[dict[str, Any]]) -> list[
             )
         rows.append(
             {
-                "dispatch_id": record.get("dispatch_id") or UNAVAILABLE,
-                "bead_id": record.get("bead_id") or UNAVAILABLE,
-                "lane": record.get("lane") or UNAVAILABLE,
-                "session_disposition": record.get("session_disposition") or UNAVAILABLE,
-                "artifact_disposition": record.get("artifact_disposition") or UNAVAILABLE,
+                **_record_fields(record, ("dispatch_id", "bead_id", "lane", "session_disposition", "artifact_disposition")),
                 "validation": validation_text,
             }
         )
@@ -1326,15 +1315,12 @@ def _sol_breakfix_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "authorization_count": len(exceptions),
         "automatic_selection_forbidden": all(
             record.get("sol_breakfix_automatic_selection_forbidden") is True for record in exceptions
-        )
-        if exceptions
-        else True,
-        "beads": _joined_values([record.get("bead_id") for record in exceptions]),
-        "approval_sources": _joined_values(
-            [record.get("sol_breakfix_approval_source") for record in exceptions]
         ),
-        "scopes": _joined_values([record.get("sol_breakfix_scope") for record in exceptions]),
-        "expiries": _joined_values([record.get("sol_breakfix_expiry") for record in exceptions]),
+        **{
+            target: _joined_values([record.get(source) for record in exceptions])
+            for target, source in (("beads", "bead_id"), ("approval_sources", "sol_breakfix_approval_source"),
+                                   ("scopes", "sol_breakfix_scope"), ("expiries", "sol_breakfix_expiry"))
+        },
     }
 
 
@@ -1355,7 +1341,7 @@ def _workerbee_delegation_detail_rows(records: list[dict[str, Any]]) -> list[dic
             gap_reasons = [*gap_reasons, "planned-workerbee-not-accounted"]
             status = "planned-no-actual-telemetry"
         row = {
-            **_record_fields(record, ("dispatch_id", "bead_id", "lane"), lambda value: value or UNAVAILABLE),
+            **_record_fields(record, ("dispatch_id", "bead_id", "lane")),
             "planned": _workerbee_format(planned),
             "actual": _workerbee_format(actual),
             "status": status or UNAVAILABLE,
@@ -1492,9 +1478,7 @@ def _quality_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         if signals:
             events.append(
                 {
-                    "dispatch_id": record.get("dispatch_id") or UNAVAILABLE,
-                    "bead_id": record.get("bead_id") or UNAVAILABLE,
-                    "provider": record.get("provider") or UNAVAILABLE,
+                    **_record_fields(record, ("dispatch_id", "bead_id", "provider")),
                     "signals": ", ".join(signals),
                     "recommended_disposition": record.get("recommended_disposition")
                     or record.get("recommended_synthesis_use")
@@ -1810,12 +1794,13 @@ def _report_warnings(source_counts: dict[str, int]) -> list[str]:
     ]
 
 
+def _telemetry_gap_fields(gaps: Any) -> dict[str, Any]:
+    return _report_dict(_report_dict(gaps).get("fields"))
+
+
 def _telemetry_missing_total(gaps: dict[str, Any]) -> int:
-    fields = gaps.get("fields") if isinstance(gaps, dict) else None
-    if not isinstance(fields, dict):
-        return 0
     total = 0
-    for summary in fields.values():
+    for summary in _telemetry_gap_fields(gaps).values():
         if isinstance(summary, dict) and isinstance(summary.get("missing_records"), int):
             total += summary["missing_records"]
     return total
@@ -2051,13 +2036,8 @@ def _target_status(value: Any) -> str:
 
 
 def _top_gap_summaries(gaps: Any, *, limit: int) -> list[str]:
-    if not isinstance(gaps, dict):
-        return []
-    fields = gaps.get("fields")
-    if not isinstance(fields, dict):
-        return []
     rows: list[tuple[int, str, str, str]] = []
-    for field, summary in fields.items():
+    for field, summary in _telemetry_gap_fields(gaps).items():
         if not isinstance(summary, dict):
             continue
         missing = summary.get("missing_records")
@@ -2127,13 +2107,8 @@ def _detail_rows(title: str, fields: list[tuple[str, str]], rows: Any, width: in
 
 
 def _telemetry_gap_lines(gaps: Any, width: int) -> list[str]:
-    if not isinstance(gaps, dict):
-        gaps = {}
-    fields = gaps.get("fields")
-    if not isinstance(fields, dict):
-        fields = {}
     rows: list[dict[str, Any]] = []
-    for field, summary in sorted(fields.items()):
+    for field, summary in sorted(_telemetry_gap_fields(gaps).items()):
         if not isinstance(summary, dict):
             continue
         rows.append(
