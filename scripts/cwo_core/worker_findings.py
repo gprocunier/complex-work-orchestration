@@ -19,6 +19,7 @@ MAX_COMMAND_BYTES = 1_024
 MAX_OUTPUT_BYTES = 1_024
 MAX_EVIDENCE_EXCERPT_BYTES = 512
 MAX_FINDINGS = 32
+MAX_CITATIONS_PER_FINDING = 8
 MAX_FINDINGS_ASSESSMENT_BYTES = 16_384
 
 _MAX_CLAIM_BYTES = 2_048
@@ -99,7 +100,9 @@ def _excerpt(output: bytes) -> str:
     return output[:MAX_EVIDENCE_EXCERPT_BYTES].decode("utf-8", "ignore")
 
 
-def _check_exact_citations(citations: list[Any], observed: dict[str, dict[str, Any]]) -> None:
+def _check_exact_citations(citations: object, observed: dict[str, dict[str, Any]], command_budget: int) -> None:
+    if type(citations) is not list or len(citations) > command_budget:
+        raise FindingsReportError("Finding evidence must be a list within the approved command budget.")
     seen: set[str] = set()
     for citation in citations:
         if type(citation) is not dict or citation.keys() != _CITATION_FIELDS:
@@ -114,49 +117,44 @@ def _check_exact_citations(citations: list[Any], observed: dict[str, dict[str, A
 
 
 def _check_report(
-    report: dict[str, Any], observed: dict[str, dict[str, Any]], command_budget: int
-) -> tuple[dict[str, Any], list[str]]:
+    report: dict[str, Any], observed: dict[str, dict[str, Any]], command_budget: int, citation_cap: int,
+) -> dict[str, Any]:
     findings = report["findings"]
     if type(findings) is not list or len(findings) > MAX_FINDINGS:
         raise FindingsReportError("Findings report requires a bounded list of findings.")
-    normalized, statuses = [], []
+    normalized = []
     references = {**observed, **dict(enumerate(observed.values(), 1))}
     for finding in findings:
         if (type(finding) is not dict or finding.keys() != {"claim", "confidence", "evidence"}
                 or not _bounded_text(finding["claim"], _MAX_CLAIM_BYTES)
                 or type(finding["confidence"]) is not str or finding["confidence"] not in _CONFIDENCE):
             raise FindingsReportError("Finding claim or confidence is invalid.")
-        citations = finding["evidence"]
-        if type(citations) is not list or len(citations) > command_budget:
-            raise FindingsReportError("Finding evidence must be a list within the approved command budget.")
         if report["version"] == 1:
-            _check_exact_citations(citations, observed)
+            _check_exact_citations(finding["evidence"], observed, command_budget)
         else:
-            citations = _attach_citations(citations, references)
-        normalized.append(dict(finding, evidence=citations))
-        statuses.append("backed" if citations else "unbacked")
-    return dict(report, findings=normalized), statuses
+            finding = finding | _attach_citations(finding["evidence"], references, citation_cap)
+        normalized.append(finding)
+    return dict(report, findings=normalized)
 
 
-def _attach_citations(references: list[Any], commands: dict[str | int, dict[str, Any]]) -> list[dict[str, Any]]:
-    invalid = "Finding evidence must name a call ID or command sequence and include a quote."
+def _attach_citations(references: object, commands: dict[str | int, dict[str, Any]], citation_cap: int) -> dict[str, Any]:
+    if type(references) is not list:
+        return {"evidence": [], "evidence_reason": "citation-invalid"}
+    if len(references) > citation_cap:
+        return {"evidence": [], "evidence_reason": "citation-cap"}
     evidence = []
     for reference in references:
         if type(reference) is not dict or not _bounded_text(reference.get("quote"), MAX_REPORT_BYTES, allow_empty=True):
-            raise FindingsReportError(invalid)
+            return {"evidence": [], "evidence_reason": "citation-invalid"}
         if reference.keys() == {"call_id", "quote"} and _bounded_text(reference["call_id"], 128):
             row = commands.get(reference["call_id"])
         elif reference.keys() == {"sequence", "quote"} and type(reference["sequence"]) is int:
             row = commands.get(reference["sequence"])
         else:
-            raise FindingsReportError(invalid)
-        if row is None:
-            continue
-        excerpt = _matched_excerpt(row["output"], reference["quote"])
-        if excerpt is not None:
-            citation = {key: row[key] for key in _CITATION_FIELDS}
-            evidence.append(citation | {"excerpt": excerpt})
-    return evidence if len(evidence) == len(references) else []
+            return {"evidence": [], "evidence_reason": "citation-invalid"}
+        if row is not None and (excerpt := _matched_excerpt(row["output"], reference["quote"])) is not None:
+            evidence.append({key: row[key] for key in _CITATION_FIELDS} | {"excerpt": excerpt})
+    return {"evidence": evidence if len(evidence) == len(references) else []}
 
 
 def _matched_excerpt(output: str, quote: str) -> str | None:
@@ -174,23 +172,27 @@ def _matched_excerpt(output: str, quote: str) -> str | None:
 
 def validate_findings_report(report: str | bytes, transcript: object, *, command_budget: int) -> dict[str, Any]:
     """Bind the worker report and attach verified host evidence for each finding."""
+    return _validate_findings_report(report, transcript, command_budget, MAX_CITATIONS_PER_FINDING)
+
+
+def _validate_findings_report(report: str | bytes, transcript: object, command_budget: int, citation_cap: int) -> dict[str, Any]:
     text = _checked_report_text(report)
     try:
         parsed = strict_json_loads(text)
+        report_bytes = canonical_json_bytes(parsed)
     except (ValueError, RecursionError):
         raise FindingsReportError("Findings report requires one strict JSON object.") from None
     version = parsed.get("version") if type(parsed) is dict else None
     if type(version) is not int or version not in (1, 2) or parsed.keys() != {"version", "findings"}:
         raise FindingsReportError("Findings report requires a version 1 or 2 object.")
     observed = _checked_transcript(transcript, command_budget, version=version)
-    normalized, statuses = _check_report(parsed, observed, command_budget)
-    # Bind the canonical worker report independently of the host's attached evidence.
-    report_bytes = canonical_json_bytes(parsed)
+    normalized = _check_report(parsed, observed, command_budget, citation_cap)
     if len(report_bytes) > MAX_REPORT_BYTES:
         raise FindingsReportError("Findings report exceeds its byte limit.")
     rows = list(observed.values())
     receipt = {"type": "cwo-findings-report-receipt", "version": version, "command_budget": command_budget,
-               "report": normalized, "transcript": rows, "finding_statuses": statuses,
+               "report": normalized, "transcript": rows,
+               "finding_statuses": ["backed" if row["evidence"] else "unbacked" for row in normalized["findings"]],
                "report_sha256": sha256(report_bytes).hexdigest(), "report_bytes_sha256": sha256(text.encode("utf-8")).hexdigest(),
                "transcript_sha256": canonical_authority_sha256(rows)}
     try:
@@ -204,13 +206,16 @@ def validate_findings_report(report: str | bytes, transcript: object, *, command
 
 
 def verify_findings_receipt(receipt: object, *, command_budget: int) -> None:
-    """Recheck a retained receipt against its approved budget and internal digests.
-
-    The caller must also pin the receipt to its original host custody.
-    """
+    """Recheck the budget and digests of a receipt whose original custody the caller pins."""
     if type(receipt) is not dict or type(receipt.get("report_text")) is not str or "transcript" not in receipt:
         raise FindingsReportError("Findings receipt fields are invalid.")
-    expected = validate_findings_report(receipt["report_text"], receipt["transcript"], command_budget=command_budget)
+    text, transcript = receipt["report_text"], receipt["transcript"]
+    expected = validate_findings_report(text, transcript, command_budget=command_budget)
+    if receipt != expected and command_budget > MAX_CITATIONS_PER_FINDING and any(
+            row.get("evidence_reason") == "citation-cap" for row in expected["report"]["findings"]):
+        historical = _validate_findings_report(text, transcript, command_budget, command_budget)
+        if all("evidence_reason" not in row for row in historical["report"]["findings"]):
+            expected = historical
     if receipt != expected or canonical_json_bytes(receipt) != canonical_json_bytes(expected):
         raise FindingsReportError("Findings receipt differs from its report or transcript.")
 

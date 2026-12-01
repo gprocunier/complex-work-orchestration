@@ -77,7 +77,8 @@ for standing approval for `cwo delegate`.
 Use the same pool approval for bounded repository inspection by Luna. Choose
 `findings-report` and approve a command count for each worker. The worker
 uses bounded, checkout-relative inspection commands, then names the relevant
-command and quotes the observed value. The host attaches
+command and quotes the observed value. Invalid or over-limit citations leave
+the affected finding unbacked for review. The host attaches
 evidence from the original command result. The architect reviews the findings
 against the retained transcript, escalates material errors and assigns a
 narrow follow-up for any remaining gaps. For a matched baseline, you can

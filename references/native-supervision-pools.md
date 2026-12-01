@@ -246,7 +246,9 @@ or `tail` with a checkout-relative path when you need surrounding lines.
 
 In the default version 2 report, give each claim `low`, `medium` or `high`
 confidence. In its evidence list, name the command with `call_id` or a
-one-based `sequence` and give a `quote` from its output. For matching
+one-based `sequence` and give a contiguous `quote` from its output. A finding
+may cite up to eight quotes, including separate spans from one command. Invalid
+or over-limit citations leave that finding unbacked. For matching
 references, the host attaches the original command, output digest and an
 excerpt of up to 512 bytes. A missing command or a quote absent from the
 output leaves the claim unbacked. CWO records how many reported facts have

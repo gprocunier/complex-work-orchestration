@@ -221,10 +221,11 @@ class FindingsReviewTests(unittest.TestCase):
         rows = [{"call_id": f"call-{index}", "command": f"cat report-{index}.txt", "exit_code": 0,
                  "output": output, "excerpt": output[:512], "output_sha256": sha256(output.encode()).hexdigest()}
                 for index in range(1, 13)]
-        references = [{"sequence": index, "quote": "example"} for index in range(1, 13)]
+        references = [{"sequence": index, "quote": "example"} for index in range(1, 9)]
         report = {"version": 2, "findings": [
             {"claim": "Found value.", "confidence": "medium", "evidence": references} for _ in range(32)]}
         receipt = validate_findings_report(approval.encode(report), rows, command_budget=12)
+        self.assertEqual(receipt["finding_statuses"], ["backed"] * 32)
         path, handoff = self._delivery(receipt=receipt)
         self.assertGreater(path.stat().st_size, 128 * 1024)
         self.assertEqual(handoff["released"], [_BEAD])

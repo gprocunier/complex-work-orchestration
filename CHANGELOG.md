@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Deliver version 2 findings reports for review when an individual finding has invalid or too many citations. Allow up to eight citations per finding and recognize dependency-version pins in findings prose.
 - Archive the retired startup-scaffold producer and replay its original tests from the pinned source. Keep current calibration telemetry readback and remove unused v1 pool aliases.
 - Refuse retired native transaction, capability, retry and replanning versions, and include shared definitions in the current campaign and authorization schemas. Published records use their archived Git revisions and digests.
 - Maintain site pages in Markdown and generate the existing URLs offline. Find reference sections using local documentation search.

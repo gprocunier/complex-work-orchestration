@@ -217,6 +217,8 @@ class OrdinaryPoolSourceTests(unittest.TestCase):
         self.assertIn('"version": 2', child.prompt)
         self.assertIn('{"call_id": "the command result call ID", "quote": "the value in its output"}', child.prompt)
         self.assertIn('{"sequence": 1, "quote": "the value in its output"}', child.prompt)
+        self.assertIn('Copy each quote as one contiguous span from a single command output, '
+                      'citing separate lines as separate citations of the same call.', child.prompt)
         self.assertIn('The host attaches the command, digest, and a bounded excerpt.', child.prompt)
 
     def test_findings_packet_binds_read_only_policy_and_phase_prompt(self):

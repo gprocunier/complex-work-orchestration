@@ -1758,6 +1758,36 @@ class RoundNineTests(_OutboundHelpers, unittest.TestCase):
                 self.assertTrue(findings)
                 only_injected(self, text, findings, [value])
 
+    def test_package_version_pin_prose_passes_unchanged(self) -> None:
+        claim = "Preview editor and relay both pin sample-widget=1.2.3, while production uses the prior release."
+        report = json.dumps({"claim": claim})
+        for text, content_type in ((claim, "text/plain"), (report, "application/json")):
+            with self.subTest(content_type=content_type):
+                screened = require_clean(text, surface="test", content_type=content_type)
+                self.assertEqual(screened.data, text.encode("utf-8"))
+
+    def test_package_version_pin_prose_preserves_credential_refusals(self) -> None:
+        claim = "Preview editor and relay both pin sample-widget=1.2.3, while production uses the prior release."
+        for assignment, value in (
+            ("PIN=4831", "4831"),
+            ("db_pin_widget=1.2.3", "1.2.3"),
+            ('"both pin sample-widget" = "1.2.3"', "1.2.3"),
+            (claim.replace("Preview editor", "Admin PIN"), "1.2.3"),
+            (claim.replace("sample-widget", "admin-pin"), "1.2.3"),
+            (claim.replace("sample-widget", "sample-widget-"), "1.2.3"),
+            (claim.replace(" pin ", " PIN "), "1.2.3"),
+            (claim.replace(" pin ", " p\u200bin "), "1.2.3"),
+            (claim.replace("=", " ="), "1.2.3"),
+            (claim.replace("1.2.3", "01.2.3"), "01.2.3"),
+            (claim.replace("1.2.3", "synthetic-value"), "synthetic-value"),
+        ):
+            with self.subTest(assignment=assignment):
+                self.refused_on(assignment, [value])
+        report = json.dumps({"claim": claim, "notes": "P\u200bIN=4831"})
+        screened = screen_outbound(report, surface="test", content_type="application/json")
+        self.assertIn("assignment", {finding.rule for finding in screened.findings})
+        self.assertEqual(uncovered(report, ["4831"], screened.findings), [])
+
     def test_only_the_exact_generated_heading_passes(self) -> None:
         from generate_manual_dispatch_prompt import contractor_return_template
 

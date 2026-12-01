@@ -1196,6 +1196,7 @@ def _standalone_readings(token: str) -> Iterator[tuple[str, str]]:
 class _Detector:
     def __init__(self, rules: dict[str, Any]) -> None:
         self.rules = rules
+        self.raw_text = ""
         self.fresh_tool_suites: dict[int, re.Match[str]] = {}
         self.confusables = rules.get("confusables", {})
         self.placeholder_values = {value.lower() for value in rules.get("placeholder_values", [])}
@@ -1655,6 +1656,22 @@ class _Detector:
         rf'(?:[ \t]+{re.escape(_NO_DISCLOSURE_REPORTED)}[ \t]*)?(?:\n|\\n)Scope compliance:'
     )
 
+    _PACKAGE_PIN_CLAUSE = re.compile(
+        r"(?:^| )[A-Za-z][A-Za-z0-9-]{0,62} and [A-Za-z][A-Za-z0-9-]{0,62} both (pin) [a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\Z"
+    )
+    _PACKAGE_PIN_VERSION = re.compile(r"=(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}, while [A-Za-z]{1,63} ")
+
+    def assignment_secret_name(self, name: str, key_quote: str, separator: int, view: _View | None) -> bool:
+        """Read pin as a verb only in an intact package-version clause from the original text."""
+        if (name and not key_quote and view is not None and view.text[separator - 1] == name[-1]
+                and (clause := self._PACKAGE_PIN_CLAUSE.search(name))
+                and (version := self._PACKAGE_PIN_VERSION.match(view.text, separator))):
+            start = separator - len(name) + clause.start()
+            raw_start, raw_end = view.raw_span(start, version.end())
+            if self.raw_text[raw_start:raw_end] == view.text[start:version.end()]:
+                name = name[:clause.start(1)] + name[clause.end(1):]
+        return bool(name) and self.secret_name(name)
+
     def quoted_assignment_rule(self, text: str, name: str, key_quote: str, separator_end: int,
                                start: int, span: tuple[int, int]) -> str:
         """Tag only a complete quoted disclosure scalar for later JSON confirmation."""
@@ -1668,7 +1685,7 @@ class _Detector:
         generated = {match.end(1) + 1 for match in self._GENERATED_LABEL.finditer(text)}
         for raw_name, key_quote, separator_end in self.assignment_names(text):
             name = raw_name.strip()
-            if not name or not self.secret_name(name) or separator_end in generated:
+            if separator_end in generated or not self.assignment_secret_name(name, key_quote, separator_end - 1, view):
                 continue
             gap = self._GAP.match(text, separator_end)
             start = gap.end() if gap else separator_end
@@ -2394,6 +2411,7 @@ def screen_outbound(payload: bytes | str, *, surface: str, content_type: str = "
     except UnicodeDecodeError as exc:
         raise OutboundRefused(f"outbound screening refused {surface}: payload is not UTF-8 text") from exc
     screen = _Screen(rules, len(text))
+    screen.detector.raw_text = text
     if fresh_python_tool and surface == "registered pool replacement" and content_type == "text/plain":
         screen.detector.fresh_tool_suites = _fresh_tool_suite_colons(text)
     raw = _View("raw", text)
