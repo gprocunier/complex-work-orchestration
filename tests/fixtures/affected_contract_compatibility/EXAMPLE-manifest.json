@@ -747,7 +747,7 @@
     "scripts/run_admitted_native_pool_transaction.py": "dced051231ce6c58964679d689eed0e3855f78e52cdfd77730cc579a1f0745c6",
     "scripts/run_native_pool_activation_preview.py": "33d6dfbf35ba77fa2fe205e70361fe949be1b8d5cf7f7b132e1539806eaef19e",
     "scripts/run_native_pool_live_canaries.py": "e1550d2cda741aa9fa634b76a5f5b006b3c017f65c602cd5aedc642f2f1a241d",
-    "scripts/scaffold_workgraph.py": "9591e0916606c3365fdeef29638070f9a7a184fe0dc28c48b7bf69973aa8b303",
+    "scripts/scaffold_workgraph.py": "48ab2ce65276d388f67ca84625a45356e02ae3a50b17ccd286a930a4eadca8fa",
     "scripts/selected_native_containment.py": "2f6e98ee6af6d903fb5c2a9e4679edd86ca1b9604ef77bd16726c52be00ee486",
     "scripts/setup_delegation.py": "ef0e549c3dc23361272afeda4840bb2a1ffd8c773687d80dc0035dbf89389f2e",
     "scripts/setup_workspace_database.py": "f5af6548951d5ee165c040ef83ddd175c048ca30207c21c7a7a084bee82f10dd",
