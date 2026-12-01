@@ -212,16 +212,7 @@ class AggregateUsageLedger:
             raise PoolAccountingError("aggregate-reconciliation-failed")
 
 
-def select_earliest_deadline(
-    children: Sequence[Mapping[str, Any]],
-    *,
-    cursor: int,
-) -> SchedulerSelection | None:
-    """Select the earliest deadline and rotate equal-deadline ties persistently."""
-    if not children:
-        return None
-    if isinstance(cursor, bool) or not isinstance(cursor, int) or not 0 <= cursor < len(children):
-        raise PoolSchedulingError("scheduler-cursor-out-of-range")
+def _deadline_candidates(children: Sequence[Mapping[str, Any]]) -> list[tuple[int, int, str]]:
     candidates: list[tuple[int, int, str]] = []
     seen_child_ids: set[str] = set()
     for ordinal, child in enumerate(children):
@@ -237,6 +228,24 @@ def select_earliest_deadline(
         if isinstance(deadline, bool) or not isinstance(deadline, int) or deadline < 0:
             raise PoolSchedulingError("child-deadline-invalid")
         candidates.append((deadline, ordinal, child_id))
+    return candidates
+
+
+def _selection(child_id: str, ordinal: int, deadline_ns: int, cohort_size: int) -> SchedulerSelection:
+    return SchedulerSelection(child_id, ordinal, deadline_ns, (ordinal + 1) % cohort_size)
+
+
+def select_earliest_deadline(
+    children: Sequence[Mapping[str, Any]],
+    *,
+    cursor: int,
+) -> SchedulerSelection | None:
+    """Select the earliest deadline and rotate equal-deadline ties persistently."""
+    if not children:
+        return None
+    if isinstance(cursor, bool) or not isinstance(cursor, int) or not 0 <= cursor < len(children):
+        raise PoolSchedulingError("scheduler-cursor-out-of-range")
+    candidates = _deadline_candidates(children)
     if not candidates:
         return None
     earliest = min(deadline for deadline, _, _ in candidates)
@@ -246,12 +255,7 @@ def select_earliest_deadline(
         for ordinal in ((*range(cursor, len(children)), *range(0, cursor)))
         if ordinal in tied
     )
-    return SchedulerSelection(
-        child_id=tied[selected_ordinal],
-        ordinal=selected_ordinal,
-        deadline_ns=earliest,
-        next_cursor=(selected_ordinal + 1) % len(children),
-    )
+    return _selection(tied[selected_ordinal], selected_ordinal, earliest, len(children))
 
 
 def peer_deadline_guard(
@@ -325,12 +329,7 @@ def peer_deadline_guard(
     if not violates_deadline:
         return None
     original_ordinal, earliest = ordered[0]
-    return SchedulerSelection(
-        child_id=earliest["child_id"],
-        ordinal=original_ordinal,
-        deadline_ns=earliest["next_deadline_ns"],
-        next_cursor=(original_ordinal + 1) % len(children),
-    )
+    return _selection(earliest["child_id"], original_ordinal, earliest["next_deadline_ns"], len(children))
 
 
 def wait_seconds(now_ns: int, deadline_ns: int | None) -> float:
