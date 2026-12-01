@@ -1794,16 +1794,17 @@ def _report_warnings(source_counts: dict[str, int]) -> list[str]:
     ]
 
 
-def _telemetry_gap_fields(gaps: Any) -> dict[str, Any]:
-    return _report_dict(_report_dict(gaps).get("fields"))
+def _telemetry_gap_fields(gaps: Any, *, alphabetical: bool = False) -> Iterator[tuple[str, dict[str, Any]]]:
+    items = _report_dict(_report_dict(gaps).get("fields")).items()
+    ordered = sorted(items) if alphabetical else items
+    return ((field, summary) for field, summary in ordered if isinstance(summary, dict))
 
 
 def _telemetry_missing_total(gaps: dict[str, Any]) -> int:
-    total = 0
-    for summary in _telemetry_gap_fields(gaps).values():
-        if isinstance(summary, dict) and isinstance(summary.get("missing_records"), int):
-            total += summary["missing_records"]
-    return total
+    return sum(
+        summary["missing_records"] for _, summary in _telemetry_gap_fields(gaps)
+        if isinstance(summary.get("missing_records"), int)
+    )
 
 
 def _header(title: str, subtitle: str, width: int) -> list[str]:
@@ -1861,12 +1862,18 @@ def _call_category_lines(summary: Any, width: int) -> list[str]:
 
 def _convergence_lines(summary: Any, width: int) -> list[str]:
     summary = _report_dict(summary)
-    targets = _report_dict(summary.get("targets"))
-    results = _report_dict(targets.get("results"))
+    lines = _key_value_box("Epic Convergence", _convergence_metrics(summary), width)
+    if accounting := _delivery_accounting_lines(summary):
+        lines.extend(_text_box("Delivery Accounting", accounting, width))
+    return lines
+
+
+def _convergence_metrics(summary: dict[str, Any]) -> dict[str, Any]:
+    results = _report_dict(_report_dict(summary.get("targets")).get("results"))
     nonaccepted = _report_dict(summary.get("nonaccepted"))
     preventable = _report_dict(summary.get("preventable"))
     protected = _report_dict(summary.get("protected_stops"))
-    values = {
+    return {
         "available": summary.get("available"),
         "sources": summary.get("source_count"),
         "records": summary.get("record_count"),
@@ -1883,11 +1890,6 @@ def _convergence_lines(summary: Any, width: int) -> list[str]:
         "calls_target_met": results.get("calls_target_met"),
         "control_plane_target_met": results.get("control_plane_reduction_target_met"),
     }
-    lines = _key_value_box("Epic Convergence", values, width)
-    accounting = _delivery_accounting_lines(summary)
-    if accounting:
-        lines.extend(_text_box("Delivery Accounting", accounting, width))
-    return lines
 
 
 def _report_dict(value: Any) -> dict[str, Any]:
@@ -2009,20 +2011,16 @@ def _delivery_accounting_lines(summary: dict[str, Any]) -> list[str]:
 def _convergence_dashboard_line(summary: dict[str, Any]) -> str:
     if not summary.get("available"):
         return "Convergence: replay summary unavailable"
-    nonaccepted = _report_dict(summary.get("nonaccepted"))
-    preventable = _report_dict(summary.get("preventable"))
-    protected = _report_dict(summary.get("protected_stops"))
-    targets = _report_dict(summary.get("targets"))
-    results = _report_dict(targets.get("results"))
+    values = _convergence_metrics(summary)
     return "Convergence: " + "  ".join(
         [
-            f"records {_cell(summary.get('record_count'))}",
-            f"nonaccepted {_cell(nonaccepted.get('segments'))}/{_cell(nonaccepted.get('calls'))}",
-            f"preventable {_cell(preventable.get('segments'))}/{_cell(preventable.get('calls'))}",
-            f"protected {_cell(protected.get('preserved'))}/{_cell(protected.get('count'))}",
-            f"avoided {_cell(results.get('avoided_nonaccepted_segments'))}/{_cell(results.get('avoided_nonaccepted_calls'))}",
-            f"reduction {_cell(results.get('control_plane_reduction_percent'))}%",
-            f"targets {_target_status(results.get('segments_target_met'))}/{_target_status(results.get('calls_target_met'))}/{_target_status(results.get('control_plane_reduction_target_met'))}",
+            f"records {_cell(values['records'])}",
+            f"nonaccepted {_cell(values['nonaccepted_segments'])}/{_cell(values['nonaccepted_calls'])}",
+            f"preventable {_cell(values['preventable_segments'])}/{_cell(values['preventable_calls'])}",
+            f"protected {_cell(values['protected_preserved'])}/{_cell(values['protected_stops'])}",
+            f"avoided {_cell(values['avoided_segments'])}/{_cell(values['avoided_calls'])}",
+            f"reduction {_cell(values['control_plane_reduction_percent'])}%",
+            f"targets {_target_status(values['segments_target_met'])}/{_target_status(values['calls_target_met'])}/{_target_status(values['control_plane_target_met'])}",
         ]
     )
 
@@ -2037,9 +2035,7 @@ def _target_status(value: Any) -> str:
 
 def _top_gap_summaries(gaps: Any, *, limit: int) -> list[str]:
     rows: list[tuple[int, str, str, str]] = []
-    for field, summary in _telemetry_gap_fields(gaps).items():
-        if not isinstance(summary, dict):
-            continue
+    for field, summary in _telemetry_gap_fields(gaps):
         missing = summary.get("missing_records")
         if not isinstance(missing, int) or missing <= 0:
             continue
@@ -2108,9 +2104,7 @@ def _detail_rows(title: str, fields: list[tuple[str, str]], rows: Any, width: in
 
 def _telemetry_gap_lines(gaps: Any, width: int) -> list[str]:
     rows: list[dict[str, Any]] = []
-    for field, summary in sorted(_telemetry_gap_fields(gaps).items()):
-        if not isinstance(summary, dict):
-            continue
+    for field, summary in _telemetry_gap_fields(gaps, alphabetical=True):
         rows.append(
             {
                 "field": field,
