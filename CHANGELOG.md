@@ -35,6 +35,7 @@
 - Report callback phase timings when the signed three-worker patch settlement test fails.
 - Break down login interlock sync and projection receipt persistence in signed pool close test failures.
 - Publish terminal notifications and late approvals together in the registered request fixtures.
+- Consolidate public-copy and site validation while preserving their checks and diagnostics.
 
 ## 1.53.0 - 2026-11-30
 

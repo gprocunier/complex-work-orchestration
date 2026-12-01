@@ -18,7 +18,7 @@ from validate_site import validate_html
 
 
 class _VisibleText(HTMLParser):
-    def __init__(self, source: str):
+    def __init__(self, source: str) -> None:
         super().__init__()
         self.parts: list[str] = []
         self.feed(source)
@@ -204,6 +204,7 @@ _REGION_START = "\ue002"
 _REGION_END = "\ue003"
 _IMAGE = "\ue004"
 _STRUCTURE = frozenset({_BLOCK_BREAK, _RAW_HTML})
+_REMOVE_STRUCTURE = str.maketrans("", "", "".join(_STRUCTURE))
 _ZERO_WIDTH = re.compile("[\u200b\u200c\u200d\u2060\ufeff]")
 
 
@@ -225,21 +226,16 @@ def _check_unreadable_characters(text: str) -> str | None:
         # Surrogates (Cs)
         if category == "Cs":
             return f"rewording required (unreadable surrogate character U+{code_point:04X})"
-        # Noncharacters: U+FDD0..U+FDEF
-        if 0xFDD0 <= code_point <= 0xFDEF:
+        # Noncharacters: U+FDD0..U+FDEF and U+nFFFE/U+nFFFF in all 17 planes.
+        if 0xFDD0 <= code_point <= 0xFDEF or (code_point & 0xFFFE) == 0xFFFE:
             return f"rewording required (unreadable noncharacter U+{code_point:04X})"
-        # Noncharacters: U+nFFFE and U+nFFFF in all 17 planes
-        if (code_point & 0xFFFE) == 0xFFFE:
-            return f"rewording required (unreadable noncharacter U+{code_point:04X})"
-        # Internal token namespace
-        if _PROTECT_BASE <= code_point <= 0xFFFFD:
-            return f"rewording required (unreadable character in internal namespace U+{code_point:04X})"
     return None
 
 
-# Character reference pattern: named (&name;), decimal (&#123;), or hex (&#xAB; or &#XAB;)
-# The four allowed named references
 _ALLOWED_REFERENCES = frozenset(("&amp;", "&lt;", "&gt;", "&quot;"))
+_RAW_REFERENCES = re.compile(
+    r"(?P<encoded>&amp;)(?=[#A-Za-z])|" + "|".join(sorted(_ALLOWED_REFERENCES)) + r"|(?P<unknown>&)(?=[#A-Za-z])"
+)
 
 
 def _raw_character_reference_scan(text: str) -> str | None:
@@ -250,30 +246,11 @@ def _raw_character_reference_scan(text: str) -> str | None:
     semicolon. Also refuses &amp; immediately followed by # or ASCII letter
     (encoded reference). Returns an error string if refused, None if accepted.
     """
-    index = 0
-    while index < len(text):
-        if text[index] == "&":
-            # Check if followed by # or ASCII letter
-            if index + 1 < len(text):
-                next_char = text[index + 1]
-                if next_char == "#" or next_char.isascii() and next_char.isalpha():
-                    # Check if it's one of the four allowed references
-                    for allowed in _ALLOWED_REFERENCES:
-                        if text[index:index + len(allowed)] == allowed:
-                            # Found an allowed reference; check for encoded reference pattern
-                            end_index = index + len(allowed)
-                            if allowed == "&amp;" and end_index < len(text):
-                                follow = text[end_index]
-                                if follow == "#" or follow.isascii() and follow.isalpha():
-                                    excerpt = text[max(0, index - 20):index + 40]
-                                    return f"rewording required (encoded character reference): {excerpt}"
-                            index = end_index - 1
-                            break
-                    else:
-                        # Not an allowed reference
-                        excerpt = text[max(0, index - 20):index + 40]
-                        return f"rewording required (character reference): {excerpt}"
-        index += 1
+    for match in _RAW_REFERENCES.finditer(text):
+        if match.lastgroup:
+            index = match.start()
+            kind = "encoded character reference" if match.lastgroup == "encoded" else "character reference"
+            return f"rewording required ({kind}): {text[max(0, index - 20):index + 40]}"
     return None
 
 
@@ -414,8 +391,7 @@ class _ClaimText(HTMLParser):
         """The innermost open element that the rendered reading hides by itself."""
         return next((tag for tag, hidden, _, _ in reversed(self.stack) if hidden), None)
 
-    def _classify(self, tag: str, values: dict[str, str]) -> tuple[bool, bool]:
-        display = _inline_display(values.get("style", ""))
+    def _classify(self, tag: str, values: dict[str, str], display: str | None) -> tuple[bool, bool]:
         if display == "unreadable":
             display = None  # refused; read with the element's default display
         hidden = "hidden" in values or display == "none" or (display is None and tag in _DEFAULT_HIDDEN_TAGS)
@@ -438,19 +414,25 @@ class _ClaimText(HTMLParser):
         reason = _UNREADABLE_HEAD if guard == "head" else _UNREADABLE_HIDDEN
         self.unreadable.append((reason, f"{what} inside <{guard}>"))
 
-    def _check_start(self, tag: str, attrs: list[tuple[str, str | None]], values: dict[str, str]) -> None:
+    def _check_attributes(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         excerpt = f"<{tag}>"
-        if tag not in _SUPPORTED_TAGS:
-            self.unreadable.append((_UNREADABLE_ELEMENT, excerpt))
         names = [name for name, _ in attrs]
         if len(set(names)) < len(names):
             self.unreadable.append((_UNREADABLE_REPEATED, excerpt))
         for name in names:
             if name not in _SUPPORTED_ATTRIBUTES and not name.startswith(_ATTRIBUTE_PREFIXES):
                 self.unreadable.append((_UNREADABLE_ATTRIBUTE, f"{name} on <{tag}>"))
+
+    def _check_start(
+        self, tag: str, attrs: list[tuple[str, str | None]], values: dict[str, str], display: str | None,
+    ) -> None:
+        excerpt = f"<{tag}>"
+        if tag not in _SUPPORTED_TAGS:
+            self.unreadable.append((_UNREADABLE_ELEMENT, excerpt))
+        self._check_attributes(tag, attrs)
         if tag == "input" and values.get("type", "text").strip().lower() not in _TEXTLESS_INPUTS:
             self.unreadable.append((_UNREADABLE_INPUT, excerpt))
-        if _inline_display(values.get("style", "")) == "unreadable":
+        if display == "unreadable":
             self.unreadable.append((_UNREADABLE_STYLE, excerpt))
         if "hidden" in values and values.get("style", "").strip(" \t\n\r\f"):
             self.unreadable.append((_UNREADABLE_HIDDEN_STYLE, excerpt))
@@ -458,6 +440,9 @@ class _ClaimText(HTMLParser):
         address = values.get("href" if stylesheet else "src", "") if stylesheet or tag == "script" else ""
         if address.strip().lower().startswith("data:"):
             self.unreadable.append((_UNREADABLE_EMBEDDED, excerpt))
+        self._check_context(tag, excerpt)
+
+    def _check_context(self, tag: str, excerpt: str) -> None:
         guard = self._guard()
         if guard is not None and (guard != "head" or tag not in _HEAD_CONTENT):
             self._refuse_inside(guard, excerpt)
@@ -465,22 +450,25 @@ class _ClaimText(HTMLParser):
             self.unreadable.append((_UNREADABLE_TABLE, excerpt))
 
     def _check_text(self, text: str) -> None:
+        if not text.strip():
+            return
         guard = self._guard()
-        if guard == "head" and text.strip():
+        if guard == "head":
             self._refuse_inside(guard, "text")
-        elif guard == "script" and text.strip():
+        elif guard == "script":
             self.unreadable.append((_UNREADABLE_SCRIPT, _excerpt(text)))
-        elif guard is not None and guard != "head" and any(character in _STRUCTURE for character in text):
+        elif guard is not None and any(character in _STRUCTURE for character in text):
             self._refuse_inside(guard, "a block boundary")
-        if text.strip() and self.stack:
-            top = self.stack[-1][0]
-            if top in _TABLE_CONTEXT:
-                self.unreadable.append((_UNREADABLE_TABLE, _excerpt(text)))
-            content = "".join(character for character in text if character not in _STRUCTURE).strip()
-            if top == "details" and not self.details[-1][1] and content:
-                self.unreadable.append((_UNREADABLE_SUMMARY, _excerpt(text)))
-            if guard is None and any(tag == "svg" for tag, _, _, _ in self.stack):
-                self.unreadable.append((_UNREADABLE_SVG, _excerpt(text)))
+        if not self.stack:
+            return
+        top = self.stack[-1][0]
+        excerpt = _excerpt(text)
+        if top in _TABLE_CONTEXT:
+            self.unreadable.append((_UNREADABLE_TABLE, excerpt))
+        if top == "details" and not self.details[-1][1] and text.translate(_REMOVE_STRUCTURE).strip():
+            self.unreadable.append((_UNREADABLE_SUMMARY, excerpt))
+        if guard is None and self._foreign(top):
+            self.unreadable.append((_UNREADABLE_SVG, excerpt))
 
     def _check_markup(self) -> None:
         guard = self._guard()
@@ -521,8 +509,9 @@ class _ClaimText(HTMLParser):
         values: dict[str, str] = {}
         for name, value in attrs:
             values.setdefault(name, value or "")  # browsers keep the first of repeated attributes
-        self._check_start(tag, attrs, values)
-        hidden, separates = self._classify(tag, values)
+        display = _inline_display(values.get("style", ""))
+        self._check_start(tag, attrs, values, display)
+        hidden, separates = self._classify(tag, values, display)
         folded = self._folds(tag)
         self._boundary(hidden or folded, separates)
         self._attributes(attrs)
@@ -593,7 +582,7 @@ class _ClaimText(HTMLParser):
     def handle_entityref(self, name: str) -> None:
         reference = f"&{name};"
         # Only the four basic XML entities are allowed
-        if reference in ("&amp;", "&lt;", "&gt;", "&quot;"):
+        if reference in _ALLOWED_REFERENCES:
             self._literal(html.unescape(reference))
         else:
             self.unreadable.append((_UNREADABLE_REFERENCE, reference))
@@ -625,10 +614,55 @@ _HTML_BLOCK_NAMES = (
 ).split()
 _HTML_BLOCK_START = re.compile(r"^ {0,3}</?(?:" + "|".join(_HTML_BLOCK_NAMES) + r")(?:\s|/?>|$)", re.IGNORECASE)
 _HTML_TAG_ALONE = re.compile(r"^ {0,3}(?:<[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?/?>|</[A-Za-z][A-Za-z0-9-]*\s*>)\s*$")
+_DEFINITION_GAP = re.compile(r"[ \t]*(?:\n[ \t]*)?")
+_INLINE_GAP = re.compile(r"[ \t\n]*")
+_DEFINITION_ANGLE = re.compile(r"<(?:\\[\s\S]|[^<>\n\\])*>")
+_TITLE_END = {'"': '"', "'": "'", "(": ")"}
 
 
 def _label(text: str) -> str:
     return " ".join(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text).split()).casefold()
+
+
+def _after_space(pattern: re.Pattern[str], text: str, index: int) -> int:
+    match = pattern.match(text, index)
+    return match.end() if match else index
+
+
+def _bare_destination_end(text: str, index: int, *, definition: bool) -> int | None:
+    """Read a balanced destination. Inline links have already protected escapes."""
+    start, depth = index, 0
+    while index < len(text):
+        character = text[index]
+        is_space = character.isspace() if definition else character in " \t\n"
+        if is_space:
+            break
+        if definition:
+            if character == "\\" and index + 1 < len(text):
+                index += 2
+                continue
+            if ord(character) < 0x20:
+                return None
+        if character == "(":
+            depth += 1
+        elif character == ")":
+            if depth == 0:
+                return None if definition else index
+            depth -= 1
+        index += 1
+    return None if depth or (definition and index == start) else index
+
+
+def _definition_title_end(text: str, index: int, closing: str) -> int | None:
+    while index < len(text):
+        if text[index] == closing:
+            return index + 1
+        if text[index] == "\\":
+            index += 1
+        elif (closing == ")" and text[index] == "(") or text.startswith("\n\n", index):
+            return None
+        index += 1
+    return None
 
 
 def _definition_tail(text: str) -> bool:
@@ -639,68 +673,24 @@ def _definition_tail(text: str) -> bool:
     whitespace (at most one line break) and a quoted or parenthesized title;
     then nothing but whitespace.
     """
-    index = 0
-    length = len(text)
-
-    def skip(position: int, *, newline: bool) -> int:
-        seen = False
-        while position < length and text[position] in " \t\n":
-            if text[position] == "\n":
-                if seen or not newline:
-                    break
-                seen = True
-            position += 1
-        return position
-
-    index = skip(index, newline=True)
-    if index >= length:
+    index = _after_space(_DEFINITION_GAP, text, 0)
+    if index >= len(text):
         return False
     if text[index] == "<":
-        index += 1
-        while index < length and text[index] != ">":
-            if text[index] in "<\n":
-                return False
-            index += 2 if text[index] == "\\" else 1
-        if index >= length:
-            return False
-        index += 1
+        angle = _DEFINITION_ANGLE.match(text, index)
+        end = angle.end() if angle else None
     else:
-        start, depth = index, 0
-        while index < length and not text[index].isspace():
-            character = text[index]
-            if character == "\\" and index + 1 < length:
-                index += 2
-                continue
-            if ord(character) < 0x20:
-                return False
-            if character == "(":
-                depth += 1
-            elif character == ")":
-                depth -= 1
-                if depth < 0:
-                    return False
-            index += 1
-        if depth or index == start:
-            return False
-    after_destination = index
-    index = skip(index, newline=True)
-    if index >= length:
+        end = _bare_destination_end(text, index, definition=True)
+    if end is None:
+        return False
+    index = _after_space(_DEFINITION_GAP, text, end)
+    if index >= len(text):
         return True
-    if text[index] not in "\"'(" or index == after_destination:
+    closing = _TITLE_END.get(text[index])
+    if index == end or closing is None:
         return False
-    closing = ")" if text[index] == "(" else text[index]
-    index += 1
-    while index < length and text[index] != closing:
-        if text[index] == "\\":
-            index += 1
-        elif closing == ")" and text[index] == "(":
-            return False
-        elif text.startswith("\n\n", index):
-            return False
-        index += 1
-    if index >= length:
-        return False
-    return not text[index + 1:].strip(" \t\n")
+    end = _definition_title_end(text, index + 1, closing)
+    return end is not None and not text[end:].strip(" \t\n")
 
 
 def _definition_start(text: str) -> bool:
@@ -853,30 +843,68 @@ class _Blocks:
             return line[base:], False
         return line, False
 
+    def _continue_block(self, raw: str) -> bool:
+        end, fence = self.html_end, self.fence
+        if end is None and fence is None:
+            return False
+        inner = self.continuation(raw)
+        if inner is None:
+            self.close_open_block()  # the container ended; read the line afresh
+            return False
+        if end is not None:
+            self.html.append(inner)
+            if isinstance(end, re.Pattern):
+                closed = bool(end.search(inner))
+            else:
+                closed = not inner.strip() if end == "blank" else end in inner
+            if closed:
+                self.flush_html()
+        elif fence is not None:
+            marker, length = fence
+            stripped = inner.strip()
+            if stripped.startswith(marker * length) and set(stripped) == {marker}:
+                self.fence = None
+            else:
+                self.blocks.append(self.protected.hold(inner))
+        return True
+
+    def _start_block(self, line: str) -> bool:
+        opened = _FENCE_OPEN.match(line)
+        if opened:
+            self.flush()
+            marker = opened.group(1) or opened.group(2)
+            self.fence = (marker[0], len(marker))
+            self.owner = (self.quotes, self.lists[-1] if self.lists else None)
+            return True
+        if (not self.paragraph or _HTML_BLOCK_START.match(line)) and self.start_html(line):
+            return True
+        if not self.paragraph and (definition := _DEFINITION_LABEL.match(line)):
+            name = definition.group(1)
+            if name.startswith("^"):
+                self.footnotes.append(_excerpt(line))
+            tail = line[definition.end():]
+            if not tail.strip():
+                self.pending_definition = (_label(name), line)
+                return True
+            if _definition_tail(tail):
+                self.definitions.add(_label(name))
+                return True
+        if _SETEXT_OR_BREAK.match(line):
+            self.flush()  # a setext underline ends its heading; a break ends the block
+            return True
+        if heading := _ATX.match(line):
+            self.flush()
+            self.blocks.append(_code_spans(line[heading.end():], self.protected))
+            return True
+        return False
+
     def line(self, raw: str) -> None:
         if self.in_tag:
             self.paragraph.append(raw)
             self.in_tag, self.quote = _open_tag_state(raw, self.in_tag, self.quote)
             return
-        if self.html_end is not None or self.fence is not None:
-            inner = self.continuation(raw)
-            if inner is None:
-                self.close_open_block()  # the container ended; read the line afresh
-            elif self.html_end is not None:
-                self.html.append(inner)
-                end = self.html_end
-                if (end == "blank" and not inner.strip()) or (isinstance(end, str) and end != "blank" and end in inner) or (
-                    isinstance(end, re.Pattern) and end.search(inner)
-                ):
-                    self.flush_html()
-                return
-            else:
-                stripped = inner.strip()
-                if stripped.startswith(self.fence[0] * self.fence[1]) and set(stripped) == {self.fence[0]}:
-                    self.fence = None
-                else:
-                    self.blocks.append(self.protected.hold(inner))
-                return
+        if self._continue_block(raw):
+            return
         line, opened_item = self.containers(raw)
         if self.pending_definition is not None:
             label, label_line = self.pending_definition
@@ -890,47 +918,16 @@ class _Blocks:
             self.flush()
             self.previous_blank = True
             return
-        if self.previous_blank and not self.paragraph and not opened_item and (line.startswith("    ") or line.startswith("\t")):
+        if self.previous_blank and not self.paragraph and not opened_item and line.startswith(("    ", "\t")):
             self.blocks.append(self.protected.hold(line))  # indented code, relative to any list content
             return
-        opened = _FENCE_OPEN.match(line)
-        if opened:
-            self.flush()
-            marker = opened.group(1) or opened.group(2)
-            self.fence = (marker[0], len(marker))
-            self.owner = (self.quotes, self.lists[-1] if self.lists else None)
-            self.previous_blank = False
-            return
-        if (not self.paragraph or _HTML_BLOCK_START.match(line)) and self.start_html(line):
-            self.previous_blank = False
-            return
-        label = _DEFINITION_LABEL.match(line) if not self.paragraph else None
-        if label and label.group(1).startswith("^"):
-            self.footnotes.append(_excerpt(line))
-        if label:
-            tail = line[label.end():]
-            if tail.strip() and _definition_tail(tail):
-                self.definitions.add(_label(label.group(1)))
-                self.previous_blank = False
-                return
-            if not tail.strip():
-                self.pending_definition = (_label(label.group(1)), line)
-                self.previous_blank = False
-                return
-        if _SETEXT_OR_BREAK.match(line):
-            self.flush()  # a setext underline ends its heading; a break ends the block
-            self.previous_blank = False
-            return
-        if _ATX.match(line):
-            self.flush()
-            self.blocks.append(_code_spans(_ATX.sub("", line, count=1), self.protected))
-            self.previous_blank = False
+        self.previous_blank = False
+        if self._start_block(line):
             return
         if line.endswith("\\") and not line.endswith("\\\\"):
             line = line[:-1]  # hard line break
         self.paragraph.append(line)
         self.in_tag, self.quote = _open_tag_state(line, False, None)
-        self.previous_blank = False
 
     def start_html(self, line: str) -> bool:
         if self.paragraph:
@@ -992,39 +989,43 @@ def _matching_bracket(text: str, start: int) -> int | None:
 
 def _inline_link_end(text: str, start: int) -> int | None:
     """End index of ``(destination "title")`` starting at ``text[start] == "("``."""
-    length = len(text)
-
-    def skip_space(position: int) -> int:
-        while position < length and text[position] in " \t\n":
-            position += 1
-        return position
-
-    index = skip_space(start + 1)
-    if index < length and text[index] == "<":
+    index = _after_space(_INLINE_GAP, text, start + 1)
+    if text.startswith("<", index):
         close = text.find(">", index + 1)
         if close == -1 or "\n" in text[index:close]:
             return None
         index = close + 1
-    elif index < length and text[index] not in "\"'()":
-        depth = 0
-        while index < length and text[index] not in " \t\n":
-            if text[index] == "(":
-                depth += 1
-            elif text[index] == ")":
-                if depth == 0:
-                    break
-                depth -= 1
-            index += 1
-        if depth:
+    elif index < len(text) and text[index] not in "\"'()":
+        end = _bare_destination_end(text, index, definition=False)
+        if end is None:
             return None
-    index = skip_space(index)
-    if index < length and text[index] in "\"'(":
-        closing = ")" if text[index] == "(" else text[index]
+        index = end
+    index = _after_space(_INLINE_GAP, text, index)
+    closing = _TITLE_END.get(text[index:index + 1])
+    if closing is not None:
         close = text.find(closing, index + 1)
         if close == -1:
             return None
-        index = skip_space(close + 1)
-    return index if index < length and text[index] == ")" else None
+        index = _after_space(_INLINE_GAP, text, close + 1)
+    return index if text.startswith(")", index) else None
+
+
+def _link_end(
+    text: str, label: str, label_end: int, definitions: set[str], protected: _Protected, *, require_definition: bool,
+) -> int | None:
+    after = label_end + 1
+    if text.startswith("(", after):
+        return _inline_link_end(text, after)
+    if text.startswith("[", after):
+        end = _matching_bracket(text, after + 1)
+        if end is None or not require_definition:
+            return end
+        reference = text[after + 1:end] or label
+        return end if _label(protected.restore(reference)) in definitions else None
+    return label_end if _label(protected.restore(label)) in definitions else None
+
+
+_LINK_OPEN = re.compile(r"!?\[")
 
 
 def _markdown_links(text: str, definitions: set[str], protected: _Protected, *, alt: bool = False) -> str:
@@ -1037,35 +1038,27 @@ def _markdown_links(text: str, definitions: set[str], protected: _Protected, *, 
     """
     out: list[str] = []
     index = 0
-    while index < len(text):
-        image = text[index] == "!" and text.startswith("[", index + 1)
-        if text[index] == "[" or image:
-            label_start = index + (2 if image else 1)
-            label_end = _matching_bracket(text, label_start)
-            if label_end is not None:
-                label = text[label_start:label_end]
-                after = label_end + 1
-                end = None
-                if text.startswith("(", after):
-                    end = _inline_link_end(text, after)
-                elif text.startswith("[", after):
-                    reference_end = _matching_bracket(text, after + 1)
-                    if reference_end is not None:
-                        reference = text[after + 1:reference_end] or label
-                        if _label(protected.restore(reference)) in definitions:
-                            end = reference_end
-                elif _label(protected.restore(label)) in definitions:
-                    end = label_end
-                if end is not None:
-                    inner = _markdown_links(label, definitions, protected, alt=alt or image)
-                    if image and not alt:
-                        description = _emphasis(inner)
-                        inner = _IMAGE + protected.hold(description) if protected.restore(description).strip() else ""
-                    out.append(inner)
-                    index = end + 1
-                    continue
-        out.append(text[index])
-        index += 1
+    while opening := _LINK_OPEN.search(text, index):
+        out.append(text[index:opening.start()])
+        index = opening.end()
+        literal = opening.group()
+        label_end = _matching_bracket(text, index)
+        if label_end is None:
+            out.append(literal)
+            continue
+        label = text[index:label_end]
+        end = _link_end(text, label, label_end, definitions, protected, require_definition=True)
+        if end is None:
+            out.append(literal)
+            continue
+        image = literal.startswith("!")
+        inner = _markdown_links(label, definitions, protected, alt=alt or image)
+        if image and not alt:
+            description = _emphasis(inner)
+            inner = _IMAGE + protected.hold(description) if protected.restore(description).strip() else ""
+        out.append(inner)
+        index = end + 1
+    out.append(text[index:])
     return "".join(out)
 
 
@@ -1108,14 +1101,9 @@ def _joined_links(text: str, definitions: set[str], protected: _Protected) -> li
             label_end = _matching_bracket(block, start + 1)
             if label_end is None:
                 continue
-            after = label_end + 1
-            if block.startswith("(", after):
-                end = _inline_link_end(block, after)
-            elif block.startswith("[", after):
-                end = _matching_bracket(block, after + 1)
-            elif _label(protected.restore(block[start + 1:label_end])) in definitions:
-                end = label_end
-            else:
+            label = block[start + 1:label_end]
+            end = _link_end(block, label, label_end, definitions, protected, require_definition=False)
+            if end is None and not block.startswith(("(", "["), label_end + 1):
                 continue
             opening = start - 1 if start and block[start - 1] == "!" else start
             before = _edge(block, opening - 1, -1, protected)
@@ -1342,15 +1330,12 @@ def retired_claim_errors(source: str, *, source_name: str) -> list[str]:
         if sizes and max(sizes) > _MAX_CLUSTER:
             unreadable.append((_UNREADABLE_CLUSTER, f"{max(sizes)} together"))
         readings = [rendered]
-        # Collect diagnostics from all alternate readings (state-dependent, hidden, metadata)
-        # Any processing failure in any reading causes public rejection
-        for shown in _states(sizes):
-            for mode in ("rendered", "hidden"):
-                reading_text, reading_unreadable = _reading(source, markdown=markdown, mode=mode, shown=shown)
-                readings.append(reading_text)
-                unreadable.extend(reading_unreadable)
-        for mode in ("hidden", "metadata"):
-            reading_text, reading_unreadable = _reading(source, markdown=markdown, mode=mode)
+        variants: list[tuple[str, Callable[[int], bool] | None]] = [
+            (mode, shown) for shown in _states(sizes) for mode in ("rendered", "hidden")
+        ]
+        variants.extend([("hidden", None), ("metadata", None)])
+        for mode, shown in variants:
+            reading_text, reading_unreadable = _reading(source, markdown=markdown, mode=mode, shown=shown)
             readings.append(reading_text)
             unreadable.extend(reading_unreadable)
         readings.extend(source_readings(source))
@@ -1369,7 +1354,9 @@ def retired_claim_errors(source: str, *, source_name: str) -> list[str]:
 
 def main() -> int:
     errors: list[str] = []
-    for path in iter_public_copy_markdown_docs(REPO_ROOT):
+    markdown_docs = list(iter_public_copy_markdown_docs(REPO_ROOT))
+    pages = sorted((REPO_ROOT / "docs").glob("*.html"))
+    for path in markdown_docs:
         relative = path.relative_to(REPO_ROOT).as_posix()
         errors.extend(
             validate_markdown_public_copy(
@@ -1378,11 +1365,9 @@ def main() -> int:
                 allow_internal_labels=public_copy_allows_internal_labels(relative),
             )
         )
-    for path in sorted((REPO_ROOT / "docs").glob("*.html")):
+    for path in pages:
         errors.extend(validate_html(path))
-    maintained = [*iter_public_copy_markdown_docs(REPO_ROOT),
-                  *sorted((REPO_ROOT / "experts").glob("*.md")),
-                  *sorted((REPO_ROOT / "docs").glob("*.html"))]
+    maintained = [*markdown_docs, *sorted((REPO_ROOT / "experts").glob("*.md")), *pages]
     for path in maintained:
         source = path.read_text(encoding="utf-8")
         name = path.relative_to(REPO_ROOT).as_posix()
