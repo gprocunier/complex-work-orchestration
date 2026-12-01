@@ -18,6 +18,7 @@
 - Share the usage and duration fields in native pool status and audit reports.
 - Reuse ordered field checks in native pool artifact validation while preserving diagnostics.
 - Share lexical path checks and reuse the ordered callback list in native pool validation.
+- Share pool deadline selection records while preserving validation and tie rotation.
 - Share return and sprint continuation report formatting while preserving their text and output order.
 - Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
 - Move the Pages agent tools comparison's source-check and AutoGen archive dates to the [repository reference](references/reviews-and-requirements.md#sources-for-the-agent-tools-comparison).

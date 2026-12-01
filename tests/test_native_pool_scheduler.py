@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+from types import MappingProxyType
 import unittest
 
 
@@ -13,6 +14,7 @@ from cwo_core.native_pool_scheduler import (  # noqa: E402
     AggregateUsageLedger,
     PoolAccountingError,
     PoolSchedulingError,
+    SchedulerSelection,
     exhausted_budget,
     mutation_evidence_sha256,
     peer_deadline_guard,
@@ -119,6 +121,31 @@ class NativePoolSchedulerTests(unittest.TestCase):
                 certified_scheduler_overhead_ms=100,
             )
         )
+
+    def test_peer_deadline_guard_rotates_ties_across_cohort_ordinals(self) -> None:
+        children = (
+            MappingProxyType({"child_id": "a", "next_deadline_ns": 100}),
+            MappingProxyType({"child_id": "proposed", "next_deadline_ns": None}),
+            MappingProxyType({"child_id": "b", "next_deadline_ns": 100}),
+        )
+        for cursor, expected in (
+            (1, SchedulerSelection("b", 2, 100, 0)),
+            (0, SchedulerSelection("a", 0, 100, 1)),
+        ):
+            with self.subTest(cursor=cursor):
+                self.assertEqual(select_earliest_deadline(children, cursor=cursor), expected)
+                self.assertEqual(
+                    peer_deadline_guard(
+                        children,
+                        cursor=cursor,
+                        proposed_child_id="proposed",
+                        now_ns=100,
+                        certified_callback_ms=0,
+                        certified_peer_check_ms=0,
+                        certified_scheduler_overhead_ms=0,
+                    ),
+                    expected,
+                )
 
     def test_peer_deadline_guard_rejects_invalid_service_inputs(self) -> None:
         children = [
