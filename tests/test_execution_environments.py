@@ -14,6 +14,7 @@ from cwo_core.harness import (  # noqa: E402
     execution_environment_registry,
     harness_registry,
     model_profile_registry,
+    validate_execution_environment_registry,
     validate_harness_dispatch_envelope,
     validate_model_profile_registry,
 )
@@ -63,6 +64,75 @@ class ExecutionEnvironmentTests(unittest.TestCase):
             ],
         )
         self.assertIn("benchmark_gate", registry["profiles"]["rhoai-architect-nemotron-3-ultra-550b-a55b-fp8"])
+
+    def test_model_profile_diagnostics_precede_ordered_matrix_references(self) -> None:
+        profile_key = "rhoai-architect-mistral-small-4-119b-nvfp4"
+
+        def change_model_profiles(document):
+            document["profiles"][profile_key].update(
+                provider_key="missing-provider", vllm_compatible=False, source_url="https://example.invalid/model",
+            )
+            document["role_substitution_matrix"][0].update(
+                cwo_role="other-role", airgapped_profile="missing-profile",
+                enterprise_profiles=["missing-enterprise-b", profile_key, "missing-enterprise-a", "missing-enterprise-b"],
+            )
+
+        with malformed_policy("model-profiles", change_model_profiles):
+            self.assertEqual(validate_model_profile_registry(), [
+                f"model profile {profile_key!r} references unknown provider_key 'missing-provider'",
+                f"model profile {profile_key!r} must be vLLM compatible",
+                f"model profile {profile_key!r} source_url must be a Hugging Face URL",
+                "role_substitution_matrix[0] references unknown profile 'missing-profile'",
+                "role_substitution_matrix[0] references unknown enterprise profile 'missing-enterprise-b'",
+                "role_substitution_matrix[0] references unknown enterprise profile 'missing-enterprise-a'",
+                "role_substitution_matrix[0] references unknown enterprise profile 'missing-enterprise-b'",
+                "role_substitution_matrix missing role 'architect'",
+            ])
+
+    def test_environment_diagnostics_preserve_allowlist_constraint_and_binding_order(self) -> None:
+        profile_key = "rhoai-secure-review-qwen3-6-35b-a3b-nvfp4"
+
+        def change_environment(document):
+            profile = document["profiles"]["connected-codex"]
+            profile.update(
+                mode="airgapped", default_harness="missing-default",
+                allowed_harnesses=["missing-harness", "codex_cli", "missing-harness"],
+                allowed_providers=["missing-provider"],
+                role_bindings={
+                    "unknown": {
+                        "harness": "missing-binding-harness", "executor": "missing-executor",
+                        "model_profile": "missing-model-profile", "access_profile": "missing-access-profile",
+                    },
+                    "incompatible": {"harness": "codex_cli", "model_profile": profile_key},
+                    "unresolved": {"harness": "codex_cli", "executor": None, "model_profile": None},
+                },
+            )
+            profile["constraints"].update(
+                beads_required=False, execution_lifecycle_owner="other",
+                concurrent_bead_execution="enabled", external_contracting="enabled",
+            )
+
+        context = "execution environment 'connected-codex'"
+        with malformed_policy("execution-environments", change_environment):
+            self.assertEqual(validate_execution_environment_registry(), [
+                f"{context} references unknown default_harness 'missing-default'",
+                f"{context} allows unknown harness 'missing-harness'",
+                f"{context} allows unknown harness 'missing-harness'",
+                f"{context} default_harness must be in allowed_harnesses",
+                f"{context} allows unknown provider 'missing-provider'",
+                f"{context} must require Beads",
+                f"{context} must set execution_lifecycle_owner=CWO",
+                f"{context} must disable concurrent Bead execution by default",
+                f"airgapped {context} must disable external contracting",
+                f"{context} role 'unknown' references unknown harness 'missing-binding-harness'",
+                f"{context} role 'unknown' references unknown executor 'missing-executor'",
+                f"{context} role 'unknown' references unknown model_profile 'missing-model-profile'",
+                f"{context} role 'unknown' references unknown access profile 'missing-access-profile'",
+                f"{context} role 'incompatible' model_profile {profile_key!r} uses provider 'openshift_ai_vllm' not allowed by environment",
+                f"{context} role 'incompatible' model_profile {profile_key!r} requires a local OpenAI-compatible harness",
+                f"{context} role 'incompatible' harness 'codex_cli' is not allowed by access profile 'rhoai-vllm'",
+                f"{context} role 'unresolved' does not resolve to an access profile",
+            ])
 
     def test_role_model_profiles_resolve_to_allowed_local_providers(self) -> None:
         profiles = model_profile_registry()["profiles"]

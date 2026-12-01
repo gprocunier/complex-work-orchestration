@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shlex
+from collections.abc import Iterable
 from typing import Any
 
 from .access_profiles import (
@@ -97,6 +98,69 @@ def model_profile(profile_key: str | None) -> dict[str, Any]:
     return value
 
 
+def _unknown_references(message: str, keys: Iterable[Any], known: dict[str, Any]) -> list[str]:
+    return [f"{message} {key!r}" for key in keys if key not in known]
+
+
+def _nonempty_list(value: Any) -> bool:
+    return isinstance(value, list) and bool(value)
+
+
+def _model_profile_errors(key: str, profile: dict[str, Any], providers: dict[str, Any]) -> list[str]:
+    context = f"model profile {key!r}"
+    errors = [f"{context} is missing {field!r}" for field in MODEL_PROFILE_REQUIRED_FIELDS if field not in profile]
+    provider_key = profile.get("provider_key")
+    if provider_key not in providers:
+        errors.append(f"{context} references unknown provider_key {provider_key!r}")
+    if profile.get("endpoint_path") != "/v1/chat/completions":
+        errors.append(f"{context} must use /v1/chat/completions")
+    if profile.get("substitute_confidence") not in {"high", "medium", "low"}:
+        errors.append(f"{context} has invalid substitute_confidence")
+    if not _nonempty_list(profile.get("recommended_roles")):
+        errors.append(f"{context} must list recommended_roles")
+    if profile.get("vllm_compatible") is not True:
+        errors.append(f"{context} must be vLLM compatible")
+    if not str(profile.get("source_url", "")).startswith("https://huggingface.co/"):
+        errors.append(f"{context} source_url must be a Hugging Face URL")
+    if not _nonempty_list(profile.get("benchmark_gate")):
+        errors.append(f"{context} must define benchmark_gate")
+    for field in ("deployment_tier", "hardware_profile", "recommended_enterprise_scale"):
+        if not profile.get(field):
+            errors.append(f"{context} must define {field}")
+    if profile.get("promotion_status") not in {"practical-default", "candidate", "validated", "fallback"}:
+        errors.append(f"{context} has invalid promotion_status")
+    return errors
+
+
+def _role_substitution_errors(matrix: Any, profiles: dict[str, Any]) -> list[str]:
+    if not _nonempty_list(matrix):
+        return ["model profile registry must define role_substitution_matrix"]
+
+    errors: list[str] = []
+    seen_roles: set[str] = set()
+    for index, row in enumerate(matrix):
+        context = f"role_substitution_matrix[{index}]"
+        if not isinstance(row, dict):
+            errors.append(f"{context} must be an object")
+            continue
+        seen_roles.add(str(row.get("cwo_role") or ""))
+        for field in ("cwo_role", "connected_default", "airgapped_profile", "substitute_confidence", "boundary"):
+            if not row.get(field):
+                errors.append(f"{context} is missing {field!r}")
+        profile_key = row.get("airgapped_profile")
+        if profile_key not in profiles:
+            errors.append(f"{context} references unknown profile {profile_key!r}")
+        enterprise_profiles = row.get("enterprise_profiles", [])
+        if isinstance(enterprise_profiles, list):
+            errors.extend(_unknown_references(f"{context} references unknown enterprise profile", enterprise_profiles, profiles))
+        elif enterprise_profiles:
+            errors.append(f"{context} enterprise_profiles must be a list")
+    for role in ("architect", "project_manager", "workerbee", "review_worker", "local_secure_reviewer", "synthesis_input"):
+        if role not in seen_roles:
+            errors.append(f"role_substitution_matrix missing role {role!r}")
+    return errors
+
+
 def validate_model_profile_registry() -> list[str]:
     errors: list[str] = []
     registry = model_profile_registry()
@@ -112,64 +176,9 @@ def validate_model_profile_registry() -> list[str]:
     for key, profile in profiles.items():
         if not isinstance(profile, dict):
             errors.append(f"model profile {key!r} must be an object")
-            continue
-        for field in MODEL_PROFILE_REQUIRED_FIELDS:
-            if field not in profile:
-                errors.append(f"model profile {key!r} is missing {field!r}")
-        provider_key = profile.get("provider_key")
-        if provider_key not in providers:
-            errors.append(f"model profile {key!r} references unknown provider_key {provider_key!r}")
-        if profile.get("endpoint_path") != "/v1/chat/completions":
-            errors.append(f"model profile {key!r} must use /v1/chat/completions")
-        if profile.get("substitute_confidence") not in {"high", "medium", "low"}:
-            errors.append(f"model profile {key!r} has invalid substitute_confidence")
-        if not isinstance(profile.get("recommended_roles"), list) or not profile.get("recommended_roles"):
-            errors.append(f"model profile {key!r} must list recommended_roles")
-        if profile.get("vllm_compatible") is not True:
-            errors.append(f"model profile {key!r} must be vLLM compatible")
-        source_url = str(profile.get("source_url", ""))
-        if not source_url.startswith("https://huggingface.co/"):
-            errors.append(f"model profile {key!r} source_url must be a Hugging Face URL")
-        if not isinstance(profile.get("benchmark_gate"), list) or not profile.get("benchmark_gate"):
-            errors.append(f"model profile {key!r} must define benchmark_gate")
-        if not profile.get("deployment_tier"):
-            errors.append(f"model profile {key!r} must define deployment_tier")
-        if not profile.get("hardware_profile"):
-            errors.append(f"model profile {key!r} must define hardware_profile")
-        if not profile.get("recommended_enterprise_scale"):
-            errors.append(f"model profile {key!r} must define recommended_enterprise_scale")
-        if profile.get("promotion_status") not in {"practical-default", "candidate", "validated", "fallback"}:
-            errors.append(f"model profile {key!r} has invalid promotion_status")
-
-    matrix = registry.get("role_substitution_matrix", [])
-    if not isinstance(matrix, list) or not matrix:
-        errors.append("model profile registry must define role_substitution_matrix")
-    else:
-        seen_roles: set[str] = set()
-        for index, row in enumerate(matrix):
-            if not isinstance(row, dict):
-                errors.append(f"role_substitution_matrix[{index}] must be an object")
-                continue
-            role = str(row.get("cwo_role") or "")
-            if role:
-                seen_roles.add(role)
-            for field in ["cwo_role", "connected_default", "airgapped_profile", "substitute_confidence", "boundary"]:
-                if not row.get(field):
-                    errors.append(f"role_substitution_matrix[{index}] is missing {field!r}")
-            profile_key = row.get("airgapped_profile")
-            if profile_key not in profiles:
-                errors.append(f"role_substitution_matrix[{index}] references unknown profile {profile_key!r}")
-            enterprise_profiles = row.get("enterprise_profiles", [])
-            if enterprise_profiles and not isinstance(enterprise_profiles, list):
-                errors.append(f"role_substitution_matrix[{index}] enterprise_profiles must be a list")
-            for enterprise_profile in enterprise_profiles if isinstance(enterprise_profiles, list) else []:
-                if enterprise_profile not in profiles:
-                    errors.append(
-                        f"role_substitution_matrix[{index}] references unknown enterprise profile {enterprise_profile!r}"
-                    )
-        for required_role in ["architect", "project_manager", "workerbee", "review_worker", "local_secure_reviewer", "synthesis_input"]:
-            if required_role not in seen_roles:
-                errors.append(f"role_substitution_matrix missing role {required_role!r}")
+        else:
+            errors.extend(_model_profile_errors(key, profile, providers))
+    errors.extend(_role_substitution_errors(registry.get("role_substitution_matrix", []), profiles))
     return errors
 
 
@@ -207,10 +216,104 @@ def sanitized_model_profile(profile_key: str | None) -> dict[str, Any] | None:
     }
 
 
-def validate_execution_environment_registry() -> list[str]:
+def _harness_metadata_errors(harnesses: dict[str, Any]) -> list[str]:
     errors: list[str] = []
-    errors.extend(validate_model_profile_registry())
-    errors.extend(validate_access_profile_registry())
+    for key, harness in harnesses.items():
+        context = f"harness {key!r}"
+        if not isinstance(harness, dict):
+            errors.append(f"{context} must be an object")
+            continue
+        if not harness.get("primary_command"):
+            errors.append(f"{context} is missing primary_command")
+        if "supports_repo_write" not in harness:
+            errors.append(f"{context} is missing supports_repo_write")
+        if not isinstance(harness.get("default_timeout_seconds"), int):
+            errors.append(f"{context} is missing integer default_timeout_seconds")
+        if key == "opencode":
+            if not harness.get("noninteractive"):
+                errors.append("OpenCode exemplar must support noninteractive dispatch")
+            if not harness.get("structured_output"):
+                errors.append("OpenCode exemplar must support structured output")
+            if not harness.get("supports_local_openai_compatible"):
+                errors.append("OpenCode exemplar must support OpenAI-compatible local endpoints")
+            safe_tools = set(harness.get("safe_default_tools", []))
+            if not {"read", "glob", "grep"}.issubset(safe_tools):
+                errors.append("OpenCode exemplar must define read/glob/grep as safe default tools")
+    return errors
+
+
+def _environment_errors(
+    context: str, profile: dict[str, Any], harnesses: dict[str, Any], providers: dict[str, Any],
+    allowed_providers: list[str],
+) -> list[str]:
+    errors: list[str] = []
+    default_harness = profile.get("default_harness")
+    allowed_harnesses = profile.get("allowed_harnesses", [])
+    if default_harness not in harnesses:
+        errors.append(f"{context} references unknown default_harness {default_harness!r}")
+    errors.extend(_unknown_references(f"{context} allows unknown harness", allowed_harnesses, harnesses))
+    if default_harness and default_harness not in allowed_harnesses:
+        errors.append(f"{context} default_harness must be in allowed_harnesses")
+    errors.extend(_unknown_references(f"{context} allows unknown provider", allowed_providers, providers))
+
+    constraints = profile.get("constraints", {})
+    if constraints.get("beads_required") is not True:
+        errors.append(f"{context} must require Beads")
+    if constraints.get("execution_lifecycle_owner") != "CWO":
+        errors.append(f"{context} must set execution_lifecycle_owner=CWO")
+    if constraints.get("concurrent_bead_execution") != "disabled-by-default":
+        errors.append(f"{context} must disable concurrent Bead execution by default")
+    if profile.get("mode") == "airgapped" and constraints.get("external_contracting") != "disabled":
+        errors.append(f"airgapped {context} must disable external contracting")
+    return errors
+
+
+def _role_binding_errors(
+    context: str, binding: Any, harnesses: dict[str, Any], executors: dict[str, Any], profiles: dict[str, Any],
+    allowed_providers: list[str], access_profile_configs: dict[str, Any],
+) -> list[str]:
+    if not isinstance(binding, dict):
+        return [f"{context} binding must be an object"]
+    errors: list[str] = []
+    harness_key = binding.get("harness")
+    if harness_key not in harnesses:
+        errors.append(f"{context} references unknown harness {harness_key!r}")
+    executor_key = binding.get("executor")
+    executor = {}
+    if executor_key:
+        if executor_key in executors:
+            executor = dict(executors[executor_key])
+            executor.setdefault("key", executor_key)
+        else:
+            errors.append(f"{context} references unknown executor {executor_key!r}")
+    profile_key = binding.get("model_profile")
+    profile_config = profiles.get(profile_key) if profile_key else {}
+    if not isinstance(profile_config, dict):
+        errors.append(f"{context} references unknown model_profile {profile_key!r}")
+        profile_config = {}
+    elif profile_key:
+        provider_key = profile_config.get("provider_key")
+        model_context = f"{context} model_profile {profile_key!r}"
+        if provider_key not in allowed_providers:
+            errors.append(f"{model_context} uses provider {provider_key!r} not allowed by environment")
+        if (provider_key in {"openshift_ai_vllm", "local_inference"}
+                and harnesses.get(harness_key, {}).get("supports_local_openai_compatible") is not True):
+            errors.append(f"{model_context} requires a local OpenAI-compatible harness")
+    access_profile_key = access_profile_for_binding(
+        binding, executor=executor, model_profile_key=str(profile_key) if profile_key else None,
+        model_profile=profile_config,
+    )
+    if not access_profile_key:
+        errors.append(f"{context} does not resolve to an access profile")
+    elif access_profile_key not in access_profile_configs:
+        errors.append(f"{context} references unknown access profile {access_profile_key!r}")
+    elif harness_key not in access_profile_configs[access_profile_key].get("harnesses", []):
+        errors.append(f"{context} harness {harness_key!r} is not allowed by access profile {access_profile_key!r}")
+    return errors
+
+
+def validate_execution_environment_registry() -> list[str]:
+    errors = [*validate_model_profile_registry(), *validate_access_profile_registry()]
     harnesses = harness_registry().get("harnesses", {})
     environments = execution_environment_registry().get("profiles", {})
     providers = load_policy("provider-registry").get("providers", {})
@@ -223,108 +326,18 @@ def validate_execution_environment_registry() -> list[str]:
     if not isinstance(environments, dict) or not environments:
         return ["execution environment registry must define at least one profile"]
 
-    for key, harness in harnesses.items():
-        if not isinstance(harness, dict):
-            errors.append(f"harness {key!r} must be an object")
-            continue
-        if not harness.get("primary_command"):
-            errors.append(f"harness {key!r} is missing primary_command")
-        if "supports_repo_write" not in harness:
-            errors.append(f"harness {key!r} is missing supports_repo_write")
-        if not isinstance(harness.get("default_timeout_seconds"), int):
-            errors.append(f"harness {key!r} is missing integer default_timeout_seconds")
-        if key == "opencode":
-            if not harness.get("noninteractive"):
-                errors.append("OpenCode exemplar must support noninteractive dispatch")
-            if not harness.get("structured_output"):
-                errors.append("OpenCode exemplar must support structured output")
-            if not harness.get("supports_local_openai_compatible"):
-                errors.append("OpenCode exemplar must support OpenAI-compatible local endpoints")
-            safe_tools = set(harness.get("safe_default_tools", []))
-            if not {"read", "glob", "grep"}.issubset(safe_tools):
-                errors.append("OpenCode exemplar must define read/glob/grep as safe default tools")
-
+    errors.extend(_harness_metadata_errors(harnesses))
     for env_key, profile in environments.items():
+        context = f"execution environment {env_key!r}"
         if not isinstance(profile, dict):
-            errors.append(f"execution environment {env_key!r} must be an object")
+            errors.append(f"{context} must be an object")
             continue
-        default_harness = profile.get("default_harness")
-        allowed_harnesses = profile.get("allowed_harnesses", [])
         allowed_providers = profile.get("allowed_providers", [])
-        if default_harness not in harnesses:
-            errors.append(f"execution environment {env_key!r} references unknown default_harness {default_harness!r}")
-        for harness_key in allowed_harnesses:
-            if harness_key not in harnesses:
-                errors.append(f"execution environment {env_key!r} allows unknown harness {harness_key!r}")
-        if default_harness and default_harness not in allowed_harnesses:
-            errors.append(f"execution environment {env_key!r} default_harness must be in allowed_harnesses")
-        for provider_key in allowed_providers:
-            if provider_key not in providers:
-                errors.append(f"execution environment {env_key!r} allows unknown provider {provider_key!r}")
-
-        constraints = profile.get("constraints", {})
-        if constraints.get("beads_required") is not True:
-            errors.append(f"execution environment {env_key!r} must require Beads")
-        if constraints.get("execution_lifecycle_owner") != "CWO":
-            errors.append(f"execution environment {env_key!r} must set execution_lifecycle_owner=CWO")
-        if constraints.get("concurrent_bead_execution") != "disabled-by-default":
-            errors.append(f"execution environment {env_key!r} must disable concurrent Bead execution by default")
-        if profile.get("mode") == "airgapped" and constraints.get("external_contracting") != "disabled":
-            errors.append(f"airgapped execution environment {env_key!r} must disable external contracting")
-
+        errors.extend(_environment_errors(context, profile, harnesses, providers, allowed_providers))
         for role, binding in (profile.get("role_bindings") or {}).items():
-            if not isinstance(binding, dict):
-                errors.append(f"execution environment {env_key!r} role {role!r} binding must be an object")
-                continue
-            harness_key = binding.get("harness")
-            if harness_key not in harnesses:
-                errors.append(f"execution environment {env_key!r} role {role!r} references unknown harness {harness_key!r}")
-            executor_key = binding.get("executor")
-            executor = {}
-            if executor_key and executor_key not in executors:
-                errors.append(f"execution environment {env_key!r} role {role!r} references unknown executor {executor_key!r}")
-            elif executor_key:
-                executor = dict(executors[executor_key])
-                executor.setdefault("key", executor_key)
-            profile_key = binding.get("model_profile")
-            profile_config = {}
-            if profile_key:
-                profile_config = profiles.get(profile_key)
-                if not isinstance(profile_config, dict):
-                    errors.append(f"execution environment {env_key!r} role {role!r} references unknown model_profile {profile_key!r}")
-                    profile_config = {}
-                else:
-                    provider_key = profile_config.get("provider_key")
-                    if provider_key not in allowed_providers:
-                        errors.append(
-                            f"execution environment {env_key!r} role {role!r} model_profile {profile_key!r} "
-                            f"uses provider {provider_key!r} not allowed by environment"
-                        )
-                    if profile_config.get("provider_key") in {"openshift_ai_vllm", "local_inference"}:
-                        if harnesses.get(harness_key, {}).get("supports_local_openai_compatible") is not True:
-                            errors.append(
-                                f"execution environment {env_key!r} role {role!r} model_profile {profile_key!r} "
-                                f"requires a local OpenAI-compatible harness"
-                            )
-            access_profile_key = access_profile_for_binding(
-                binding,
-                executor=executor,
-                model_profile_key=str(profile_key) if profile_key else None,
-                model_profile=profile_config if isinstance(profile_config, dict) else {},
-            )
-            if not access_profile_key:
-                errors.append(f"execution environment {env_key!r} role {role!r} does not resolve to an access profile")
-            elif access_profile_key not in access_profile_configs:
-                errors.append(
-                    f"execution environment {env_key!r} role {role!r} references unknown access profile {access_profile_key!r}"
-                )
-            else:
-                access_profile = access_profile_configs[access_profile_key]
-                if harness_key not in access_profile.get("harnesses", []):
-                    errors.append(
-                        f"execution environment {env_key!r} role {role!r} harness {harness_key!r} "
-                        f"is not allowed by access profile {access_profile_key!r}"
-                    )
+            errors.extend(_role_binding_errors(
+                f"{context} role {role!r}", binding, harnesses, executors, profiles, allowed_providers, access_profile_configs,
+            ))
     return errors
 
 
