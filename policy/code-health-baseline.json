@@ -333,10 +333,7 @@
     "scripts/supervise_native_worker.py::_execution_command_plan": 21,
     "scripts/supervise_native_worker.py::check": 59,
     "scripts/supervise_native_worker.py::start": 27,
-    "scripts/validate_frozen_protocol.py::main": 20,
-    "scripts/validate_repository.py::validate_native_pool_capacity_invariants": 22,
-    "scripts/validate_repository.py::validate_repository": 94,
-    "scripts/validate_repository.py::validate_waiver_conventions": 17
+    "scripts/validate_frozen_protocol.py::main": 20
   },
   "admitted": {
     "scripts/check_code_health.py::_python_files_in_tree.scan_directory": "Retained fail-closed package marker refusal in directory scanning.",
@@ -3696,8 +3693,7 @@
     "scripts/supervise_native_worker.py::_classify_native_activity": 130,
     "scripts/supervise_native_worker.py::_evaluate_operative_readiness": 145,
     "scripts/supervise_native_worker.py::check": 260,
-    "scripts/supervise_native_worker.py::start": 177,
-    "scripts/validate_repository.py::validate_repository": 235
+    "scripts/supervise_native_worker.py::start": 177
   },
   "suite_nesting": {
     "scripts/check_code_health.py::_python_files_in_tree.scan_directory": 7,

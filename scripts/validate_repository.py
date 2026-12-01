@@ -23,6 +23,7 @@ from cwo_core.paths import (
 )
 from cwo_core.native_pool_capacity import (
     NativePoolCapacityPolicyError,
+    PoolCapacityLimits,
     capacity_schema_errors,
     load_pool_capacity,
 )
@@ -286,33 +287,36 @@ def validate_native_pool_capacity_invariants(
 ) -> None:
     """Keep runtime, schemas, and active naming bound to one policy source."""
 
-    document = policy_document
-    if document is None:
+    if policy_document is None:
         policy_path = repo_root / "policy/native-worker-execution.yaml"
         try:
             loaded = json.loads(policy_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
-            errors.append(
-                "pool-capacity-policy-unreadable:"
-                f"{type(error).__name__}"
-            )
+            errors.append(f"pool-capacity-policy-unreadable:{type(error).__name__}")
             return
         if not isinstance(loaded, dict):
             errors.append("pool-capacity-policy-not-object")
             return
-        document = loaded
+        policy_document = loaded
     try:
-        limits = load_pool_capacity(document)
+        limits = load_pool_capacity(policy_document)
     except NativePoolCapacityPolicyError as error:
         errors.append(str(error))
         return
 
+    _validate_capacity_schedulability(errors, policy_document, limits)
+    try:
+        errors.extend(capacity_schema_errors(repo_root=repo_root, limits=limits))
+    except NativePoolCapacityPolicyError as error:
+        errors.append(str(error))
+    _validate_capacity_source(errors, repo_root)
+
+
+def _validate_capacity_schedulability(
+    errors: list[str], document: dict[str, Any], limits: PoolCapacityLimits,
+) -> None:
     pool = document.get("native_supervision_pool")
-    certification = (
-        pool.get("callback_certification")
-        if isinstance(pool, dict)
-        else None
-    )
+    certification = pool.get("callback_certification") if isinstance(pool, dict) else None
     scheduler = pool.get("scheduler") if isinstance(pool, dict) else None
     if not isinstance(certification, dict) or not isinstance(scheduler, dict):
         errors.append("pool-schedulability-policy-missing")
@@ -323,12 +327,8 @@ def validate_native_pool_capacity_invariants(
             )
             proof = scheduling_budget_proof(
                 requested_workers=limits.hard_max_active_workers,
-                certified_callback_max_ms=certification.get(
-                    "certified_callback_max_ms"
-                ),
-                certified_scheduler_overhead_ms=certification.get(
-                    "certified_scheduler_overhead_ms"
-                ),
+                certified_callback_max_ms=certification.get("certified_callback_max_ms"),
+                certified_scheduler_overhead_ms=certification.get("certified_scheduler_overhead_ms"),
                 poll_interval_ms=scheduler.get("poll_interval_ms"),
             )
         except PoolSchedulabilityError as error:
@@ -341,16 +341,9 @@ def validate_native_pool_capacity_invariants(
                     "pool-hard-cap-unschedulable:"
                     f"demand={proof.total_demand_ms}:slack={proof.slack_ms}"
                 )
-    try:
-        errors.extend(
-            capacity_schema_errors(
-                repo_root=repo_root,
-                limits=limits,
-            )
-        )
-    except NativePoolCapacityPolicyError as error:
-        errors.append(str(error))
 
+
+def _validate_capacity_source(errors: list[str], repo_root: Path) -> None:
     source_paths: set[Path] = set()
     for pattern in _CAPACITY_SOURCE_GLOBS:
         source_paths.update(path for path in repo_root.glob(pattern) if path.is_file())
@@ -482,24 +475,7 @@ def validate_repository() -> list[str]:
     validate_policy_validation_boundaries(errors)
     errors.extend(lint_model_identities(REPO_ROOT))
 
-    normalized_schemas: dict[str, str] = {}
-    for path in sorted((REPO_ROOT / "schemas").glob("*.json")):
-        try:
-            schema = load_json(path)
-        except ValueError as exc:
-            errors.append(str(exc))
-            continue
-        if path.name.endswith(".schema.json") and isinstance(schema, dict):
-            normalized = dict(schema)
-            normalized.pop("title", None)
-            fingerprint = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
-            previous = normalized_schemas.get(fingerprint)
-            if previous:
-                errors.append(
-                    f"schemas {previous!r} and {path.name!r} are duplicates except for title"
-                )
-            else:
-                normalized_schemas[fingerprint] = path.name
+    _validate_schema_duplicates(errors)
 
     try:
         executors = load_policy("executor-registry").get("executors", {})
@@ -520,6 +496,56 @@ def validate_repository() -> list[str]:
     validate_preferred_native_model(errors, native, model_roles)
     validate_sabotage_threshold_mirrors(errors, controls, acceptance, peer_review)
 
+    _validate_executor_aliases(errors, executors, executor_aliases)
+    _validate_executor_inventory(errors, executors, providers)
+    _validate_expert_inventory(errors, experts, executors)
+    _validate_external_boundaries(errors, executors, controls, boundaries)
+    _validate_peer_review_contract(errors, executors, controls, peer_review)
+    _validate_signal_weights(errors, controls, acceptance)
+    _validate_conflict_review_guidance(errors, providers, experts)
+    _validate_consensus_policy(errors, zero_trust)
+
+    _validate_contractor_schemas(errors)
+    _validate_routing_schemas(errors)
+    _validate_activation_schemas(errors)
+    _validate_readiness_schemas(errors)
+    for error in validate_run_readiness_plan(load_json(REPO_ROOT / "examples" / "sample-run-readiness-plan.json")):
+        errors.append(f"sample-run-readiness-plan.json: {error}")
+
+    _validate_documentation_group(errors, "public")
+    _validate_skill_size(errors)
+    _validate_documentation_group(errors, "references")
+    validate_local_inference_peer_review_guidance(errors)
+    validate_public_docs_do_not_expose_hardware_categories(errors)
+    validate_waiver_conventions(errors)
+
+    validate_ci_workflow(errors)
+
+    return errors
+
+
+def _validate_schema_duplicates(errors: list[str]) -> None:
+    normalized_schemas: dict[str, str] = {}
+    for path in sorted((REPO_ROOT / "schemas").glob("*.json")):
+        try:
+            schema = load_json(path)
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        if path.name.endswith(".schema.json") and isinstance(schema, dict):
+            normalized = dict(schema)
+            normalized.pop("title", None)
+            fingerprint = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
+            previous = normalized_schemas.get(fingerprint)
+            if previous:
+                errors.append(
+                    f"schemas {previous!r} and {path.name!r} are duplicates except for title"
+                )
+            else:
+                normalized_schemas[fingerprint] = path.name
+
+
+def _validate_executor_aliases(errors: list[str], executors: dict, executor_aliases: Any) -> None:
     if executor_aliases and not isinstance(executor_aliases, dict):
         errors.append("executor-registry aliases must be an object")
         executor_aliases = {}
@@ -529,6 +555,8 @@ def validate_repository() -> list[str]:
         if target not in executors:
             errors.append(f"executor alias {alias!r} targets unknown executor {target!r}")
 
+
+def _validate_executor_inventory(errors: list[str], executors: dict, providers: dict) -> None:
     # GPT-5.5's protocol-prescribed stable executor key is the sole intentional
     # exception to the role-like-key rule; arbitrary versioned executor keys
     # remain rejected.
@@ -548,30 +576,36 @@ def validate_repository() -> list[str]:
             errors.append(f"executor {key!r} references unknown provider_key {provider_key!r}")
         elif bool(executor.get("external")) != bool(providers[provider_key].get("external")):
             errors.append(f"executor {key!r} external flag does not match provider {provider_key!r}")
-        if executor.get("dispatch_mode") in {"local_openai_compatible", "local_secure_review"}:
-            if not executor.get("local_profile"):
-                errors.append(f"local executor {key!r} is missing local_profile")
-            transport = executor.get("transport") or {}
-            for field in [
-                "kind",
-                "base_url_env",
-                "api_key_env",
-                "model_env",
-                "endpoint_path",
-                "timeout_seconds",
-                "max_input_chars",
-            ]:
-                if field not in transport:
-                    errors.append(f"local executor {key!r} transport is missing {field!r}")
-            if executor.get("supports_web") or executor.get("supports_shell") or executor.get("supports_repo_write"):
-                errors.append(f"local executor {key!r} must not support web, shell, or repo write")
-        if executor.get("dispatch_mode") == "local_secure_review":
-            for permission in ("web", "shell", "repo_write"):
-                if executor.get(f"supports_{permission}"):
-                    errors.append(f"local secure reviewer {key!r} must not support {permission.replace('_', ' ')}")
-            if not executor.get("supports_repo_read"):
-                errors.append(f"local secure reviewer {key!r} must support repo read")
+        _validate_local_executor(errors, key, executor)
 
+
+def _validate_local_executor(errors: list[str], key: str, executor: dict) -> None:
+    if executor.get("dispatch_mode") in {"local_openai_compatible", "local_secure_review"}:
+        if not executor.get("local_profile"):
+            errors.append(f"local executor {key!r} is missing local_profile")
+        transport = executor.get("transport") or {}
+        for field in [
+            "kind",
+            "base_url_env",
+            "api_key_env",
+            "model_env",
+            "endpoint_path",
+            "timeout_seconds",
+            "max_input_chars",
+        ]:
+            if field not in transport:
+                errors.append(f"local executor {key!r} transport is missing {field!r}")
+        if executor.get("supports_web") or executor.get("supports_shell") or executor.get("supports_repo_write"):
+            errors.append(f"local executor {key!r} must not support web, shell, or repo write")
+    if executor.get("dispatch_mode") == "local_secure_review":
+        for permission in ("web", "shell", "repo_write"):
+            if executor.get(f"supports_{permission}"):
+                errors.append(f"local secure reviewer {key!r} must not support {permission.replace('_', ' ')}")
+        if not executor.get("supports_repo_read"):
+            errors.append(f"local secure reviewer {key!r} must support repo read")
+
+
+def _validate_expert_inventory(errors: list[str], experts: dict, executors: dict) -> None:
     labels: dict[str, str] = {}
     for name, expert in experts.items():
         persona = expert.get("persona_file")
@@ -588,6 +622,8 @@ def validate_repository() -> list[str]:
             if preferred not in executors:
                 errors.append(f"expert {name!r} prefers unknown executor {preferred!r}")
 
+
+def _validate_external_boundaries(errors: list[str], executors: dict, controls: dict, boundaries: dict) -> None:
     allowed_external = set(controls.get("allowed_external_executors", []))
     for executor in allowed_external:
         if executor not in executors:
@@ -611,6 +647,8 @@ def validate_repository() -> list[str]:
         if not boundary.get("disclosure_stage"):
             errors.append(f"boundary {name!r} is missing disclosure_stage")
 
+
+def _validate_peer_review_contract(errors: list[str], executors: dict, controls: dict, peer_review: dict) -> None:
     local_secure = peer_review.get("defaults", {}).get("local_secure_review_executor")
     if local_secure and local_secure not in executors:
         errors.append(f"peer-review policy references unknown local secure reviewer {local_secure!r}")
@@ -621,6 +659,9 @@ def validate_repository() -> list[str]:
     for executor in control_peer_executors:
         if executor not in executors:
             errors.append(f"contracting controls peer review allows unknown executor {executor!r}")
+
+
+def _validate_signal_weights(errors: list[str], controls: dict, acceptance: dict) -> None:
     for policy in ("sabotage_policy", "malpractice_policy"):
         if not controls.get(policy, {}).get("signal_weights"):
             errors.append(f"contracting controls must define {policy}.signal_weights")
@@ -646,6 +687,9 @@ def validate_repository() -> list[str]:
     ]:
         if required_signal not in controls.get("malpractice_policy", {}).get("signal_weights", {}):
             errors.append(f"contracting controls malpractice_policy.signal_weights missing {required_signal!r}")
+
+
+def _validate_conflict_review_guidance(errors: list[str], providers: dict, experts: dict) -> None:
     conflict_terms = load_policy("provider-registry").get("conflict_risk_terms", {})
     for required_term in ["distributed training infrastructure", "accelerator design", "pretraining pipeline"]:
         if required_term not in conflict_terms.get("frontier-ai-development", []):
@@ -663,6 +707,9 @@ def validate_repository() -> list[str]:
     for required_term in ["work_rerouting_or_subversion", "objective dilution", "critical path deferral"]:
         if required_term not in sabotage_triggers:
             errors.append(f"sabotage_review trigger_terms missing {required_term!r}")
+
+
+def _validate_consensus_policy(errors: list[str], zero_trust: dict) -> None:
     if set(zero_trust.get("status_values", [])) != {"informational", "blocked", "divergent"}:
         errors.append("zero-trust-consensus-policy status_values must be informational, blocked, and divergent only")
     if {"confirmed", "validated", "trusted", "passed"} & set(zero_trust.get("status_values", [])):
@@ -682,24 +729,6 @@ def validate_repository() -> list[str]:
     thresholds = zero_trust.get("thresholds", {})
     if not all(name in thresholds for name in ["review", "escalation", "quarantine"]):
         errors.append("zero-trust-consensus-policy thresholds must include review, escalation, and quarantine")
-
-    _validate_contractor_schemas(errors)
-    _validate_routing_schemas(errors)
-    _validate_activation_schemas(errors)
-    _validate_readiness_schemas(errors)
-    for error in validate_run_readiness_plan(load_json(REPO_ROOT / "examples" / "sample-run-readiness-plan.json")):
-        errors.append(f"sample-run-readiness-plan.json: {error}")
-
-    _validate_documentation_group(errors, "public")
-    _validate_skill_size(errors)
-    _validate_documentation_group(errors, "references")
-    validate_local_inference_peer_review_guidance(errors)
-    validate_public_docs_do_not_expose_hardware_categories(errors)
-    validate_waiver_conventions(errors)
-
-    validate_ci_workflow(errors)
-
-    return errors
 
 
 def _validate_contractor_schemas(errors: list[str]) -> None:
@@ -1402,10 +1431,17 @@ def _discover_waiver_scripts(errors: list[str], repo_root: Path, parsed_scripts:
         relative_path = str(path.relative_to(repo_root))
         if relative_path in parsed_scripts:
             continue
-        try:
-            parsed_scripts[relative_path] = ast.parse(path.read_text(encoding="utf-8"))
-        except SyntaxError as exc:
-            errors.append(f"{relative_path} has invalid Python syntax: {exc}")
+        tree = _parse_waiver_script(errors, relative_path, path.read_text(encoding="utf-8"))
+        if tree is not None:
+            parsed_scripts[relative_path] = tree
+
+
+def _parse_waiver_script(errors: list[str], relative_path: str, content: str) -> ast.AST | None:
+    try:
+        return ast.parse(content)
+    except SyntaxError as exc:
+        errors.append(f"{relative_path} has invalid Python syntax: {exc}")
+        return None
 
 
 def validate_waiver_conventions(
@@ -1423,39 +1459,43 @@ def validate_waiver_conventions(
             errors.append(f"waiver convention script is missing: {relative_path}")
             continue
         content = path.read_text(encoding="utf-8")
-        try:
-            tree = ast.parse(content)
-        except SyntaxError as exc:
-            errors.append(f"{relative_path} has invalid Python syntax: {exc}")
+        tree = _parse_waiver_script(errors, relative_path, content)
+        if tree is None:
             continue
         parsed_scripts[relative_path] = tree
-        flags = list(spec.get("flags", []))
-        missing_flags = [flag for flag in flags if flag not in content]
-        if missing_flags:
-            errors.append(f"{relative_path} is missing controlled waiver flags: {', '.join(missing_flags)}")
-            continue
-        required_destinations = {waiver_flag_dest(flag) for flag in flags}
-        reason_destinations = extract_flag_destinations(tree, "require_waiver_reason")
-        missing_reason = sorted(required_destinations - reason_destinations)
-        if "add_waiver_reason_argument" not in content:
-            errors.append(f"{relative_path} must define --waiver-reason with add_waiver_reason_argument")
-        if missing_reason:
-            errors.append(
-                f"{relative_path} must require --waiver-reason for: {', '.join(missing_reason)}"
-            )
-        if spec.get("audit_fields"):
-            audit_destinations = extract_flag_destinations(tree, "waiver_audit_fields")
-            missing_audit = sorted(required_destinations - audit_destinations)
-            if missing_audit:
-                errors.append(
-                    f"{relative_path} must add waiver audit fields for: {', '.join(missing_audit)}"
-                )
-        for term in spec.get("audit_terms", []):
-            if term not in content:
-                errors.append(f"{relative_path} is missing waiver audit term: {term}")
+        _validate_script_waiver_flags(errors, relative_path, spec, content, tree)
     if scripts is None:
         _discover_waiver_scripts(errors, repo_root, parsed_scripts)
     validate_no_uncovered_waiver_flags(errors, parsed_scripts=parsed_scripts, scripts=script_specs)
+
+
+def _validate_script_waiver_flags(
+    errors: list[str], relative_path: str, spec: dict[str, Any], content: str, tree: ast.AST,
+) -> None:
+    flags = list(spec.get("flags", []))
+    missing_flags = [flag for flag in flags if flag not in content]
+    if missing_flags:
+        errors.append(f"{relative_path} is missing controlled waiver flags: {', '.join(missing_flags)}")
+        return
+    required_destinations = {waiver_flag_dest(flag) for flag in flags}
+    reason_destinations = extract_flag_destinations(tree, "require_waiver_reason")
+    missing_reason = sorted(required_destinations - reason_destinations)
+    if "add_waiver_reason_argument" not in content:
+        errors.append(f"{relative_path} must define --waiver-reason with add_waiver_reason_argument")
+    if missing_reason:
+        errors.append(
+            f"{relative_path} must require --waiver-reason for: {', '.join(missing_reason)}"
+        )
+    if spec.get("audit_fields"):
+        audit_destinations = extract_flag_destinations(tree, "waiver_audit_fields")
+        missing_audit = sorted(required_destinations - audit_destinations)
+        if missing_audit:
+            errors.append(
+                f"{relative_path} must add waiver audit fields for: {', '.join(missing_audit)}"
+            )
+    for term in spec.get("audit_terms", []):
+        if term not in content:
+            errors.append(f"{relative_path} is missing waiver audit term: {term}")
 
 
 def main() -> None:

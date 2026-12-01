@@ -8,6 +8,7 @@
 - Share return and sprint continuation report formatting while preserving their text and output order.
 - Share pool preflight and activation ledger field checks, and consolidate convergence replay and status reporting. Preserve record diagnostics, CLI options and report output.
 - Move the Pages agent tools comparison's source-check and AutoGen archive dates to the [repository reference](references/reviews-and-requirements.md#sources-for-the-agent-tools-comparison).
+- Group repository validation checks by contract while preserving their diagnostics and order.
 - Reuse documentation anchor parsing and SVG generation checks across the maintainer commands.
 - Share native progress and usage record checks and simplify session status rendering. Preserve counters, defaults and diagnostics.
 
