@@ -328,6 +328,36 @@ def validate_frozen_protocol_lock(value: Any) -> list[str]:
     return errors
 
 
+def _validate_steering_class(
+    classification: Any,
+    changed: list[str] | None,
+    authorization: Any,
+    repair_class: Any,
+    errors: list[str],
+) -> None:
+    if classification == "continue":
+        if changed:
+            errors.append("continue steering cannot change locked fields")
+        if authorization is not None:
+            errors.append("continue steering cannot carry replacement authorization")
+        if repair_class is not None:
+            errors.append("continue steering cannot carry a repair class")
+    elif classification == "same-scope-repair":
+        if changed:
+            errors.append("same-scope repair cannot change locked fields")
+        if repair_class not in SAME_SCOPE_REPAIR_CLASSES:
+            errors.append("same-scope repair has an unsupported repair class")
+        if authorization is not None:
+            errors.append("same-scope repair cannot carry replacement authorization")
+    elif classification == "replace-protocol":
+        if not changed:
+            errors.append("replace-protocol steering must identify changed locked fields")
+        if authorization is None:
+            errors.append("replace-protocol steering must carry replacement authorization")
+        if repair_class is not None:
+            errors.append("replace-protocol steering cannot carry a repair class")
+
+
 def validate_frozen_protocol_run(value: Any) -> list[str]:
     errors: list[str] = []
     run = _exact_fields(value, RUN_FIELDS, "run", errors)
@@ -364,31 +394,7 @@ def validate_frozen_protocol_run(value: Any) -> list[str]:
         repair_class = steering.get("repair_class")
         if repair_class is not None and not isinstance(repair_class, str):
             errors.append("run.steering.repair_class must be null or a string")
-        if classification == "continue":
-            if changed:
-                errors.append("continue steering cannot change locked fields")
-            if authorization is not None:
-                errors.append("continue steering cannot carry replacement authorization")
-            if repair_class is not None:
-                errors.append("continue steering cannot carry a repair class")
-        elif classification == "same-scope-repair":
-            if changed:
-                errors.append("same-scope repair cannot change locked fields")
-            if repair_class not in SAME_SCOPE_REPAIR_CLASSES:
-                errors.append("same-scope repair has an unsupported repair class")
-            if authorization is not None:
-                errors.append(
-                    "same-scope repair cannot carry replacement authorization"
-                )
-        elif classification == "replace-protocol":
-            if not changed:
-                errors.append("replace-protocol steering must identify changed locked fields")
-            if authorization is None:
-                errors.append(
-                    "replace-protocol steering must carry replacement authorization"
-                )
-            if repair_class is not None:
-                errors.append("replace-protocol steering cannot carry a repair class")
+        _validate_steering_class(classification, changed, authorization, repair_class, errors)
     return errors
 
 
@@ -422,6 +428,79 @@ def _resolved_binding(base_dir: Path, relative: str) -> tuple[Path | None, str |
     if not is_file:
         return None, "missing"
     return candidate, None
+
+
+def _check_live_execution_bindings(
+    lock_value: Mapping[str, Any],
+    base_dir: Path,
+    live_bindings: dict[str, dict[str, Any]],
+    reasons: list[str],
+) -> bool:
+    bindings: list[Mapping[str, Any]] = []
+    governing = lock_value.get("governing_prompt")
+    if isinstance(governing, Mapping):
+        bindings.append(governing)
+    execution = lock_value.get("execution_bindings")
+    if isinstance(execution, list):
+        bindings.extend(row for row in execution if isinstance(row, Mapping))
+    all_live = True
+    for row in bindings:
+        label = row.get("label")
+        relative = row.get("path")
+        expected = row.get("sha256")
+        if not isinstance(label, str) or not isinstance(relative, str):
+            all_live = False
+            continue
+        path, path_error = _resolved_binding(base_dir, relative)
+        actual = file_sha256(path) if path is not None else None
+        passed = path_error is None and actual == expected
+        live_bindings[label] = {
+            "path": relative,
+            "expected_sha256": expected,
+            "actual_sha256": actual,
+            "path_error": path_error,
+            "passed": passed,
+        }
+        if not passed:
+            all_live = False
+            reasons.append(f"execution-binding-drift:{label}")
+    return all_live and bool(bindings)
+
+
+def _evaluate_steering(
+    run_value: Mapping[str, Any],
+    checks: dict[str, bool],
+    reasons: list[str],
+    lock_errors: list[str],
+    run_errors: list[str],
+) -> str:
+    steering = run_value.get("steering")
+    classification = (
+        steering.get("classification") if isinstance(steering, Mapping) else None
+    )
+    changed = (
+        steering.get("changed_locked_fields")
+        if isinstance(steering, Mapping)
+        else None
+    )
+    unchanged = isinstance(changed, list) and not changed
+    checks["steering_preserves_lock"] = (
+        classification in {"continue", "same-scope-repair"} and unchanged
+    )
+
+    if classification == "replace-protocol":
+        authorization = cast(Mapping[str, Any], steering).get("replacement_authorization_sha256")
+        if authorization is not None and not lock_errors and not run_errors:
+            reasons.append("authorized-replacement-requires-new-protocol-lock")
+            decision = NEW_PROTOCOL_REQUIRED
+        else:
+            reasons.append("replacement-authorization-missing")
+            decision = PROTOCOL_BLOCKED
+    elif reasons or not all(checks.values()):
+        decision = PROTOCOL_BLOCKED
+    else:
+        decision = PROTOCOL_READY
+    return decision
 
 
 def evaluate_frozen_protocol(
@@ -471,35 +550,9 @@ def evaluate_frozen_protocol(
     if not contract_match:
         reasons.append("run contract differs from frozen protocol")
 
-    bindings: list[Mapping[str, Any]] = []
-    governing = lock_value.get("governing_prompt")
-    if isinstance(governing, Mapping):
-        bindings.append(governing)
-    execution = lock_value.get("execution_bindings")
-    if isinstance(execution, list):
-        bindings.extend(row for row in execution if isinstance(row, Mapping))
-    all_live = True
-    for row in bindings:
-        label = row.get("label")
-        relative = row.get("path")
-        expected = row.get("sha256")
-        if not isinstance(label, str) or not isinstance(relative, str):
-            all_live = False
-            continue
-        path, path_error = _resolved_binding(base_dir, relative)
-        actual = file_sha256(path) if path is not None else None
-        passed = path_error is None and actual == expected
-        live_bindings[label] = {
-            "path": relative,
-            "expected_sha256": expected,
-            "actual_sha256": actual,
-            "path_error": path_error,
-            "passed": passed,
-        }
-        if not passed:
-            all_live = False
-            reasons.append(f"execution-binding-drift:{label}")
-    checks["live_execution_bindings"] = all_live and bool(bindings)
+    checks["live_execution_bindings"] = _check_live_execution_bindings(
+        lock_value, base_dir, live_bindings, reasons
+    )
 
     provenance = lock_value.get("authoring_provenance")
     if isinstance(provenance, list):
@@ -509,32 +562,7 @@ def evaluate_frozen_protocol(
             if isinstance(row, Mapping) and isinstance(row.get("label"), str)
         ]
 
-    steering = run_value.get("steering")
-    classification = (
-        steering.get("classification") if isinstance(steering, Mapping) else None
-    )
-    changed = (
-        steering.get("changed_locked_fields")
-        if isinstance(steering, Mapping)
-        else None
-    )
-    unchanged = isinstance(changed, list) and not changed
-    checks["steering_preserves_lock"] = (
-        classification in {"continue", "same-scope-repair"} and unchanged
-    )
-
-    if classification == "replace-protocol":
-        authorization = cast(Mapping[str, Any], steering).get("replacement_authorization_sha256")
-        if authorization is not None and not lock_errors and not run_errors:
-            reasons.append("authorized-replacement-requires-new-protocol-lock")
-            decision = NEW_PROTOCOL_REQUIRED
-        else:
-            reasons.append("replacement-authorization-missing")
-            decision = PROTOCOL_BLOCKED
-    elif reasons or not all(checks.values()):
-        decision = PROTOCOL_BLOCKED
-    else:
-        decision = PROTOCOL_READY
+    decision = _evaluate_steering(run_value, checks, reasons, lock_errors, run_errors)
 
     return {
         "schema_version": "cwo-frozen-protocol-evaluation:v1",

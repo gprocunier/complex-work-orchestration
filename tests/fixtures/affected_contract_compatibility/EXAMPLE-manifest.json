@@ -529,7 +529,7 @@
     "scripts/cwo_core/errors.py": "312e60e2cbdc320ad173bd7938d9bc89abac8699727d4c8b60fa0f6cb250faf2",
     "scripts/cwo_core/execution_status_report.py": "0a843f0efe1240cd0cc752a0b82ead5dbc2cb216fcbc0638db7af144dc15f43c",
     "scripts/cwo_core/findings_follow_up.py": "260737fc6a8961ba40805612fd9cb92862cfbcaf45f1511cd5495e525801a0cd",
-    "scripts/cwo_core/frozen_protocol.py": "ff7eec179506af5887ee9e7cbef2bd6156e65959b8ebdbf7ca8318b784132adc",
+    "scripts/cwo_core/frozen_protocol.py": "51b7bba555d9049068d8af8bf9956706e9c7bbb63a08ae96fa818df24192cdf8",
     "scripts/cwo_core/git_store.py": "694fbfded50282abaeae44014d5efabce4fd0ece896513f077cf6251c1afd3f6",
     "scripts/cwo_core/harness.py": "79f90fecf842c0b7f8bdb41b840900dc1a56a5ae13e6d77a47d56a04bb1bfa37",
     "scripts/cwo_core/host_acceptance.py": "5db20e11bddcf4caa0718afdee37a25286c002231a33dd58eef140d145a50f1d",
