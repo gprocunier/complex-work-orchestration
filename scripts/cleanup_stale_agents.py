@@ -320,26 +320,21 @@ def termination_status(
     scopes: dict[str, dict[str, Any]] = {}
     if owned:
         if owned_reason:
-            scopes["owned"] = {"status": "unavailable", "reason": owned_reason}
-        elif dry_run:
-            scopes["owned"] = {"status": "dry-run", "reason": None}
-        elif attempts or refusals:
-            scopes["owned"] = {"status": "attempted", "reason": None}
+            owned_status, reason = "unavailable", owned_reason
         else:
-            scopes["owned"] = {"status": "no-eligible-target", "reason": None}
-        if runtime_unavailable and not owned_reason:
-            scopes["owned"]["reason"] = f"mechanism-unavailable-at-runtime: {runtime_unavailable}"
+            if dry_run:
+                owned_status = "dry-run"
+            elif attempts or refusals:
+                owned_status = "attempted"
+            else:
+                owned_status = "no-eligible-target"
+            reason = f"mechanism-unavailable-at-runtime: {runtime_unavailable}" if runtime_unavailable else None
+        scopes["owned"] = {"status": owned_status, "reason": reason}
     if unowned:
         scopes["unowned"] = {"status": "unavailable", "reason": UNOWNED_UNAVAILABLE_REASON}
-    unavailable = [scope for scope, value in scopes.items() if value["status"] == "unavailable"]
-    if not scopes:
-        status = "not-requested"
-    elif len(unavailable) == len(scopes):
-        status = "unavailable"
-    elif unavailable:
-        status = "partially-unavailable"
-    else:
-        status = scopes["owned"]["status"]
+    # Only the owned scope can report a status other than unavailable.
+    statuses = {scope["status"] for scope in scopes.values()}
+    status = "partially-unavailable" if len(statuses) > 1 else next(iter(statuses), "not-requested")
     reasons = {scope: value["reason"] for scope, value in scopes.items() if value["reason"]}
     return {
         "requested": requested,
@@ -584,6 +579,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _cleanup_failure_message(result: dict[str, Any], code: int) -> str:
+    if code == STATE_WRITE_FAILED_EXIT:
+        return f"session registry was not rewritten ({result['state_persistence']['error']})"
+    if code == TERMINATION_UNAVAILABLE_EXIT:
+        unavailable = ", ".join(
+            f"{scope}: {value['reason']}" for scope, value in result["termination"]["scopes"].items()
+            if value["status"] == "unavailable"
+        )
+        return f"termination requested but unavailable ({unavailable})"
+    return "termination attempted with refusals or unfinished targets"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv or sys.argv[1:])
     state_dir = Path(args.state_dir)
@@ -618,25 +625,18 @@ def main(argv: list[str] | None = None) -> int:
     signalled = termination["signals_sent"]
     effect = "no process was signalled" if not signalled else f"{signalled} signal(s) sent"
     if result["state_persistence"]["status"] == "failed":
-        if not args.json:
-            print(f"session registry was not rewritten ({result['state_persistence']['error']}); {effect}")
-        return STATE_WRITE_FAILED_EXIT
-    if termination["status"] in {"unavailable", "partially-unavailable"}:
-        if not args.json:
-            unavailable = ", ".join(
-                f"{scope}: {value['reason']}"
-                for scope, value in termination["scopes"].items()
-                if value["status"] == "unavailable"
-            )
-            print(f"termination requested but unavailable ({unavailable}); {effect}")
-        return TERMINATION_UNAVAILABLE_EXIT
-    if termination["status"] == "attempted" and (
+        code = STATE_WRITE_FAILED_EXIT
+    elif termination["status"] in {"unavailable", "partially-unavailable"}:
+        code = TERMINATION_UNAVAILABLE_EXIT
+    elif termination["status"] == "attempted" and (
         termination["refusals"] or any(name not in TERMINATION_SUCCESS for name in termination["outcomes"])
     ):
-        if not args.json:
-            print(f"termination attempted with refusals or unfinished targets; {effect}")
-        return TERMINATION_REFUSED_EXIT
-    return 0
+        code = TERMINATION_REFUSED_EXIT
+    else:
+        return 0
+    if not args.json:
+        print(f"{_cleanup_failure_message(result, code)}; {effect}")
+    return code
 
 
 if __name__ == "__main__":
