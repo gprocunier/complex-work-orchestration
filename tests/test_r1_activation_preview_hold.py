@@ -121,6 +121,19 @@ class R1ActivationPreviewHoldTests(unittest.TestCase):
         for value in inputs:
             self.assertEqual(value.mock_calls, [])
 
+    def test_retired_activation_writers_and_pool_canary_are_absent(self):
+        from cwo_core import native_activation_ledger, native_activation_preview
+
+        for owner, names in (
+            (native_activation_preview, ("acquire_activation_claim",)),
+            (native_activation_ledger.NativeActivationLedgerStore,
+             ("create", "append", "allocation_intent", "bind_thread", "turn_intent", "bind_turn")),
+            (campaign, ("run_pool_canary",)),
+        ):
+            for name in names:
+                with self.subTest(owner=owner.__name__, name=name):
+                    self.assertFalse(hasattr(owner, name))
+
 
 if __name__ == "__main__":
     unittest.main()
