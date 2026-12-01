@@ -887,6 +887,34 @@ class ExecutionStatusReportTests(unittest.TestCase):
         legacy_report = build_execution_status_report(convergence_summaries=[legacy])
         self.assertIsNone(legacy_report["epic_convergence_summary"]["delivery_accounting"])
 
+    def test_convergence_count_readback_preserves_nullable_and_legacy_values(self) -> None:
+        summary = {
+            "accepted": {"segments": -4, "calls": -4.0},
+            "latest_graph_counters": {
+                " beads_open ": 2,
+                "beads_total": None,
+                "beads_closed": -4.0,
+                "beads_open": 3.0,
+                "graph_depth": 2.5,
+                "work_units_total": True,
+                "work_units_open": float("nan"),
+                "work_units_closed": float("inf"),
+                "routine_repair_children": "5",
+                "worker_sessions": -4,
+                "unknown": 1,
+            },
+        }
+        report = build_execution_status_report(convergence_summaries=[summary])
+        convergence = report["epic_convergence_summary"]
+
+        self.assertEqual(convergence["accepted"], {"segments": 0, "calls": -4})
+        counts = convergence["latest_graph_counters"]
+        self.assertIs(type(counts["beads_open"]), int)
+        self.assertEqual(list(counts.items()), [
+            ("beads_open", 3), ("beads_total", None), ("beads_closed", None),
+            ("graph_depth", None), ("worker_sessions", None),
+        ])
+
     def test_first_pass_rate_requires_reported_coverage(self) -> None:
         summary = sample_convergence_summary()
         first_pass = summary["delivery_accounting"]["first_pass"]
