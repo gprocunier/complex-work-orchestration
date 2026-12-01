@@ -25,6 +25,17 @@ useful findings, but more models do not guarantee better answers. Structured
 cross-return comparison is explicitly invoked; it is not an automatic gate on
 every call. [How CWO fits the ecosystem](https://gprocunier.github.io/complex-work-orchestration/explanation.html#ecosystem).
 
+### Sources for the agent tools comparison
+
+The Deep Agents, Microsoft Agent Framework, OpenHands SDK and AutoGen sources
+were checked on November 28, 2026.
+[Deep Agents overview](https://docs.langchain.com/oss/python/deepagents/overview)
+· [Microsoft Agent Framework overview](https://learn.microsoft.com/en-us/agent-framework/overview/)
+· [OpenHands SDK overview](https://docs.openhands.dev/sdk)
+· [AutoGen archive notice](https://github.com/microsoft/autogen).
+
+Microsoft archived AutoGen on November 20, 2026.
+
 ## Preserve the project requirements when work changes
 
 - **Keep evaluations comparable.** Save the test cases, scoring and selection rule
