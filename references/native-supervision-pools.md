@@ -606,7 +606,8 @@ The installed skill retains the claim and ledger schemas and the activation
 ledger reader. The reader checks owner-private file and directory access and
 uses unkeyed hashes to validate the ledger's internal chain before summarizing
 its lifecycle. Establish provenance using an independently trusted copy or
-digest.
+digest. The synthetic expected tool traces used by the tests live in
+`tests/activation_trace_fixture.py`.
 
 ## Historical Live Canary Gate
 

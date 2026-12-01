@@ -33,7 +33,7 @@ class ProfileInputTests(unittest.TestCase):
     def setUp(self):
         # declare the fixed child's runner marker instead of inheriting it.
         self.enterContext(patch.dict("os.environ", CWO_PY=f"{sys.version_info.major}{sys.version_info.minor}"))
-        self.api = importlib.import_module("offline_profile_input")
+        self.api = importlib.import_module("offline_profile_input_fixture")
         self.helper = admitted.OfflineAdmittedN1Tests(methodName="runTest")
         self.addCleanup(self.helper.doCleanups)
         self.helper.setUp()
