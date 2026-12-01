@@ -3,6 +3,8 @@
   "lazy_import_additions": {
     "bindings": [
       "cwo_core.accepted_tool_library:_append:record_audit_event=other:cwo_core.audit.record_audit_event",
+      "cwo_core.accepted_tool_library:_tool_closure:CLOSURE_ACCEPTANCE_FIELDS=other:builtins.dict",
+      "cwo_core.accepted_tool_library:accept_build:CLOSURE_ACCEPTANCE_FIELDS=other:builtins.dict",
       "cwo_core.accepted_tool_library:retain_build:ApprovedOrdinaryPool=other:cwo_core.supervision.registered_pool_approval.ApprovedOrdinaryPool",
       "cwo_core.accepted_tool_library:retire:reviewer_session=other:cwo_core.manual_delivery.reviewer_session",
       "cwo_core.local_http_dispatch:_local_review_result:observe_result=other:cwo_core.supervision.registered_review.observe_result",

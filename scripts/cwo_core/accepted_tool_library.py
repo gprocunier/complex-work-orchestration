@@ -119,18 +119,31 @@ def accept_build(store: host_records.HostRecordStore, delivery: Delivery, bindin
                  reviewed: tuple[dict, dict] | None, acceptance: dict, closure: dict) -> None:
     if reviewed is None:
         return
+    from .manual_delivery import CLOSURE_ACCEPTANCE_FIELDS
+
     prepared, record = reviewed
     entity = _identity(delivery.database_root, binding['manual_database_sha256'], record['purpose'])
-    scope = dict(bead_id=delivery.bead_id, subject_sha256=prepared['subject_sha256'],
-                 private_provenance_sha256=entity, manual_acceptance_event=acceptance['event_hash'],
-                 observation_sha256=closure['event_hash'], **{key: binding[key] for key in
-                 ('candidate_sha256', 'baseline_sha256', 'manual_database_sha256')})
+    reference = CLOSURE_ACCEPTANCE_FIELDS.get(closure.get('event_type'))
+    _require(reference is not None and closure.get(reference) == acceptance['event_hash'],
+             'Tool library registration requires the original delivery acceptance and matching closure.')
+    scope = {reference: acceptance['event_hash'], 'bead_id': delivery.bead_id, 'subject_sha256': prepared['subject_sha256'],
+             'private_provenance_sha256': entity, 'observation_sha256': closure['event_hash'],
+             **{key: binding[key] for key in ('candidate_sha256', 'baseline_sha256', 'manual_database_sha256')}}
     with store._guarded_state(create=True) as (state, lock):
         events = _events(store, state)
         _require(prepared in events and acceptance in events and closure in events,
                  'Tool library registration requires the retained build, original acceptance and confirmed closure.')
         if not any(row.get('event_type') == ACCEPTED and row.get('observation_sha256') == closure['event_hash'] for row in events):
             _append(store, state, lock, dict(event_type=ACCEPTED, **scope))
+
+
+def _tool_closure(closure: dict, registration: dict) -> bool:
+    from .manual_delivery import CLOSURE_ACCEPTANCE_FIELDS
+
+    reference = CLOSURE_ACCEPTANCE_FIELDS.get(closure.get('event_type'))
+    return (reference is not None and closure.get('event_hash') == registration['observation_sha256']
+            and reference in registration and closure.get(reference) == registration[reference]
+            and closure.get('candidate_sha256') == registration['candidate_sha256'])
 
 
 def _selected(store: host_records.HostRecordStore, state: int, project: Path, database: str, purpose: str) -> dict | None:
@@ -142,10 +155,7 @@ def _selected(store: host_records.HostRecordStore, state: int, project: Path, da
         if row.get('event_type') == RETIRED:
             return None
         if row.get('event_type') == ACCEPTED:
-            _require(any(item.get('event_type') == 'manual_delivery_closed' and item.get('event_hash') == row['observation_sha256']
-                         and item.get('manual_acceptance_event') == row['manual_acceptance_event']
-                         and item.get('candidate_sha256') == row['candidate_sha256'] for item in events),
-                     'Tool library closure evidence changed.')
+            _require(any(_tool_closure(item, row) for item in events), 'Tool library closure evidence changed.')
             return row
     return None
 

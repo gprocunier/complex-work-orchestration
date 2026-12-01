@@ -974,10 +974,16 @@
     "beads",
     "candidate_identity",
     "closure_checks",
+    "evaluator_delivery",
     "host_records",
     "process_identity",
     "requirement_baseline",
     "util"
+  ],
+  "evaluator_delivery": [
+    "host_records",
+    "private_artifact",
+    "process_identity"
   ],
   "stage_evidence": [],
   "stage_completion": [

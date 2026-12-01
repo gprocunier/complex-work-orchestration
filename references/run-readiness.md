@@ -496,6 +496,94 @@ process and known agent descendants within the verified host's integrity
 boundary. Unrestricted processes that can directly change Beads or rewrite
 the host audit history remain outside that boundary.
 
+### Evaluation acceptance
+
+For an evaluation project, an independent AI reviewer from a different model
+family can accept the exact delivered candidate through
+`cwo accept-evaluator-delivery`. The route is off by default. The operator
+administers `evaluation-acceptance.json` in the configured
+`HostRecordStore.state_root`. The installer never creates that file. Use the
+resolved absolute project root and its exact Beads database identity. Use the
+same `BEADS_DIR` if the delivery used an override.
+
+```json
+{
+  "schema_version": 1,
+  "projects": [
+    {
+      "project": "<resolved absolute project root>",
+      "database_sha256": "<exact project Beads identity>",
+      "delivering_family": "openai",
+      "evaluators": [{"model": "claude-opus-5-5", "family": "anthropic"}]
+    }
+  ]
+}
+```
+
+The database identity comes from CWO's project Beads binding. From the
+original project checkout, with `$CWO` set to the installed skill or source
+checkout, print it with the same database selection used for delivery.
+
+```bash
+PYTHONPATH="$CWO/scripts" python3 -c 'from cwo_core.beads import bind_project_beads; print(bind_project_beads().identity)'
+```
+
+Post the bound delivery as `pending-acceptance` and give the independent
+reviewer its exact candidate and resolved requirement baseline. The authorized
+local submitter places the reviewer's decision record directly in
+`evaluation-decisions/` under the same protected host root. Both JSON files
+must be owner-only. Give the `evaluation-decisions/` directory mode `0700`
+and the files mode `0600`.
+
+```json
+{
+  "bead_id": "<Bead ID>",
+  "project": "<resolved absolute project root>",
+  "database_sha256": "<exact project Beads identity>",
+  "delivery_event": "<latest posted delivery receipt hash>",
+  "candidate_sha256": "sha256:<exact candidate digest>",
+  "baseline_sha256": "sha256:<resolved baseline digest>",
+  "decision": "accept",
+  "review_note": "Reviewed the delivered candidate and checked the baseline criteria.",
+  "reviewer_model": "claude-opus-5-5",
+  "reviewer_family": "anthropic",
+  "reviewed_at": "2026-12-01T14:30:00+00:00"
+}
+```
+
+Supply exactly these fields, including a review time in ISO 8601 with a time
+zone. The model and family must match an evaluator in the operator's entry,
+and the family must differ from `delivering_family`. Only an `accept` decision
+can close the Bead. Authorized local submission vouches for the reviewer
+identity and the configured delivering family. The audit records whether the
+delivering family's local CLI wrapper was observed or the operator's declared
+family was used. The digest binds the submitted record bytes.
+
+```bash
+cwo accept-evaluator-delivery --bead "$bead" --repo "$repo" \
+  --baseline "$baseline" --candidate "$candidate" \
+  --evaluator-decision "$decision_path"
+```
+
+Use `--repo` for the candidate checkout and add `--project` for the original
+project root when a registered delivery uses a separate checkout. Repeat
+`--amendment` in the original applied order and add `--json` for structured
+output.
+
+CWO checks the delivered baseline and candidate, current checkout, and Bead
+dependencies before closure. It audits the decision digest under
+`evaluator_delivery_accepted` and records confirmed closure under
+`evaluator_delivery_closed`. Output, status and the Bead closure note identify
+the decision as AI evaluator acceptance. Confirmed closure satisfies Beads
+dependencies and lets `cwo continue` select ready dependents. Acceptance by
+hand still requires a separate foreground terminal outside agent ancestry.
+
+Keep the policy and original decision available until closure is confirmed.
+A retry reads back the same Bead close using the same decision bytes. A later
+delivery requires a new decision even when its candidate and baseline match.
+In an enabled project, a confirmed evaluator closure can also register the
+exact approved tool for a paired checked run under its original approval.
+
 ### Verified closure library
 
 Evidence disposition describes whether a return can be used as evidence. The

@@ -1,4 +1,4 @@
-"""Record a local delivery and close it after an independent hand review."""
+"""Record a local delivery and close it after authorized independent review."""
 from __future__ import annotations
 
 import argparse
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import os
 import sys
-from typing import Any
+from typing import Any, ClassVar
 
 from . import audit, beads, candidate_identity, host_records, requirement_baseline
 from .closure_checks import MAX_PROJECTION, projection, require_closed_prerequisites
@@ -17,10 +17,15 @@ from .util import artifact_hash
 RECORDED = "manual_delivery_recorded"
 ACCEPTED = "manual_delivery_accepted"
 CLOSED = "manual_delivery_closed"
+EVALUATOR_ACCEPTED = "evaluator_delivery_accepted"
+EVALUATOR_CLOSED = "evaluator_delivery_closed"
+_EVALUATOR_LABEL = "AI evaluator acceptance"
 _OPEN = ("open", "in_progress")
 _AGENT_EXECUTABLES = {"codex", "claude"}
 _RECEIPT_LABEL = "Manual delivery receipt "
 _ORIGIN_FIELDS = ("dispatch_id", "dispatch_record_sha256", "return_sha256", "return_record_sha256")
+_DELIVERY_EVENT_FIELDS = {ACCEPTED: "manual_delivery_event", EVALUATOR_ACCEPTED: "evaluator_delivery_event"}
+CLOSURE_ACCEPTANCE_FIELDS = {CLOSED: "manual_acceptance_event", EVALUATOR_CLOSED: "evaluator_acceptance_event"}
 
 
 def _need(condition: bool, reason: str) -> None:
@@ -81,8 +86,9 @@ def _read_record(path: str) -> dict[str, Any]:
     return requirement_baseline.load_record(raw.decode())
 
 
-def add_delivery_arguments(cli: argparse.ArgumentParser, *, required: bool = False) -> None:
-    cli.add_argument("--repo", help="Top of the candidate working tree (default: current directory).")
+def add_delivery_arguments(cli: argparse.ArgumentParser, *, required: bool = False, repo_required: bool = False) -> None:
+    cli.add_argument("--repo", required=repo_required, help=("Top of the candidate working tree."
+                     if repo_required else "Top of the candidate working tree (default: current directory)."))
     cli.add_argument("--project", help="Original project root for a registered delivery in a separate checkout.")
     cli.add_argument("--baseline", required=required, help="The initial requirement baseline JSON.")
     cli.add_argument("--amendment", action="append", default=[], help="An applied amendment, in order. Repeatable.")
@@ -122,6 +128,38 @@ class Delivery:
     def check(self, task: dict[str, Any]) -> None:
         checked = candidate_identity.check_candidate(self.candidate, root=self.root, chain=self.chain, bead=task)
         _need(checked["valid"], "candidate or baseline refused: " + "; ".join(checked["errors"]))
+
+
+@dataclass(frozen=True)
+class HandReview:
+    reviewer: str
+    ancestry: tuple[str, ...]
+    note: str
+    event_type: ClassVar[str] = ACCEPTED
+
+
+@dataclass(frozen=True)
+class EvaluatorReview:
+    fields: dict[str, str]
+    event_type: ClassVar[str] = EVALUATOR_ACCEPTED
+
+
+Review = HandReview | EvaluatorReview
+
+
+@dataclass(frozen=True)
+class _AcceptanceContext:
+    delivery: Delivery
+    store: host_records.HostRecordStore
+    run_bd: Callable[[list[str]], str]
+    binding: dict[str, Any]
+
+    @classmethod
+    def from_args(cls, args: argparse.Namespace) -> _AcceptanceContext:
+        delivery = Delivery.from_args(args)
+        store = _store(delivery)
+        database, run_bd = project_beads(delivery.database_root)
+        return cls(delivery, store, run_bd, delivery.binding(database))
 
 
 def project_beads(root: Path) -> tuple[str, Callable[[list[str]], str]]:
@@ -256,8 +294,12 @@ def _delivery_receipt(store, task, binding, origin, session, summary_digest):
                 return receipt, posted
         else:
             _preserve_origin(events, binding)
+        from .evaluator_delivery import observe_delivery_family
+
+        family = observe_delivery_family(session)
+        evidence = {} if family is None else dict(delivery_wrapper_family=family)
         return _append(store, state, lock, event_type=RECORDED, **binding, **origin,
-                       manual_delivery_session=session, manual_summary_sha256=summary_digest), False
+                       manual_delivery_session=session, manual_summary_sha256=summary_digest, **evidence), False
 
 
 def _delivery_sessions(events, deliveries, event, binding):
@@ -270,14 +312,20 @@ def _delivery_sessions(events, deliveries, event, binding):
 
 
 def _current_delivery(events: list[dict[str, Any]], task: dict[str, Any],
-                      binding: dict[str, Any], ancestry: tuple[str, ...]) -> dict[str, Any]:
+                      binding: dict[str, Any], review: Review) -> dict[str, Any]:
     deliveries = _posted_deliveries(events, task, binding)
-    _need(bool(deliveries), "no host-recorded delivery comment is available for hand review")
+    audience = "hand review" if isinstance(review, HandReview) else _EVALUATOR_LABEL
+    _need(bool(deliveries), f"no host-recorded delivery comment is available for {audience}")
     event = deliveries[-1]
     _need(_matches(event, **binding), "the reviewed candidate and baseline must match the latest delivery")
     sessions = _delivery_sessions(events, deliveries, event, binding)
+    ancestry = review.ancestry if isinstance(review, HandReview) else ()
     _need(not any(_matches(item, **binding) and item.get("manual_delivery_session") in ancestry
                   for item in sessions), "the delivering session cannot accept its own delivery")
+    if isinstance(review, EvaluatorReview):
+        from .evaluator_delivery import require_delivery_review
+
+        require_delivery_review(event, review.fields)
     return event
 
 
@@ -286,22 +334,37 @@ def _append(store: host_records.HostRecordStore, state: int, lock: int, **event:
                                     _limits=store.limits, _lock_fd=lock)
 
 
-def _acceptance(events: list[dict[str, Any]], event: dict[str, Any]) -> dict[str, Any] | None:
-    return next((entry for entry in reversed(events)
-                 if _matches(entry, event_type=ACCEPTED, manual_delivery_event=event["event_hash"])), None)
+def _acceptance(events: list[dict[str, Any]], event: dict[str, Any], review: Review) -> dict[str, Any] | None:
+    matches = [entry for entry in events
+               if (field := _DELIVERY_EVENT_FIELDS.get(entry.get("event_type"))) is not None
+               and entry.get(field) == event["event_hash"]]
+    if not matches:
+        return None
+    _need(len(matches) == 1, "the delivery has ambiguous acceptance receipts")
+    accepted = matches[0]
+    _need(accepted["event_type"] == review.event_type, "the delivery was already consumed by a different acceptance route")
+    if isinstance(review, EvaluatorReview):
+        _need(accepted.get("evaluator_decision_sha256") == review.fields["evaluator_decision_sha256"],
+              "the delivery was already consumed with a different evaluator decision")
+    return accepted
 
 
 def _claim(store: host_records.HostRecordStore, task: dict[str, Any], binding: dict[str, Any],
-           reviewer: str, ancestry: tuple[str, ...], note: str, *, pending_hash: str) -> tuple[dict[str, Any], bool]:
+           review: Review, *, pending_hash: str) -> tuple[dict[str, Any], bool]:
     with store._guarded_state(create=True) as (state, lock):
         events = host_records._audit_snapshot(state, store.limits)
-        event = _current_delivery(events, task, binding, ancestry)
+        event = _current_delivery(events, task, binding, review)
         _need(event["event_hash"] == pending_hash, "the delivery changed before acceptance was recorded")
-        existing = _acceptance(events, event)
+        existing = _acceptance(events, event, review)
         if existing is not None:
             return existing, False
-        source = dict(manual_delivery_event=event["event_hash"], **binding, **_origin(event))
         _need(task.get("status") in _OPEN, "only an open delivered Bead can be accepted")
+        if isinstance(review, EvaluatorReview):
+            family_source = "observed-delivery-wrapper" if "delivery_wrapper_family" in event else "operator-configured"
+            source = dict(evaluator_delivering_family_source=family_source, **binding, **_origin(event))
+            return _append(store, state, lock, event_type=EVALUATOR_ACCEPTED, **source, **review.fields), True
+        reviewer, ancestry, note = review.reviewer, review.ancestry, review.note
+        source = dict(manual_delivery_event=event["event_hash"], **binding, **_origin(event))
         accepted = _append(store, state, lock, event_type=ACCEPTED, **source,
                            manual_reviewer=reviewer, manual_review_session=ancestry[0], manual_review_note=note)
         return accepted, True
@@ -309,12 +372,18 @@ def _claim(store: host_records.HostRecordStore, task: dict[str, Any], binding: d
 
 def _confirm_close(store: host_records.HostRecordStore, accepted: dict[str, Any],
                    binding: dict[str, Any]) -> dict[str, Any]:
-    source = dict(manual_acceptance_event=accepted["event_hash"], **binding, **_origin(accepted))
+    evaluator = accepted["event_type"] == EVALUATOR_ACCEPTED
+    kind = EVALUATOR_CLOSED if evaluator else CLOSED
+    source = {CLOSURE_ACCEPTANCE_FIELDS[kind]: accepted["event_hash"], **binding, **_origin(accepted)}
+    if evaluator:
+        source["evaluator_decision_sha256"] = accepted["evaluator_decision_sha256"]
     with store._guarded_state(create=True) as (state, lock):
         events = host_records._audit_snapshot(state, store.limits)
         for event in reversed(events):
-            if _matches(event, event_type=CLOSED, **source):
+            if _matches(event, event_type=kind, **source):
                 return event
+        if evaluator:
+            return _append(store, state, lock, event_type=EVALUATOR_CLOSED, **source)
         return _append(store, state, lock, event_type=CLOSED, **source)
 
 
@@ -336,29 +405,42 @@ def accept_delivery(args: argparse.Namespace) -> dict[str, Any]:
     reviewer, ancestry = reviewer_session()
     note = " ".join(args.note.split())
     _need(0 < len(note) <= 240, "enter a review note of 1 to 240 characters")
-    delivery = Delivery.from_args(args)
-    store = _store(delivery)
-    database, run_bd = project_beads(delivery.database_root)
-    binding = delivery.binding(database)
-    _need(binding["candidate_sha256"] == args.reviewed_candidate, "the candidate file differs from the reviewed candidate")
+    context = _AcceptanceContext.from_args(args)
+    _need(context.binding["candidate_sha256"] == args.reviewed_candidate, "the candidate file differs from the reviewed candidate")
+    return _accept_reviewed_delivery(context, HandReview(reviewer, ancestry, note))
+
+
+def accept_evaluator_delivery(args: argparse.Namespace) -> dict[str, Any]:
+    from .evaluator_delivery import review_fields
+
+    context = _AcceptanceContext.from_args(args)
+    fields = review_fields(context.store, context.delivery.database_root, context.binding, args.evaluator_decision)
+    result = _accept_reviewed_delivery(context, EvaluatorReview(fields))
+    return dict(**result, acceptance_mode=_EVALUATOR_LABEL, evaluator_decision_sha256=fields["evaluator_decision_sha256"])
+
+
+def _accept_reviewed_delivery(context: _AcceptanceContext, review: Review) -> dict[str, Any]:
+    delivery, store, run_bd, binding = context.delivery, context.store, context.run_bd, context.binding
+    database = binding["manual_database_sha256"]
     task = delivery.task(run_bd)
     events = store.audit_events()
-    pending = _current_delivery(events, task, binding, ancestry)
+    pending = _current_delivery(events, task, binding, review)
     origin = _origin(pending)
     require_origin(store, delivery, origin, database=database)
     from . import accepted_tool_library
 
     reviewed_tool = accepted_tool_library.review_build(store, delivery, binding, events)
-    accepted, claimed = _acceptance(events, pending), False
+    accepted, claimed = _acceptance(events, pending, review), False
     if accepted is None:
         delivery.check(task)
         require_closed_prerequisites(run_bd, delivery.bead_id)
-        accepted, claimed = _claim(store, task, binding, reviewer, ancestry, note, pending_hash=pending["event_hash"])
-    reason = f"Manual delivery accepted ({accepted['event_hash']})"
+        accepted, claimed = _claim(store, task, binding, review, pending_hash=pending["event_hash"])
+    label = "Manual delivery accepted" if isinstance(review, HandReview) else _EVALUATOR_LABEL
+    reason = f"{label} ({accepted['event_hash']})"
     if claimed:
         task = delivery.task(run_bd)
-        latest = _current_delivery(store.audit_events(), task, binding, ancestry)
-        _need(latest["event_hash"] == accepted["manual_delivery_event"] and task.get("status") in _OPEN,
+        latest = _current_delivery(store.audit_events(), task, binding, review)
+        _need(latest["event_hash"] == accepted[_DELIVERY_EVENT_FIELDS[review.event_type]] and task.get("status") in _OPEN,
               "the delivery changed after acceptance was recorded")
         delivery.check(task)
         require_closed_prerequisites(run_bd, delivery.bead_id)

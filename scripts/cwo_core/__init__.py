@@ -145,6 +145,7 @@ __all__ = [
     "candidate_identity",
     "closure_checks",
     "manual_delivery",
+    "evaluator_delivery",
     "manual_gemini_critic",
     "routing",
     "routing_signals",

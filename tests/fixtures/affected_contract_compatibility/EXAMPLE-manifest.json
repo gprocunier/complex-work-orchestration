@@ -126,6 +126,7 @@
     "scripts/cwo_core/dispatch_workload.py": 420,
     "scripts/cwo_core/epic_convergence.py": 420,
     "scripts/cwo_core/errors.py": 420,
+    "scripts/cwo_core/evaluator_delivery.py": 420,
     "scripts/cwo_core/execution_status_report.py": 420,
     "scripts/cwo_core/findings_follow_up.py": 420,
     "scripts/cwo_core/frozen_protocol.py": 420,
@@ -502,8 +503,8 @@
     "scripts/check_installed_skill.py": "cd2fe6771880a6fd01e74609e2f140a524f0b7416d701825904544993bb359c3",
     "scripts/cleanup_stale_agents.py": "69010ddf3ac7f5a1589579128c27d040596a470acbf576909102f69d9a80e805",
     "scripts/codex_tool_surface.py": "36ed2a9791cea119ec16dd022e1053f209605cea2068ae04cf1bdc10619fdf45",
-    "scripts/cwo_core/__init__.py": "87c7ea5b8dd082c8099b89176523fd788bbae6461eb91e9fbe8f5a43f2a8a28e",
-    "scripts/cwo_core/accepted_tool_library.py": "a27897acebfac4596cb387b34f00acdd2fbeb8354ac6181ac7acfe36e615e641",
+    "scripts/cwo_core/__init__.py": "0099ca5a2ac9e50f6295da55bcd8da9d23d48919fa4cf280bca40c83f7256ecc",
+    "scripts/cwo_core/accepted_tool_library.py": "61c7ba14ae70e295de10452ae42aee474c34c590d40960d6925eacf30e873856",
     "scripts/cwo_core/access_profiles.py": "1fe3112b5c638b651ea1230dd1999f40878718ff0c48281586d7ec9728150fd5",
     "scripts/cwo_core/adjudication.py": "fa1661792c179819faf2a03382836326f04af919f8f95ebff6b9c70b2a18100d",
     "scripts/cwo_core/adjudication_binding.py": "826988e88fcf08261f1a704a1717a84e8078d64a4a0b10e4db6245ef29ec97df",
@@ -527,6 +528,7 @@
     "scripts/cwo_core/dispatch_workload.py": "f72c41b0334af2e7e46f089a6a40298c85a5e2eca53337ef122fae0072e44b9a",
     "scripts/cwo_core/epic_convergence.py": "c6c4b0db6cdedfafd3df9c9ec9cbd49f2dce68992a4ff61f4ae27fead40364aa",
     "scripts/cwo_core/errors.py": "312e60e2cbdc320ad173bd7938d9bc89abac8699727d4c8b60fa0f6cb250faf2",
+    "scripts/cwo_core/evaluator_delivery.py": "2e9a296d06e1dd78d3ed4ab12d8480a80c6c58b4009dbcccbf476e766e81e4e3",
     "scripts/cwo_core/execution_status_report.py": "0a843f0efe1240cd0cc752a0b82ead5dbc2cb216fcbc0638db7af144dc15f43c",
     "scripts/cwo_core/findings_follow_up.py": "260737fc6a8961ba40805612fd9cb92862cfbcaf45f1511cd5495e525801a0cd",
     "scripts/cwo_core/frozen_protocol.py": "51b7bba555d9049068d8af8bf9956706e9c7bbb63a08ae96fa818df24192cdf8",
@@ -548,7 +550,7 @@
     "scripts/cwo_core/maintenance_qualification.py": "782d0d1de82691f20c6480fa3856b4337d6aadebbd8ec4e25f9a2e4a6d2f1531",
     "scripts/cwo_core/maintenance_release.py": "6e1305d61164e5f80f7705896a3a20cf7d2e50d3a74efb7d385b4ceb5c504b4c",
     "scripts/cwo_core/maintenance_runtime_support.py": "6b97d5eaecd1f4cac4ec859af6b659082d9ab1a5c650c824c152df782a01eed8",
-    "scripts/cwo_core/manual_delivery.py": "90ea9b49e69b6178ede84c9939efe075716d8ab07b3a212a05c774d26f513cbf",
+    "scripts/cwo_core/manual_delivery.py": "275fbba3044b06ee4a493a07f2832ba709f337b495141ef9d1c03110580ad0e6",
     "scripts/cwo_core/model_catalog_startup.py": "0eab2e78e670d470619c4709d18fc14cc548a0d9ed96233b923229484e30c6f2",
     "scripts/cwo_core/model_identities.py": "da7e7c8e3b9c41c602665e5abc4aae2c572d6abafb0a616c481904afc4c68a08",
     "scripts/cwo_core/native_activation_ledger.py": "ed74204c343d2d1353ded76070567c7b816fea85f68ea06f64dc75c53fb107a9",
@@ -682,7 +684,7 @@
     "scripts/cwo_core/supervision/turn_observations.py": "1e28ced04c8a439287179e18a683e4be076d22ec23ed6ca5bbd09bcbc5c206f2",
     "scripts/cwo_core/synthesis.py": "41e150998008df1427fbe6062413926e86c6c7bceed4afa55d9e0d6742b294a2",
     "scripts/cwo_core/synthesis_inputs.py": "1ab5c6c75540c0d022df3151750d7fad8b4d523d0fa8ca1776f1f587679ebaeb",
-    "scripts/cwo_core/telemetry.py": "39f4604fef0da73199a0f6fee8f282d72bfcb165460288450dff1baa44619095",
+    "scripts/cwo_core/telemetry.py": "77d81ed9160efeea8123ca508046c7552b897594851c5bff531a042daa81bfdf",
     "scripts/cwo_core/typed_artifact_requirement.py": "b193db816372482206aab6f34e06cf0239437761683880f49204b87c08ca0e2a",
     "scripts/cwo_core/types.py": "5179b434e0f264f34c77f61bcccea96df8c6922b4a67cb9a6d17dedefafa413f",
     "scripts/cwo_core/util.py": "ef58eee52930447e2f6dc743880e27de95c61890b38e7f932a8a386676703069",
@@ -758,7 +760,7 @@
     "tests/fixtures/outbound_screening/seed-corpus.json": "7411ec379fc63e8d84a138f547d46d35fef8b8fde46af1c7c7910c944410f822",
     "tests/fixtures/registered-provider-network/EXAMPLE-local-tls.pem": "48bc9ff28b36e10206f4d2d8755b191a04e2a9f28ae6659a3b93c25cbce56ec7",
     "tests/fixtures/route-feasibility-preparation.json": "b3f153e8fe9ee01a74974514a7a582dffa2f15f2dc4f335bbe3ddec323ca1b05",
-    "tests/fixtures/w20_affected_contract_w13/current-source-bindings.json": "877f74f357ffafbfc0d8769dced07f679db14c4572d529196a00a9a9368828e1",
+    "tests/fixtures/w20_affected_contract_w13/current-source-bindings.json": "717bb31bd7224ee390f8d1006ab17a62c2a0d570e2489a15c9b85913f8b16bf8",
     "tests/fixtures/w20_affected_contract_w13/golden-b8f6251.json": "30e5c8c25946135c84d636b75cad81091395d006448f8b2e2e4f7b41858259af",
     "tests/fixtures/w20_affected_contract_w13/source-pins-2026-10-23.json": "0f2576ba8ed904551de6508ce98f639d445abe68c5d3261f3acb5d21536ecbe8",
     "tests/historical_campaign_launcher.py": "4ff44a370132da3244a577fd75da50ffedae91ea817c98a1be09962868b8ecb1",
@@ -1121,6 +1123,12 @@
     ],
     "scripts/cwo_core/epic_convergence.py": [],
     "scripts/cwo_core/errors.py": [],
+    "scripts/cwo_core/evaluator_delivery.py": [
+      "scripts/cwo_core/__init__.py",
+      "scripts/cwo_core/host_records.py",
+      "scripts/cwo_core/private_artifact.py",
+      "scripts/cwo_core/process_identity.py"
+    ],
     "scripts/cwo_core/execution_status_report.py": [
       "scripts/cwo_core/audit.py",
       "scripts/cwo_core/epic_convergence.py",
@@ -1289,7 +1297,8 @@
       "scripts/cwo_core/native_pool_contracts.py"
     ],
     "scripts/cwo_core/manual_delivery.py": [
-      "scripts/cwo_core/accepted_tool_library.py"
+      "scripts/cwo_core/accepted_tool_library.py",
+      "scripts/cwo_core/evaluator_delivery.py"
     ],
     "scripts/cwo_core/model_catalog_startup.py": [],
     "scripts/cwo_core/model_identities.py": [

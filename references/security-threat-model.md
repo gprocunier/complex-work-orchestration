@@ -181,6 +181,15 @@ decision before close. These checks rely on the verified host and protect the
 helper-managed path. Unrestricted processes can still edit the audit or operate
 directly on Beads. [Hand acceptance](run-readiness.md#accepting-a-delivery-by-hand).
 
+AI evaluator acceptance starts disabled. The operator enables it for the exact
+project and Beads database in owner-only host configuration and authorizes
+submission through the protected host directory. CWO checks family separation
+and binds the decision to the latest exact delivery. The audit carries the
+record digest and indicates whether a local lead CLI wrapper corroborated the
+operator's declared delivering family. The authorized local submitter vouches
+for the reviewer identity. The record does not attest either model.
+[AI evaluator acceptance](run-readiness.md#evaluation-acceptance).
+
 The verified production closure library is enabled. It consumes one original
 host acceptance bound to the exact task, requirement baseline, candidate,
 dispatch, return, current policy, required clearances and setup-selected Beads

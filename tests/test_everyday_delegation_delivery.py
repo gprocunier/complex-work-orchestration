@@ -34,10 +34,10 @@ class DelegatedDeliveryTests(unittest.TestCase):
         arguments = hand.narrative.parser().parse_args([
             *fixture.inputs, '--disposition', 'pending-acceptance', '--why', 'EXAMPLE delivery'])
         binding = manual.Delivery.from_args(arguments).binding('fixture-database')
+        review = manual.HandReview('uid:1000', ('reviewer-process',), 'EXAMPLE reviewed candidate')
 
         with self.assertRaisesRegex(ValueError, 'delivery changed before acceptance'):
-            manual._claim(fixture.store, fixture.bead, binding, 'uid:1000', ('reviewer-process',),
-                          'EXAMPLE reviewed candidate', pending_hash=original)
+            manual._claim(fixture.store, fixture.bead, binding, review, pending_hash=original)
 
         self.assertEqual(fixture.store.audit_events(), before)
         self.assertEqual([args[0] for args in fixture.effects], ['comment', 'comment'])
