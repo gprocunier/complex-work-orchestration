@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,13 @@ BASELINE_NONACCEPTED_CALLS = 117
 MINIMUM_AVOIDED_SEGMENTS = 6
 MINIMUM_AVOIDED_CALLS = 90
 MINIMUM_CONTROL_PLANE_REDUCTION = 50.0
+_TARGET_DEFAULTS = {
+    "baseline-nonaccepted-segments": BASELINE_NONACCEPTED_SEGMENTS,
+    "baseline-nonaccepted-calls": BASELINE_NONACCEPTED_CALLS,
+    "minimum-avoided-segments": MINIMUM_AVOIDED_SEGMENTS,
+    "minimum-avoided-calls": MINIMUM_AVOIDED_CALLS,
+    "minimum-control-plane-reduction": MINIMUM_CONTROL_PLANE_REDUCTION,
+}
 
 ACCEPTED_DISPOSITIONS = {"accepted", "retain"}
 QUARANTINED_DISPOSITIONS = {
@@ -173,16 +181,9 @@ def _is_protected_stop(record: dict[str, Any]) -> bool:
     return False
 
 
-def _coerce_non_negative_int(value: int, minimum: int, *, name: str) -> int:
-    if value < minimum:
-        raise ValueError(f"{name} must be >= {minimum}")
-    return value
-
-
-def _coerce_non_negative_float(value: float, minimum: float, *, name: str) -> float:
-    if value < minimum:
-        raise ValueError(f"{name} must be >= {minimum}")
-    return float(value)
+def _target_arguments(args: argparse.Namespace) -> Iterator[tuple[str, int | float, int | float]]:
+    for name, default in _TARGET_DEFAULTS.items():
+        yield name, getattr(args, name.replace("-", "_")), type(default)(0)
 
 
 def _validate_unsealed_record(
@@ -224,8 +225,7 @@ def _validate_and_project_records(inputs: list[str]) -> tuple[list[dict[str, Any
                 "graph_counters",
                 ec.GRAPH_COUNTER_FIELDS,
             )
-            if source_record.get("call_category") is None:
-                null_counts["call_category"] += 1
+            null_counts["call_category"] += source_record.get("call_category") is None
             call_count, call_source = _extract_tool_calls(source_record)
             if call_source != "missing" and call_count is None:
                 null_counts["tool_calls"] += 1
@@ -234,8 +234,7 @@ def _validate_and_project_records(inputs: list[str]) -> tuple[list[dict[str, Any
 
             for section, metrics in (("usage", usage), ("graph_counters", graph_counters)):
                 for field, value in metrics.items():
-                    if value is None:
-                        null_counts[section][field] += 1
+                    null_counts[section][field] += value is None
 
             projection = {
                 "call_category": category,
@@ -245,10 +244,8 @@ def _validate_and_project_records(inputs: list[str]) -> tuple[list[dict[str, Any
                 "delivery_accounting": source_record.get("delivery_accounting"),
                 "_protected_stop": _is_protected_stop(source_record),
             }
-            if projection["artifact_disposition"] is None:
-                null_counts["artifact_disposition"] += 1
-            if source_record.get("session_id") is None:
-                null_counts["session_id"] += 1
+            null_counts["artifact_disposition"] += projection["artifact_disposition"] is None
+            null_counts["session_id"] += source_record.get("session_id") is None
             if not sealed:
                 _validate_unsealed_record(source_record, projection, usage)
             records.append(projection)
@@ -344,31 +341,12 @@ def _compute_summary(records: list[dict[str, Any]], null_counts: dict[str, Any])
 
 
 def _apply_targets(summary: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
-    baseline_segments = _coerce_non_negative_int(
-        args.baseline_nonaccepted_segments,
-        0,
-        name="baseline-nonaccepted-segments",
-    )
-    baseline_calls = _coerce_non_negative_int(
-        args.baseline_nonaccepted_calls,
-        0,
-        name="baseline-nonaccepted-calls",
-    )
-    minimum_avoided_segments = _coerce_non_negative_int(
-        args.minimum_avoided_segments,
-        0,
-        name="minimum-avoided-segments",
-    )
-    minimum_avoided_calls = _coerce_non_negative_int(
-        args.minimum_avoided_calls,
-        0,
-        name="minimum-avoided-calls",
-        )
-    minimum_control_plane_reduction = _coerce_non_negative_float(
-        args.minimum_control_plane_reduction,
-        0.0,
-        name="minimum-control-plane-reduction",
-    )
+    values = []
+    for name, value, minimum in _target_arguments(args):
+        if value < minimum:
+            raise ValueError(f"{name} must be >= {minimum}")
+        values.append(float(value) if isinstance(minimum, float) else value)
+    baseline_segments, baseline_calls, minimum_avoided_segments, minimum_avoided_calls, minimum_reduction = values
 
     current_segments = summary["nonaccepted"]["segments"]
     current_calls = summary["nonaccepted"]["calls"]
@@ -386,7 +364,7 @@ def _apply_targets(summary: dict[str, Any], args: argparse.Namespace) -> dict[st
         "minimums": {
             "avoided_segments": minimum_avoided_segments,
             "avoided_calls": minimum_avoided_calls,
-            "control_plane_reduction_percent": minimum_control_plane_reduction,
+            "control_plane_reduction_percent": minimum_reduction,
         },
         "results": {
             "current_nonaccepted_segments": current_segments,
@@ -396,8 +374,7 @@ def _apply_targets(summary: dict[str, Any], args: argparse.Namespace) -> dict[st
             "control_plane_reduction_percent": reduction,
             "segments_target_met": avoided_segments >= minimum_avoided_segments,
             "calls_target_met": avoided_calls >= minimum_avoided_calls,
-            "control_plane_reduction_target_met": reduction
-            >= minimum_control_plane_reduction,
+            "control_plane_reduction_target_met": reduction >= minimum_reduction,
         },
     }
 
@@ -411,41 +388,12 @@ def run(argv: list[str] | None = None) -> int:
         required=True,
         help="input path, repeated",
     )
-    parser.add_argument(
-        "--baseline-nonaccepted-segments",
-        type=int,
-        default=BASELINE_NONACCEPTED_SEGMENTS,
-    )
-    parser.add_argument(
-        "--baseline-nonaccepted-calls",
-        type=int,
-        default=BASELINE_NONACCEPTED_CALLS,
-    )
-    parser.add_argument(
-        "--minimum-avoided-segments",
-        type=int,
-        default=MINIMUM_AVOIDED_SEGMENTS,
-    )
-    parser.add_argument(
-        "--minimum-avoided-calls",
-        type=int,
-        default=MINIMUM_AVOIDED_CALLS,
-    )
-    parser.add_argument(
-        "--minimum-control-plane-reduction",
-        type=float,
-        default=MINIMUM_CONTROL_PLANE_REDUCTION,
-    )
+    for name, default in _TARGET_DEFAULTS.items():
+        parser.add_argument(f"--{name}", type=type(default), default=default)
 
     parsed = parser.parse_args(argv)
 
-    if any(value < 0 for value in (
-        parsed.baseline_nonaccepted_segments,
-        parsed.baseline_nonaccepted_calls,
-        parsed.minimum_avoided_segments,
-        parsed.minimum_avoided_calls,
-        parsed.minimum_control_plane_reduction,
-    )):
+    if any(value < 0 for _, value, _ in _target_arguments(parsed)):
         raise SystemExit("numeric target overrides must be non-negative")
 
     records, null_counts = _validate_and_project_records(parsed.inputs)
