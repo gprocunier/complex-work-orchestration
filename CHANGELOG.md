@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.54.0 - 2026-12-01
+
 - Share readiness, repository and calibration readback validation checks while preserving their diagnostics. Refresh the code-health baseline against current definitions.
 - Share ordered usage counters in pool crash records and offline activation previews, and consolidate retry and replanning record checks.
 - Keep the unwired spool snapshot helper with its fixture tests.
