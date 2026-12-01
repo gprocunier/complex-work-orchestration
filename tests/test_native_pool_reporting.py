@@ -48,9 +48,13 @@ class NativePoolReportingTests(unittest.TestCase):
     def test_audit_projection_excludes_paths_and_preserves_pool_telemetry(self) -> None:
         contract, state, receipt = self.artifacts()
         report = build_pool_status_report(contract, state, receipt)
+        report["aggregate_usage"]["unexpected_counter"] = {"used": 1, "limit": 2, "remaining": 1}
+        report["timing"]["unexpected_duration_seconds"] = 60
         summary = native_pool_audit_summary(report)
         self.assertNotIn("children", summary)
         self.assertNotIn("leases", summary)
+        self.assertNotIn("aggregate_unexpected_counter", summary)
+        self.assertNotIn("unexpected_duration_seconds", summary)
         self.assertEqual(summary["aggregate_tool_calls"], 0)
         self.assertEqual(summary["lease_states"], ["released", "released"])
         with tempfile.TemporaryDirectory() as temporary:
