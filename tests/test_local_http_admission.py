@@ -4,14 +4,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import tempfile
-import time
 import sys
+import tempfile
 import unittest
-from pathlib import Path
+from concurrent.futures import Future
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import StringIO
+from pathlib import Path
+from select import select
 from threading import Thread
 from unittest.mock import patch
 
@@ -80,7 +81,7 @@ class LocalHttpCliTests(unittest.TestCase):
         self.enterContext(patch.object(cwo_audit, 'HOST_AUDIT_LOG', self.host.audit_file))
         self.calls = []
         self.authorization = []
-        self.drip_response = False
+        self.drip_progress = None
         self.server = self.start_server()
         self.url = f'http://127.0.0.1:{self.server.server_port}'
         self.workload_path = self.directory / 'workload.json'
@@ -99,13 +100,8 @@ class LocalHttpCliTests(unittest.TestCase):
                 handler.send_header('Content-Type', 'application/json')
                 handler.send_header('Content-Length', str(len(body)))
                 handler.end_headers()
-                if self.drip_response:
-                    try:
-                        for position in range(0, len(body), 4):
-                            handler.wfile.write(body[position:position + 4])
-                            time.sleep(0.075)
-                    except OSError:
-                        pass
+                if self.drip_progress is not None:
+                    self.send_dripping_response(handler, body)
                 else:
                     handler.wfile.write(body)
 
@@ -119,6 +115,18 @@ class LocalHttpCliTests(unittest.TestCase):
         self.addCleanup(thread.join, 2)
         self.addCleanup(server.shutdown)
         return server
+
+    def send_dripping_response(self, handler, body):
+        sent = 0
+        try:
+            for position in range(0, len(body), 4):
+                # Pace the chunks while watching for the client to close the socket.
+                if sent and select([handler.connection], [], [], 0.075)[0] and not handler.connection.recv(1):
+                    break
+                sent += handler.wfile.write(body[position:position + 4])
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        self.drip_progress.set_result((sent, len(body)))
 
     def attempts(self):
         path = self.ledger.root / LEDGER_FILE
@@ -274,13 +282,14 @@ class LocalHttpCliTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_dripping_response_expires_and_keeps_full_workload_charge(self):
-        self.drip_response = True
+        self.drip_progress = Future()
         self.cli('--prepare-local-admission', timeout='1')
-        started = time.monotonic()
         with self.assertRaisesRegex(SystemExit, 'deadline expired'):
             self.cli('--execute-local', timeout='1')
-        self.assertLess(time.monotonic() - started, 2.6)
         self.assertEqual(len(self.calls), 1)
+        sent, advertised = self.drip_progress.result(timeout=5)
+        self.assertGreater(sent, 0)
+        self.assertLess(sent, advertised, 'client allowed the full response body to be sent')
         admitted = next(attempt for attempt in self.attempts() if attempt['budget_id'] == 's57-workload-aggregate')
         self.assertEqual(admitted['outcome'], 'timeout')
         self.assertEqual(admitted['charge'], admitted['amount'])
