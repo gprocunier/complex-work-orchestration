@@ -10,7 +10,6 @@
     "scripts/build_contractor_packet.py::build_packet": 28,
     "scripts/build_contractor_packet.py::infer_epic_id_from_bead": 16,
     "scripts/chatgpt_browser_review.py::load_browser_config": 18,
-    "scripts/check_documentation.py::check": 16,
     "scripts/check_native_worker_session.py::main": 16,
     "scripts/cleanup_stale_agents.py::cleanup": 40,
     "scripts/cleanup_stale_agents.py::main": 18,
