@@ -27,14 +27,17 @@ from cwo_core.findings_follow_up import (
 from cwo_core.native_authority import canonical_authority_sha256
 from cwo_core.native_pool_admission import BeadsClaimAdapter
 from cwo_core.native_pool_contracts import canonical_sha256
-from cwo_core.native_pool_qualification_patch import render_pool_new_file_prompt, require_absent_pool_target
+from cwo_core.native_pool_qualification_patch import (
+    parse_patch_source_range, read_pool_patch_source, render_pool_new_file_prompt, render_pool_patch_prompt,
+    require_absent_pool_target,
+)
 from cwo_core.native_pool_transaction import execution_authoritative_bead_projection, execution_authoritative_bead_sha256
 from cwo_core.native_pool_workspace import capture_workspace_snapshot
 from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER, READ_ONLY_TOOL_PROFILE
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES
 from cwo_core.work_sizing import normalize_tool_handoff, worker_role_for_work_kind
-from cwo_core.worker_patch import PATCH_OUTPUT_MODES, WHOLE_FILE_OUTPUT
+from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, PATCH_OUTPUT_MODES, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT
 from cwo_core.workspace_capture import trusted_git_completed
 from registered_delegation_preparation import (
     PendingOrdinaryPool, clone_worker_checkout as _clone, new_custody_ticket as _custody_ticket,
@@ -44,7 +47,7 @@ from registered_delegation_preparation import (
 from registered_n1_factory import snapshot_registered_executable as _file
 from registered_n1_qualification import login_paths_overlap as _login_overlap, pool_worker_login_mount, worker_login_state
 from registered_pool_configuration import PoolContainmentError, trim_model_catalog
-from registered_pool_containment import MAX_POOL_PATCH_SOURCE_BYTES, encode_pool_writer_text as _writer_bytes, pool_patch_path, read_pool_patch_file, render_pool_patch_prompt
+from registered_pool_containment import encode_pool_writer_text as _writer_bytes, pool_patch_path
 from registered_pool_qualification_capability import callback_implementation_sha256
 from registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
 from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind, select_assignment_worker
@@ -75,6 +78,12 @@ _ASSIGNMENT_PROPERTIES = {
     "output_text": {"type": "string"},
     "output_mode": {"type": "string", "enum": [*PATCH_OUTPUT_MODES, FINDINGS_REPORT],
                     "description": "Choose findings-report for read-only work. File edits default to whole-file."},
+    "source_range": {
+        "type": "object", "description": "Disclose and edit only these inclusive, one-based lines with unified-diff.",
+        "properties": {key: {"type": "integer", "minimum": 1, "maximum": MAX_WORKER_PATCH_BYTES}
+                       for key in ("start_line", "end_line")},
+        "required": ["start_line", "end_line"], "additionalProperties": False,
+    },
     "new_output": {"type": "boolean", "const": True,
                    "description": "Create one absent file as worker-authored whole-file output."},
     "command_count_cap": {"type": "integer", "minimum": 1, "maximum": MAX_COMMAND_COUNT,
@@ -91,6 +100,12 @@ _ASSIGNMENT_PROPERTIES = {
     },
 }
 _ASSIGNMENT_REQUIRED = {"task", "baseline"}
+_RANGE_EXCLUSIONS = ("output_text", "new_output", "tool_handoff", "tool_run", "findings_follow_up")
+_ASSIGNMENT_RANGE = {
+    "if": {"required": ["source_range"]},
+    "then": {"required": ["output_mode"], "properties": {"output_mode": {"const": UNIFIED_DIFF_OUTPUT}},
+             "not": {"anyOf": [{"required": [field]} for field in _RANGE_EXCLUSIONS]}},
+}
 _ASSIGNMENT_MODES = [
     {"required": ["output_mode", "command_count_cap"], "properties": {"output_mode": {"const": FINDINGS_REPORT}},
      "not": {"anyOf": [{"required": ["output_path"]}, {"required": ["output_text"]}, {"required": ["new_output"]}]}},
@@ -114,7 +129,7 @@ TOOL = {
                 "type": "array", "minItems": 1, "maxItems": 3,
                 "items": {"type": "object", "properties": _ASSIGNMENT_PROPERTIES,
                           "required": sorted(_ASSIGNMENT_REQUIRED), "additionalProperties": False,
-                          "oneOf": _ASSIGNMENT_MODES},
+                          "oneOf": _ASSIGNMENT_MODES, "allOf": [_ASSIGNMENT_RANGE]},
             },
         },
         "required": ["epic_id", "assignments"],
@@ -163,6 +178,8 @@ def _proposal(args, *, providerless: bool = False, paired: bool = False):
 def _assignment_output(proposal: dict[str, object], task: str, project: Path | None = None,
                        database: str | None = None, *, providerless: bool = False) -> dict[str, object]:
     pool.require(not {"output_mode", "output_text"} <= proposal.keys(), "Supply either output_mode or output_text.")
+    if "source_range" in proposal:
+        return _ranged_edit_output(proposal, task, project)
     if "new_output" in proposal:
         return _creation_output(proposal, task, project)
     handoff = normalize_tool_handoff(proposal['tool_handoff']) if 'tool_handoff' in proposal else None
@@ -182,6 +199,14 @@ def _assignment_output(proposal: dict[str, object], task: str, project: Path | N
                      'A scripted run requires the original result mode and command cap.')
         binding['tool_handoff'] = accepted_tool_library.pin(project, database, handoff)
     return {**scope, **binding}
+
+
+def _ranged_edit_output(proposal: dict[str, object], task: str, project: Path | None) -> dict[str, object]:
+    pool.require(proposal.get("output_mode") == UNIFIED_DIFF_OUTPUT and not set(_RANGE_EXCLUSIONS) & proposal.keys(),
+                 "A patch source range requires a standalone unified-diff assignment.")
+    source_range = proposal["source_range"]
+    parse_patch_source_range(source_range)
+    return {**_edit_or_fixed_output(proposal, task, project, None), "source_range": source_range}
 
 
 def _edit_or_fixed_output(proposal: dict[str, object], task: str, project: Path | None, handoff: dict | None) -> dict[str, object]:
@@ -404,9 +429,11 @@ def _bind_output(worktree: Path, row: dict, marker: str) -> dict:
         outbound_screen.require_clean(prompt, surface='registered pool new-file prompt')
         return {**row, 'prompt': prompt}
     if (mode := row.get("output_mode")) in PATCH_OUTPUT_MODES:
-        before = read_pool_patch_file(worktree, path, maximum_bytes=MAX_POOL_PATCH_SOURCE_BYTES)
-        digest = outbound_screen.require_clean(before, surface="registered pool patch source").sha256
-        prompt = render_pool_patch_prompt(row["task"], path, marker, before, digest, output_mode=mode)
+        source_range = parse_patch_source_range(row["source_range"]) if "source_range" in row else None
+        source, digest = read_pool_patch_source(worktree, path, source_range)
+        outbound_screen.require_clean(source, surface="registered pool patch source")
+        prompt = render_pool_patch_prompt(row["task"], path, marker, source, digest, output_mode=mode,
+                                          source_range=source_range)
         outbound_screen.require_clean(prompt, surface="registered pool patch prompt")
         return {**row, "patch_preimage_sha256": digest, "prompt": prompt}
     pool.require(not os.path.lexists(worktree / path), "The contained writer requires a fresh output path.")

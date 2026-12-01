@@ -126,8 +126,8 @@ three units or six reads warn; four or eleven require replanning.
   Lead-run checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
 - Use [pool approval](references/native-supervision-pools.md#start-an-approved-cohort) and `cwo delegate-pool` for edits, `new_output: true` creations or [findings](references/native-supervision-pools.md#review-read-only-findings). After release, review, escalate material errors and follow up on gaps.
 - [Use checked tools](references/native-supervision-pools.md#build-and-run-a-tool) for repeatable procedures and complete answers. Luna interprets results. Hosts return direct answers.
-- Patch approvals default to `whole-file` (complete updated text, 64 KiB max). The host derives a checked diff from approved, screened source (8 KiB max).
-  Explicit `unified-diff` uses numbered source and worker-authored hunks.
+- Patch approvals default to `whole-file` (64 KiB output, 8 KiB screened source).
+  Use `source_range` with `unified-diff` for [ranged edits](references/native-supervision-pools.md#start-an-approved-cohort).
 - Direct v2 launch requires trusted factory authority. Renew approvals after upgrades.
 - Maintenance transactions use the explicit version-8 plan and opaque owner
   capabilities. Missing authority rejects before runtime adapter execution,

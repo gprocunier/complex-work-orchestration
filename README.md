@@ -332,8 +332,10 @@ file can contain up to 8 KiB of UTF-8 text. New registered patch
 approvals default to whole-file output. The host sends up to 8 KiB of
 screened source from the approved starting file. The worker returns the
 complete updated text, up to 64 KiB, and the host derives the unified diff
-from the exact approved source. You can also request `unified-diff` mode
-explicitly. The pool report includes patch refusals in its worker
+from the exact approved source. In explicit `unified-diff` mode, you can
+approve a line range in one existing file up to 64 KiB. The worker sees
+only the screened selection, up to 8 KiB, and can change that range.
+The pool report includes patch refusals in its worker
 observations after cleanup.
 Each worker uses a separate configured login. A three-worker qualification can
 use the existing dedicated logins as a complete roster. The host accounts for

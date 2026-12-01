@@ -30,6 +30,8 @@ from cwo_core.native_pool_qualification_patch import (
     POOL_PATCH_PATH as _PATCH_PATH,
     POOL_PATCH_PATH_MAX_BYTES as _MAX_PATCH_PATH_BYTES,
     POOL_PATCH_STAT_FIELDS as _PATCH_STAT_FIELDS,
+    PatchSourceRange,
+    apply_pool_patch,
     patch_target_mark as _patch_mark,
     pin_patch_parent as _patch_parent,
     pool_patch_path,
@@ -41,7 +43,7 @@ from cwo_core.native_tool_isolation import CONTAINED_POOL_WRITER as CONTAINED_PO
 from cwo_core.native_pool_admission import canonical_admission_sha256
 from cwo_core.outbound_screen import OutboundRefused, require_clean, screen_outbound
 from cwo_core.worker_findings import MAX_COMMAND_COUNT
-from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, apply_worker_patch, build_host_worker_diff, encode_worker_replacement
+from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES, WorkerPatchError, build_host_worker_diff, encode_worker_replacement
 from . import offline_host_files as native, registered_containment as n1
 from . import registered_n1_qualification as qualification
 from . import registered_pool_configuration as config
@@ -628,7 +630,7 @@ class PoolWorkerContainment:
                  write_path, expected_utf8, require_effect, peer_worktrees=(), model_catalog=None,
                  patch_preimage_sha256: str | None = None, whole_file: bool = False,
                  findings_command_cap: int | None = None, new_output: bool = False, tool_build: bool = False,
-                 pinned_tool: findings.PinnedTool | None = None):
+                 pinned_tool: findings.PinnedTool | None = None, source_range: PatchSourceRange | None = None):
         require(type(worker_id) is str and _ID.fullmatch(worker_id) is not None,
                 'The original protected worker and effect check are required.')
         login_home, login_homes, self._selection = _require_original_worker(require_effect, worker_id, worktree, spool, login_slot)
@@ -666,6 +668,7 @@ class PoolWorkerContainment:
         self._output_path = write_path
         self._patch_preimage_sha256 = patch_preimage_sha256
         self._whole_file = whole_file
+        self._source_range = source_range
         self._new_output, self._tool_build = new_output, tool_build
         self._new_parent = self._new_request = None
         self._output = None if findings_command_cap is not None else self._select_output(expected_utf8)
@@ -681,6 +684,8 @@ class PoolWorkerContainment:
         self._configured = False
 
     def _select_output(self, expected_utf8: str | None) -> bytes | None:
+        require(self._source_range is None or (self._patch_preimage_sha256 is not None and not self._whole_file),
+                'An excerpt requires the original unified-diff writer.')
         if self._new_output:
             require(self._whole_file and self._patch_preimage_sha256 is expected_utf8 is None
                     and pool_patch_path(self._output_path), 'A new whole file requires one exact absent path.')
@@ -988,8 +993,8 @@ class PoolWorkerContainment:
                 diff = build_host_worker_diff(self._output_path, before, diff)
                 require_clean(arguments[field], surface='registered pool replacement')
                 require_clean(diff, surface='registered pool host diff')
-            content = apply_worker_patch(diff, self._output_path, before, maximum_bytes=MAX_WORKER_PATCH_BYTES,
-                                         host_generated=self._whole_file)
+            content = apply_pool_patch(diff, self._output_path, before, host_generated=self._whole_file,
+                                       source_range=self._source_range)
         except OutboundRefused:
             raise PoolPatchRefused('whole-file output failed screening') from None
         except WorkerPatchError as failure:

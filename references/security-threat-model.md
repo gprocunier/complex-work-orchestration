@@ -70,6 +70,10 @@ sending up to 8 KiB of source as untrusted task data to the approved provider.
 With `whole-file` output, the host derives the unified diff from those exact
 approved bytes and the worker's complete result, up to 64 KiB. With
 `unified-diff` output, the worker authors the patch using numbered source.
+An explicit signed line range limits context sent to the provider and
+the bytes the diff may replace. The host checks the full preimage digest
+on a file of up to 64 KiB, sends up to 8 KiB of screened selected source,
+and preserves the bytes outside the selected lines.
 Both modes use the checked patch and the isolated writer, which can change
 only the assigned file and rechecks its signed starting digest before
 replacement. The host verifies the resulting bytes. The pool report exposes
