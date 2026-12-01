@@ -23,6 +23,7 @@
 - Pin the archived canary command reference and identify the materialization verifier cases replayed offline.
 
 - Share stale-agent cleanup reporting for termination statuses and failure messages.
+- Keep the historical inert hold-clearance helpers in test support. The installed evidence-use entry stays available.
 
 ### Tests
 

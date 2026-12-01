@@ -10,7 +10,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-import prepare_hold_clearance as clearance  # noqa: E402
+import prepare_hold_clearance as clearance_entry  # noqa: E402
+from tests import historical_hold_clearance_fixture as clearance  # noqa: E402
 from cwo_core import adjudication_binding as binding  # noqa: E402
 from cwo_core import adjudication_source as source  # noqa: E402
 from cwo_core import policy  # noqa: E402
@@ -622,7 +623,7 @@ class QualifiedEvidenceUseTests(unittest.TestCase):
         return actual
 
     def use(self, permit, *, expected=None, affected=None, broker=None):
-        return clearance.use_evidence(self.broker if broker is None else broker, permit,
+        return clearance_entry.use_evidence(self.broker if broker is None else broker, permit,
             self.fixture.context if expected is None else expected,
             affected_findings=self.findings if affected is None else affected)
 

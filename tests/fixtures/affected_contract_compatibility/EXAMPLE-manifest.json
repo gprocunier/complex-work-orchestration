@@ -713,7 +713,7 @@
     "scripts/prepare_combined_review_binding.py": "16c1fd2b3f41d568c0ee067b5f08aaa01005d55951e4e56245b971c938308c65",
     "scripts/prepare_delivery_closure.py": "6d7e46012fa2323941fc999efdbf154884225149c2638595269fa87529dd8a60",
     "scripts/prepare_final_review_binding.py": "ecfa7761649ddd7ebef371891f7b3842dbf7774906ab33f2d7d5497c31ba3ef3",
-    "scripts/prepare_hold_clearance.py": "513842edd207b4f071242810ef0723b7937d1cd77bb300d667466d932c984420",
+    "scripts/prepare_hold_clearance.py": "c3a77771e09b9f5f186dca6e404fb7eae4a4a5628e6f5bc3a908173bc9a40f30",
     "scripts/prepare_local_admission.py": "68ed537d360fee6b682b3b58c2c6bd4b1d972a48b87122ac68351ee148e367cb",
     "scripts/prepare_native_worker.py": "b6ee7402e3cde515d8aed95cbd7a9adaf8dc4f76b6bf1c3ce3ba9cc3c956bcce",
     "scripts/prepare_risk_narrowing.py": "2d0812f234c53844327573de9d789448302d942f9df8e8024a1ba59a40008a4f",
@@ -2427,11 +2427,6 @@
       "scripts/prepare_artifact_acceptance.py"
     ],
     "scripts/prepare_hold_clearance.py": [
-      "scripts/cwo_core/__init__.py",
-      "scripts/cwo_core/adjudication_binding.py",
-      "scripts/cwo_core/adjudication_source.py",
-      "scripts/cwo_core/errors.py",
-      "scripts/cwo_core/synthesis_inputs.py",
       "scripts/evidence_use.py"
     ],
     "scripts/prepare_local_admission.py": [

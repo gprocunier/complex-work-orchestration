@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from tests import offline_native_adjudication as native  # noqa: E402
 import offline_artifact_validation as validation  # noqa: E402
 import offline_n1_host as HOST  # noqa: E402
-import prepare_hold_clearance as clearance  # noqa: E402
+from tests import historical_hold_clearance_fixture as clearance  # noqa: E402
 import test_offline_n1_host as host_fixture  # noqa: E402
 import test_offline_artifact_validation as validation_fixture  # noqa: E402
 from cwo_core import adjudication_binding as binding  # noqa: E402

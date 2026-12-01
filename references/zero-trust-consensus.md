@@ -406,6 +406,10 @@ contracts remain separate checks. Satisfying them supplies local engineering
 evidence; source/profile qualification and live readiness remain separate, and
 these receipts authorize neither invocation nor successful completion.
 
+The historical hold-clearance fixture lives in `tests/historical_hold_clearance_fixture.py`.
+The installed `prepare_hold_clearance.use_evidence` entry still exposes the registered
+evidence-use function.
+
 The bounded offline regression mapping is:
 
 | Consumer requirement | Regression source |
