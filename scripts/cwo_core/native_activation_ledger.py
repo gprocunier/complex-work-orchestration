@@ -1,8 +1,7 @@
 """Readback for the native activation ledger and private preview I/O.
 
-This ledger is intentionally independent from the historical seven-role live
-campaign ledger.  It records one fixed activation attempt and has no resume,
-retry, refill, or replacement transition.
+The one-shot record describes a fixed activation attempt. It uses a
+separate format from the historical seven-role campaign ledger.
 """
 
 from __future__ import annotations
@@ -596,14 +595,13 @@ def validate_activation_ledger(value: Any) -> list[str]:
 
 
 class NativeActivationLedgerStore:
-    """Owner-private readback of one permanently consumed activation."""
+    """Validate and summarize an existing owner-private activation record."""
 
     def __init__(self, directory: Path) -> None:
         self.directory = ensure_private_directory(Path(directory), create=False)
         self.ledger_path = self.directory / "ledger.json"
         self.audit_path = self.directory / "audit.jsonl"
         self.lock_path = self.directory / ".ledger.lock"
-
 
     def load(self) -> dict[str, Any]:
         value = read_private_json(

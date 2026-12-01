@@ -603,7 +603,10 @@ activation claims, exact tool trace, child closure and result artifacts.
 The permanent claim and activation ledger writers live in
 [archived Git revision `0bb261c`](https://github.com/gprocunier/complex-work-orchestration/tree/0bb261c8c1e9d84fecfa6c7d33b2ce6bc03bd6aa).
 The installed skill retains the claim and ledger schemas and the activation
-ledger reader, including hash-chain validation and lifecycle summaries.
+ledger reader. The reader checks owner-private file and directory access and
+uses unkeyed hashes to validate the ledger's internal chain before summarizing
+its lifecycle. Establish provenance using an independently trusted copy or
+digest.
 
 ## Historical Live Canary Gate
 

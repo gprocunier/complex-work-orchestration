@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from cwo_core.native_activation_ledger import (  # noqa: E402
     NativeActivationLedgerError,
     NativeActivationLedgerStore,
+    canonical_activation_sha256,
     read_private_json,
     validate_activation_ledger,
     write_exclusive_private_json,
@@ -51,20 +53,54 @@ class NativeActivationLedgerTests(unittest.TestCase):
             store = NativeActivationLedgerStore(directory)
             self.assertEqual(store.load(), ledger)
             self.assertEqual(store.summary(), {
-                "phase": "claimed",
+                "phase": "terminal",
                 "pending_allocation": False,
                 "pending_turn": False,
-                "terminal": False,
+                "terminal": True,
             })
             self.assertEqual(path.read_bytes(), original)
             self.assertEqual(list(directory.iterdir()), [path])
 
-            ledger["head_entry_sha256"] = "0" * 64
-            path.write_text(json.dumps(ledger), encoding="utf-8")
+            path.chmod(0o644)
             with self.assertRaisesRegex(
-                NativeActivationLedgerError, "activation-ledger-head-invalid",
+                NativeActivationLedgerError, "activation-ledger-file-invalid",
             ):
                 store.load()
+
+            with patch.object(os, "geteuid", return_value=directory.stat().st_uid + 1):
+                with self.assertRaisesRegex(
+                    NativeActivationLedgerError, "activation-directory-permissions-invalid",
+                ):
+                    NativeActivationLedgerStore(directory)
+
+    def test_readback_rejects_a_broken_chain_and_events_after_terminal(self) -> None:
+        ledger = json.loads(LEDGER_FIXTURE.read_bytes())
+        entries = ledger["entries"]
+        terminal = entries[-1]
+        self.assertEqual(
+            validate_activation_ledger({**ledger, "head_entry_sha256": "0" * 64}),
+            ["activation-ledger-head-invalid"],
+        )
+
+        broken = {**terminal, "previous_entry_sha256": "0" * 64}
+        broken.pop("entry_sha256")
+        broken["entry_sha256"] = canonical_activation_sha256(broken)
+        self.assertEqual(
+            validate_activation_ledger({**ledger, "entries": [*entries[:-1], broken]}),
+            ["activation-ledger-entry-chain-invalid"],
+        )
+
+        extra = {
+            **terminal,
+            "sequence": len(entries),
+            "previous_entry_sha256": terminal["entry_sha256"],
+        }
+        extra.pop("entry_sha256")
+        extra["entry_sha256"] = canonical_activation_sha256(extra)
+        self.assertEqual(
+            validate_activation_ledger({**ledger, "entries": [*entries, extra]}),
+            ["activation-ledger-event-after-terminal"],
+        )
 
     def test_activation_and_historical_ledgers_are_bidirectionally_strict(self) -> None:
         activation = json.loads(LEDGER_FIXTURE.read_bytes())

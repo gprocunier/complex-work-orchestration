@@ -549,7 +549,7 @@
     "scripts/cwo_core/manual_delivery.py": "90ea9b49e69b6178ede84c9939efe075716d8ab07b3a212a05c774d26f513cbf",
     "scripts/cwo_core/model_catalog_startup.py": "0eab2e78e670d470619c4709d18fc14cc548a0d9ed96233b923229484e30c6f2",
     "scripts/cwo_core/model_identities.py": "da7e7c8e3b9c41c602665e5abc4aae2c572d6abafb0a616c481904afc4c68a08",
-    "scripts/cwo_core/native_activation_ledger.py": "f972735b027b7733b87627b75ad072c58f015659dbef45e3abfcda9a5e53c314",
+    "scripts/cwo_core/native_activation_ledger.py": "5b430dc4189b4ab18ec8e997e5051cda992cedeb95dfd85ad3a3863e1eab86c7",
     "scripts/cwo_core/native_activation_preview.py": "f9d7b05c0401557562b33252ca9d7ef5bd7f9b8e80994aca4f374c03a72d3efb",
     "scripts/cwo_core/native_authority.py": "e30b37b41089d7ba303623752119d04a01a8bd971748fae891561ceb4c51950c",
     "scripts/cwo_core/native_canary_contracts.py": "a7f9fa06fa9d5af8caf5d3025a4ff898a442834f8d419beba03c819ae0e43bef",

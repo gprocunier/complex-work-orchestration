@@ -24,8 +24,19 @@
       "detail_sha256": "30b5162d2d4e25630be706ea32b1d3d2c5acb202ccad8ca2ecfe9fd644e6c86f",
       "previous_entry_sha256": null,
       "entry_sha256": "86321dfa1ebced9833f0db56751678daccdda32624cb7d5659528d6afa202bc5"
+    },
+    {
+      "sequence": 1,
+      "event": "terminal",
+      "recorded_at": "2026-07-27T12:00:02.000Z",
+      "role": null,
+      "intent_id": null,
+      "subject_id": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "detail_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "previous_entry_sha256": "86321dfa1ebced9833f0db56751678daccdda32624cb7d5659528d6afa202bc5",
+      "entry_sha256": "dce01f069fd9b75abc3ab5f33644be16b2d0fe55d4c74792b13809264cf86dc1"
     }
   ],
-  "head_entry_sha256": "86321dfa1ebced9833f0db56751678daccdda32624cb7d5659528d6afa202bc5",
-  "ledger_sha256": "b843208f9107603bc8f82a951a4257638119e8687d2b19c639ea2c6245912679"
+  "head_entry_sha256": "dce01f069fd9b75abc3ab5f33644be16b2d0fe55d4c74792b13809264cf86dc1",
+  "ledger_sha256": "779ecc3fce8157eda398c74641b1b392e5ae1e51a5d6361d90354627b8eeeff9"
 }
