@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve verified findings when a read is refused before execution or reaches its output limit. Keep stopped output out of citations and withhold reports for screening failures or incomplete command evidence.
+
 ## 1.55.0 - 2026-12-01
 
 - Record frozen scores, independent review, approval time and estimated usage for a three-arm coding comparison across five difficulty-screened tasks.

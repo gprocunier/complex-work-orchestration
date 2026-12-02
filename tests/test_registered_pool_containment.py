@@ -167,12 +167,12 @@ class FindingsLifetimeTests(unittest.TestCase):
 
     def test_settled_output_refusal_allows_next_read_only_command(self):
         def record_termination(lifetime):
-            lifetime.contained = lifetime.termination_recorded = True
+            lifetime.gate_released = lifetime.contained = lifetime.termination_recorded = True
 
         self.settle.side_effect = record_termination
-        refusal = containment.findings.FindingsCommandRefused('Read-only command output exceeds its byte limit.')
+        refusal = containment.findings.FindingsOutputLimitRefused()
         self.read_output.side_effect = [refusal, (0, b'Observed output\n')]
-        with self.assertRaisesRegex(containment.findings.FindingsCommandRefused, 'output exceeds'):
+        with self.assertRaisesRegex(containment.findings.FindingsSettledOutputLimitRefused, 'output exceeds'):
             self.worker.run_findings_command(self.pending)
         self.assertIsNone(self.worker._findings_lifetime)
 
@@ -182,6 +182,14 @@ class FindingsLifetimeTests(unittest.TestCase):
         self.assertIsNone(self.worker._findings_lifetime)
         self.assertEqual(self.launch.call_count, 2)
         self.assertEqual(self.settle.call_count, 2)
+
+    def test_output_limit_without_confirmed_cleanup_keeps_original_failure(self):
+        refusal = containment.findings.FindingsOutputLimitRefused()
+        self.read_output.side_effect = refusal
+        with self.assertRaises(containment.findings.FindingsOutputLimitRefused) as caught:
+            self.worker.run_findings_command(self.pending)
+        self.assertIs(caught.exception, refusal)
+        self.assertIs(self.worker._findings_lifetime, self.settle.call_args.args[0])
 
     def test_unconfirmed_findings_cleanup_retains_original_lifetime(self):
         self.read_output.return_value = (0, b'Observed output\n')
