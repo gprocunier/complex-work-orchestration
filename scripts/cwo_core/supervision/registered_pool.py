@@ -94,6 +94,13 @@ CALIBRATION_POOL_MODE = _CALIBRATION_MODE
 CALLBACK_OPPORTUNITY_FIELD = _OPPORTUNITY_FIELD
 ORDINARY_POOL_MODE = _ORDINARY_MODE
 ORDINARY_POOL_SCOPE = _ORDINARY_SCOPE
+_FINDINGS_TRANSCRIPT_REFUSALS = {
+    "findings-transcript-incomplete": "An original findings request, reply, or completion was incomplete or inconsistent.",
+    "findings-command-admission-refused": "An original findings command or poll could not be admitted for verification.",
+    "findings-command-output-limit": "An original findings command exceeded the output limit and did not yield usable evidence.",
+    "findings-command-output-screening": "An original findings command output failed screening.",
+    "findings-command-result-refused": "An admitted findings command or poll did not return a verifiable result.",
+}
 
 
 class _CompleteRolloutGrowth(PoolQualificationAdapterError):
@@ -552,8 +559,10 @@ class _PoolWorker:
                 result["tool_run_receipt"] = evidence
         except (FindingsReportError, FindingsCommandRefused) as failure:
             return {"findings_refusal": str(failure)}
-        except PoolQualificationAdapterError:
-            return {"findings_refusal": "Original findings command transcript could not be verified."}
+        except PoolQualificationAdapterError as failure:
+            reason = str(failure).removeprefix("pool-qualification-adapter-")
+            return {"findings_refusal": _FINDINGS_TRANSCRIPT_REFUSALS.get(
+                reason, "Original findings command transcript could not be verified.")}
         return result
 
     def _verify_marker(self, terminal_payload):

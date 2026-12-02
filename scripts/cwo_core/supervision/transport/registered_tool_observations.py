@@ -62,6 +62,7 @@ class QualifiedCall:
     findings_charged: bool = False
     findings_launched: bool = False
     findings_result: FindingsCommandResult | None = None
+    findings_refusal: str | None = None
 
 
 def _typed_reply(content, success):

@@ -161,6 +161,16 @@ class FindingsCommandTests(unittest.TestCase):
             self.assertEqual(len(observations), len(cases))
             self.assertTrue(all(row['worktree_readonly'] and row['network'] == 'isolated' for row in observations))
 
+            (worktree / 'large.txt').write_bytes(b'x' * (findings.MAX_OUTPUT_BYTES + 1))
+            command = findings.command_arguments({'argv': ['cat', 'large.txt']}, worktree)
+            lifetime = _FindingsLifetime(factory, 'tool', command.argv, startup_deadline=monotonic() + 5,
+                                         require_current=Mock(), release_gate=lambda gate: gate())
+            with self.assertRaisesRegex(findings.FindingsSettledOutputLimitRefused, 'output exceeds its byte limit'):
+                lifetime.execute(command, 'overflow')
+            self.assertTrue(lifetime.gate_released)
+            self.assertTrue(lifetime.cleanup_complete)
+            self.assertIs(lifetime.termination['child_reaped'], True)
+
     def test_scripted_tool_receipt_checks_the_complete_v2_observations(self):
         source = b'print("check")\n'
         scope = {'script_sha256': sha256(source).hexdigest(), 'path': 'sample.py', 'result': 'findings', 'argv': [],
@@ -194,6 +204,27 @@ class FindingsCommandTests(unittest.TestCase):
                 findings.screened_result('call', command, 1, output)
         with self.assertRaises(findings.FindingsCommandRefused):
             findings.screened_result('call', command, 1, b'a' * (findings.MAX_OUTPUT_BYTES + 1))
+
+    def test_output_overflow_rechecks_deadline_and_authority_after_read(self):
+        process = SimpleNamespace(stdout=Mock(), stderr=Mock())
+        overflow = b'x' * (findings.MAX_OUTPUT_BYTES + 1)
+        revoked = PoolQualificationAdapterError('callback-no-longer-pending')
+        cases = ((2, None, findings.FindingsCommandRefused, 'deadline exceeded'),
+                 (0, revoked, PoolQualificationAdapterError, 'callback-no-longer-pending'))
+        for now, revocation, error, message in cases:
+            with (
+                    self.subTest(message=message),
+                    patch.object(findings.selectors, 'DefaultSelector') as factory,
+                    patch.object(findings.os, 'read', return_value=overflow),
+                    patch.object(findings, 'monotonic', side_effect=[0, now])):
+                selector = factory.return_value.__enter__.return_value
+                selector.get_map.return_value = True
+                selector.select.return_value = [(SimpleNamespace(fd=1, data=None), findings.selectors.EVENT_READ)]
+                require_current = Mock(side_effect=[None, revocation])
+                with self.assertRaisesRegex(error, message) as caught:
+                    findings.read_command_output(process, 1, require_current)
+                self.assertNotIsInstance(caught.exception, findings.FindingsOutputLimitRefused)
+                self.assertEqual(require_current.call_count, 2)
 
     def test_startup_observer_and_bootstrap_wait_share_command_deadline(self):
         expired = monotonic() - 1
@@ -233,7 +264,7 @@ class FindingsCallbackTests(unittest.TestCase):
         wire.transport_failure = wire.marker = wire.terminal = wire._pending = None
         wire.connection_epoch_sha256 = 'a' * 64
         wire._wire_turn, wire._items = ('thread', 'turn', 1), {}
-        wire._findings_cap, wire._findings_refused = 1, False
+        wire._findings_cap = 1
         wire.requests = RegisteredServerRequests(wire)
         wire.qualified_tool_evidence = QualifiedToolEvidence(wire)
         writer = SimpleNamespace(descriptor=pipe_write, flush=Mock(), _lock=Lock())
@@ -241,7 +272,7 @@ class FindingsCallbackTests(unittest.TestCase):
         limits = SimpleNamespace(deadline=monotonic() + 5, _condition=Condition(), _tools={},
                                  _findings_tool_key=lambda child, _thread, _turn, req: (child, req))
         wire.factory = SimpleNamespace(
-            containment=SimpleNamespace(host=SimpleNamespace(worker=Path(scratch.name).resolve()),
+            containment=SimpleNamespace(host=SimpleNamespace(worker=Path(scratch.name).resolve()), pinned_tool=None,
                                         findings_command=lambda arguments: findings.command_arguments(arguments, Path(scratch.name)),
                                         run_findings_command=Mock(side_effect=self.command_result)),
             parent=SimpleNamespace(calibration_only=False), findings_mode=True, child_id='worker', limits=limits,
@@ -323,6 +354,52 @@ class FindingsCallbackTests(unittest.TestCase):
                                     'request_sha256': sha256(request).hexdigest(), 'reply_sha256': sha256(reply).hexdigest(),
                                     'completion_sha256': sha256(completion).hexdigest()})
 
+    def test_disallowed_command_blocks_report_with_verified_command_and_poll(self):
+        denied = self.callback(1, findings.EXEC_COMMAND, {'argv': ['nl', '-ba', 'README.md']})
+        command = self.callback(2, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
+        poll = self.callback(3, findings.WRITE_STDIN, {'call_id': 'call-2', 'chars': ''})
+        self.complete_turn()
+        self.assertFalse(denied['success'])
+        self.assertEqual(command, poll)
+        self.assertEqual(self.launches, [2])
+        self.assertTrue(command['success'])
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-command-admission-refused'):
+            self.wire.findings_transcript()
+
+        rejected_call = self.wire.qualified_tool_evidence.calls['thread', 'turn', 'call-1']
+        request, reply, completion = self.frames[1]
+        self.assertEqual((rejected_call.request_sha256, rejected_call.reply_sha256, rejected_call.completion_sha256),
+                         tuple(sha256(raw).hexdigest() for raw in (request, reply, completion)))
+        rejected_call.completion_sha256 = None
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-transcript-incomplete'):
+            self.wire.findings_transcript()
+
+    def test_settled_output_limit_charges_budget_without_adding_transcript_evidence(self):
+        self.wire._findings_cap = 2
+        run = self.wire.factory.containment.run_findings_command
+
+        def run_with_output_limit(pending):
+            result = self.command_result(pending)
+            if pending.request_id == 1:
+                raise findings.FindingsSettledOutputLimitRefused()
+            return result
+
+        run.side_effect = run_with_output_limit
+        clipped = self.callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'large.txt']})
+        command = self.callback(2, findings.EXEC_COMMAND, {'argv': ['head', '-n', '1', 'large.txt']})
+        self.complete_turn()
+        self.assertEqual(clipped, {'contentItems': [{'type': 'inputText', 'text': 'Read-only command or poll refused.'}],
+                                   'success': False})
+        self.assertEqual(self.launches, [1, 2])
+        self.assertEqual(self.wire.findings_command_count, 2)
+        self.assertEqual(self.wire.factory.ack_findings_tool.call_count, 2)
+        self.assertEqual(self.wire.findings_transcript(), [json.loads(command['contentItems'][0]['text'])])
+        self.assertEqual([proof['request_id'] for proof in self.wire.findings_wire_proofs()], [2])
+        clipped_call = self.wire.qualified_tool_evidence.calls['thread', 'turn', 'call-1']
+        clipped_call.reply = False, 'Different response.'
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-transcript-incomplete'):
+            self.wire.findings_wire_proofs()
+
     def test_cancel_or_observed_terminal_before_release_keeps_gate_closed(self):
         pending, _, _, _ = self.take_callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
         wire = self.wire
@@ -339,26 +416,49 @@ class FindingsCallbackTests(unittest.TestCase):
             wire.release_findings_gate(pending, wire.factory.limits.deadline, gate)
         gate.assert_not_called()
 
-    def test_over_budget_is_refused_before_second_spawn_and_blocks_report(self):
-        self.callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
+    def test_over_budget_is_refused_before_second_spawn(self):
+        first = self.callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
         refused = self.callback(2, findings.EXEC_COMMAND, {'argv': ['cat', 'other.md']})
         self.assertFalse(refused['success'])
         self.wire.factory.containment.run_findings_command.assert_called_once()
         self.complete_turn()
-        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-transcript-unavailable'):
-            self.wire.findings_transcript()
+        self.assertEqual(self.wire.findings_transcript(), [json.loads(first['contentItems'][0]['text'])])
+        self.assertEqual(self.wire.findings_command_count, 1)
+        self.assertEqual([proof['request_id'] for proof in self.wire.findings_wire_proofs()], [1])
+        rejected_call = self.wire.qualified_tool_evidence.calls['thread', 'turn', 'call-2']
+        request, reply, completion = self.frames[2]
+        self.assertEqual((rejected_call.request_sha256, rejected_call.reply_sha256, rejected_call.completion_sha256),
+                         tuple(sha256(raw).hexdigest() for raw in (request, reply, completion)))
 
-    def test_write_attempt_and_outbound_refusal_never_return_worker_bytes(self):
+    def test_write_and_unsafe_shell_attempts_refuse_without_launch(self):
         refused = self.callback(1, findings.EXEC_COMMAND, {'argv': ['touch', 'README.md']})
         self.assertFalse(refused['success'])
         refused = self.callback(2, findings.EXEC_COMMAND, {'argv': ['sh', '-c', 'pwd && curl https://example.invalid']})
         self.assertFalse(refused['success'])
         self.wire.factory.containment.run_findings_command.assert_not_called()
+        self.complete_turn()
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-command-admission-refused'):
+            self.wire.findings_transcript()
+
+    def test_unsafe_poll_refuses_after_verified_command(self):
+        command = self.callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
+        refused = self.callback(2, findings.WRITE_STDIN, {'call_id': 'call-1', 'chars': 'unexpected input'})
+        self.assertTrue(command['success'])
+        self.assertFalse(refused['success'])
+        self.wire.factory.begin_findings_tool.assert_called_once()
+        self.complete_turn()
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-command-admission-refused'):
+            self.wire.findings_transcript()
+
+    def test_outbound_refusal_never_returns_worker_bytes(self):
         self.wire.factory.containment.run_findings_command.side_effect = OutboundRefused('private bytes')
-        refused = self.callback(3, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
+        refused = self.callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
         self.assertFalse(refused['success'])
         self.assertEqual(refused['contentItems'], [{'type': 'inputText', 'text': 'Read-only command or poll refused.'}])
         self.assertTrue(all(call.findings_result is None for call in self.wire.qualified_tool_evidence.calls.values()))
+        self.complete_turn()
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-command-output-screening'):
+            self.wire.findings_transcript()
 
     def test_no_command_can_produce_an_empty_transcript(self):
         self.complete_turn()

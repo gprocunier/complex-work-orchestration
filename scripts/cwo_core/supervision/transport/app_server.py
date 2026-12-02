@@ -3156,6 +3156,9 @@ def _registered_protocol() -> ModuleType:
 
 _POOL_CONTROL_RPCS = frozenset({"turn/interrupt", "thread/archive"})
 _CALLBACK_REPLY_BYTES = 4096
+_FINDINGS_CALLBACK_REFUSAL = "Read-only command or poll refused."
+# A settled refusal has the exact expected debit and launch state.
+_FINDINGS_NON_EVIDENCE = {"command-budget": (False, False), "settled-output-limit": (True, True)}
 POOL_CALIBRATION_REFUSAL = b"The registered writer is closed during callback calibration."
 _TRANSPORT_FAILURE_TYPES = {kind: kind.__name__ for kind in (
     AppServerError, DeferredAttestationError, NativePoolTransactionError, NativeSessionBoundaryError,
@@ -3212,7 +3215,6 @@ class _WorkerWire(RegisteredAppServer):
         self._request_ids, self._response_ids = set(), set()
         self.marker = self.terminal = self._callback_thread = None
         self._findings_cap = worker.containment.findings_command_cap if worker.findings_mode else None
-        self._findings_refused = False
         self._findings_threads = []
         self._retiring = threading.Event()
         self.requests = registered_pool.RegisteredServerRequests(self)
@@ -3545,13 +3547,12 @@ class _WorkerWire(RegisteredAppServer):
         if call.findings_charged:
             self.factory.ack_findings_tool(pending)
         with self.requests.lock:
-            if call.findings_charged:
-                notification, digest = self._ingress
-                _require_pool_qualification(type(notification) is _registered_protocol().Notification
-                                            and notification.method == "item/completed"
-                                            and json.loads(notification.frame_json)["params"] == params
-                                            and call.reply_sha256 is not None, "findings-completion-frame-custody")
-                call.completion_sha256 = digest
+            notification, digest = self._ingress
+            _require_pool_qualification(type(notification) is _registered_protocol().Notification
+                                        and notification.method == "item/completed"
+                                        and json.loads(notification.frame_json)["params"] == params
+                                        and call.reply_sha256 is not None, "findings-completion-frame-custody")
+            call.completion_sha256 = digest
             self._pending = None
 
     def _findings_call(self, pending: PoolWriterRequest) -> QualifiedCall:
@@ -3581,30 +3582,51 @@ class _WorkerWire(RegisteredAppServer):
                     if call.findings_result is not None]
 
     def findings_wire_proofs(self) -> list[dict[str, str | int]]:
-        """Retain the original received, committed reply and completed frames."""
+        """Project the original frame proofs for commands and polls used as evidence."""
         with self.requests.lock:
             self._require_complete_findings()
             return [{"call_id": findings.canonical_call_id(identity[2]), "tool": call.tool,
                      "request_id": call.request_key[1], "request_sha256": call.request_sha256,
                      "reply_sha256": call.reply_sha256, "completion_sha256": call.completion_sha256}
-                    for identity, call in self.qualified_tool_evidence.calls.items()]
+                    for identity, call in self.qualified_tool_evidence.calls.items() if call.findings_refusal is None]
 
     def _require_complete_findings(self) -> None:
         _require_pool_qualification(self._findings_mode and self._wire_turn is not None
                                     and self.marker is not None and self._pending is None
-                                    and self.transport_failure is None and not self._findings_refused,
+                                    and self.transport_failure is None,
                                     "findings-transcript-unavailable")
         turn = self._wire_turn[:2]
         started = {identity for identity, item in self._items.items()
                    if identity[:2] == turn and item.get("type") == "dynamicToolCall"}
         evidence = self.qualified_tool_evidence
-        proof_ids = {findings.canonical_call_id(identity[2]) for identity, call in evidence.calls.items()
-                     if call.completion_sha256 is not None}
-        calls = evidence.calls.values()
+        proof_ids = {findings.canonical_call_id(identity[2]) for identity in evidence.calls}
         _require_pool_qualification(evidence.completed_turn == turn and started == evidence.calls.keys()
-                                    and sum(call.findings_result is not None for call in calls) == self.findings_command_count
                                     and len(proof_ids) == len(started),
                                     "findings-transcript-incomplete")
+        for call in evidence.calls.values():
+            self._require_complete_findings_call(call)
+
+    @staticmethod
+    def _require_complete_findings_call(call: QualifiedCall) -> None:
+        _require_pool_qualification(call.request_sha256 is not None and call.reply_sha256 is not None
+                                    and call.completion_sha256 is not None and call.completed
+                                    and call.reply_sent and not call.reply_failed and call.reply is not None,
+                                    "findings-transcript-incomplete")
+        if call.findings_refusal is not None:
+            _require_pool_qualification(call.reply == (False, _FINDINGS_CALLBACK_REFUSAL),
+                                        "findings-transcript-incomplete")
+            _require_pool_qualification(call.findings_refusal in _FINDINGS_NON_EVIDENCE, call.findings_refusal)
+            _require_pool_qualification(
+                (call.findings_charged, call.findings_launched) == _FINDINGS_NON_EVIDENCE[call.findings_refusal]
+                and call.findings_result is None, "findings-transcript-incomplete")
+            return
+        command = call.tool == findings.EXEC_COMMAND
+        _require_pool_qualification(call.findings_charged and call.reply[0] and call.findings_launched == command
+                                    and (call.findings_result is not None) == command,
+                                    "findings-transcript-incomplete")
+        if call.findings_result is not None:
+            _require_pool_qualification(call.reply == (True, call.findings_result.reply().decode("utf-8")),
+                                        "findings-transcript-incomplete")
 
     def _revoked_calibration_completion(self, params, item):
         identity = params.get("threadId"), params.get("turnId"), item.get("id")
@@ -3652,13 +3674,28 @@ class _WorkerWire(RegisteredAppServer):
         try:
             output = self._findings_callback_output(pending)
             success = True
-        except (findings.FindingsCommandRefused, OutboundRefused, UnicodeError, TimeoutError):
-            with self.requests.lock:
-                self._findings_refused = True
-            output, success = b"Read-only command or poll refused.", False
+        except (findings.FindingsCommandRefused, OutboundRefused, UnicodeError, TimeoutError) as failure:
+            self._record_findings_refusal(pending, failure)
+            output, success = _FINDINGS_CALLBACK_REFUSAL.encode("utf-8"), False
         self._commit_callback_reply(pending, output, success=success)
 
-    def _findings_callback_output(self, pending: PoolWriterRequest) -> bytes:
+    def _record_findings_refusal(self, pending: PoolWriterRequest, failure: BaseException) -> None:
+        with self.requests.lock:
+            call = self._findings_call(pending)
+            if call.findings_refusal is not None:
+                return
+            if not call.findings_charged:
+                call.findings_refusal = "findings-command-admission-refused"
+            elif isinstance(failure, findings.FindingsSettledOutputLimitRefused):
+                call.findings_refusal = "settled-output-limit"
+            elif isinstance(failure, findings.FindingsOutputLimitRefused):
+                call.findings_refusal = "findings-command-output-limit"
+            elif isinstance(failure, OutboundRefused):
+                call.findings_refusal = "findings-command-output-screening"
+            else:
+                call.findings_refusal = "findings-command-result-refused"
+
+    def _prepare_findings_callback(self, pending: PoolWriterRequest) -> findings.FindingsCommandResult | None:
         params = pending.params
         command = params["tool"] == findings.EXEC_COMMAND
         if command:
@@ -3668,7 +3705,15 @@ class _WorkerWire(RegisteredAppServer):
             call_id = findings.poll_call_id(params["arguments"])
         with self.requests.lock:
             self._require_pending(pending)
-            original = self._findings_target(command, call_id)
+            try:
+                return self._findings_target(command, call_id)
+            except findings.FindingsCommandBudgetRefused:
+                if self.factory.containment.pinned_tool is None:
+                    self._findings_call(pending).findings_refusal = "command-budget"
+                raise
+
+    def _findings_callback_output(self, pending: PoolWriterRequest) -> bytes:
+        original = self._prepare_findings_callback(pending)
         self.factory.begin_findings_tool(pending)
         with self.requests.lock:
             self._require_pending(pending)
@@ -3690,8 +3735,10 @@ class _WorkerWire(RegisteredAppServer):
         original = next((call.findings_result for call in calls
                          if call.findings_result is not None and call.findings_result.call_id == call_id), None)
         if command:
-            if self.findings_command_count >= self._findings_cap or original is not None:
-                raise findings.FindingsCommandRefused("Findings command budget or identity refused.")
+            if original is not None:
+                raise findings.FindingsCommandRefused("Findings command identity refused.")
+            if self.findings_command_count >= self._findings_cap:
+                raise findings.FindingsCommandBudgetRefused("Findings command budget refused.")
             return None
         if original is None or any(call.findings_charged and call.tool == findings.WRITE_STDIN
                                    and json.loads(call.arguments)["call_id"] == call_id for call in calls):
@@ -3779,7 +3826,7 @@ class _WorkerWire(RegisteredAppServer):
                 evidence.finish_reply(call, False)
                 raise
             evidence.finish_reply(call, True)
-            if self._findings_mode and call.findings_charged:
+            if self._findings_mode:
                 call.reply_sha256 = sha256_bytes(frame)
             return True
 

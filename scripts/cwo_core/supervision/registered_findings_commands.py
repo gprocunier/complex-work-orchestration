@@ -84,6 +84,21 @@ class FindingsCommandRefused(ValueError):
     """The host refused a bounded read-only tool request or its output."""
 
 
+class FindingsCommandBudgetRefused(FindingsCommandRefused):
+    """An otherwise authorized command exceeded the original command budget."""
+
+
+class FindingsOutputLimitRefused(FindingsCommandRefused):
+    """The command exceeded the host's fixed output capture limit."""
+
+    def __init__(self) -> None:
+        super().__init__('Read-only command output exceeds its byte limit.')
+
+
+class FindingsSettledOutputLimitRefused(FindingsOutputLimitRefused):
+    """A literal read-only command exceeded its capture limit and was cleaned up."""
+
+
 def _require(condition: bool, reason: str) -> None:
     if not condition:
         raise FindingsCommandRefused(reason)
@@ -466,7 +481,10 @@ def read_command_output(process: ProtocolPipeChild, deadline: float,
                     output.extend(chunk)
                 else:
                     stderr_bytes += len(chunk)
-                _require(len(output) + stderr_bytes <= MAX_OUTPUT_BYTES, 'Read-only command output exceeds its byte limit.')
+                if len(output) + stderr_bytes > MAX_OUTPUT_BYTES:
+                    require_current()
+                    _require(monotonic() < deadline, 'Read-only command deadline exceeded.')
+                    raise FindingsOutputLimitRefused()
     require_current()
     remaining = deadline - monotonic()
     _require(remaining > 0, 'Read-only command deadline exceeded.')

@@ -313,6 +313,9 @@ Use `rg --files --hidden fixtures/settings` to list files and
 either name. Search and listing respect ignore files. CWO refuses
 `--no-ignore`. Keep each read small enough to fit the reply limit. Use `head`
 or `tail` with a checkout-relative path when you need surrounding lines.
+Retry a refused read with a smaller or narrower command when the remaining
+allowance permits it. A command stopped at the output limit still uses one
+command from the approved count.
 
 In the default version 2 report, give each claim `low`, `medium` or `high`
 confidence. In its evidence list, name the command with `call_id` or a
@@ -577,8 +580,10 @@ read-only callback and reserves it against the approved command ceiling before
 launch. The command process receives the assigned checkout as read-only and
 has no provider relay or login mount. Its screened reply is recorded under
 the original worker turn. The host retires the command after it verifies
-cleanup, including when it refuses the output. A refusal still prevents the
-turn from delivering a verified report.
+cleanup, including when it refuses the output. The host verifies the original
+reply and completion when a read reaches its command budget or output limit.
+Those calls supply no citation evidence. Command policy refusals, screening
+failures and incomplete command evidence still withhold the report.
 
 Before opening the writer gate, the host verifies the original thread start,
 acknowledged turn and owned rollout for each pending callback. It charges the

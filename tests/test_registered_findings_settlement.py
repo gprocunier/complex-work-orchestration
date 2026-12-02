@@ -102,6 +102,13 @@ class RegisteredFindingsSettlementTests(unittest.TestCase):
         self.assertFalse(worker.poll()["task_completed"])
         self.assertIn("transcript could not be verified", worker._result["findings_refusal"])
 
+    def test_screened_command_refuses_report_without_exposing_details(self):
+        worker = self._worker()
+        worker.wire.findings_transcript.side_effect = pool.PoolQualificationAdapterError(
+            "pool-qualification-adapter-findings-command-output-screening")
+        self.assertFalse(worker.poll()["task_completed"])
+        self.assertEqual(worker._result["findings_refusal"], "An original findings command output failed screening.")
+
     def test_command_hooks_pin_current_turn_and_accepted_reply(self):
         worker = self._worker()
         pending = SimpleNamespace(request_id=7, request_sha256="c" * 64)

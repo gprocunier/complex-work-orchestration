@@ -596,11 +596,17 @@ class _FindingsLifetime(_PoolLifetime):
         self._scripted = command.scripted
         deadline = self._startup_deadline
         try:
-            process = self.launch(list(command.argv), self.factory.home, deadline=deadline)
-            code, output = findings.read_command_output(process, deadline, self.require_current_findings)
-        finally:
-            _settle_lifetime(self)
-            self.cleanup_complete = self.contained and self.termination_recorded
+            try:
+                process = self.launch(list(command.argv), self.factory.home, deadline=deadline)
+                code, output = findings.read_command_output(process, deadline, self.require_current_findings)
+            finally:
+                _settle_lifetime(self)
+                self.cleanup_complete = self.contained and self.termination_recorded
+        except findings.FindingsOutputLimitRefused:
+            # A capture overrun can settle only a literal command with a released gate and confirmed teardown.
+            if not command.scripted and self.gate_released and self.cleanup_complete:
+                raise findings.FindingsSettledOutputLimitRefused() from None
+            raise
         return findings.screened_result(call_id, command, code, output)
 
 
