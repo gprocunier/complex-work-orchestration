@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.55.0 - 2026-12-01
+
 - Record frozen scores, independent review, approval time and estimated usage for a three-arm coding comparison across five difficulty-screened tasks.
 - Approve edits to named functions, classes or line ranges in one large file. The worker returns complete section replacements and the host derives the patch from the exact starting file. Pool startup progresses within the existing hard poll limits when workspace scans are slow.
 - Let operators enable AI evaluator acceptance for specific evaluation projects, bind each decision to the exact baseline and candidate, and record acceptance and closure as distinct audit events.
