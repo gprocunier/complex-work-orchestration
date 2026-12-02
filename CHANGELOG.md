@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Preserve verified findings when a read is refused before execution or reaches its output limit. Keep stopped output out of citations and withhold reports for screening failures or incomplete command evidence.
+- Preserve verified findings when an allowed read reaches the command or output limit. Keep stopped output out of citations and withhold reports for command policy refusals, screening failures or incomplete evidence.
 
 ## 1.55.0 - 2026-12-01
 

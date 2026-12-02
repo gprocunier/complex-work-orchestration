@@ -3158,7 +3158,7 @@ _POOL_CONTROL_RPCS = frozenset({"turn/interrupt", "thread/archive"})
 _CALLBACK_REPLY_BYTES = 4096
 _FINDINGS_CALLBACK_REFUSAL = "Read-only command or poll refused."
 # A settled refusal has the exact expected debit and launch state.
-_FINDINGS_NON_EVIDENCE = {"preflight": (False, False), "settled-output-limit": (True, True)}
+_FINDINGS_NON_EVIDENCE = {"command-budget": (False, False), "settled-output-limit": (True, True)}
 POOL_CALIBRATION_REFUSAL = b"The registered writer is closed during callback calibration."
 _TRANSPORT_FAILURE_TYPES = {kind: kind.__name__ for kind in (
     AppServerError, DeferredAttestationError, NativePoolTransactionError, NativeSessionBoundaryError,
@@ -3698,20 +3698,19 @@ class _WorkerWire(RegisteredAppServer):
     def _prepare_findings_callback(self, pending: PoolWriterRequest) -> findings.FindingsCommandResult | None:
         params = pending.params
         command = params["tool"] == findings.EXEC_COMMAND
-        try:
-            if command:
-                self.factory.containment.findings_command(params["arguments"])
-                call_id = findings.canonical_call_id(params["callId"])
-            else:
-                call_id = findings.poll_call_id(params["arguments"])
-            with self.requests.lock:
-                self._require_pending(pending)
+        if command:
+            self.factory.containment.findings_command(params["arguments"])
+            call_id = findings.canonical_call_id(params["callId"])
+        else:
+            call_id = findings.poll_call_id(params["arguments"])
+        with self.requests.lock:
+            self._require_pending(pending)
+            try:
                 return self._findings_target(command, call_id)
-        except findings.FindingsCommandRefused:
-            if self.factory.containment.pinned_tool is None:
-                with self.requests.lock:
-                    self._findings_call(pending).findings_refusal = "preflight"
-            raise
+            except findings.FindingsCommandBudgetRefused:
+                if self.factory.containment.pinned_tool is None:
+                    self._findings_call(pending).findings_refusal = "command-budget"
+                raise
 
     def _findings_callback_output(self, pending: PoolWriterRequest) -> bytes:
         original = self._prepare_findings_callback(pending)
@@ -3736,8 +3735,10 @@ class _WorkerWire(RegisteredAppServer):
         original = next((call.findings_result for call in calls
                          if call.findings_result is not None and call.findings_result.call_id == call_id), None)
         if command:
-            if self.findings_command_count >= self._findings_cap or original is not None:
-                raise findings.FindingsCommandRefused("Findings command budget or identity refused.")
+            if original is not None:
+                raise findings.FindingsCommandRefused("Findings command identity refused.")
+            if self.findings_command_count >= self._findings_cap:
+                raise findings.FindingsCommandBudgetRefused("Findings command budget refused.")
             return None
         if original is None or any(call.findings_charged and call.tool == findings.WRITE_STDIN
                                    and json.loads(call.arguments)["call_id"] == call_id for call in calls):

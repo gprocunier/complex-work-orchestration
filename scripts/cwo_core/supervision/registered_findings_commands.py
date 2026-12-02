@@ -84,6 +84,10 @@ class FindingsCommandRefused(ValueError):
     """The host refused a bounded read-only tool request or its output."""
 
 
+class FindingsCommandBudgetRefused(FindingsCommandRefused):
+    """An otherwise authorized command exceeded the original command budget."""
+
+
 class FindingsOutputLimitRefused(FindingsCommandRefused):
     """The command exceeded the host's fixed output capture limit."""
 

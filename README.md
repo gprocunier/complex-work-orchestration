@@ -81,8 +81,8 @@ Use the same pool approval for bounded repository inspection by Luna. Choose
 uses bounded, checkout-relative inspection commands, then names the relevant
 command and quotes the observed value. Invalid or over-limit citations leave
 the affected finding unbacked for review. The host attaches evidence from
-verified command results even when another read was refused before execution
-or stopped at the output limit. The architect reviews the findings
+verified command results even when another approved read reached the command
+or output limit. The architect reviews the findings
 against the retained transcript, escalates material errors and assigns a
 narrow follow-up for any remaining gaps. For a matched baseline, you can
 explicitly select Sol high for one direct findings assignment with a recorded

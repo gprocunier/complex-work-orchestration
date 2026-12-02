@@ -333,7 +333,7 @@ class FindingsCallbackTests(unittest.TestCase):
                                     'request_sha256': sha256(request).hexdigest(), 'reply_sha256': sha256(reply).hexdigest(),
                                     'completion_sha256': sha256(completion).hexdigest()})
 
-    def test_preflight_refusal_preserves_verified_command_and_poll(self):
+    def test_disallowed_command_blocks_report_with_verified_command_and_poll(self):
         denied = self.callback(1, findings.EXEC_COMMAND, {'argv': ['nl', '-ba', 'README.md']})
         command = self.callback(2, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
         poll = self.callback(3, findings.WRITE_STDIN, {'call_id': 'call-2', 'chars': ''})
@@ -341,8 +341,9 @@ class FindingsCallbackTests(unittest.TestCase):
         self.assertFalse(denied['success'])
         self.assertEqual(command, poll)
         self.assertEqual(self.launches, [2])
-        self.assertEqual(self.wire.findings_transcript(), [json.loads(command['contentItems'][0]['text'])])
-        self.assertEqual([proof['request_id'] for proof in self.wire.findings_wire_proofs()], [2, 3])
+        self.assertTrue(command['success'])
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-command-admission-refused'):
+            self.wire.findings_transcript()
 
         rejected_call = self.wire.qualified_tool_evidence.calls['thread', 'turn', 'call-1']
         request, reply, completion = self.frames[1]
@@ -403,15 +404,34 @@ class FindingsCallbackTests(unittest.TestCase):
         self.assertEqual(self.wire.findings_transcript(), [json.loads(first['contentItems'][0]['text'])])
         self.assertEqual(self.wire.findings_command_count, 1)
         self.assertEqual([proof['request_id'] for proof in self.wire.findings_wire_proofs()], [1])
+        rejected_call = self.wire.qualified_tool_evidence.calls['thread', 'turn', 'call-2']
+        request, reply, completion = self.frames[2]
+        self.assertEqual((rejected_call.request_sha256, rejected_call.reply_sha256, rejected_call.completion_sha256),
+                         tuple(sha256(raw).hexdigest() for raw in (request, reply, completion)))
 
-    def test_write_attempt_and_outbound_refusal_never_return_worker_bytes(self):
+    def test_write_and_unsafe_shell_attempts_refuse_without_launch(self):
         refused = self.callback(1, findings.EXEC_COMMAND, {'argv': ['touch', 'README.md']})
         self.assertFalse(refused['success'])
         refused = self.callback(2, findings.EXEC_COMMAND, {'argv': ['sh', '-c', 'pwd && curl https://example.invalid']})
         self.assertFalse(refused['success'])
         self.wire.factory.containment.run_findings_command.assert_not_called()
+        self.complete_turn()
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-command-admission-refused'):
+            self.wire.findings_transcript()
+
+    def test_unsafe_poll_refuses_after_verified_command(self):
+        command = self.callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
+        refused = self.callback(2, findings.WRITE_STDIN, {'call_id': 'call-1', 'chars': 'unexpected input'})
+        self.assertTrue(command['success'])
+        self.assertFalse(refused['success'])
+        self.wire.factory.begin_findings_tool.assert_called_once()
+        self.complete_turn()
+        with self.assertRaisesRegex(PoolQualificationAdapterError, 'findings-command-admission-refused'):
+            self.wire.findings_transcript()
+
+    def test_outbound_refusal_never_returns_worker_bytes(self):
         self.wire.factory.containment.run_findings_command.side_effect = OutboundRefused('private bytes')
-        refused = self.callback(3, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
+        refused = self.callback(1, findings.EXEC_COMMAND, {'argv': ['cat', 'README.md']})
         self.assertFalse(refused['success'])
         self.assertEqual(refused['contentItems'], [{'type': 'inputText', 'text': 'Read-only command or poll refused.'}])
         self.assertTrue(all(call.findings_result is None for call in self.wire.qualified_tool_evidence.calls.values()))

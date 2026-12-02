@@ -574,9 +574,9 @@ launch. The command process receives the assigned checkout as read-only and
 has no provider relay or login mount. Its screened reply is recorded under
 the original worker turn. The host retires the command after it verifies
 cleanup, including when it refuses the output. The host verifies the original
-reply and completion of a request it rejected before execution or a command
-it stopped at the output limit. Those calls supply no citation evidence.
-Screening failures and incomplete command evidence still withhold the report.
+reply and completion when a read reaches its command budget or output limit.
+Those calls supply no citation evidence. Command policy refusals, screening
+failures and incomplete command evidence still withhold the report.
 
 Before opening the writer gate, the host verifies the original thread start,
 acknowledged turn and owned rollout for each pending callback. It charges the
