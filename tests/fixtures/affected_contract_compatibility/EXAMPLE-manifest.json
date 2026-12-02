@@ -805,7 +805,7 @@
     "tests/test_registered_controlled_output_schedule.py": "2cdd3d39ead6c089a9aa1aa594f8817c62fadda752e5ef60da614ca034d7139d",
     "tests/test_registered_finite_input.py": "f1fd3862f732e355f9a10629c27c4b3893b6535c490c373231ca9b35fcdbe7c2",
     "tests/test_registered_finite_tool_calls.py": "6e9212f48f5dac8b186bee0bef176594c408baddc01cfb51aa288b4ed4913624",
-    "tests/test_registered_finite_tool_wiring.py": "e0ff04fbe0ecef59c7955908ff8fe44f52e15250a5cedd4d31835e907869db89",
+    "tests/test_registered_finite_tool_wiring.py": "d4f8214295ec0b005e8707d8f385718dc20d970c775f305e3468280ef6b4991c",
     "tests/test_registered_n1_factory.py": "599850fa86b269e1773fbadf9b910aaff85f7b5b770e36702b344ef3194e3058",
     "tests/test_registered_n1_qualification.py": "1e275b6401aa660be207d96dcc39a74844fd570e45fbb6595f38229a7c79526a",
     "tests/test_registered_n1_workflow.py": "ddea7ac1f1b279f7142aaf8775f40942a5caa9ff4a438fff2c98f149faf86bd4",

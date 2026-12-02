@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import time
@@ -4066,7 +4067,26 @@ class RegisteredFiniteToolWiringTests(unittest.TestCase):
             case.command_release.set()
             driver_release.set()
             worker.join(12)
-        self.assertEqual(len(outcome), 1, route)
+            outcome_count = len(outcome)
+            details = f'route={route} before_wait={before_wait}'
+            if outcome_count == 0:
+                frames = sys._current_frames()
+                for label, thread in (('factory thread', worker), ('route action thread', action)):
+                    if thread is None:
+                        continue
+                    frame = frames.get(thread.ident) if thread.is_alive() else None
+                    locations = []
+                    while frame is not None and len(locations) < 12:
+                        code = frame.f_code
+                        locations.append(f'{os.path.basename(code.co_filename)[:96]}:{frame.f_lineno}'
+                                         f' in {code.co_name[:128]}')
+                        frame = frame.f_back
+                    if frame is not None:
+                        locations.append('older frames omitted')
+                    stack = '\n  '.join(locations) or 'no Python frame at capture'
+                    details += f'\n{label} (innermost first):\n  {stack}'
+                del frames, frame
+        self.assertEqual(outcome_count, 1, details)
         self.assertNotEqual(str(waiting[0]), 'registered-finite-progress-deadline')
         self.assertNotIn(lifecycle.phase, lifecycle.WAITING)
         self.assertEqual(sum(bool(getattr(child, 'is_tool', False)) for child in self.fixture.spawned), 0)
