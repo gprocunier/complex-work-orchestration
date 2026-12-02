@@ -573,7 +573,8 @@ The scan covers visible entries under the workspace root except for Git, Beads,
 audit, and Python cache directories. It records symlink targets without following
 them. Out-of-workspace writes and changes reversed between snapshots are unobserved.
 An incomplete pre-execution scan blocks launch and an incomplete post-execution scan
-requires quarantine.
+requires quarantine. After launch, an incomplete observation leaves
+`mutation_started` unknown (`null` in JSON).
 
 Checked execution requires Linux child supervision. The supervisor settles the
 command and its remaining descendants before the post-execution scan. An

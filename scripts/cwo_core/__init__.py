@@ -35,6 +35,7 @@ __all__ = [
     "audit",
     "audit_segments",
     "checked_command",
+    "checked_command_process",
     "checked_command_sequence",
     "beads",
     "beads_ready_set",

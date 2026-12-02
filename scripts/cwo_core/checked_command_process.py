@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +42,7 @@ def run_checked_process(
         deadline = time.monotonic() + timeout
         settings.write(json.dumps({"argv": argv, "env": env, "deadline": deadline, "parent": os.getpid()}).encode())
         settings.seek(0)
+        supervisor = None
         try:
             supervisor = subprocess.Popen(
                 [sys.executable, "-I", "-S", str(Path(__file__).resolve()),
@@ -49,38 +51,50 @@ def run_checked_process(
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 pass_fds=(settings.fileno(), receipt.fileno()), start_new_session=True,
             )
+            remaining = max(0.0, deadline - time.monotonic())
+            stdout, stderr = supervisor.communicate(input_bytes, timeout=remaining + _CLEANUP_SECONDS + _RECEIPT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            return CheckedProcessResult("cleanup-unconfirmed", True, stdout=exc.stdout or b"", stderr=exc.stderr or b"")
+        except KeyboardInterrupt:
+            return CheckedProcessResult("interrupted", supervisor is not None)
         except (OSError, ValueError):
-            return CheckedProcessResult("supervisor-unavailable", False)
-
-        with supervisor:
-            try:
-                remaining = max(0.0, deadline - time.monotonic())
-                stdout, stderr = supervisor.communicate(input_bytes, timeout=remaining + _CLEANUP_SECONDS + _RECEIPT_SECONDS)
-            except subprocess.TimeoutExpired as exc:
-                _stop_supervisor(supervisor)
-                stdout, stderr = exc.stdout or b"", exc.stderr or b""
-            finally:
-                if supervisor.returncode is None:
-                    _stop_supervisor(supervisor)
+            status = "cleanup-unconfirmed" if supervisor is not None else "supervisor-unavailable"
+            return CheckedProcessResult(status, supervisor is not None)
+        finally:
+            if supervisor is not None:
+                _release_supervisor(supervisor)
 
         receipt.seek(0)
-        try:
-            status, started, code = json.loads(receipt.read(1024))
-            if (supervisor.returncode != 0 or type(status) is not str or status not in _STATUSES
-                    or type(started) is not bool or (code is not None and type(code) is not int)):
-                raise ValueError("invalid supervisor receipt")
-        except (ValueError, TypeError):
-            return CheckedProcessResult("cleanup-unconfirmed", True, stdout=stdout, stderr=stderr)
-        return CheckedProcessResult(status, started, code, stdout, stderr)
+        return _read_supervisor_receipt(supervisor.returncode, receipt.read(1024), stdout, stderr)
 
 
-def _stop_supervisor(supervisor: subprocess.Popen[bytes]) -> None:
-    supervisor.terminate()
+def _read_supervisor_receipt(
+    exit_code: int | None, receipt: bytes, stdout: bytes, stderr: bytes,
+) -> CheckedProcessResult:
     try:
-        supervisor.wait(timeout=_CLEANUP_SECONDS + _RECEIPT_SECONDS)
-    except subprocess.TimeoutExpired:
-        supervisor.kill()
-        supervisor.wait()
+        status, started, code = json.loads(receipt)
+        if (exit_code != 0 or type(status) is not str or status not in _STATUSES
+                or type(started) is not bool or (code is not None and type(code) is not int)):
+            raise ValueError("invalid supervisor receipt")
+    except (ValueError, TypeError):
+        return CheckedProcessResult("cleanup-unconfirmed", True, stdout=stdout, stderr=stderr)
+    return CheckedProcessResult(status, started, code, stdout, stderr)
+
+
+def _release_supervisor(supervisor: subprocess.Popen[bytes]) -> None:
+    try:
+        if supervisor.poll() is None:
+            supervisor.terminate()
+            try:
+                supervisor.wait(timeout=_CLEANUP_SECONDS + _RECEIPT_SECONDS)
+            except subprocess.TimeoutExpired:
+                supervisor.kill()
+                supervisor.wait()
+    finally:
+        for stream in (supervisor.stdin, supervisor.stdout, supervisor.stderr):
+            if stream is not None:
+                with suppress(OSError):
+                    stream.close()
 
 
 def _adopt_children() -> Path:

@@ -225,20 +225,35 @@ def sanitize_audit_event(event: dict[str, Any]) -> dict[str, Any]:
 
 _DELIVERY_FIELDS = {
     "manual_delivery_recorded": ("delivery_wrapper_family",),
+    "delivery_comment_confirmed": ("manual_delivery_event",),
     "evaluator_delivery_accepted": ("evaluator_delivery_event", "evaluator_decision_sha256", "evaluator_model",
                                   "evaluator_family", "evaluator_reviewed_at", "evaluator_review_note",
                                   "evaluator_delivering_family", "evaluator_delivering_family_source"),
     "evaluator_delivery_closed": ("evaluator_acceptance_event", "evaluator_decision_sha256"),
+    "delivery_close_intent": ("delivery_acceptance_event",),
     "delivery_close_refused": ("delivery_acceptance_event", "expected_delivery_event", "observed_delivery_event",
                                "delivery_close_stage", "delivery_close_refusal_reason"),
     "registered_tool_library_accepted": ("evaluator_acceptance_event",),
 }
 
 
-def _audit_delivery_fields(event: dict[str, Any]) -> dict[str, str]:
+_DELIVERY_FLAGS = {
+    "manual_delivery_recorded": "delivery_comment_intent",
+    "manual_delivery_accepted": "delivery_close_needs_intent",
+    "evaluator_delivery_accepted": "delivery_close_needs_intent",
+}
+
+
+def _audit_delivery_fields(event: dict[str, Any]) -> dict[str, Any]:
     kind = event.get("event_type")
-    fields = _DELIVERY_FIELDS.get(kind, ()) if isinstance(kind, str) else ()
-    return {key: text for key in fields if (text := normalize_short_text(event.get(key))) is not None}
+    if not isinstance(kind, str):
+        return {}
+    result: dict[str, Any] = {key: text for key in _DELIVERY_FIELDS.get(kind, ())
+                              if (text := normalize_short_text(event.get(key))) is not None}
+    flag = _DELIVERY_FLAGS.get(kind)
+    if flag is not None and event.get(flag) is True:
+        result[flag] = True
+    return result
 
 
 def _audit_findings_review_fields(event: dict[str, Any]) -> dict[str, str]:

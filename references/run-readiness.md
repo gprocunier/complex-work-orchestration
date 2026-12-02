@@ -501,6 +501,12 @@ same Beads database and Bead. They compare the currently posted delivery
 with the accepted receipt immediately before close and at readback. A changed
 delivery records a refusal. An unresolved close holds further publication
 through the CWO helper until the original close is confirmed.
+If a delivery comment times out, CWO checks for the original comment before
+accepting or publishing another delivery. Retrying the same publication can
+resend the identical comment under its original receipt. A duplicate of that
+comment does not supersede a later delivery. An acceptance interrupted before
+its close was dispatched can resume the pre-close checks. An uncertain close
+dispatch remains readback-only.
 
 Process ancestry and foreground terminal ownership are observed by the
 kernel. They distinguish a normal reviewer shell from the recorded delivering

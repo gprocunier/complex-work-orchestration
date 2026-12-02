@@ -266,7 +266,10 @@ def _normalized(spec: dict[str, Any], root: str) -> dict[str, Any]:
 
 
 def _receipt_shape(result: dict[str, Any], normalized: dict[str, Any]) -> None:
-    _shape(result, RESULT_FIELDS, "receipt must retain the full existing result shape")
+    fields = RESULT_FIELDS | ({"mutation_observation"} if "mutation_observation" in result else set())
+    _shape(result, fields, "receipt must retain the full existing result shape")
+    _need(result.get("mutation_observation", "workspace-only") == "workspace-only",
+          "receipt must retain completed workspace observation")
     _shape(result["diagnostics"], {"stdout", "stderr"}, "receipt diagnostics must contain stdout and stderr")
     for value in result["diagnostics"].values():
         _need(type(value) is str and len(value) <= 4096, "receipt diagnostics must retain bounded producer text")

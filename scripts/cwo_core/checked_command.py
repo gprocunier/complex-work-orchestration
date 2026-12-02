@@ -207,6 +207,7 @@ def classify_command_complexity(spec: Any) -> dict[str, Any]:
 
 
 SnapshotEntry = tuple[int, int, int, str | None]
+WorkspaceSnapshot = tuple[tuple[int, int], dict[str, SnapshotEntry]]
 
 
 def _same_scan_entry(first: os.stat_result, second: os.stat_result) -> bool:
@@ -235,16 +236,27 @@ def _raise_scan_error(error: OSError) -> None:
     raise error
 
 
-def _snapshot(root: Path) -> dict[str, SnapshotEntry]:
+def _snapshot(root: Path) -> WorkspaceSnapshot:
     result: dict[str, SnapshotEntry] = {}
-    for current, dirs, files, directory_fd in os.fwalk(root, onerror=_raise_scan_error):
-        dirs[:] = [item for item in dirs if item not in EXCLUDED_DIRS]
-        base = Path(current)
-        files.extend(name for name in dirs if (base / name).is_symlink())
-        for name in files:
-            path = (base / name).relative_to(root).as_posix()
-            result[path] = _snapshot_entry(name, directory_fd)
-    return result
+    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(root_fd)
+        for current, dirs, files, directory_fd in os.fwalk(".", onerror=_raise_scan_error, dir_fd=root_fd):
+            for name in dirs[:]:
+                if name in EXCLUDED_DIRS:
+                    dirs.remove(name)
+                elif stat.S_ISLNK(os.stat(name, dir_fd=directory_fd, follow_symlinks=False).st_mode):
+                    dirs.remove(name)
+                    files.append(name)
+            for name in files:
+                path = (Path(current) / name).as_posix()
+                result[path] = _snapshot_entry(name, directory_fd)
+        current_root = root.lstat()
+        if (info.st_dev, info.st_ino) != (current_root.st_dev, current_root.st_ino):
+            raise OSError("workspace root changed during observation")
+        return (info.st_dev, info.st_ino), result
+    finally:
+        os.close(root_fd)
 
 
 def _changed(before: Mapping[str, SnapshotEntry], after: Mapping[str, SnapshotEntry]) -> list[str]:
@@ -277,9 +289,10 @@ def _record_process_result(
     if process.status == "exited":
         result["execution_status"] = "passed" if process.returncode == 0 else "failed"
         result["failure_class"] = None if process.returncode == 0 else "execution-failed"
-    elif process.status == "cleanup-unconfirmed":
-        result.update({"execution_status": "quarantined", "failure_class": "process-cleanup-unconfirmed",
-                       "quarantine_required": True})
+    elif process.status in {"cleanup-unconfirmed", "interrupted"}:
+        failure = "execution-interrupted" if process.status == "interrupted" else "process-cleanup-unconfirmed"
+        result.update({"execution_status": "quarantined", "failure_class": failure, "quarantine_required": True,
+                       "mutation_observation": "incomplete", "mutation_started": None})
     else:
         failures = {
             "timeout": ("failed", "execution-timeout"),
@@ -385,7 +398,7 @@ def execute_checked_command(value: Any) -> dict[str, Any]:
     environment = dict(os.environ) if spec["inherit_environment"] else {}
     environment.update(spec["env"])
     try:
-        before = _snapshot(cwd)
+        root_identity, before = _snapshot(cwd)
     except (OSError, AttributeError):
         result.update({"execution_status": "blocked", "failure_class": "workspace-observation-incomplete",
                        "mutation_observation": "incomplete"})
@@ -403,16 +416,15 @@ def execute_checked_command(value: Any) -> dict[str, Any]:
             timeout=spec["timeout_seconds"],
         )
         _record_process_result(result, completed, encoding, list(spec["env"].values()))
-    if completed.status == "cleanup-unconfirmed":
-        result["mutation_observation"] = "incomplete"
-        return result
-    if not result["execution_started"]:
+    if result["quarantine_required"] or not result["execution_started"]:
         return result
     try:
-        after = _snapshot(cwd)
+        current_identity, after = _snapshot(cwd)
+        if current_identity != root_identity:
+            raise OSError("workspace root changed between observations")
     except OSError:
         result.update({"execution_status": "quarantined", "failure_class": "workspace-observation-incomplete",
-                       "mutation_observation": "incomplete", "quarantine_required": True})
+                       "mutation_observation": "incomplete", "mutation_started": None, "quarantine_required": True})
         return result
     result["mutation_observation"] = "workspace-only"
     mutated = _changed(before, after)

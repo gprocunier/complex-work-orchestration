@@ -483,12 +483,14 @@ class HostRecordStore:
     def lock_delivery(self, database: str, bead_id: str) -> Iterator[None]:
         """Serialize delivery publication and close for the bound Bead."""
         key = hashlib.sha256(_json([database, bead_id])).hexdigest()
-        with self._state(create=True) as state:
-            lock = _private_state_lock(state, f'delivery-{key}.lock', create=True, exclusive=True)
+        lock = None
         try:
+            with self._state(create=True) as state:
+                lock = _private_state_lock(state, f'delivery-{key}.lock', create=True, exclusive=True)
             yield
         finally:
-            os.close(lock)
+            if lock is not None:
+                os.close(lock)
 
     def record_audit_event(self, event: dict[str, Any]) -> dict[str, Any]:
         from .audit import record_audit_event

@@ -518,7 +518,8 @@ def _code_pins() -> dict[str, str]:
     root = Path(__file__).resolve().parents[2]
     paths = [root / "scripts/check_maintenance_qualification.py", root / "scripts/codex_tool_surface.py",
              *(root / "scripts/cwo_core" / name for name in (
-                 "__init__.py", "maintenance_qualification.py", "maintenance_image.py", "checked_command.py", "maintenance_authority.py",
+                 "__init__.py", "maintenance_qualification.py", "maintenance_image.py", "checked_command.py",
+                 "checked_command_process.py", "maintenance_authority.py",
                  "native_authority.py", "native_pool_contracts.py", "native_turn_dispatch.py", "native_live_availability.py",
                  "native_canary_contracts.py", "native_stop_scope.py", "native_tool_isolation.py", "util.py",
                  # Pin the implementations used by the maintenance producer and reader.

@@ -24,7 +24,8 @@ class EvaluatorToolDeliveryTests(unittest.TestCase):
         }]}
         decision = {
             'bead_id': delivery.bead_id, 'project': str(project), 'database_sha256': database,
-            'delivery_event': fixture.store.audit_events()[-1]['event_hash'],
+            'delivery_event': next(event['event_hash'] for event in reversed(fixture.store.audit_events())
+                                   if event['event_type'] == manual_delivery.RECORDED),
             'candidate_sha256': args.reviewed_candidate,
             'baseline_sha256': delivery.chain['digest'], 'decision': 'accept',
             'review_note': 'Confirmed the original screened tool and its sample.',

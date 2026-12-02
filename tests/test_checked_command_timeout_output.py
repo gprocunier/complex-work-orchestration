@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -110,6 +111,33 @@ class CheckedCommandTimeoutOutputTest(unittest.TestCase):
         self.assertEqual(result["failure_class"], "execution-timeout")
         with self.assertRaises(ProcessLookupError):
             os.kill(int(result["diagnostics"]["stdout"]), 0)
+
+    def test_interrupted_supervisor_is_signalled_and_quarantined(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "cwo_core.checked_command_process.subprocess.Popen",
+        ) as launch:
+            supervisor = launch.return_value
+            supervisor.communicate.side_effect = KeyboardInterrupt
+            supervisor.poll.return_value = None
+            result = execute_checked_command(command_spec(root, "print('control')\n"))
+        supervisor.terminate.assert_called_once_with()
+        self.assertEqual(result["failure_class"], "execution-interrupted")
+        self.assertEqual(result["mutation_observation"], "incomplete")
+        self.assertIsNone(result["mutation_started"])
+        self.assertTrue(result["quarantine_required"])
+
+    def test_unsettled_supervisor_pipes_quarantine_and_keep_partial_output(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "cwo_core.checked_command_process.subprocess.Popen",
+        ) as launch:
+            supervisor = launch.return_value
+            supervisor.communicate.side_effect = subprocess.TimeoutExpired("control", 1, output=b"partial")
+            supervisor.poll.return_value = 0
+            result = execute_checked_command(command_spec(root, "print('control')\n"))
+        self.assertEqual(result["diagnostics"]["stdout"], "partial")
+        self.assertEqual(result["failure_class"], "process-cleanup-unconfirmed")
+        self.assertEqual(result["mutation_observation"], "incomplete")
+        self.assertTrue(result["quarantine_required"])
 
     def test_real_timeout_redacts_and_bounds_invalid_utf8_text(self):
         source = (

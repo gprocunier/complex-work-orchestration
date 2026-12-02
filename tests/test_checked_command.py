@@ -78,17 +78,18 @@ class CheckedCommandTest(unittest.TestCase):
                 path = Path(folder, "sample.txt")
                 path.write_text(contents, encoding="utf-8")
                 os.utime(path, ns=(1_000_000_000, 1_000_000_000))
-            self.assertEqual(_changed(_snapshot(Path(left)), _snapshot(Path(right))), ["sample.txt"])
+            self.assertEqual(_changed(_snapshot(Path(left))[1], _snapshot(Path(right))[1]), ["sample.txt"])
 
     def test_incomplete_workspace_observation_quarantines_after_execution(self):
         with tempfile.TemporaryDirectory() as root, mock.patch(
-            "cwo_core.checked_command._snapshot", side_effect=[{}, PermissionError()],
+            "cwo_core.checked_command._snapshot", side_effect=[((1, 1), {}), PermissionError()],
         ):
             result = execute_checked_command(spec(root))
         self.assertEqual(result["mutation_observation"], "incomplete")
         self.assertEqual(result["execution_status"], "quarantined")
         self.assertEqual(result["failure_class"], "workspace-observation-incomplete")
         self.assertTrue(result["quarantine_required"])
+        self.assertIsNone(result["mutation_started"])
 
     def test_unconfirmed_process_cleanup_quarantines(self):
         with tempfile.TemporaryDirectory() as root, mock.patch(
@@ -99,6 +100,17 @@ class CheckedCommandTest(unittest.TestCase):
         self.assertEqual(result["execution_status"], "quarantined")
         self.assertEqual(result["failure_class"], "process-cleanup-unconfirmed")
         self.assertTrue(result["quarantine_required"])
+        self.assertEqual(result["mutation_observation"], "incomplete")
+        self.assertIsNone(result["mutation_started"])
+
+    def test_workspace_root_replacement_quarantines(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "cwo_core.checked_command._snapshot", side_effect=[((1, 1), {}), ((1, 2), {})],
+        ):
+            result = execute_checked_command(spec(root))
+        self.assertEqual(result["mutation_observation"], "incomplete")
+        self.assertEqual(result["execution_status"], "quarantined")
+        self.assertIsNone(result["mutation_started"])
 
     def test_diagnostics_redact_explicit_environment_values(self):
         with tempfile.TemporaryDirectory() as root:
