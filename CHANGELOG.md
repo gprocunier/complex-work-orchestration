@@ -4,6 +4,10 @@
 
 - Add a public starter, offline controller and pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison).
 
+### Tests
+
+- Report the factory and route action thread stacks when a registered finite-tool terminal publication test has no outcome at its deadline.
+
 ## 1.56.1 - 2026-12-02
 
 - Hash file contents in checked-command receipts, report the workspace observation scope, and quarantine unconfirmed descendant cleanup.
