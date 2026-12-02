@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any, Callable, Iterator, TypeGuard
 
+from .direct_lead import direct_lead_prompt, plan_direct_lead
 from .model_identities import SPARK_MODEL, resolve_model
 from .operative_routing import TASK_SELECTED_VERSION
 from .routing import (
@@ -12,7 +13,7 @@ from .routing import (
     resolve_beads_context_depth,
 )
 from .synthesis import recommend_model_synthesis
-from .types import CoachResult
+from .types import CoachResult, RouteResult
 from .util import term_hits
 
 _COACH_AUTHORITY_OMITTED = object()
@@ -2233,6 +2234,46 @@ def _external_coached_prompt_copy(route: dict[str, Any]) -> tuple[str, str]:
     )
 
 
+def _apply_implementation_plan(
+    result: CoachResult, source: dict[str, Any] | None, *, text: str,
+    segments: list[str] | None, paths: list[str], alternate_plan_requested: bool,
+) -> CoachResult:
+    if source is None:
+        return result
+    plan = plan_direct_lead(
+        source, text=text, segments=segments, paths=paths, route=result["route"],
+        level=result["recommended_orchestration_level"], alternate_plan_requested=alternate_plan_requested,
+    )
+    result["implementation_plan"] = plan
+    if plan["mode"] != "direct-lead":
+        return result
+    questions_to_skip = {"workerbee_parallelism", "beads_context_depth"}
+    questions = [item for item in result["missing_questions"] if item["id"] not in questions_to_skip]
+    choices = [item for item in result["interactive_questions"] if item["id"] not in questions_to_skip]
+    gate = selection_before_plan_gate(text, choices)
+    result.update(
+        rationale=[plan["reason"]],
+        enabled_levers=[lever for lever in result["enabled_levers"] if lever != "subagent-parallelism-question-required"],
+        missing_questions=questions,
+        interactive_questions=choices,
+        requires_user_selection_before_plan=gate["requires_user_selection_before_plan"],
+        selection_before_plan_reason=gate["reason"],
+        selection_before_plan_question_ids=gate["question_ids"],
+        paste_ready_prompt=direct_lead_prompt(plan, text, questions=questions),
+    )
+    return result
+
+
+def _route_with_workerbee_stop(route: RouteResult, workerbees: dict[str, Any]) -> RouteResult:
+    reason = str(workerbees.get("hard_stop_reason") or "")
+    if not reason or reason == "native_precommit_containment":
+        return route
+    hard_stops = list(route.get("hard_stops", []))
+    if reason not in hard_stops:
+        hard_stops.append(reason)
+    return {**route, "hard_stops": hard_stops}
+
+
 def coach_orchestration_prompt(
     text: str,
     *,
@@ -2259,6 +2300,7 @@ def coach_orchestration_prompt(
     aggregate_budget: dict[str, Any] | None = None,
     previous_operative_route: dict[str, Any] | None = None,
     operative_evaluated_at: str | None = None,
+    lead_work_estimate: dict[str, Any] | None = None,
     current_authority: Any = _COACH_AUTHORITY_OMITTED,
     text_segments: list[str] | None = None,
     risk_scope: dict[str, Any] | None = None,
@@ -2296,15 +2338,7 @@ def coach_orchestration_prompt(
     )
     level = prompt_coach_level(route, text)
     workerbee_parallelism = prompt_coach_parallel_workerbee_signal(text, level, route)
-    if (
-        workerbee_parallelism.get("hard_stop_reason")
-        and workerbee_parallelism.get("hard_stop_reason") != "native_precommit_containment"
-    ):
-        hard_stops = list(route.get("hard_stops", []))
-        hard_stop_reason = str(workerbee_parallelism.get("hard_stop_reason"))
-        if hard_stop_reason and hard_stop_reason not in hard_stops:
-            hard_stops.append(hard_stop_reason)
-        route = {**route, "hard_stops": hard_stops}
+    route = _route_with_workerbee_stop(route, workerbee_parallelism)
     workerbee_planned_delegation = _normalize_workerbee_planned_delegation(workerbee_parallelism)
     scaffold_sizing = prompt_coach_scaffold_sizing_signal(text, level, route, force_size=scaffold_size)
     model_synthesis_config = route.get("model_synthesis") if isinstance(route.get("model_synthesis"), dict) else None
@@ -2345,7 +2379,7 @@ def coach_orchestration_prompt(
         beads_context_depth_signal,
     )
     selection_gate = selection_before_plan_gate(text, interactive_questions)
-    return {
+    result: CoachResult = {
         "coach_result_type": "complex-work-orchestration-prompt-coach",
         "version": 8,
         "beads_tracking_required": True,
@@ -2414,3 +2448,9 @@ def coach_orchestration_prompt(
         ),
         "execution_availability": execution_availability(route),
     }
+    alternate_plan_requested = bool(requested_roles or scaffold_size or model_synthesis) or any(item is not None for item in (
+        operative_capabilities, operative_work_estimate, operative_fallback_fit, fallback_selection,
+        operative_context, aggregate_budget, previous_operative_route,
+    )) or current_authority is not _COACH_AUTHORITY_OMITTED
+    return _apply_implementation_plan(result, lead_work_estimate, text=text, segments=text_segments,
+                                      paths=file_paths or [], alternate_plan_requested=alternate_plan_requested)

@@ -27,7 +27,7 @@ from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.worker_findings import FINDINGS_REPORT, MAX_COMMAND_COUNT, MAX_REPORT_BYTES
 from cwo_core.worker_patch import PATCH_OUTPUT_MODES, SECTION_REPLACEMENTS_OUTPUT, UNIFIED_DIFF_OUTPUT, WHOLE_FILE_OUTPUT
 from cwo_core.worker_sections import Section, parse_sections
-from .registered_n1_qualification import TIER, pool_worker_login_mount, worker_login_state
+from .registered_n1_qualification import PoolExecutableSchemaCheck, TIER, pool_worker_login_mount, worker_login_state
 from .registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
 
 PoolSignatureCheck = Callable[[], str]
@@ -257,7 +257,7 @@ class ApprovedOrdinaryPool:
         "claim_adapter", "control_turn_id", "issued_at", "expires_at", "calibration_seconds", "limits", "model",
         "effort", "service_tier", "ledger", "lease_registry_path", "runtime_adapter_sha256",
         "callback_implementation_sha256", "host_inputs", "children",
-        "readiness_evidence", "work_estimates",
+        "readiness_evidence", "work_estimates", "executable_schema_check",
     )
 
     def __init__(self, issuer, root, store, envelope, raw, signature: PoolSignatureCheck):
@@ -284,6 +284,7 @@ class ApprovedOrdinaryPool:
         self.children = MappingProxyType({row["worker_id"]: OrdinaryPoolChild.from_scope(row) for row in scope["children"]})
         self.readiness_evidence = None
         self.work_estimates = None
+        self.executable_schema_check = PoolExecutableSchemaCheck()
 
     def __setattr__(self, name, value):
         if hasattr(self, name):

@@ -416,16 +416,65 @@ def configuration_features():
             'code_mode': {'enabled': True, 'direct_only_tool_namespaces': [FINITE_TOOL_NAMESPACE]}}
 
 
+_SchemaFileIdentity = list[str | list[int]]
+_FixedLauncherIdentity = tuple[Path, _SchemaFileIdentity]
+
+
+def _observe_signed_schema_binary(executable: str, digest: str) -> tuple[Path, _SchemaFileIdentity]:
+    binary = Path(executable)
+    identity = schema.observe_binary(binary)
+    _need(identity[0] == digest, 'The qualification schema executable differs from the signed binary.')
+    return binary, identity
+
+
+def _observe_fixed_launcher() -> _FixedLauncherIdentity:
+    launcher = schema.fixed_launcher()
+    try:
+        return launcher, schema.file_identity(launcher)
+    except OSError as exc:
+        raise schema.SelectedProbeError('The fixed namespace launcher is unavailable.') from exc
+
+
+def _check_executable_schema(
+    binary: Path, identity: _SchemaFileIdentity, *, expected_launcher: _FixedLauncherIdentity | None = None,
+) -> None:
+    def launch_prefix(workspace: Path) -> list[str]:
+        command = schema.schema_launcher(workspace, binary, identity)
+        if expected_launcher is not None:
+            _need(command[0] == str(expected_launcher[0]) and _observe_fixed_launcher() == expected_launcher,
+                  'The fixed namespace launcher changed during schema generation.')
+        return command
+
+    check_codex_capabilities(binary, n1_qualification=True, launcher=launch_prefix)
+
+
 def require_executable_schema(executable, digest):
     """Check the original signed executable in the fixed offline schema namespace."""
-    binary = Path(executable)
     try:
-        identity = schema.observe_binary(binary)
-        _need(identity[0] == digest, 'The qualification schema executable differs from the signed binary.')
-        check_codex_capabilities(binary, n1_qualification=True,
-            launcher=lambda workspace: schema.schema_launcher(workspace, binary, identity))
+        _check_executable_schema(*_observe_signed_schema_binary(executable, digest))
     except (CapabilityError, schema.SelectedProbeError) as exc:
         raise QualificationError(str(exc)) from exc
+
+
+class PoolExecutableSchemaCheck:
+    """Retain the successful offline schema check for one signed pool invocation."""
+
+    def __init__(self) -> None:
+        self._checked: tuple[Path, _SchemaFileIdentity, _FixedLauncherIdentity, str] | None = None
+
+    def require_current(self, executable: str, digest: str) -> None:
+        checked, self._checked = self._checked, None
+        try:
+            binary, identity = _observe_signed_schema_binary(executable, digest)
+            launcher = _observe_fixed_launcher()
+            observed = (binary, identity, launcher, os.environ.get('PATH', os.defpath))
+            if observed != checked:
+                _check_executable_schema(binary, identity, expected_launcher=launcher)
+                _need(launcher == _observe_fixed_launcher(),
+                      'The fixed namespace launcher changed during schema generation.')
+            self._checked = observed
+        except (CapabilityError, schema.SelectedProbeError) as exc:
+            raise QualificationError(str(exc)) from exc
 
 
 def check_thread_model(params, response, *, reasoning_effort):

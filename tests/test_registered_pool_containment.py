@@ -394,14 +394,15 @@ assert sys.stdin.read() == ''
         self.enterContext(patch.object(qualification, 'worker_login_state', return_value=self.login_state))
         self.enterContext(patch.object(availability, 'require_registered_n1_live'))
         self.enterContext(patch.object(availability, 'require_registered_contained_pool_live', create=True))
-        self.enterContext(patch.object(qualification, 'require_executable_schema'))
+        self.enterContext(patch.object(qualification, 'check_codex_capabilities'))
+        self.schema_check = qualification.PoolExecutableSchemaCheck()
         self.enterContext(patch.object(containment, '_require_original_worker', side_effect=self._original_effect))
         self.enterContext(patch.object(containment, '_require_original_writer'))
 
     def _original_effect(self, effect, worker_id, worktree, spool, slot, containment=None):
         effect()
         home = self.configured[slot] if self.production_home is None else self.production_home
-        return home, self.login_homes, POOL_SELECTION
+        return home, self.login_homes, POOL_SELECTION, self.schema_check
 
     def _select_production_login(self, name='configured-login'):
         self.production_home = self.root / name
