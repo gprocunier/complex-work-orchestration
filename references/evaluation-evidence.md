@@ -1,5 +1,93 @@
 # Evaluation evidence
 
+## Harder coding comparison
+
+Thirty measured cells repeated five frozen Python maintenance tasks twice
+per arm. The comparison selected the five tasks from 18 isolated Luna
+screens because a hidden check or a reproduced reviewer finding exposed a
+failure. The measurements used Codex CLI 0.172.0 and the same product
+revision throughout. The contestants received the starter and visible
+tests. A separate scorer used the frozen hidden checks, applicable reviewer
+witnesses and a blind Claude review of each sealed candidate. The separate
+shift-calendar pilot informed the retained workflow before scoring.
+[Tested revision](https://github.com/gprocunier/complex-work-orchestration/tree/2202c00edee5dc08ed4566d6be0e47a60823efaa)
+
+Plain Luna and plain Sol each used one isolated high-effort Codex session
+per cell. CWO used Sol high for planning and integration, Terra medium for
+contained whole-file writes, Luna high for read-only findings and a
+separate bound Sol review. All Codex sessions used the default tier.
+
+### Frozen scores and observed defects
+
+| Task | Plain Luna cleared | Plain Sol cleared | CWO cleared |
+| --- | ---: | ---: | ---: |
+| Shift calendar | 2/2 | 2/2 | 2/2 |
+| Catalog backfill | 1/2 | 2/2 | 1/2 |
+| Derived cache | 2/2 | 2/2 | 2/2 |
+| Settlement migration | 0/2 | 2/2 | 2/2 |
+| Shipment holds | 0/2 | 2/2 | 2/2 |
+| **Total** | **5/10** | **10/10** | **9/10** |
+
+A cleared cell passed the frozen suites and blind review. Plain Luna
+presented five candidates as complete that failed this score. The observed
+defects were deep-ancestry memory use, a masked SQLite storage error,
+duplicate headers during partial recovery, and boolean/integer replay in
+both shipment repeats. The blind reviewer also identified the duplicate
+header, flagged deep-ancestry scaling and flagged the replay edge in one
+shipment repeat. The first CWO catalog candidate crashed in the frozen
+15,000-category witness. Its bound review tested 12,000 categories and
+missed the crash. The second CWO catalog candidate passed the witness.
+
+Integration corrected verified raw writer defects in nine CWO cells,
+including input compatibility, effective-date precedence, edit validation,
+deep dependency traversal, partial migration recovery and typed batch
+replay. The separate CWO review caught the shift calendar's lower date
+boundary failure in both repeats. The upper-bound overflow reproduced
+across all six shift candidates and escaped the bound reviews. The bound
+review also found a numeric-selector edge in one cache repeat and storage
+edge cases in both migration repeats. The exact supplemental probes
+reproduced those behaviors in other arms. The cache reference rejected the
+subclass used by its probe, and the migration reference reproduced the
+storage behaviors. These supplemental cases have their own evidence and
+the frozen counts above keep their original scope.
+
+All ten registered Luna findings attempts recorded cleanup, and the
+runtime withheld all ten reports. The retained approval, worker outputs,
+candidate identities and bound reviews still provided evidence for the
+CWO cells. All ten integrated CWO deliveries remained pending at cutoff.
+The comparison scorer assessed acceptance against the common evidence.
+
+### Decisions, elapsed time and known usage
+
+Each amount below includes blind review for both repeats. The time range
+covers the two individual cells from start through scoring.
+
+| Task | Plain Luna | Plain Sol | CWO | CWO approvals |
+| --- | --- | --- | --- | ---: |
+| Shift calendar | $0.38, 2.7–2.8 min | $0.66, 3.8–4.6 min | $1.46, 14.5–16.6 min | 6 |
+| Catalog backfill | $0.26, 2.4–2.9 min | $0.58, 3.4–4.7 min | $1.24, 14.0–28.2 min | 4 |
+| Derived cache | $0.41, 3.2–3.8 min | $0.78, 4.8–5.2 min | $1.53, 13.3–14.1 min | 4 |
+| Settlement migration | $0.37, 2.8 min | $1.02, 6.7–7.4 min | $1.51, 13.4–14.2 min | 4 |
+| Shipment holds | $0.41, 2.9–3.3 min | $1.03, 5.7–6.5 min | $1.76, 13.8–14.3 min | 4 |
+
+| Arm | Foreground approvals | Elapsed through scoring | Contestant estimate | Blind review estimate | Known total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Plain Luna | 0 | 2.4–3.8 min | $0.07 | $1.77 | $1.83 |
+| Plain Sol | 0 | 3.4–7.4 min | $1.79 | $2.28 | $4.07 |
+| CWO | 22 | 13.3–28.2 min | $5.44 | $2.05 | $7.50 |
+
+The approval windows totaled 20.0 minutes from foreground session starts
+to decisions. Those windows include model work and form preparation.
+Elapsed time includes scoring and reviews, and the longest CWO cell
+includes an interrupted integration and its restart gap. The contestant
+estimate includes planning, approvals, worker usage and bound review
+where applicable. The known total was $13.40 for the scored cells with
+their blind reviews. Sixteen CWO calibration turns lacked usable meters.
+The interrupted integration contributes its observed responses, with
+further usage unresolved. The separate pilot had $1.50 of known usage and
+two unmetered calibration turns. The selected workload and two repeats
+per task limit the comparison to these observed runs.
+
 ## Registered Luna findings trial
 
 Nine fresh single-worker runs repeated three fixture tasks on November 29,
