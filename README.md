@@ -178,7 +178,8 @@ See [CI validation](references/ci-validation.md) for the check scope and local c
 
 Start with a committed Git project with Beads initialized and two independent
 changes to existing text files. Configure one dedicated worker login
-per assignment. [Pool setup](references/native-supervision-pools.md#start-an-approved-cohort)
+per assignment. If setup reports a stock sign-in lock with mode `0644`, run
+the command it prints and retry setup. [Pool setup](references/native-supervision-pools.md#start-an-approved-cohort)
 
 From the project root in a local interactive terminal, start the installed launcher.
 
