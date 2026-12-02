@@ -702,6 +702,90 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             self.assertFalse(fixture.login_state.exists())
             self.assertFalse((retained / "ledger").exists())
 
+    def test_fixed_cohorts_keep_one_decision_each_on_the_same_foreground_connection(self):
+        with hosted._pool_test_directory() as directory, ExitStack() as stack:
+            stack.enter_context(patch.object(hosted, "_LAUNCHER", Path("/usr/bin/true")))
+            fixture = hosted._HostedPoolFixture(directory, 2, stack, patch_slots=(1, 2))
+            pool_root = fixture.approval.parent.parent
+            initial = set(pool_root.iterdir())
+            original_args = fixture.args
+            revised = dict(original_args, assignments=[
+                dict(original_args["assignments"][0], task="Update the revised input document."),
+                original_args["assignments"][1],
+            ])
+            original_source = (fixture.project / original_args["assignments"][0]["output_path"]).read_bytes()
+            replacement = b"A later stage changed this source.\n"
+            frames = self._continued_foreground(fixture, original_args, revised, replacement)
+
+            tools, first, approved, second, declined, third, renewed = frames[1:]
+            pool_tool = next(row for row in tools["result"]["tools"] if row["name"] == "authorize_pool")
+            self.assertIn("same foreground session", pool_tool["description"])
+            for question in (first, second, third):
+                self.assertEqual(question["method"], "elicitation/create")
+                self.assertIs(question["params"]["_meta"]["codex_requires_user_input"], True)
+                self.assertIn("one decision", question["params"]["message"])
+                self.assertIn("Independent review is required before acceptance.", question["params"]["message"])
+            self.assertTrue(declined["result"]["isError"])
+            self.assertFalse(approved["result"]["isError"])
+            self.assertFalse(renewed["result"]["isError"])
+
+            first_path = self._foreground_request_path(approved)
+            next_path = self._foreground_request_path(renewed)
+            self.assertEqual(set(pool_root.iterdir()) - initial, {first_path.parent, next_path.parent})
+            before = self._readback_foreground_cohort(fixture, first_path, original_args)
+            after = self._readback_foreground_cohort(fixture, next_path, revised)
+            self.assertNotEqual(before["integration_identity_sha256"], after["integration_identity_sha256"])
+            self.assertEqual(before["children"][0]["patch_preimage_sha256"], sha256(original_source).hexdigest())
+            self.assertEqual(after["children"][0]["patch_preimage_sha256"], sha256(replacement).hexdigest())
+            self.assertEqual(fixture.database.commands.claim_order, [])
+            self.assertFalse(fixture.login_state.exists())
+
+    def _continued_foreground(self, fixture, original, revised, replacement):
+        accepted = {"action": "accept", "content": {"approve": True}}
+        messages = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25",
+                    "capabilities": {"elicitation": {"form": {}}}}},
+                    {"method": "notifications/initialized"}, {"id": 2, "method": "tools/list"}]
+        for number, arguments, decision in ((3, original, accepted), (4, revised, {"action": "decline"}),
+                                            (5, revised, accepted)):
+            messages.extend(({"id": number, "method": "tools/call", "params": {"name": "authorize_pool",
+                              "arguments": arguments}},
+                             {"id": f"cwo-standing-continuation-{number}", "result": decision}))
+
+        def lines():
+            for message in messages:
+                if message.get("id") == 4:
+                    path = revised["assignments"][0]["output_path"]
+                    (fixture.project / path).write_bytes(replacement)
+                    fixture._git("add", "--", path)
+                    fixture._git("commit", "--quiet", "-m", "Settle the preceding source change")
+                yield json.dumps({"jsonrpc": "2.0", **message}) + "\n"
+
+        records = lines()
+        source = SimpleNamespace(readline=lambda _limit: next(records, ""))
+        sink = StringIO()
+        ids = [SimpleNamespace(hex=f"continuation-{number}") for number in (3, 4, 5)]
+        with patch.object(foreground, "uuid4", side_effect=ids):
+            foreground.serve(source, sink, fixture.project)
+        return list(map(json.loads, sink.getvalue().splitlines()))
+
+    @staticmethod
+    def _foreground_request_path(frame):
+        command = frame["result"]["content"][0]["text"].splitlines()[1]
+        return Path(shlex.split(command)[-1])
+
+    def _readback_foreground_cohort(self, fixture, request_path, expected):
+        request = json.loads(request_path.read_bytes())
+        self.assertEqual(request["workers"], ["worker-1", "worker-2"])
+        host = contained.open_approved_pool(fixture.project, request["pool_id"])
+        self.assertTrue(client.submit(dict(request, mode="validate-only"), host=host)["authority_validated"])
+        with self.assertRaisesRegex(ValueError, "exact signed pool cohort in order"):
+            client.submit(dict(request, mode="validate-only", workers=request["workers"][::-1]), host=host)
+        manifest = json.loads((request_path.parent / contained.APPROVAL_FILE).read_bytes())["manifest"]
+        self.assertEqual([(row["task"], row["write_path"]) for row in manifest["children"]],
+                         [(row["task"], row["output_path"]) for row in expected["assignments"]])
+        self.assertFalse((request_path.parent / "execution-intent.json").exists())
+        return manifest
+
     def test_foreground_binds_follow_up_and_only_dispatch_consumes_its_slot(self):
         with hosted._pool_test_directory() as directory, ExitStack() as stack:
             stack.enter_context(patch.object(hosted, "_LAUNCHER", Path("/usr/bin/true")))

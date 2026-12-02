@@ -93,6 +93,30 @@
         "publish-release"
       ]
     },
+    "implementation_plan": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["mode", "reason"],
+          "properties": {
+            "mode": {"const": "standard"},
+            "reason": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["mode", "reason", "write_paths", "work_estimate_sha256"],
+          "properties": {
+            "mode": {"const": "direct-lead"},
+            "reason": {"type": "string", "minLength": 1},
+            "write_paths": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+            "work_estimate_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "scaffold_sizing": {
       "type": "object",
       "required": ["recommended_size", "prompt_user_in_plan_mode", "rationale"],

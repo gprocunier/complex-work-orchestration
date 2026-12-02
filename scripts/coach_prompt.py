@@ -7,7 +7,7 @@ import json
 from cwo_core.coach import coach_orchestration_prompt
 from cwo_core.errors import CWOError
 from cwo_core.risk_features import refuse_risk_narrowing_arguments
-from cwo_core.util import read_text_segments
+from cwo_core.util import load_optional_json, read_text_segments
 from cwo_core.waivers import add_waiver_reason_argument, require_waiver_reason
 
 from routing_cli_options import (
@@ -50,8 +50,15 @@ def _print_lines(heading: str, rows: object, *, always: bool = False) -> None:
             print(f"- {item}")
 
 
+def _print_implementation_plan(result: dict[str, object]) -> None:
+    plan = result.get("implementation_plan")
+    if isinstance(plan, dict):
+        print(f"Implementation plan: {plan['mode']}. {plan['reason']}")
+
+
 def print_human(result: dict[str, object]) -> None:
     print(f"Recommended orchestration: {result['recommended_orchestration_level']}")
+    _print_implementation_plan(result)
     print(f"Beads tracking required: {result['beads_tracking_required']}")
 
     print_operative_route(result.get("operative_route"), lambda _: print_execution_availability(result, prefix="- "))
@@ -85,6 +92,7 @@ def print_brief(result: dict[str, object]) -> None:
     selected = route.get("selected_executor") if isinstance(route, dict) else {}
     executor = selected.get("key") if isinstance(selected, dict) else route.get("recommended_executor")
     print(f"Recommended orchestration: {result['recommended_orchestration_level']}")
+    _print_implementation_plan(result)
     print(f"Route: {route.get('route')}")
     print(f"Task class: {route.get('task_class')}")
     print(f"Risk: {route.get('risk_level')}")
@@ -122,6 +130,7 @@ def main() -> None:
     )
     parser.add_argument("text", nargs="*", help="Task text to coach.")
     parser.add_argument("--file", help="Read task text from a file.")
+    parser.add_argument("--lead-work-estimate", help="A v2 work-estimate source for sizing a direct lead implementation.")
     parser.add_argument("--external-ok", action="store_true", help="User has opted in to third-party contracting.")
     parser.add_argument("--allow-disclosure-escalation", action="store_true", help=DISCLOSURE_ESCALATION_HELP)
     add_task_routing_arguments(parser)
@@ -151,6 +160,7 @@ def main() -> None:
             stage=args.stage,
             unattended=args.unattended,
             scaffold_size=args.scaffold_size,
+            lead_work_estimate=load_optional_json(args.lead_work_estimate),
             **routing_options(args),
         )
     except CWOError as exc:

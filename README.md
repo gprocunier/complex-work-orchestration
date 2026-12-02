@@ -63,14 +63,16 @@ The [Limits](#limits) section lists what CWO does not do.
 | Mode | When to use it |
 | --- | --- |
 | **Architect profile (`cwo-codex`)** | Coordinate delegated work across sessions. Workers make the code edits through CWO's tools, and a separate reviewer accepts the delivery. |
-| **Plain Codex with the CWO skill** | Make a quick, hands-on repair in one sitting. The [practice walkthrough](#example-one-project-across-two-fresh-sessions) uses plain sessions for in-thread edits. |
+| **Plain Codex with the CWO skill** | Make a quick, hands-on repair in one sitting. For a sized coding task, the [direct lead plan](references/prompt-coach.md#direct-lead-implementation) records why the work fits the current session and keeps independent review and acceptance. |
 
 The [installer](docs/install.html#install) can set up and check the dedicated
 worker login. Device sign-in creates private authentication locks. See the
 [worker login requirements](references/native-live-route-holds.md#registered-single-worker-production).
 For one to three independent file edits or creations, use the approval tool
 in the [guided pool walkthrough](#delegate-your-first-file-edits) and run the
-returned `cwo delegate-pool` command. For a new file, set `new_output: true`
+returned `cwo delegate-pool` command. Submit the planned assignments for one
+cohort together for one approval. Keep the foreground session open for a later
+cohort. For a new file, set `new_output: true`
 and give the worker one absent path in a directory already in the committed
 checkout. For an eligible
 assignment with one known text output, the local architect session can ask

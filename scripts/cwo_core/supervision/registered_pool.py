@@ -15,7 +15,7 @@ import stat
 from threading import Event
 from time import monotonic, monotonic_ns, sleep
 from types import MethodType
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any, Protocol, TypeGuard
 
 from cwo_core import native_live_availability
 from cwo_core import native_pool_qualification_tasks as ordinary_tasks
@@ -647,10 +647,14 @@ class _PoolWriterAuthorization:
         self.worker.wire._publish_transport_failure(failure, source="writer-callback")
 
 
+class _ExecutableSchemaCheck(Protocol):
+    def require_current(self, executable: str, digest: str) -> None: ...
+
+
 def original_worker_login(
     effect: object, worker_id: str, worktree: Path | None, spool: Path | None, login_slot: int,
     containment: PoolWorkerContainment | None = None,
-) -> tuple[Path, tuple[Path, ...], tuple[str, str, str]]:
+) -> tuple[Path, tuple[Path, ...], tuple[str, str, str], _ExecutableSchemaCheck]:
     require(type(effect) is MethodType and effect.__func__ is _POOL_WORKER_EFFECT
             and type(effect.__self__) is _PoolWorker, 'Original retained pool worker required.')
     worker = effect.__self__
@@ -658,7 +662,8 @@ def original_worker_login(
             == (worker_id, worktree, spool, login_slot) and worker.containment is containment,
             'Original retained pool worker required.')
     effect()
-    return worker.production_login_home, worker.parent._ordinary.login_homes, worker.selection
+    ordinary = worker.parent._ordinary
+    return worker.production_login_home, ordinary.login_homes, worker.selection, ordinary.executable_schema_check
 
 
 def require_original_writer(effect: MethodType, authorize: object, call_id: str, deadline: float) -> None:

@@ -39,7 +39,7 @@ protected approvals and review evidence. [Threat model](references/security-thre
 ## First Moves
 
 1. Choose in-thread, PM-only, tight-chain scaffold, or full harness.
-2. Ask Prompt Coach when unsure.
+2. Ask Prompt Coach. [Size direct lead work](references/prompt-coach.md#direct-lead-implementation).
 
 ```bash
 python3 scripts/coach_prompt.py "<task text>"
@@ -124,7 +124,7 @@ three units or six reads warn; four or eleven require replanning.
   realignment remains nonaccepted. Containment precedes owned-state restoration.
 - For exact text output, get standing approval in local `cwo-codex` using `cwo-delegation`. Run `cwo delegate` with the approved task and baseline.
   Lead-run checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
-- Use [pool approval](references/native-supervision-pools.md#start-an-approved-cohort) and `cwo delegate-pool` for edits, `new_output: true` creations or [findings](references/native-supervision-pools.md#review-read-only-findings). After release, review, escalate material errors and follow up on gaps.
+- Use one [pool approval](references/native-supervision-pools.md#start-an-approved-cohort) per cohort. Run `cwo delegate-pool` for edits, `new_output: true` creations or [findings](references/native-supervision-pools.md#review-read-only-findings). Review outputs, escalate errors and follow up.
 - [Use checked tools](references/native-supervision-pools.md#build-and-run-a-tool) for repeatable procedures and complete answers. Luna interprets results. Hosts return direct answers.
 - Patch approvals default to `whole-file` (64 KiB output, 8 KiB screened source).
   Use `source_range` with `unified-diff` for [ranged edits](references/native-supervision-pools.md#start-an-approved-cohort).

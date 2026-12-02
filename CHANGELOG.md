@@ -4,6 +4,8 @@
 
 - Preserve verified findings when an allowed read reaches the command or output limit. Keep stopped output out of citations and withhold reports for command policy refusals, screening failures or incomplete evidence.
 
+- Plan direct lead implementation for bounded coding tasks with independent review and acceptance. Clarify one approval per ordered pool cohort and reuse the executable's offline schema check within a signed pool run.
+
 ## 1.55.0 - 2026-12-01
 
 - Record frozen scores, independent review, approval time and estimated usage for a three-arm coding comparison across five difficulty-screened tasks.

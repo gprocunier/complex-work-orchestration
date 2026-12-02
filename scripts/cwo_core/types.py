@@ -260,6 +260,7 @@ class CoachResult(TypedDict, total=False):
     version: int
     beads_tracking_required: bool
     recommended_orchestration_level: OrchestrationLevel
+    implementation_plan: dict[str, Any]
     scaffold_sizing: ScaffoldSizingSignal
     beads_context_depth: BeadsContextDepth
     beads_context_depth_provenance: BeadsContextDepthProvenance

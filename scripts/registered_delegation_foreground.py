@@ -331,8 +331,9 @@ def _pool_prompt(pending):
             subject = "this registered single-worker patch"
     else:
         subject = f"this contained pool of {width} registered Codex workers"
+    decision = " in one decision" if width > 1 else ""
     rows = [
-        f"Approve {subject}?",
+        f"Approve {subject}{decision}?",
         f"Project {json.dumps(scope['project'])}\nEpic {json.dumps(scope['epic_id'])}",
         _worker_line(model, effort, tier) + " Disclosure is provider-only to OpenAI.",
         f"Worker run budget {width} {'session' if width == 1 else 'sessions'}, "
