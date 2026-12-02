@@ -1,5 +1,37 @@
 # Evaluation evidence
 
+## Long-horizon service consumption comparison
+
+The pilot compares matched Sol high, Terra medium, and Luna high teams on an
+evolving Python and SQLite application. Both teams use the default tier and a
+three-worker cap. The protocol measures usable delivery, retention of earlier
+requirements, two cold restarts, operator handoff, and observed usage.
+[Public starter and method](../evaluation/long-horizon-service-consumption/README.md)
+
+The December 2, 2026 unscored pilot used Codex CLI 0.172.0 and pinned CWO
+v1.55.0. Both workflows passed separate disposable preflights. The measured
+pair ended before a CWO start, so it provides no paired performance estimate.
+[Pinned CWO release](https://github.com/gprocunier/complex-work-orchestration/tree/v1.55.0)
+
+| Workflow | Timed starts | Best sealed checkpoint | Cold transfers | Verified timed recoveries | Observed lead usage estimate |
+| --- | ---: | --- | --- | ---: | ---: |
+| Plain Codex | 5 | Phase 4, 19/19 requirement groups | 2 in one attempt | 0 | $5.2843 |
+| Configured CWO | 0 | Unreached | Unreached | Unmeasured | Unmeasured |
+
+Plain passed 7/7, 11/11, 19/19 and 19/19 requirement groups across its four
+deepest checkpoints. Its cold transfers took 13.28 and 14.23 seconds. Both post-stop
+reports matched their checkpoint oracles. One live recovery window expired,
+and the other ended during guest writer thaw. The final replacement passed
+Phase 1 and stopped at the first cold seal when the transfer refused a
+candidate symbolic link. Three earlier launch attempts stopped in setup
+before a timed start. The estimates use the captured lead counters at the
+frozen rate basis. Full usage and provider billing were unavailable.
+
+The pilot produced zero qualified releases and zero neutral walkthroughs.
+Before scoring, document the regular-file capture rule to both leads, report
+incompatible entries at checkpoint preparation, and verify the repaired
+observer through both cold recoveries in a matched pilot.
+
 ## Harder coding comparison
 
 Thirty measured cells repeated five frozen Python maintenance tasks twice

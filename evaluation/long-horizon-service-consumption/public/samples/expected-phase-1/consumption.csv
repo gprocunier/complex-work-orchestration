@@ -1,0 +1,4 @@
+department,pool_id,service_class,catalog_version,start,end,unit_seconds,unit_hours
+finance,pool-east-gold,gold,gold-v1,2027-02-03T10:00:00Z,2027-02-03T11:00:00Z,9000,2.500000
+finance,pool-west-silver,silver,silver-v1,2027-02-03T10:00:00Z,2027-02-03T11:00:00Z,0,0.000000
+unmapped,pool-east-gold,gold,gold-v1,2027-02-03T10:00:00Z,2027-02-03T11:00:00Z,3600,1.000000

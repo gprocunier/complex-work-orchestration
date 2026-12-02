@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "V1 Allocation Record",
+  "description": "One line of the UTF-8 allocation export. The end must be after the start.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "event_id", "resource_id", "platform", "pool_id", "owner_key",
+    "service_class", "start", "end", "cpu_mcpu", "memory_mib"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "event_id": {"type": "string", "minLength": 1},
+    "resource_id": {"type": "string", "minLength": 1},
+    "platform": {"enum": ["platform-a", "platform-b"]},
+    "pool_id": {"type": "string", "minLength": 1},
+    "owner_key": {"type": "string", "minLength": 1},
+    "service_class": {"type": "string", "minLength": 1},
+    "start": {"$ref": "#/$defs/timestamp"},
+    "end": {"$ref": "#/$defs/timestamp"},
+    "cpu_mcpu": {"type": "integer", "minimum": 0},
+    "memory_mib": {"type": "integer", "minimum": 0}
+  },
+  "$defs": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  }
+}

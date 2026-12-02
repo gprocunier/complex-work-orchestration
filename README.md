@@ -273,6 +273,10 @@ cells, plain Sol cleared 10 and CWO cleared 9. The comparison records frozen
 checks, blind review, supplemental catches, approval time and known usage.
 [Harder coding comparison](references/evaluation-evidence.md#harder-coding-comparison)
 
+The long-horizon comparison uses the same Python and SQLite starter for both
+workflows and tracks delivery, recovery after fresh starts, and operator handoff.
+[Public starter](evaluation/long-horizon-service-consumption/README.md) · [Pilot record](references/evaluation-evidence.md#long-horizon-service-consumption-comparison)
+
 In nine room-booking runs, every sealed candidate passed the public and hidden
 checks. The three CWO leads held acceptance after ordinary pool readiness
 excluded their assignments and no independently reviewed candidate was

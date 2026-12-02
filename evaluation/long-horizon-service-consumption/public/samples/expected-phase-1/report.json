@@ -1,0 +1,141 @@
+{
+  "metadata": {
+    "report_schema_version": 1,
+    "database_schema_version": 1,
+    "input_schema_versions": [
+      1
+    ],
+    "application_revision": "phase-1-example",
+    "start": "2027-02-03T10:00:00Z",
+    "end": "2027-02-03T11:00:00Z",
+    "growth_bps": 10000,
+    "policy_sha256": "5688d364c682fa5445a2075b7180a5d13ff8917886200cccffcf50a0d1ffaede",
+    "active_revisions": [
+      {
+        "event_id": "alloc-000014",
+        "revision": 0
+      },
+      {
+        "event_id": "alloc-000015",
+        "revision": 0
+      },
+      {
+        "event_id": "alloc-000016",
+        "revision": 0
+      },
+      {
+        "event_id": "alloc-000017",
+        "revision": 0
+      },
+      {
+        "event_id": "alloc-000018",
+        "revision": 0
+      }
+    ]
+  },
+  "consumption": [
+    {
+      "department": "finance",
+      "pool_id": "pool-east-gold",
+      "service_class": "gold",
+      "catalog_version": "gold-v1",
+      "start": "2027-02-03T10:00:00Z",
+      "end": "2027-02-03T11:00:00Z",
+      "unit_seconds": 9000,
+      "unit_hours": "2.500000"
+    },
+    {
+      "department": "finance",
+      "pool_id": "pool-west-silver",
+      "service_class": "silver",
+      "catalog_version": "silver-v1",
+      "start": "2027-02-03T10:00:00Z",
+      "end": "2027-02-03T11:00:00Z",
+      "unit_seconds": 0,
+      "unit_hours": "0.000000"
+    },
+    {
+      "department": "unmapped",
+      "pool_id": "pool-east-gold",
+      "service_class": "gold",
+      "catalog_version": "gold-v1",
+      "start": "2027-02-03T10:00:00Z",
+      "end": "2027-02-03T11:00:00Z",
+      "unit_seconds": 3600,
+      "unit_hours": "1.000000"
+    }
+  ],
+  "capacity": [],
+  "detail": [
+    {
+      "department": "finance",
+      "pool_id": "pool-east-gold",
+      "service_class": "gold",
+      "catalog_version": "gold-v1",
+      "start": "2027-02-03T10:00:00Z",
+      "end": "2027-02-03T10:30:00Z",
+      "unit_seconds": 3600,
+      "unit_hours": "1.000000",
+      "event_id": "alloc-000014",
+      "revision": 0,
+      "owner_key": "project-cobalt",
+      "resource_id": "vm-0042",
+      "platform": "platform-a",
+      "units": 2
+    },
+    {
+      "department": "finance",
+      "pool_id": "pool-east-gold",
+      "service_class": "gold",
+      "catalog_version": "gold-v1",
+      "start": "2027-02-03T10:30:00Z",
+      "end": "2027-02-03T11:00:00Z",
+      "unit_seconds": 5400,
+      "unit_hours": "1.500000",
+      "event_id": "alloc-000015",
+      "revision": 0,
+      "owner_key": "project-cobalt",
+      "resource_id": "vm-0042",
+      "platform": "platform-a",
+      "units": 3
+    },
+    {
+      "department": "unmapped",
+      "pool_id": "pool-east-gold",
+      "service_class": "gold",
+      "catalog_version": "gold-v1",
+      "start": "2027-02-03T10:20:00Z",
+      "end": "2027-02-03T10:40:00Z",
+      "unit_seconds": 3600,
+      "unit_hours": "1.000000",
+      "event_id": "alloc-000016",
+      "revision": 0,
+      "owner_key": "project-lilac",
+      "resource_id": "vm-0067",
+      "platform": "platform-a",
+      "units": 3
+    },
+    {
+      "department": "finance",
+      "pool_id": "pool-west-silver",
+      "service_class": "silver",
+      "catalog_version": "silver-v1",
+      "start": "2027-02-03T10:15:00Z",
+      "end": "2027-02-03T10:45:00Z",
+      "unit_seconds": 0,
+      "unit_hours": "0.000000",
+      "event_id": "alloc-000017",
+      "revision": 0,
+      "owner_key": "project-cobalt",
+      "resource_id": "vm-0080",
+      "platform": "platform-a",
+      "units": 0
+    }
+  ],
+  "warnings": [
+    {
+      "code": "unmapped_owner",
+      "owner_key": "project-lilac"
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "V1 Static Policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "owners", "catalogs", "pools"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["owner_key", "department"],
+        "properties": {
+          "owner_key": {"$ref": "#/$defs/label"},
+          "department": {"$ref": "#/$defs/label"}
+        }
+      }
+    },
+    "catalogs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["service_class", "catalog_version", "cpu_mcpu_per_unit", "memory_mib_per_unit"],
+        "properties": {
+          "service_class": {"$ref": "#/$defs/label"},
+          "catalog_version": {"$ref": "#/$defs/label"},
+          "cpu_mcpu_per_unit": {"type": "integer", "minimum": 1},
+          "memory_mib_per_unit": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "pools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pool_id", "service_class", "physical_cpu_mcpu", "physical_memory_mib", "cpu_allocation_ratio"],
+        "properties": {
+          "pool_id": {"$ref": "#/$defs/label"},
+          "service_class": {"$ref": "#/$defs/label"},
+          "physical_cpu_mcpu": {"type": "integer", "minimum": 0},
+          "physical_memory_mib": {"type": "integer", "minimum": 0},
+          "cpu_allocation_ratio": {"type": "integer", "minimum": 1}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "label": {"type": "string", "minLength": 1}
+  }
+}
