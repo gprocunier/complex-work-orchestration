@@ -41,6 +41,7 @@ __all__ = [
     "browser_provenance",
     "chatgpt_urls",
     "coach",
+    "direct_lead",
     "codex_critic_capture",
     "dispatch_workload",
     "route_feasibility",

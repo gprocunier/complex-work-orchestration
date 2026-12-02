@@ -454,12 +454,19 @@
     "policy"
   ],
   "coach": [
+    "direct_lead",
     "model_identities",
     "operative_routing",
     "routing",
     "synthesis",
     "types",
     "util"
+  ],
+  "direct_lead": [
+    "model_identities",
+    "path_contract",
+    "risk_features",
+    "work_sizing"
   ],
   "frozen_protocol": [],
   "packets": [

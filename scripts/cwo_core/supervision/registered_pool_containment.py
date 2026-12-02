@@ -478,7 +478,7 @@ class _PoolLifetime(n1.RetainedNamespace):
     def _preflight_qualification_schema(self):
         if self.role == 'appserver':
             spec = self.factory.spec
-            qualification.require_executable_schema(spec['executable'], spec['executable_sha256'])
+            self.factory._schema_check.require_current(spec['executable'], spec['executable_sha256'])
             self.factory.require_effect()
 
     def _preflight_tool_launch(self, tool_call, deadline, tool_decision):
@@ -636,7 +636,8 @@ class PoolWorkerContainment:
                  sections: tuple[Section, ...] = ()):
         require(type(worker_id) is str and _ID.fullmatch(worker_id) is not None,
                 'The original protected worker and effect check are required.')
-        login_home, login_homes, self._selection = _require_original_worker(require_effect, worker_id, worktree, spool, login_slot)
+        login_home, login_homes, self._selection, self._schema_check = _require_original_worker(
+            require_effect, worker_id, worktree, spool, login_slot)
         _route_available()
         require(isinstance(login_home, Path), 'The original configured worker login is required.')
         self._authorize_effect = require_effect
@@ -780,6 +781,7 @@ class PoolWorkerContainment:
         original = _require_original_worker(self._authorize_effect, self.operation_id, self.host.worker, self.home, self._slot, self)
         require(original[:2] == (self._login_home, self._login_homes), 'The original configured worker login changed.')
         require(original[2] == self._selection, 'The original worker model, effort or service tier changed.')
+        require(original[3] is self._schema_check, 'The original executable schema check changed.')
         require((self.host.worker, self.home) == (self._paths[0], self._paths[2])
                 and tuple(_directory_identity(path) for path in self._paths) == self._identities,
                 'An original contained directory changed.')

@@ -202,9 +202,13 @@ pool report.
 
 Review the ordered tasks, file scope, OpenAI disclosure, model, effort,
 service tier, allowance and expiry in Codex's foreground approval form.
-One approval covers all assignments in the request. After approval, the tool
-returns a private pool request path and a copyable command with the resolved
-interpreter and installed skill paths. Run it from the same project checkout.
+Put the planned assignments for one cohort in the same `authorize_pool` call.
+One approval covers that ordered list, including calibration and productive
+work. Keep the same `cwo-codex` foreground session open for any later cohort.
+Submit a new request when a later assignment, checkout revision, or scope
+changes. After approval, the tool returns a private pool request path and a
+copyable command with the resolved interpreter and installed skill paths.
+Run it from the same project checkout.
 The equivalent command below uses `CWO` for the installed skill directory and
 `pool_request` for that private request path.
 
@@ -217,6 +221,9 @@ execution. The controller checks the configured worker logins before admission.
 A signed one-worker file or findings request reserves one productive session and skips
 concurrency calibration. A two- or three-worker pool calibrates its callbacks
 under the approved shared allowance before productive work can start.
+Within one signed pool invocation, workers using the same verified executable
+reuse its offline schema check. Each launch still verifies the executable and
+keeps its own login, session, callback checks and cleanup evidence.
 A calibration close overrun records the total close and lease release durations
 in the private containment receipt, with separate timings for login home validation,
 projection cleanup, the lease interlock, and the durable receipt writes.

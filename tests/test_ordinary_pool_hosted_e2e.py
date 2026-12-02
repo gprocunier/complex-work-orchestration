@@ -517,7 +517,7 @@ class _HostedPoolFixture:
         os.environ.pop("BEADS_DIR", None)
         os.environ.pop("CODEX_HOME", None)
         stack.enter_context(patch.object(prepare, "_host_inputs", self._host_inputs))
-        stack.enter_context(patch.object(login, "require_executable_schema"))
+        self.schema_probe = stack.enter_context(patch.object(login, "check_codex_capabilities"))
         lifetime = containment._PoolLifetime
         fixture = containment_fixture.PoolWorkerContainmentTests
         stack.enter_context(patch.object(lifetime, "_provider_network_fds", fixture._inert_network))
@@ -805,7 +805,10 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertEqual(fixture.database.commands.claim_order, [])
 
     def test_signed_n2_settles_exact_writes_and_shared_accounting(self):
-        self._exercise_cohort(2)
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack)
+            self._assert_settled(fixture, 2, self._submit_settling_cohort(fixture))
+            fixture.schema_probe.assert_called_once()
 
     def test_signed_n3_settles_exact_writes_and_shared_accounting(self):
         timings = self._exercise_cohort(3, model="gpt-6.1-terra")

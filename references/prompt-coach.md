@@ -173,6 +173,26 @@ this project`, `full scaffold`, `PM coordination`, `workerbee`, `epic`, or
 review language also asks for the outside-sharing boundary before any external
 dispatch is allowed.
 
+### Direct lead implementation
+
+In a connected Codex session that has permission to implement, give the coach
+the coding task, its exact write paths and the lead's existing
+[version 2 work estimate source](../schemas/native-work-estimate.schema.json).
+Repeat `--file-path` for each scoped file.
+
+```bash
+cwo coach --file TASK.md --file-path src/report.py --lead-work-estimate lead-size.json --json
+```
+
+When the computed sizing fits one lead session and the risk assessment calls
+for no implementation worker or isolation, `implementation_plan` records
+`direct-lead`, the decision reason, the write paths and the checked estimate
+digest. Use `paste_ready_prompt` for the implementation. Record the reason on
+the work Bead, run the baseline checks and post the exact candidate for
+[independent review and acceptance](run-readiness.md#accepting-a-delivery-by-hand).
+Replan if scope or risk changes. An estimate that does not establish this fit
+returns `standard` with the reason and the ordinary coach plan.
+
 ## Scaffold Size
 
 `scaffold_sizing` controls graph size without changing policy gates. Full graph

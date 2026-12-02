@@ -25,6 +25,12 @@ line records a cutoff. The workload plan explains how that cutoff fits the work.
 | Ordinary local HTTP and registered advisory HTTP | Before the bounded transport effect. [Local workload admission](local-inference.md#workload-admission-coverage-and-limits) |
 | Registered native worker and contained pool | Before starting workers, against the signed assignment and current sizing and readiness. [Native supervision](native-supervision.md) |
 
+For a [direct lead plan](prompt-coach.md#direct-lead-implementation), keep the
+checked estimate and its digest with the reason on the work Bead. Run the
+baseline checks, capture the exact candidate and post it as pending acceptance.
+Use the [same independent acceptance procedure](#accepting-a-delivery-by-hand)
+for the bound candidate and requirement baseline.
+
 For managed review exports, the workload file contains `route_input` (the
 original whole-route planning input) and `node_id` (its primary request).
 Check the plan with

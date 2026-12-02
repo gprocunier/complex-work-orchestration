@@ -130,7 +130,8 @@ _ASSIGNMENT_MODES = [
 ]
 TOOL = {
     "name": "authorize_pool",
-    "description": "Approve one registered file or findings assignment, or a contained pool of two or three assignments.",
+    "description": "Approve one ready registered file or findings assignment, or one compatible cohort of two or three. "
+                   "One decision covers the ordered assignments in the request. Use the same foreground session for later requests.",
     "inputSchema": {
         "type": "object",
         "properties": {
