@@ -263,6 +263,11 @@ fallback attempt. Unmarked work and every other failure keep their normal path.
 Parallel work requires independent tasks, separate write ownership and an
 approved, qualified environment.
 
+On five difficulty-screened coding tasks, plain Luna cleared 5 of 10 scored
+cells, plain Sol cleared 10 and CWO cleared 9. The comparison records frozen
+checks, blind review, supplemental catches, approval time and known usage.
+[Harder coding comparison](references/evaluation-evidence.md#harder-coding-comparison)
+
 In nine room-booking runs, every sealed candidate passed the public and hidden
 checks. The three CWO leads held acceptance after ordinary pool readiness
 excluded their assignments and no independently reviewed candidate was
