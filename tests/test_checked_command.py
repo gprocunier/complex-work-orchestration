@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from cwo_core.checked_command import classify_command_complexity, execute_checked_command
+from cwo_core.checked_command import _changed, _snapshot, classify_command_complexity, execute_checked_command
+from cwo_core.checked_command_process import CheckedProcessResult
 
 
 def spec(cwd: str, **updates):
@@ -23,6 +26,7 @@ class CheckedCommandTest(unittest.TestCase):
             result = execute_checked_command(spec(root))
         self.assertEqual(result["execution_status"], "passed")
         self.assertTrue(result["hash_match"])
+        self.assertEqual(result["mutation_observation"], "workspace-only")
 
     def test_raw_python_c_requires_typed_source(self):
         with tempfile.TemporaryDirectory() as root:
@@ -66,6 +70,34 @@ class CheckedCommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             result = execute_checked_command(spec(root, mode="python-source", argv=[], source="from pathlib import Path\nPath('outside.txt').write_text('x')\n", mutation_intent="workspace-scoped", allowed_paths=["allowed.txt"]))
         self.assertEqual(result["failure_class"], "scope-violation")
+        self.assertTrue(result["quarantine_required"])
+
+    def test_workspace_observation_compares_content_with_equal_size_and_mtime(self):
+        with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
+            for folder, contents in ((left, "aa"), (right, "bb")):
+                path = Path(folder, "sample.txt")
+                path.write_text(contents, encoding="utf-8")
+                os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+            self.assertEqual(_changed(_snapshot(Path(left)), _snapshot(Path(right))), ["sample.txt"])
+
+    def test_incomplete_workspace_observation_quarantines_after_execution(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "cwo_core.checked_command._snapshot", side_effect=[{}, PermissionError()],
+        ):
+            result = execute_checked_command(spec(root))
+        self.assertEqual(result["mutation_observation"], "incomplete")
+        self.assertEqual(result["execution_status"], "quarantined")
+        self.assertEqual(result["failure_class"], "workspace-observation-incomplete")
+        self.assertTrue(result["quarantine_required"])
+
+    def test_unconfirmed_process_cleanup_quarantines(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "cwo_core.checked_command.run_checked_process",
+            return_value=CheckedProcessResult("cleanup-unconfirmed", True),
+        ):
+            result = execute_checked_command(spec(root))
+        self.assertEqual(result["execution_status"], "quarantined")
+        self.assertEqual(result["failure_class"], "process-cleanup-unconfirmed")
         self.assertTrue(result["quarantine_required"])
 
     def test_diagnostics_redact_explicit_environment_values(self):

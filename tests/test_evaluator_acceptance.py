@@ -255,6 +255,35 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
             raise SystemExit("fixture close timed out")
         return self.original_bd(args)
 
+    def test_changed_delivery_after_evaluator_acceptance_refuses_close(self) -> None:
+        self.write_json(self.policy_path, self.policy)
+        with self.change_delivery_during_close_checks():
+            code, _output, errors = self.evaluate()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("delivery changed after acceptance", errors)
+        self.assertEqual([args[0] for args in self.effects], ["comment", "comment"])
+        self.assertEqual(self.bead["status"], "in_progress")
+        self.assert_changed_delivery_audited(manual_delivery.EVALUATOR_ACCEPTED, "before-close")
+
+    def test_close_readback_does_not_confirm_a_changed_delivery(self) -> None:
+        self.write_json(self.policy_path, self.policy)
+        self.deliver_as(None)
+        replacement = self.bead["comments"].pop()
+        bd = self.bd
+
+        def changed_readback(args):
+            result = bd(args)
+            if args[0] == "close":
+                self.bead["comments"].append(replacement)
+            return result
+
+        with patch.object(self, "bd", side_effect=changed_readback):
+            code, _output, errors = self.evaluate()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("delivery changed after acceptance", errors)
+        self.assertEqual([args[0] for args in self.effects], ["comment", "comment", "close"])
+        self.assert_changed_delivery_audited(manual_delivery.EVALUATOR_ACCEPTED, "readback")
+
     def test_hand_acceptance_claim_cannot_be_consumed_as_evaluator_acceptance(self) -> None:
         self.write_json(self.policy_path, self.policy)
         self.original_bd = self.bd

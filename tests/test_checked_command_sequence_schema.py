@@ -93,7 +93,7 @@ class CheckedCommandSequenceSchemaStructureTests(unittest.TestCase):
         command_result_schema = result_schema["$defs"]["command_result"]
         self.assertFalse(command_result_schema["additionalProperties"])
         self.assertEqual(
-            set(command_result_schema["required"]),
+            set(command_result_schema["required"]) | {"mutation_observation"},
             set(command_result_schema["properties"]),
         )
         diagnostics = command_result_schema["properties"]["diagnostics"]
@@ -122,9 +122,13 @@ class CheckedCommandSequenceSchemaValidationTests(unittest.TestCase):
             self.spec_validator.validate(spec)
             with patch.object(sequence, "execute_checked_command", return_value=command_result()):
                 passed = sequence.execute_checked_command_sequence(spec)
+            with patch.object(sequence, "execute_checked_command", return_value=command_result(mutation_observation="workspace-only")):
+                observed = sequence.execute_checked_command_sequence(spec)
             blocked = sequence.execute_checked_command_sequence(None)
 
         self.result_validator.validate(passed)
+        self.result_validator.validate(observed)
+        self.assertEqual(observed["command_results"][0]["mutation_observation"], "workspace-only")
         self.result_validator.validate(blocked)
 
     def test_spec_rejects_contract_violations(self):

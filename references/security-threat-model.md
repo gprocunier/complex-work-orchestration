@@ -183,7 +183,9 @@ Everyday delegation delivers the exact candidate for hand acceptance from a
 separate foreground session. The hand acceptance helper checks the live
 candidate, baseline, blockers and children and records the reviewer session and
 decision before close. These checks rely on the verified host and protect the
-helper-managed path. Unrestricted processes can still edit the audit or operate
+helper-managed path. CWO serializes publication and close for the same Beads
+database and Bead so both acceptance routes close the currently posted delivery.
+Unrestricted processes can still edit the audit or operate
 directly on Beads. [Hand acceptance](run-readiness.md#accepting-a-delivery-by-hand).
 
 AI evaluator acceptance starts disabled. The operator enables it for the exact
@@ -213,6 +215,14 @@ preview attempt. The current preview validates plans and approvals offline.
 [Activation preview refusal](native-live-route-holds.md).
 
 ## Instruction-only controls and remaining trust
+
+The checked-command wrapper hashes observed workspace contents before and after
+execution. Its receipt limits mutation observations to those snapshots. OS
+containment is required to enforce filesystem boundaries for untrusted
+commands. Linux process supervision reaps checked-command descendants before
+settlement and requires quarantine when it cannot verify cleanup.
+Write-scope leases use PID, process start time, and boot identity to distinguish
+active writers from prior process incarnations.
 
 The architect profile and role prompts ask the lead to delegate where appropriate,
 keep within scope, review evidence and honor holds. Host sandbox and approval

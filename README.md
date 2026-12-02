@@ -48,7 +48,7 @@ responses and tool requests as untrusted.
   it in one command using the exact candidate digest they reviewed. The Bead's
   [candidate reference](references/run-readiness.md#candidate-identity) can
   share a comment with notes on other lines. Closure requires the current
-  requirement baseline and no open blockers or children.
+  posted delivery and requirement baseline, with no open blockers or children.
   An operator can enable AI evaluator acceptance for a specific evaluation project.
   The evaluator can accept a failure report as evidence. Delivery readiness
   depends on checked obligations from the current baseline.
@@ -57,6 +57,8 @@ responses and tool requests as untrusted.
   · [Verified closure library for embedding hosts](references/run-readiness.md#verified-closure-library).
 
 The [Limits](#limits) section lists what CWO does not do.
+The [checked-command receipt](references/execution-environments.md#checked-command-execution)
+reports the scope of its workspace observations and quarantines uncertain process cleanup.
 
 ## Which way to work
 

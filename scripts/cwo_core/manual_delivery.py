@@ -19,6 +19,7 @@ ACCEPTED = "manual_delivery_accepted"
 CLOSED = "manual_delivery_closed"
 EVALUATOR_ACCEPTED = "evaluator_delivery_accepted"
 EVALUATOR_CLOSED = "evaluator_delivery_closed"
+CLOSE_REFUSED = "delivery_close_refused"
 _EVALUATOR_LABEL = "AI evaluator acceptance"
 _OPEN = ("open", "in_progress")
 _AGENT_EXECUTABLES = {"codex", "claude"}
@@ -230,18 +231,19 @@ def post_delivery(delivery: Delivery, summary: str, *, origin: dict[str, Any] | 
     session = delivery_session()
     store = _store(delivery)
     database, run_bd = project_beads(delivery.database_root)
-    task = delivery.task(run_bd)
-    delivery.check(task)
-    _need(task.get("status") in _OPEN, "only an open Bead can record a delivery")
     binding = delivery.binding(database)
-    require_origin(store, delivery, origin, database=database)
     summary += f"\nCandidate for hand review: {binding['candidate_sha256']}\n"
     if origin:
         summary += f"Original registered dispatch: {origin['dispatch_id']}\n"
-    receipt, posted = _delivery_receipt(store, task, binding, origin, session, artifact_hash(summary))
-    comment = f"{summary}\n{_RECEIPT_LABEL}{receipt['event_hash']}"
-    if not posted:
-        run_bd(["comment", "--", delivery.bead_id, comment])
+    with store.lock_delivery(database, delivery.bead_id):
+        task = delivery.task(run_bd)
+        delivery.check(task)
+        _need(task.get("status") in _OPEN, "only an open Bead can record a delivery")
+        require_origin(store, delivery, origin, database=database)
+        receipt, posted = _delivery_receipt(store, task, binding, origin, session, artifact_hash(summary))
+        comment = f"{summary}\n{_RECEIPT_LABEL}{receipt['event_hash']}"
+        if not posted:
+            run_bd(["comment", "--", delivery.bead_id, comment])
     return comment + "\n"
 
 
@@ -285,15 +287,35 @@ def _native_retry(events, task, binding, origin, session, summary_digest):
                        manual_summary_sha256=summary_digest)), None), False
 
 
+def _require_settled_close(events: list[dict[str, Any]], binding: dict[str, Any]) -> None:
+    """An acceptance can still close the Bead until its outcome is known."""
+    scope = {key: binding[key] for key in ("bead_id", "manual_database_sha256")}
+    unsettled: set[str] = set()
+    for event in events:
+        if not _matches(event, **scope):
+            continue
+        kind = event["event_type"]
+        if kind in _DELIVERY_EVENT_FIELDS:
+            unsettled.add(event["event_hash"])
+        elif kind in CLOSURE_ACCEPTANCE_FIELDS:
+            unsettled.discard(event.get(CLOSURE_ACCEPTANCE_FIELDS[kind]))
+        elif _matches(event, event_type=CLOSE_REFUSED, delivery_close_stage="before-close"):
+            unsettled.discard(event.get("delivery_acceptance_event"))
+    _need(not unsettled, "the previous delivery close is unconfirmed. Retry the original acceptance to check its close")
+
+
 def _delivery_receipt(store, task, binding, origin, session, summary_digest):
     with store._guarded_state(create=True) as (state, lock):
         events = host_records._audit_snapshot(state, store.limits)
         if origin:
             receipt, posted = _native_retry(events, task, binding, origin, session, summary_digest)
             if receipt is not None:
+                if not posted:
+                    _require_settled_close(events, binding)
                 return receipt, posted
         else:
             _preserve_origin(events, binding)
+        _require_settled_close(events, binding)
         from .evaluator_delivery import observe_delivery_family
 
         family = observe_delivery_family(session)
@@ -342,6 +364,9 @@ def _acceptance(events: list[dict[str, Any]], event: dict[str, Any], review: Rev
         return None
     _need(len(matches) == 1, "the delivery has ambiguous acceptance receipts")
     accepted = matches[0]
+    _need(not any(_matches(entry, event_type=CLOSE_REFUSED, delivery_acceptance_event=accepted["event_hash"],
+                           delivery_close_stage="before-close") for entry in events),
+          "closure was refused before the close command. Publish and review a new delivery")
     _need(accepted["event_type"] == review.event_type, "the delivery was already consumed by a different acceptance route")
     if isinstance(review, EvaluatorReview):
         _need(accepted.get("evaluator_decision_sha256") == review.fields["evaluator_decision_sha256"],
@@ -358,6 +383,7 @@ def _claim(store: host_records.HostRecordStore, task: dict[str, Any], binding: d
         existing = _acceptance(events, event, review)
         if existing is not None:
             return existing, False
+        _require_settled_close(events, binding)
         _need(task.get("status") in _OPEN, "only an open delivered Bead can be accepted")
         if isinstance(review, EvaluatorReview):
             family_source = "observed-delivery-wrapper" if "delivery_wrapper_family" in event else "operator-configured"
@@ -396,7 +422,10 @@ def _close(run_bd: Callable[[list[str]], str], bead_id: str, reason: str) -> Non
 
 
 def require_closed_readback(run_bd: Callable[[list[str]], str], bead_id: str, reason: str) -> None:
-    current = exact_task(run_bd, bead_id)
+    _require_closed_task(exact_task(run_bd, bead_id), reason)
+
+
+def _require_closed_task(current: dict[str, Any], reason: str) -> None:
     _need(current.get("status") == "closed" and current.get("close_reason") == reason,
           "acceptance was recorded, but closure is unconfirmed. A retry only checks for the original close")
 
@@ -420,10 +449,17 @@ def accept_evaluator_delivery(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _accept_reviewed_delivery(context: _AcceptanceContext, review: Review) -> dict[str, Any]:
+    database = context.binding["manual_database_sha256"]
+    with context.store.lock_delivery(database, context.delivery.bead_id):
+        return _settle_delivery(context, review)
+
+
+def _settle_delivery(context: _AcceptanceContext, review: Review) -> dict[str, Any]:
     delivery, store, run_bd, binding = context.delivery, context.store, context.run_bd, context.binding
     database = binding["manual_database_sha256"]
     task = delivery.task(run_bd)
-    events = store.audit_events()
+    with store._guarded_state(create=True) as (state, _):
+        events = host_records.read_verified_host_audit(state, store.limits)
     pending = _current_delivery(events, task, binding, review)
     origin = _origin(pending)
     require_origin(store, delivery, origin, database=database)
@@ -438,16 +474,48 @@ def _accept_reviewed_delivery(context: _AcceptanceContext, review: Review) -> di
     label = "Manual delivery accepted" if isinstance(review, HandReview) else _EVALUATOR_LABEL
     reason = f"{label} ({accepted['event_hash']})"
     if claimed:
-        task = delivery.task(run_bd)
-        latest = _current_delivery(store.audit_events(), task, binding, review)
-        _need(latest["event_hash"] == accepted[_DELIVERY_EVENT_FIELDS[review.event_type]] and task.get("status") in _OPEN,
-              "the delivery changed after acceptance was recorded")
-        delivery.check(task)
-        require_closed_prerequisites(run_bd, delivery.bead_id)
-        require_origin(store, delivery, origin, database=database)
+        _recheck_close_preconditions(context, accepted, origin)
+        _require_current_accepted_delivery(context, accepted, stage="before-close")
         _close(run_bd, delivery.bead_id, reason)
-    require_closed_readback(run_bd, delivery.bead_id, reason)
+    closed_task = _require_current_accepted_delivery(context, accepted, stage="readback")
+    _require_closed_task(closed_task, reason)
     closure = _confirm_close(store, accepted, binding)
     accepted_tool_library.accept_build(store, delivery, binding, reviewed_tool, accepted, closure)
     return dict(closed=True, **binding, **origin, acceptance_event=accepted["event_hash"],
                 closure_event=closure["event_hash"])
+
+
+def _recheck_close_preconditions(context: _AcceptanceContext, accepted: dict[str, Any], origin: dict[str, Any]) -> None:
+    delivery = context.delivery
+    try:
+        delivery.check(delivery.task(context.run_bd))
+        require_closed_prerequisites(context.run_bd, delivery.bead_id)
+        require_origin(context.store, delivery, origin, database=context.binding["manual_database_sha256"])
+    except (ValueError, OSError, SystemExit):
+        _record_close_refusal(context, accepted, stage="before-close", reason="preconditions-changed")
+        raise
+
+
+def _require_current_accepted_delivery(context: _AcceptanceContext, accepted: dict[str, Any], *,
+                                       stage: str) -> dict[str, Any]:
+    events = context.store.audit_events()
+    task = context.delivery.task(context.run_bd)
+    deliveries = _posted_deliveries(events, task, context.binding)
+    observed = deliveries[-1]["event_hash"] if deliveries else None
+    expected = accepted[_DELIVERY_EVENT_FIELDS[accepted["event_type"]]]
+    if expected != observed:
+        _record_close_refusal(context, accepted, stage=stage, reason="delivery-changed", observed=observed)
+        raise ValueError("the delivery changed after acceptance was recorded")
+    if stage == "before-close" and task.get("status") not in _OPEN:
+        _record_close_refusal(context, accepted, stage=stage, reason="bead-not-open", observed=observed)
+        raise ValueError("the Bead is no longer open after acceptance was recorded")
+    return task
+
+
+def _record_close_refusal(context: _AcceptanceContext, accepted: dict[str, Any], *, stage: str, reason: str,
+                          observed: str | None = None) -> None:
+    context.store.record_audit_event(dict(event_type=CLOSE_REFUSED, **context.binding,
+                                          delivery_acceptance_event=accepted["event_hash"],
+                                          expected_delivery_event=accepted[_DELIVERY_EVENT_FIELDS[accepted["event_type"]]],
+                                          observed_delivery_event=observed, delivery_close_stage=stage,
+                                          delivery_close_refusal_reason=reason))

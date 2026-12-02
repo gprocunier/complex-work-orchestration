@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import ssl
 import sys
 import tempfile
 import unittest
@@ -14,7 +15,7 @@ from io import StringIO
 from pathlib import Path
 from select import select
 from threading import Thread
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -22,7 +23,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import dispatch_work as dispatch  # noqa: E402
 from cwo_core import audit as cwo_audit  # noqa: E402
 from cwo_core.host_records import HostRecordStore, using_test_store  # noqa: E402
-from cwo_core.invocation_ledger import InvocationLedger, LEDGER_FILE  # noqa: E402
+from cwo_core.invocation_ledger import InvocationLedger, InvocationTimeout, LEDGER_FILE  # noqa: E402
 from cwo_core.routing import classify_work  # noqa: E402
 
 
@@ -43,6 +44,74 @@ class LocalHttpAdmissionTests(unittest.TestCase):
                 dispatch.execute_local_envelope(envelope, route['selected_executor'], args)
         for effect in (reservation, provenance, dns, open_transport):
             effect.assert_not_called()
+
+
+class PinnedTransportDeadlineTests(unittest.TestCase):
+    def setUp(self):
+        self.raw = Mock()
+        self.tls = Mock()
+        self.deadline = Mock()
+        self.context = Mock()
+        self.context.wrap_socket.return_value = self.tls
+        self.socket = self.enterContext(patch.object(dispatch.local_http.socket, 'socket', return_value=self.raw))
+
+    def https_connection(self):
+        connection = dispatch.local_http.PinnedHTTPSConnection(
+            'example.internal', pinned_address='::1', timeout=10, context=self.context, deadline=self.deadline)
+        self.addCleanup(connection.close)
+        return connection
+
+    def test_expired_tcp_deadline_never_connects(self):
+        self.deadline.remaining.side_effect = InvocationTimeout('deadline expired')
+        connection = dispatch.local_http.PinnedHTTPConnection(
+            'example.internal', pinned_address='127.0.0.1', timeout=10, deadline=self.deadline)
+        with self.assertRaises(InvocationTimeout):
+            connection.connect()
+        self.raw.connect.assert_not_called()
+        self.raw.close.assert_called_once()
+
+    def test_tls_uses_remaining_time_after_tcp_connect_and_watches_handshake(self):
+        self.deadline.remaining.side_effect = [8, 5, 3, 1]
+        negotiation = Mock()
+        negotiation.attach_mock(self.deadline.watch, 'watch')
+        negotiation.attach_mock(self.tls, 'tls')
+        connection = self.https_connection()
+
+        connection.connect()
+
+        self.socket.assert_called_once_with(dispatch.local_http.socket.AF_INET6, dispatch.local_http.socket.SOCK_STREAM)
+        self.raw.settimeout.assert_called_once_with(8)
+        self.raw.connect.assert_called_once_with(('::1', 443))
+        self.context.wrap_socket.assert_called_once_with(self.raw, server_hostname='example.internal',
+                                                        do_handshake_on_connect=False)
+        self.assertEqual(negotiation.mock_calls, [call.watch(self.tls), call.tls.settimeout(3), call.tls.do_handshake()])
+
+    def test_tls_does_not_start_after_deadline_expires_during_tcp(self):
+        self.deadline.remaining.side_effect = [8, InvocationTimeout('deadline expired')]
+        with self.assertRaises(InvocationTimeout):
+            self.https_connection().connect()
+        self.context.wrap_socket.assert_not_called()
+        self.tls.do_handshake.assert_not_called()
+
+    def test_tls_socket_timeout_is_an_invocation_timeout(self):
+        self.deadline.remaining.return_value = 3
+        self.tls.do_handshake.side_effect = TimeoutError('timed out')
+        with self.assertRaisesRegex(InvocationTimeout, 'TLS handshake timed out'):
+            self.https_connection().request('GET', '/v1/models')
+        self.tls.sendall.assert_not_called()
+
+    def test_tls_certificate_failure_remains_a_network_error(self):
+        self.deadline.remaining.return_value = 3
+        self.tls.do_handshake.side_effect = ssl.SSLCertVerificationError('certificate verification failed')
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            self.https_connection().connect()
+
+    def test_tls_handshake_cannot_send_request_after_deadline_expires(self):
+        self.deadline.remaining.side_effect = [8, 5, 3, InvocationTimeout('deadline expired')]
+        with self.assertRaises(InvocationTimeout):
+            self.https_connection().request('GET', '/v1/models')
+        self.tls.do_handshake.assert_called_once()
+        self.tls.sendall.assert_not_called()
 
 
 def workload_record(*, configure=None):
@@ -294,3 +363,22 @@ class LocalHttpCliTests(unittest.TestCase):
         self.assertEqual(admitted['outcome'], 'timeout')
         self.assertEqual(admitted['charge'], admitted['amount'])
         self.assertEqual(self.host.find('return-received'), [])
+
+    def assert_tcp_failure(self, failure, message, outcome):
+        self.cli('--prepare-local-admission')
+        with patch.object(dispatch.local_http.socket, 'socket') as opener:
+            opener.return_value.connect.side_effect = failure
+            with self.assertRaisesRegex(SystemExit, message):
+                self.cli('--execute-local')
+        opener.return_value.close.assert_called_once()
+        self.assertEqual(self.calls, [])
+        self.assertEqual({attempt['outcome'] for attempt in self.attempts()}, {outcome})
+        for attempt in self.attempts():
+            self.assertEqual(attempt['charge'], attempt['amount'])
+        self.assertEqual(self.host.find('return-received'), [])
+
+    def test_tcp_timeout_is_recorded_as_timeout(self):
+        self.assert_tcp_failure(TimeoutError('timed out'), 'TCP connection timed out', 'timeout')
+
+    def test_tcp_refusal_is_a_network_failure(self):
+        self.assert_tcp_failure(ConnectionRefusedError('connection refused'), 'local endpoint request failed', 'unknown')

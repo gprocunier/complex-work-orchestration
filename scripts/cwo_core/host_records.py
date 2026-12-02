@@ -315,19 +315,25 @@ def replace_host_audit_checkpoint(directory: int, raw: bytes) -> None:
     _write_at(directory, 'audit.jsonl.head.json', raw, replace=True)
 
 
-def _audit_lock(directory: int, *, create: bool, exclusive: bool) -> int:
+def _private_state_lock(directory: int, name: str, *, create: bool, exclusive: bool) -> int:
     flags = (os.O_RDWR | os.O_CREAT if create else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-    lock = os.open('audit.jsonl.lock', flags, 0o600, dir_fd=directory)
+    lock = os.open(name, flags, 0o600, dir_fd=directory)
+    acquired = False
     try:
         info = os.fstat(lock)
         _need(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
               and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1,
-              'host audit lock must be private and regular')
+              f'host lock {name} must be private and regular')
         fcntl.flock(lock, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        acquired = True
         return lock
-    except BaseException:
-        os.close(lock)
-        raise
+    finally:
+        if not acquired:
+            os.close(lock)
+
+
+def _audit_lock(directory: int, *, create: bool, exclusive: bool) -> int:
+    return _private_state_lock(directory, 'audit.jsonl.lock', create=create, exclusive=exclusive)
 
 
 def _audit_snapshot(directory: int, limits: RecordLimits) -> list[dict[str, Any]]:
@@ -472,6 +478,17 @@ class HostRecordStore:
                 yield fd, lock
             finally:
                 os.close(lock)
+
+    @contextmanager
+    def lock_delivery(self, database: str, bead_id: str) -> Iterator[None]:
+        """Serialize delivery publication and close for the bound Bead."""
+        key = hashlib.sha256(_json([database, bead_id])).hexdigest()
+        with self._state(create=True) as state:
+            lock = _private_state_lock(state, f'delivery-{key}.lock', create=True, exclusive=True)
+        try:
+            yield
+        finally:
+            os.close(lock)
 
     def record_audit_event(self, event: dict[str, Any]) -> dict[str, Any]:
         from .audit import record_audit_event

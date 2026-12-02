@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import locale
 import os
 import py_compile
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from cwo_core.checked_command_process import CheckedProcessResult, run_checked_process
 
 from .path_contract import path_components, path_within
 
@@ -202,22 +206,48 @@ def classify_command_complexity(spec: Any) -> dict[str, Any]:
     return {"score": min(3, len(set(reasons))), "reasons": sorted(set(reasons)), "checked_execution_required": bool(reasons)}
 
 
-def _snapshot(root: Path) -> dict[str, tuple[int, int]]:
-    result: dict[str, tuple[int, int]] = {}
-    for current, dirs, files in os.walk(root):
+SnapshotEntry = tuple[int, int, int, str | None]
+
+
+def _same_scan_entry(first: os.stat_result, second: os.stat_result) -> bool:
+    return (first.st_dev, first.st_ino, first.st_ctime_ns) == (
+        second.st_dev, second.st_ino, second.st_ctime_ns,
+    )
+
+
+def _snapshot_entry(name: str, directory_fd: int) -> SnapshotEntry:
+    info = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+    digest = None
+    if stat.S_ISREG(info.st_mode):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd)
+        with os.fdopen(fd, "rb") as handle:
+            if not _same_scan_entry(info, os.fstat(handle.fileno())):
+                raise OSError("file changed before workspace content was read")
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    elif stat.S_ISLNK(info.st_mode):
+        digest = _bytes_hash(os.fsencode(os.readlink(name, dir_fd=directory_fd)))
+    if not _same_scan_entry(info, os.stat(name, dir_fd=directory_fd, follow_symlinks=False)):
+        raise OSError("file changed during workspace observation")
+    return info.st_mode, info.st_size, info.st_mtime_ns, digest
+
+
+def _raise_scan_error(error: OSError) -> None:
+    raise error
+
+
+def _snapshot(root: Path) -> dict[str, SnapshotEntry]:
+    result: dict[str, SnapshotEntry] = {}
+    for current, dirs, files, directory_fd in os.fwalk(root, onerror=_raise_scan_error):
         dirs[:] = [item for item in dirs if item not in EXCLUDED_DIRS]
         base = Path(current)
+        files.extend(name for name in dirs if (base / name).is_symlink())
         for name in files:
-            path = base / name
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            result[path.relative_to(root).as_posix()] = (stat.st_size, stat.st_mtime_ns)
+            path = (base / name).relative_to(root).as_posix()
+            result[path] = _snapshot_entry(name, directory_fd)
     return result
 
 
-def _changed(before: Mapping[str, tuple[int, int]], after: Mapping[str, tuple[int, int]]) -> list[str]:
+def _changed(before: Mapping[str, SnapshotEntry], after: Mapping[str, SnapshotEntry]) -> list[str]:
     return sorted(key for key in set(before) | set(after) if before.get(key) != after.get(key))
 
 
@@ -233,11 +263,30 @@ def _redact(text: str, secrets: list[str]) -> str:
     return result[:4096]
 
 
-def _timeout_diagnostic(value: bytes | str | None, secrets: list[str]) -> str:
-    """Decode UTF-8 timeout bytes with byte escapes before redaction and truncation."""
-    if isinstance(value, bytes):
-        value = value.decode("utf-8", errors="backslashreplace")
-    return _redact(value or "", secrets)
+def _record_process_result(
+    result: dict[str, Any], process: CheckedProcessResult, encoding: str, secrets: list[str],
+) -> None:
+    result["execution_started"] = process.started
+    result["exit_code"] = process.returncode
+    if process.status != "exited":
+        encoding = "utf-8"
+    result["diagnostics"] = {
+        stream: _redact(output.decode(encoding, errors="backslashreplace").replace("\r\n", "\n").replace("\r", "\n"), secrets)
+        for stream, output in (("stdout", process.stdout), ("stderr", process.stderr))
+    }
+    if process.status == "exited":
+        result["execution_status"] = "passed" if process.returncode == 0 else "failed"
+        result["failure_class"] = None if process.returncode == 0 else "execution-failed"
+    elif process.status == "cleanup-unconfirmed":
+        result.update({"execution_status": "quarantined", "failure_class": "process-cleanup-unconfirmed",
+                       "quarantine_required": True})
+    else:
+        failures = {
+            "timeout": ("failed", "execution-timeout"),
+            "launch-failed": ("failed", "execution-launch-failed"),
+            "supervisor-unavailable": ("blocked", "process-supervisor-unavailable"),
+        }
+        result["execution_status"], result["failure_class"] = failures[process.status]
 
 
 def _base_result(spec: dict[str, Any], complexity: dict[str, Any]) -> dict[str, Any]:
@@ -246,11 +295,55 @@ def _base_result(spec: dict[str, Any], complexity: dict[str, Any]) -> dict[str, 
         "spec_sha256": _canonical_hash(spec), "mode": spec["mode"], "complexity": complexity,
         "preflight_status": "not-run", "linter": None, "execution_status": "not-started", "exit_code": None,
         "linted_sha256": None, "executed_sha256": None, "hash_match": None,
-        "execution_started": False, "mutation_started": False, "mutated_paths": [],
+        "execution_started": False, "mutation_started": False, "mutated_paths": [], "mutation_observation": "not-started",
         "failure_class": None, "quarantine_required": False,
         "diagnostics": {"stdout": "", "stderr": ""},
         "quoting_error_prevented": False, "avoided_retry_cycles": 0,
     }
+
+
+def _prepared_argv(
+    spec: dict[str, Any], result: dict[str, Any], temporary_root: Path, cwd: Path,
+) -> list[str] | None:
+    if spec["mode"] == "argv":
+        result.update({"preflight_status": "passed", "hash_match": True})
+        return list(spec["argv"])
+    if spec["mode"] == "shell-source":
+        artifact = temporary_root / "command.sh"
+        source_bytes = spec["source"].encode("utf-8")
+        artifact.write_bytes(source_bytes)
+        result["linted_sha256"] = _bytes_hash(source_bytes)
+        result["linter"] = "bash -n"
+        try:
+            lint = subprocess.run([shutil.which("bash") or "/usr/bin/bash", "-n", str(artifact)], cwd=cwd,
+                                  env={}, text=True, capture_output=True, timeout=spec["timeout_seconds"])
+        except (OSError, subprocess.TimeoutExpired):
+            result.update({"preflight_status": "failed", "failure_class": "command-construction-failed"})
+            return None
+        if lint.returncode != 0:
+            result.update({"preflight_status": "failed", "failure_class": "command-construction-failed", "diagnostics": {"stdout": _redact(lint.stdout, list(spec["env"].values())), "stderr": _redact(lint.stderr, list(spec["env"].values()))}, "quoting_error_prevented": True, "avoided_retry_cycles": 1})
+            return None
+        executable_argv = [shutil.which("bash") or "/usr/bin/bash", str(artifact), *spec["argv"]]
+    else:
+        artifact = temporary_root / "command.py"
+        source_bytes = spec["source"].encode("utf-8")
+        artifact.write_bytes(source_bytes)
+        result["linted_sha256"] = _bytes_hash(source_bytes)
+        result["linter"] = "py_compile"
+        try:
+            py_compile.compile(str(artifact), doraise=True)
+        except py_compile.PyCompileError as exc:
+            result.update({"preflight_status": "failed", "failure_class": "command-construction-failed", "diagnostics": {"stdout": "", "stderr": _redact(str(exc), list(spec["env"].values()))}, "quoting_error_prevented": True, "avoided_retry_cycles": 1})
+            return None
+        executable_argv = [sys.executable, str(artifact), *spec["argv"]]
+    result["preflight_status"] = "passed"
+    result["executed_sha256"] = _bytes_hash(artifact.read_bytes())
+    result["hash_match"] = result["linted_sha256"] == result["executed_sha256"]
+    if not result["hash_match"]:
+        result.update({"execution_status": "blocked", "failure_class": "checked-executed-hash-mismatch",
+                       "quarantine_required": True})
+        return None
+    return executable_argv
 
 
 def execute_checked_command(value: Any) -> dict[str, Any]:
@@ -264,7 +357,8 @@ def execute_checked_command(value: Any) -> dict[str, Any]:
             "complexity": {"score": 0, "reasons": [], "checked_execution_required": True},
             "preflight_status": "failed", "linter": "spec-validator", "execution_status": "not-started", "exit_code": None,
             "linted_sha256": None, "executed_sha256": None, "hash_match": None, "execution_started": False,
-            "mutation_started": False, "mutated_paths": [], "failure_class": "command-construction-failed",
+            "mutation_started": False, "mutated_paths": [], "mutation_observation": "not-started",
+            "failure_class": "command-construction-failed",
             "quarantine_required": False, "diagnostics": {"stdout": "", "stderr": str(exc)[:4096]},
             "quoting_error_prevented": True, "avoided_retry_cycles": 1,
         }
@@ -290,56 +384,37 @@ def execute_checked_command(value: Any) -> dict[str, Any]:
     cwd = Path(spec["cwd"])
     environment = dict(os.environ) if spec["inherit_environment"] else {}
     environment.update(spec["env"])
-    before = _snapshot(cwd)
-    with tempfile.TemporaryDirectory(prefix="cwo-checked-command-") as temporary:
+    try:
+        before = _snapshot(cwd)
+    except (OSError, AttributeError):
+        result.update({"execution_status": "blocked", "failure_class": "workspace-observation-incomplete",
+                       "mutation_observation": "incomplete"})
+        return result
+    with tempfile.TemporaryDirectory(prefix="cwo-checked-command-", ignore_cleanup_errors=True) as temporary:
         temporary_root = Path(temporary)
-        executable_argv: list[str]
-        artifact: Path | None = None
-        if spec["mode"] == "shell-source":
-            artifact = temporary_root / "command.sh"
-            source_bytes = spec["source"].encode("utf-8")
-            artifact.write_bytes(source_bytes)
-            result["linted_sha256"] = _bytes_hash(source_bytes)
-            lint = subprocess.run([shutil.which("bash") or "/usr/bin/bash", "-n", str(artifact)], cwd=cwd, env=environment, text=True, capture_output=True, timeout=spec["timeout_seconds"], shell=False)
-            result["linter"] = "bash -n"
-            if lint.returncode != 0:
-                result.update({"preflight_status": "failed", "failure_class": "command-construction-failed", "diagnostics": {"stdout": _redact(lint.stdout, list(spec["env"].values())), "stderr": _redact(lint.stderr, list(spec["env"].values()))}, "quoting_error_prevented": True, "avoided_retry_cycles": 1})
-                return result
-            executable_argv = [shutil.which("bash") or "/usr/bin/bash", str(artifact), *spec["argv"]]
-        elif spec["mode"] == "python-source":
-            artifact = temporary_root / "command.py"
-            source_bytes = spec["source"].encode("utf-8")
-            artifact.write_bytes(source_bytes)
-            result["linted_sha256"] = _bytes_hash(source_bytes)
-            result["linter"] = "py_compile"
-            try:
-                py_compile.compile(str(artifact), doraise=True)
-            except py_compile.PyCompileError as exc:
-                result.update({"preflight_status": "failed", "failure_class": "command-construction-failed", "diagnostics": {"stdout": "", "stderr": _redact(str(exc), list(spec["env"].values()))}, "quoting_error_prevented": True, "avoided_retry_cycles": 1})
-                return result
-            executable_argv = [sys.executable, str(artifact), *spec["argv"]]
-        else:
-            executable_argv = list(spec["argv"])
-        result["preflight_status"] = "passed"
-        if artifact is not None:
-            result["executed_sha256"] = _bytes_hash(artifact.read_bytes())
-            result["hash_match"] = result["linted_sha256"] == result["executed_sha256"]
-            if not result["hash_match"]:
-                result.update({"execution_status": "blocked", "failure_class": "checked-executed-hash-mismatch", "quarantine_required": True})
-                return result
-        else:
-            result["hash_match"] = True
-        try:
-            result["execution_started"] = True
-            completed = subprocess.run(executable_argv, cwd=cwd, env=environment, input=spec["stdin"], text=True, capture_output=True, timeout=spec["timeout_seconds"], shell=False)
-            result["exit_code"] = completed.returncode
-            result["execution_status"] = "passed" if completed.returncode == 0 else "failed"
-            result["diagnostics"] = {"stdout": _redact(completed.stdout, list(spec["env"].values())), "stderr": _redact(completed.stderr, list(spec["env"].values()))}
-            if completed.returncode != 0:
-                result["failure_class"] = "execution-failed"
-        except subprocess.TimeoutExpired as exc:
-            result.update({"execution_status": "failed", "failure_class": "execution-timeout", "diagnostics": {"stdout": _timeout_diagnostic(exc.stdout, list(spec["env"].values())), "stderr": _timeout_diagnostic(exc.stderr, list(spec["env"].values()))}})
-    after = _snapshot(cwd)
+        executable_argv = _prepared_argv(spec, result, temporary_root, cwd)
+        if executable_argv is None:
+            return result
+        encoding = "utf-8" if sys.flags.utf8_mode else locale.getencoding()
+        command_input = spec["stdin"]
+        completed = run_checked_process(
+            executable_argv, cwd=cwd, env=environment,
+            input_bytes=command_input.encode(encoding) if command_input is not None else None,
+            timeout=spec["timeout_seconds"],
+        )
+        _record_process_result(result, completed, encoding, list(spec["env"].values()))
+    if completed.status == "cleanup-unconfirmed":
+        result["mutation_observation"] = "incomplete"
+        return result
+    if not result["execution_started"]:
+        return result
+    try:
+        after = _snapshot(cwd)
+    except OSError:
+        result.update({"execution_status": "quarantined", "failure_class": "workspace-observation-incomplete",
+                       "mutation_observation": "incomplete", "quarantine_required": True})
+        return result
+    result["mutation_observation"] = "workspace-only"
     mutated = _changed(before, after)
     result["mutated_paths"] = mutated
     result["mutation_started"] = bool(mutated)

@@ -8,6 +8,7 @@
     "execution_status": {"enum": ["not-started", "blocked", "passed", "failed", "quarantined"]}, "exit_code": {"type": ["integer", "null"]},
     "linted_sha256": {"type": ["string", "null"]}, "executed_sha256": {"type": ["string", "null"]}, "hash_match": {"type": ["boolean", "null"]},
     "execution_started": {"type": "boolean"}, "mutation_started": {"type": "boolean"}, "mutated_paths": {"type": "array", "items": {"type": "string"}},
+    "mutation_observation": {"enum": ["not-started", "workspace-only", "incomplete"]},
     "failure_class": {"type": ["string", "null"]}, "quarantine_required": {"type": "boolean"}, "diagnostics": {"type": "object"},
     "quoting_error_prevented": {"type": "boolean"}, "avoided_retry_cycles": {"type": "integer", "minimum": 0}
   },

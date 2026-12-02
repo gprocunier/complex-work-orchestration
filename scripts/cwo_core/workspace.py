@@ -10,6 +10,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .native_authority import is_sha256_string
+from .native_pool_leases import PoolLeaseError, capture_owner_identity
 from .path_contract import path_components, path_within
 from .paths import REPO_ROOT
 from .util import artifact_hash
@@ -607,7 +609,7 @@ def diff_workspace_state(
 
 
 class WriteScopeLeaseCollision(RuntimeError):
-    """Raised when a requested write scope overlaps an active lease."""
+    """Raised when a write scope cannot be safely leased."""
 
 
 def _lease_registry_paths(workdir: Path) -> tuple[Path, Path]:
@@ -617,37 +619,82 @@ def _lease_registry_paths(workdir: Path) -> tuple[Path, Path]:
 
 
 def _process_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except PermissionError:
-        return True
+    except (OSError, OverflowError):
+        # Only a definite absence permits reclaiming an ambiguous record.
+        pass
     return True
 
 
-def _load_lease_registry(path: Path) -> list[dict[str, Any]]:
+def _capture_lease_identity(pid: int) -> dict[str, Any] | None:
+    try:
+        return capture_owner_identity(pid)
+    except (PoolLeaseError, UnicodeError):
+        return None
+
+
+def _current_lease_identity() -> dict[str, Any]:
+    identity = _capture_lease_identity(os.getpid())
+    if identity is None:
+        raise WriteScopeLeaseCollision("write-scope lease current process identity is unavailable")
+    return identity
+
+
+def _lease_identity_matches(entry: dict[str, Any], identity: dict[str, Any]) -> bool:
+    return all(entry.get(key) == value for key, value in identity.items())
+
+
+def _valid_lease_entry(item: Any) -> bool:
+    if not isinstance(item, dict):
+        return False
+    pid = item.get("pid")
+    paths = item.get("paths")
+    if (
+        not isinstance(item.get("owner"), str)
+        or type(pid) is not int
+        or pid <= 0
+        or not isinstance(paths, list)
+        or not all(isinstance(path, str) for path in paths)
+    ):
+        return False
+    if "start_ticks" not in item and "boot_id_sha256" not in item:
+        return True
+    ticks = item.get("start_ticks")
+    return type(ticks) is int and ticks > 0 and is_sha256_string(item.get("boot_id_sha256"))
+
+
+def _lease_entry_may_be_live(entry: dict[str, Any], current: dict[str, Any]) -> bool:
+    pid = entry["pid"]
+    if "boot_id_sha256" not in entry:
+        return pid == current["pid"] or _process_alive(pid)
+    if entry["boot_id_sha256"] != current["boot_id_sha256"]:
+        return False
+    if pid == current["pid"]:
+        return _lease_identity_matches(entry, current)
+    actual = _capture_lease_identity(pid)
+    if actual is None:
+        return _process_alive(pid)
+    return _lease_identity_matches(entry, actual)
+
+
+def _load_lease_registry(path: Path, current: dict[str, Any]) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise WriteScopeLeaseCollision("write-scope lease registry is unreadable") from exc
     if not isinstance(value, list):
         raise WriteScopeLeaseCollision("write-scope lease registry is malformed")
     entries: list[dict[str, Any]] = []
     for item in value:
-        if not isinstance(item, dict):
+        if not _valid_lease_entry(item):
             raise WriteScopeLeaseCollision("write-scope lease registry is malformed")
-        owner = item.get("owner")
-        pid = item.get("pid")
-        paths = item.get("paths")
-        if not isinstance(owner, str) or not isinstance(pid, int) or not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
-            raise WriteScopeLeaseCollision("write-scope lease registry is malformed")
-        if _process_alive(pid):
-            entries.append({"owner": owner, "pid": pid, "paths": paths})
+        if _lease_entry_may_be_live(item, current):
+            entries.append(item)
     return entries
 
 
@@ -673,46 +720,57 @@ class WriteScopeLease:
         self.allowed_paths = tuple(sorted(_canonical_scope(self.workdir, allowed_paths)))
         self.owner = owner or uuid.uuid4().hex
         self.pid = os.getpid()
-        self._acquired = False
+        self._identity: dict[str, Any] | None = None
         self._registry_path, self._lock_path = _lease_registry_paths(self.workdir)
         self._active_key = f"{self.workdir}:{self.pid}:{self.owner}"
 
+    def _current_identity(self) -> dict[str, Any]:
+        identity = _current_lease_identity()
+        if identity["pid"] != self.pid or (self._identity is not None and identity != self._identity):
+            raise WriteScopeLeaseCollision("write-scope lease belongs to another process incarnation")
+        return identity
+
     def acquire(self) -> "WriteScopeLease":
-        if self._acquired:
+        identity = self._current_identity()
+        if self._identity is not None:
             return self
         self._lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self._lock_path.open("a+", encoding="utf-8") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             try:
-                entries = _load_lease_registry(self._registry_path)
+                entries = _load_lease_registry(self._registry_path, identity)
+                already_owned = False
                 for entry in entries:
-                    if entry["pid"] == self.pid and entry["owner"] == self.owner:
-                        continue
-                    if _scopes_overlap(self.allowed_paths, tuple(entry["paths"])):
+                    if entry["owner"] == self.owner and _lease_identity_matches(entry, identity):
+                        already_owned = True
+                    elif _scopes_overlap(self.allowed_paths, tuple(entry["paths"])):
                         raise WriteScopeLeaseCollision("write-scope lease overlaps an active lease")
-                if not any(entry["pid"] == self.pid and entry["owner"] == self.owner for entry in entries):
-                    entries.append({"owner": self.owner, "pid": self.pid, "paths": list(self.allowed_paths)})
+                if not already_owned:
+                    entries.append({**identity, "owner": self.owner, "paths": list(self.allowed_paths)})
                 _write_lease_registry(self._registry_path, entries)
             finally:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
         self._active[self._active_key] = (self._registry_path, self.owner, self.allowed_paths)
         self._registries.add(self._registry_path)
-        self._acquired = True
+        self._identity = identity
         return self
 
     def release(self) -> None:
-        if not self._acquired:
+        if self._identity is None:
             return
+        identity = self._current_identity()
         with self._lock_path.open("a+", encoding="utf-8") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             try:
-                entries = _load_lease_registry(self._registry_path)
-                entries = [entry for entry in entries if not (entry["pid"] == self.pid and entry["owner"] == self.owner)]
-                _write_lease_registry(self._registry_path, entries)
+                entries = _load_lease_registry(self._registry_path, identity)
+                _write_lease_registry(self._registry_path, [
+                    entry for entry in entries
+                    if entry["owner"] != self.owner or not _lease_identity_matches(entry, identity)
+                ])
             finally:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
         self._active.pop(self._active_key, None)
-        self._acquired = False
+        self._identity = None
 
     def __enter__(self) -> "WriteScopeLease":
         return self.acquire()
@@ -751,16 +809,20 @@ def acquire_write_scope_lease(
 
 
 def clear_write_scope_leases() -> None:
-    """Remove only current-process lease records; retain other live processes."""
-    pid = os.getpid()
+    """Clear leases owned by the current process incarnation."""
+    if not WriteScopeLease._registries:
+        return
+    identity = _current_lease_identity()
     for registry_path in list(WriteScopeLease._registries):
         lock_path = registry_path.with_suffix(".lock")
         lock_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with lock_path.open("a+", encoding="utf-8") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             try:
-                entries = _load_lease_registry(registry_path)
-                _write_lease_registry(registry_path, [entry for entry in entries if entry["pid"] != pid])
+                entries = _load_lease_registry(registry_path, identity)
+                _write_lease_registry(
+                    registry_path, [entry for entry in entries if not _lease_identity_matches(entry, identity)]
+                )
             finally:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
     WriteScopeLease._active.clear()

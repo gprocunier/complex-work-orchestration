@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Hash file contents in checked-command receipts, report the workspace observation scope, and quarantine unconfirmed descendant cleanup.
+- Bind write-scope leases to the process start time and boot identity so stale records can be reclaimed after PID reuse or reboot.
+- Serialize CWO delivery publication and close, and record a refusal when an accepted delivery changes before close.
+- Apply the admitted local HTTP deadline to TCP connect and TLS negotiation and record timeouts in the ledger.
+
 ## 1.56.0 - 2026-12-02
 
 - Preserve verified findings when an allowed read reaches the command or output limit. Keep stopped output out of citations and withhold reports for command policy refusals, screening failures or incomplete evidence.

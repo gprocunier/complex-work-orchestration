@@ -121,6 +121,7 @@
         "exit_code": {"type": ["integer", "null"]},
         "execution_started": {"type": "boolean"},
         "mutation_started": {"type": "boolean"},
+        "mutation_observation": {"enum": ["not-started", "workspace-only", "incomplete"]},
         "mutated_paths": {
           "type": "array",
           "maxItems": 100,

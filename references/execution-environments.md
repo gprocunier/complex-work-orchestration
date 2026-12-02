@@ -567,7 +567,18 @@ validates it, hashes it, and executes those same bytes. Nested JSON and regular
 expressions receive deterministic preflight. A `command-construction-failed` result detected before execution with zero
 mutation is recoverable and does not quarantine source.
 Hash mismatch, scope or security violation, unattributed mutation, or execution
-without evidence requires quarantine. The schemas are
+without evidence requires quarantine. The result hashes file contents and records
+`mutation_observation: workspace-only` when both workspace snapshots finish.
+The scan covers visible entries under the workspace root except for Git, Beads,
+audit, and Python cache directories. It records symlink targets without following
+them. Out-of-workspace writes and changes reversed between snapshots are unobserved.
+An incomplete pre-execution scan blocks launch and an incomplete post-execution scan
+requires quarantine.
+
+Checked execution requires Linux child supervision. The supervisor settles the
+command and its remaining descendants before the post-execution scan. An
+unconfirmed cleanup requires quarantine. Use OS containment for untrusted
+commands or when the check must enforce a filesystem boundary. The schemas are
 `schemas/checked-command-spec.schema.json` and
 `schemas/checked-command-result.schema.json`.
 

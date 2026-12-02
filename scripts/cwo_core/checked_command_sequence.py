@@ -158,6 +158,8 @@ def _bounded_text(value: Any) -> str:
 
 def _bounded_command_result(value: Mapping[str, Any]) -> dict[str, Any]:
     bounded = {field: value.get(field) for field in _RESULT_FIELDS}
+    if "mutation_observation" in value:
+        bounded["mutation_observation"] = value["mutation_observation"]
     paths = value.get("mutated_paths")
     bounded["mutated_paths"] = list(paths[:100]) if isinstance(paths, list) else []
     diagnostics = value.get("diagnostics")

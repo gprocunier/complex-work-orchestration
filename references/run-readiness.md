@@ -496,6 +496,12 @@ close result is uncertain, rerunning the command checks for that specific
 close and records it if confirmed. It will issue at most one close for the
 recorded delivery.
 
+The hand and evaluator routes share the delivery publication lock for the
+same Beads database and Bead. They compare the currently posted delivery
+with the accepted receipt immediately before close and at readback. A changed
+delivery records a refusal. An unresolved close holds further publication
+through the CWO helper until the original close is confirmed.
+
 Process ancestry and foreground terminal ownership are observed by the
 kernel. They distinguish a normal reviewer shell from the recorded delivering
 process and known agent descendants within the verified host's integrity

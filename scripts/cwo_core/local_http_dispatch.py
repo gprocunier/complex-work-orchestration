@@ -13,6 +13,7 @@ import socket
 import ssl
 import time
 import unicodedata
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from .access_profiles import (
 )
 from .adjudication import dispatch_provenance
 from .host_records import configured_store
+from .invocation_ledger import InvocationTimeout
 from .outbound_screen import ScreenedRequest, refuse_attachments, screen_request
 from .policy import executor_config
 from .prepared_outbound import PreparedSource
@@ -228,6 +230,26 @@ class NoRedirectHandler(request.HTTPRedirectHandler):
         return None
 
 
+def _open_pinned_socket(connection: http.client.HTTPConnection, address: str, deadline: Any) -> socket.socket:
+    target = (address, connection.port)
+    if deadline is None:
+        return connection._create_connection(target, connection.timeout, connection.source_address)
+    family = socket.AF_INET6 if ipaddress.ip_address(address).version == 6 else socket.AF_INET
+    # The admitted endpoint is already pinned. Connect once to that numeric address.
+    with ExitStack() as cleanup:
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        cleanup.callback(sock.close)
+        if connection.source_address:
+            sock.bind(connection.source_address)
+        sock.settimeout(min(connection.timeout, deadline.remaining()))
+        try:
+            sock.connect(target)
+        except TimeoutError as exc:
+            raise InvocationTimeout("Local HTTP TCP connection timed out. Remote status is unknown.") from exc
+        cleanup.pop_all()
+        return sock
+
+
 class PinnedHTTPConnection(http.client.HTTPConnection):
     def __init__(self, *args: Any, pinned_address: str, deadline=None, **kwargs: Any) -> None:
         self._cwo_pinned_address = pinned_address
@@ -235,15 +257,11 @@ class PinnedHTTPConnection(http.client.HTTPConnection):
         super().__init__(*args, **kwargs)
 
     def connect(self) -> None:
-        self.sock = self._create_connection(
-            (self._cwo_pinned_address, self.port),
-            self.timeout,
-            self.source_address,
-        )
-        if self._tunnel_host:
-            self._tunnel()
+        self.sock = _open_pinned_socket(self, self._cwo_pinned_address, self._cwo_deadline)
         if self._cwo_deadline is not None:
             self._cwo_deadline.watch(self.sock)
+        if self._tunnel_host:
+            self._tunnel()
 
 
 class PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -253,20 +271,22 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
         super().__init__(*args, **kwargs)
 
     def connect(self) -> None:
-        sock = self._create_connection(
-            (self._cwo_pinned_address, self.port),
-            self.timeout,
-            self.source_address,
-        )
+        self.sock = _open_pinned_socket(self, self._cwo_pinned_address, self._cwo_deadline)
         if self._tunnel_host:
-            self.sock = sock
             self._tunnel()
-            sock = self.sock
-        if self._cwo_deadline is not None:
-            sock.settimeout(min(self.timeout, self._cwo_deadline.remaining()))
-        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
-        if self._cwo_deadline is not None:
-            self._cwo_deadline.watch(self.sock)
+        deadline = self._cwo_deadline
+        if deadline is None:
+            self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+            return
+        deadline.remaining()
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host, do_handshake_on_connect=False)
+        deadline.watch(self.sock)
+        self.sock.settimeout(min(self.timeout, deadline.remaining()))
+        try:
+            self.sock.do_handshake()
+        except TimeoutError as exc:
+            raise InvocationTimeout("Local HTTP TLS handshake timed out. Remote status is unknown.") from exc
+        deadline.remaining()
 
 
 class PinnedHTTPHandler(request.HTTPHandler):

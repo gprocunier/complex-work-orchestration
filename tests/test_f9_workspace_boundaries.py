@@ -15,27 +15,132 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from cwo_core import workspace, workspace_capture as capture
 
 
+class WorkspaceLeaseIncarnations(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.registry = self.root / 'leases.json'
+        self.pid = os.getpid()
+        self.other_pid = self.pid + 1
+        self.current = {'pid': self.pid, 'start_ticks': 100, 'boot_id_sha256': 'a' * 64}
+        self.other = {**self.current, 'pid': self.other_pid}
+        self.identities = {self.pid: self.current, self.other_pid: self.other}
+        self.enterContext(patch.object(workspace, '_lease_registry_paths',
+            return_value=(self.registry, self.registry.with_suffix('.lock'))))
+        self.enterContext(patch.object(workspace, 'capture_owner_identity', side_effect=self._inspect))
+        self.enterContext(patch.object(workspace.WriteScopeLease, '_active', {}))
+        self.enterContext(patch.object(workspace.WriteScopeLease, '_registries', set()))
+
+    def _inspect(self, pid):
+        if pid not in self.identities:
+            raise workspace.PoolLeaseError('process-identity-unavailable')
+        return self.identities[pid]
+
+    def _acquire(self, scope='src', owner='EXAMPLE-owner'):
+        return workspace.acquire_write_scope_lease(self.root, [scope], owner=owner)
+
+    def _rows(self):
+        return json.loads(self.registry.read_text())
+
+    def test_F9_b1374079b36aa0ef_release_requires_pid_and_owner(self):
+        rows = [
+            {**self.other, 'owner': 'EXAMPLE-owner', 'paths': ['docs']},
+            {**self.current, 'owner': 'EXAMPLE-other', 'paths': ['assets']},
+        ]
+        self.registry.write_text(json.dumps(rows))
+        lease = self._acquire()
+        self.assertEqual(self._rows(), rows + [{**self.current, 'owner': lease.owner, 'paths': ['src']}])
+        with self.assertRaisesRegex(workspace.WriteScopeLeaseCollision, 'overlaps an active lease'):
+            self._acquire('src/child', owner='EXAMPLE-conflict')
+        lease.release()
+        self.assertEqual(self._rows(), rows)
+        before = self.registry.read_bytes()
+        lease.release()
+        self.assertEqual(self.registry.read_bytes(), before)
+
+    def test_reclaims_known_stale_incarnations(self):
+        for expired in (
+            {**self.current, 'start_ticks': 99},
+            {**self.other, 'start_ticks': 99},
+            {**self.current, 'boot_id_sha256': 'b' * 64},
+        ):
+            with self.subTest(expired=expired):
+                self.registry.write_text(json.dumps([{**expired, 'owner': 'EXAMPLE-owner', 'paths': ['src']}]))
+                with workspace.WriteScopeLease(self.root, ['src'], owner='EXAMPLE-owner') as lease:
+                    self.assertEqual(self._rows(), [{**self.current, 'owner': lease.owner, 'paths': ['src']}])
+                self.assertEqual(self._rows(), [])
+
+    def test_legacy_records_retain_live_pids_and_clear_preserves_them(self):
+        legacy = {'pid': self.pid, 'owner': 'EXAMPLE-owner', 'paths': ['src']}
+        live = {**legacy, 'pid': self.other_pid, 'paths': ['assets']}
+        dead = {**legacy, 'pid': self.other_pid + 1, 'paths': ['docs']}
+        self.registry.write_text(json.dumps([legacy, live, dead]))
+
+        def probe(pid, signal):
+            self.assertEqual(signal, 0)
+            if pid != self.other_pid:
+                raise ProcessLookupError
+
+        with patch.object(workspace.os, 'kill', side_effect=probe):
+            for scope in ('src', 'assets'):
+                with self.subTest(scope=scope), self.assertRaisesRegex(
+                    workspace.WriteScopeLeaseCollision, 'overlaps an active lease'
+                ):
+                    self._acquire(scope)
+            lease = self._acquire('docs')
+            self.assertEqual(self._rows(), [legacy, live, {**self.current, 'owner': lease.owner, 'paths': ['docs']}])
+            workspace.clear_write_scope_leases()
+            self.assertEqual(self._rows(), [legacy, live])
+
+    def test_unavailable_foreign_identity_retains_a_live_lease(self):
+        row = {**self.other, 'owner': 'EXAMPLE-other', 'paths': ['src']}
+        self.registry.write_text(json.dumps([row]))
+        self.identities.pop(self.other_pid)
+        with patch.object(workspace.os, 'kill', side_effect=PermissionError), self.assertRaisesRegex(
+            workspace.WriteScopeLeaseCollision, 'overlaps an active lease'
+        ):
+            self._acquire()
+        self.assertEqual(self._rows(), [row])
+
+    def test_unavailable_current_identity_refuses_acquire_and_cleanup(self):
+        self.identities.pop(self.pid)
+        with self.assertRaisesRegex(workspace.WriteScopeLeaseCollision, 'current process identity is unavailable'):
+            self._acquire()
+        self.assertFalse(self.registry.exists())
+        self.identities[self.pid] = self.current
+        lease = self._acquire()
+        before = self.registry.read_bytes()
+        self.identities.pop(self.pid)
+        for operation in (lease.acquire, lease.release, workspace.clear_write_scope_leases):
+            with self.subTest(operation=operation), self.assertRaisesRegex(
+                workspace.WriteScopeLeaseCollision, 'current process identity is unavailable'
+            ):
+                operation()
+            self.assertEqual(self.registry.read_bytes(), before)
+
+    def test_acquired_object_refuses_use_by_another_incarnation(self):
+        lease = self._acquire()
+        before = self.registry.read_bytes()
+        self.identities[self.pid] = {**self.current, 'start_ticks': 101}
+        for operation in (lease.acquire, lease.release):
+            with self.subTest(operation=operation), self.assertRaisesRegex(
+                workspace.WriteScopeLeaseCollision, 'belongs to another process incarnation'
+            ):
+                operation()
+            self.assertEqual(self.registry.read_bytes(), before)
+
+    def test_partial_incarnation_is_malformed(self):
+        row = {**self.other, 'owner': 'EXAMPLE-other', 'paths': ['docs']}
+        row.pop('start_ticks')
+        self.registry.write_text(json.dumps([row]))
+        with self.assertRaisesRegex(workspace.WriteScopeLeaseCollision, 'registry is malformed'):
+            self._acquire()
+        self.assertEqual(self._rows(), [row])
+
+
 class F9WorkspaceBoundaries(unittest.TestCase):
     @staticmethod
     def budget(deadline=10):
         return capture.Budget(max_files=10, max_bytes=4096, max_entries=4096, deadline=deadline)
-
-    def test_F9_b1374079b36aa0ef_release_requires_pid_and_owner(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            registry, lock = root / 'leases.json', root / 'leases.lock'
-            rows = [{'owner': owner, 'pid': pid, 'paths': ['src']} for owner, pid in
-                (('EXAMPLE-owner', os.getpid()), ('EXAMPLE-owner', os.getpid() + 1), ('EXAMPLE-other', os.getpid()))]
-            registry.write_text(json.dumps(rows))
-            with patch.object(workspace, '_lease_registry_paths', return_value=(registry, lock)), \
-                    patch.object(workspace, '_process_alive', return_value=True):
-                lease = workspace.WriteScopeLease(root, ['src'], owner='EXAMPLE-owner')
-                lease._acquired = True
-                lease.release()
-                self.assertEqual(json.loads(registry.read_text()), rows[1:])
-                before = registry.read_bytes()
-                lease.release()
-                self.assertEqual(registry.read_bytes(), before)
 
     def test_F9_d34aaa7238c94055_capture_error_never_clean(self):
         state = dict(incomplete=False, tracked_status=[], git_cleanliness='raw-equals-git')
