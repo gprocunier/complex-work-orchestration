@@ -205,6 +205,27 @@ class FindingsCommandTests(unittest.TestCase):
         with self.assertRaises(findings.FindingsCommandRefused):
             findings.screened_result('call', command, 1, b'a' * (findings.MAX_OUTPUT_BYTES + 1))
 
+    def test_output_overflow_rechecks_deadline_and_authority_after_read(self):
+        process = SimpleNamespace(stdout=Mock(), stderr=Mock())
+        overflow = b'x' * (findings.MAX_OUTPUT_BYTES + 1)
+        revoked = PoolQualificationAdapterError('callback-no-longer-pending')
+        cases = ((2, None, findings.FindingsCommandRefused, 'deadline exceeded'),
+                 (0, revoked, PoolQualificationAdapterError, 'callback-no-longer-pending'))
+        for now, revocation, error, message in cases:
+            with (
+                    self.subTest(message=message),
+                    patch.object(findings.selectors, 'DefaultSelector') as factory,
+                    patch.object(findings.os, 'read', return_value=overflow),
+                    patch.object(findings, 'monotonic', side_effect=[0, now])):
+                selector = factory.return_value.__enter__.return_value
+                selector.get_map.return_value = True
+                selector.select.return_value = [(SimpleNamespace(fd=1, data=None), findings.selectors.EVENT_READ)]
+                require_current = Mock(side_effect=[None, revocation])
+                with self.assertRaisesRegex(error, message) as caught:
+                    findings.read_command_output(process, 1, require_current)
+                self.assertNotIsInstance(caught.exception, findings.FindingsOutputLimitRefused)
+                self.assertEqual(require_current.call_count, 2)
+
     def test_startup_observer_and_bootstrap_wait_share_command_deadline(self):
         expired = monotonic() - 1
         with self.assertRaisesRegex(OfflineHostError, 'Namespace startup observation timed out'):

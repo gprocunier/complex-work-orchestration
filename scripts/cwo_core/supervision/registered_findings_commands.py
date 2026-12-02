@@ -482,6 +482,8 @@ def read_command_output(process: ProtocolPipeChild, deadline: float,
                 else:
                     stderr_bytes += len(chunk)
                 if len(output) + stderr_bytes > MAX_OUTPUT_BYTES:
+                    require_current()
+                    _require(monotonic() < deadline, 'Read-only command deadline exceeded.')
                     raise FindingsOutputLimitRefused()
     require_current()
     remaining = deadline - monotonic()
