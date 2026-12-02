@@ -157,7 +157,8 @@ class ValidatorEvidenceProducerTests(unittest.TestCase):
             "baseline_digest": self.chain["digest"], "candidate_digest": ci.candidate_digest(self.candidate),
             "spec": self.commands["EXAMPLE-alpha"], "result": observed[0],
         })
-        self.assertEqual(set(wrapper["result"]), preparation.RESULT_FIELDS)
+        self.assertEqual(set(wrapper["result"]), preparation.RESULT_FIELDS | {"mutation_observation"})
+        self.assertEqual(wrapper["result"]["mutation_observation"], "workspace-only")
         self.assertEqual(wrapper["result"]["executed_sha256"], sha(self.commands["EXAMPLE-alpha"]["source"].encode("utf-8")))
         self.assertEqual(wrapper["result"]["spec_sha256"], spec_hash(cc.normalize_command_spec(wrapper["spec"])))
         self.assertEqual(consumer.call_args.args[4], result["validator_evidence"])
@@ -272,9 +273,11 @@ class ValidatorEvidenceProducerTests(unittest.TestCase):
                 self.assertEqual(result["validator_evidence"][0]["result"], observed[0])
                 self.assertFalse(result["observations_complete"])
                 self.assertFalse(result["consumer_diagnostic"]["observations_complete"])
+                self.assertEqual(result["errors"], [])
                 if variant == "refused":
                     self.assertFalse(observed[0]["execution_started"])
                     self.assertEqual(observed[0]["preflight_status"], "failed")
+                    self.assertEqual(observed[0]["mutation_observation"], "not-started")
                 else:
                     expected = "execution-timeout" if variant == "timeout" else "execution-failed"
                     self.assertEqual(observed[0]["failure_class"], expected)
@@ -306,7 +309,8 @@ class ValidatorEvidenceProducerTests(unittest.TestCase):
             "baseline_digest": self.chain["digest"], "candidate_digest": ci.candidate_digest(self.candidate),
             "spec": self.commands["EXAMPLE-alpha"], "result": observed[0],
         })
-        self.assertEqual(set(receipt), preparation.RESULT_FIELDS)
+        self.assertEqual(set(receipt), preparation.RESULT_FIELDS | {"mutation_observation"})
+        self.assertEqual(receipt["mutation_observation"], "workspace-only")
         self.assertEqual(receipt["failure_class"], "execution-timeout")
         self.assertEqual(receipt["preflight_status"], "passed")
         self.assertEqual(receipt["execution_status"], "failed")

@@ -507,6 +507,8 @@ resend the identical comment under its original receipt. A duplicate of that
 comment does not supersede a later delivery. An acceptance interrupted before
 its close was dispatched can resume the pre-close checks. An uncertain close
 dispatch remains readback-only.
+The independence check includes every session that published or resumed the
+same delivery.
 
 Process ancestry and foreground terminal ownership are observed by the
 kernel. They distinguish a normal reviewer shell from the recorded delivering

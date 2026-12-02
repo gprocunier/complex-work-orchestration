@@ -70,6 +70,8 @@ the original test declaration, support points and witness assertions.
 Point and witness keys are internal references, independent of route IDs and
 fully qualified test IDs. Short keys retain the same explicit source points and
 witness bodies; they do not infer call edges or replace any source identity.
+The `route-columns-v1` contract encoding uses the same positional fields as
+route rows. The checker expands each template before applying route overrides.
 
 The inventory is authored decision data. Every route has an explicit manual
 conclusion and limits. Neither its presence nor a matching source hash approves

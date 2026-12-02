@@ -196,7 +196,8 @@ class MixedDeliveryClosureTests(unittest.TestCase):
             "bead": self.bead, "validator_evidence": wrappers,
         })
         for wrapper in wrappers:
-            self.assertEqual(set(wrapper["result"]), validators.RESULT_FIELDS)
+            self.assertEqual(set(wrapper["result"]), validators.RESULT_FIELDS | {"mutation_observation"})
+            self.assertEqual(wrapper["result"]["mutation_observation"], "workspace-only")
             self.assertEqual(wrapper["baseline_digest"], self.chain["digest"])
             self.assertEqual(wrapper["candidate_digest"], ci.candidate_digest(self.candidate))
             self.assertEqual(wrapper["spec"], self.commands[wrapper["criterion_id"]])

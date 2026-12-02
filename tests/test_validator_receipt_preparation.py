@@ -315,6 +315,24 @@ class ValidatorReceiptPreparationTests(unittest.TestCase):
                 self.assertFalse(result["observations_complete"])
                 self.assertEqual(self.states(result)["EXAMPLE-validator"], "INCONSISTENT")
 
+    def test_legacy_receipt_without_mutation_observation_remains_compatible(self) -> None:
+        self.begin()
+        evidence = copy.deepcopy(self.evidence)
+        self.assertEqual(evidence[0]["result"].pop("mutation_observation"), "workspace-only")
+        result = self.assess(validator_evidence=evidence)
+        self.assertTrue(result["observations_complete"])
+        self.assertEqual(result["validator_evidence"], evidence)
+
+    def test_observation_must_be_complete_for_a_success_receipt(self) -> None:
+        self.begin()
+        for observation in ("incomplete", "not-started", None):
+            with self.subTest(observation=observation):
+                evidence = copy.deepcopy(self.evidence)
+                evidence[0]["result"]["mutation_observation"] = observation
+                result = self.assess(validator_evidence=evidence)
+                self.assertFalse(result["observations_complete"])
+                self.assertEqual(self.states(result)["EXAMPLE-validator"], "INCONSISTENT")
+
     def test_unrelated_real_success_with_the_same_stdout_does_not_complete(self) -> None:
         self.begin()
         evidence = [self.wrapper("EXAMPLE-validator", "additional")]

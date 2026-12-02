@@ -432,6 +432,19 @@ class ReleaseEffectRoutesTests(unittest.TestCase):
             with self.subTest(row=row), self.assertRaisesRegex(R.Refused, "route column|route fields"):
                 R._route_layout({"route_columns": ["id"], "routes": [row]}, compact=False)
 
+    def test_contract_templates_share_declared_route_columns(self):
+        original = {
+            "route_columns": ["admission", "effect", "id"],
+            "routes": [{"id": "EXAMPLE.1"}],
+            "contracts": {"EXAMPLE": {"admission": "manual-program", "effect": "Read the input."}},
+            "contract_row_encoding": "route-columns-v1",
+        }
+        compact = R._route_layout(original, compact=True)
+        self.assertEqual(compact["contracts"], {"EXAMPLE": [3, "manual-program", "Read the input."]})
+        self.assertEqual(R._route_layout(compact, compact=False), original)
+        with self.assertRaisesRegex(R.Refused, "contract row encoding refused"):
+            R._route_layout({**compact, "contract_row_encoding": "unknown"}, compact=False)
+
     def test_shared_inventory_strings_preserve_expanded_routes_and_full_identities(self):
         root, _output, _review = self.example(compact=True)
         expected = R.trace(root)

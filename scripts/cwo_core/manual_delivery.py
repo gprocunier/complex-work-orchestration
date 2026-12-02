@@ -17,6 +17,7 @@ from .util import artifact_hash
 
 RECORDED = "manual_delivery_recorded"
 COMMENT_CONFIRMED = "delivery_comment_confirmed"
+PUBLICATION_SESSION = "delivery_publication_session"
 ACCEPTED = "manual_delivery_accepted"
 CLOSED = "manual_delivery_closed"
 EVALUATOR_ACCEPTED = "evaluator_delivery_accepted"
@@ -311,12 +312,22 @@ def _settle_publication(store: host_records.HostRecordStore, state: int, lock: i
 
 def _post_comment(store: host_records.HostRecordStore, delivery: Delivery, run_bd: Callable[[list[str]], str],
                   binding: dict[str, Any], comment: str, receipt_hash: str) -> None:
+    send_error: OSError | SystemExit | None = None
     try:
         run_bd(["comment", "--", delivery.bead_id, comment])
-    except (OSError, SystemExit):
+    except (OSError, SystemExit) as exc:
         # The subprocess may have handed the write to Beads before failing.
-        pass
-    task = delivery.task(run_bd)
+        send_error = exc
+    try:
+        _confirm_comment(store, delivery.task(run_bd), binding, receipt_hash)
+    except (OSError, SystemExit, ValueError) as readback_error:
+        if send_error is not None:
+            raise send_error from readback_error
+        raise
+
+
+def _confirm_comment(store: host_records.HostRecordStore, task: dict[str, Any], binding: dict[str, Any],
+                     receipt_hash: str) -> None:
     with store._guarded_state(create=True) as (state, lock):
         events = host_records.read_verified_host_audit(state, store.limits)
         settled, _ = _settle_publication(store, state, lock, events, task, binding)
@@ -361,10 +372,12 @@ def _delivery_receipt(store, task, binding, origin, session, summary_digest):
         if receipt is not None and _same_publication(receipt, binding, origin, summary_digest):
             if not posted:
                 _require_settled_close(events, binding)
+            _record_reused_session(store, state, lock, events, receipt, binding, session)
             return receipt, posted
         if origin:
             receipt = _native_retry(events, task, binding, origin, summary_digest)
             if receipt is not None:
+                _record_reused_session(store, state, lock, events, receipt, binding, session)
                 return receipt, True
         else:
             _preserve_origin(events, binding)
@@ -378,13 +391,27 @@ def _delivery_receipt(store, task, binding, origin, session, summary_digest):
                        delivery_comment_intent=True, **evidence), False
 
 
+def _record_reused_session(store, state, lock, events, receipt, binding, session):
+    if receipt["manual_delivery_session"] == session:
+        return
+    fields = dict(event_type=PUBLICATION_SESSION, **binding, manual_delivery_event=receipt["event_hash"],
+                  manual_delivery_session=session)
+    if not any(_matches(event, **fields) for event in events):
+        _append(store, state, lock, **fields)
+
+
 def _delivery_sessions(events, deliveries, event, binding):
     origin = _origin(event)
-    if not origin:
+    if origin:
+        originals = [item for item in events if _matches(item, event_type=RECORDED, **binding, **origin)]
+    else:
         _preserve_origin(events, binding)
-        return deliveries
-    original = [item for item in events if _matches(item, event_type=RECORDED, **binding, **origin)]
-    return [*deliveries, *original]
+        originals = []
+    sessions = [*deliveries, *originals]
+    receipts = {item["event_hash"] for item in sessions}
+    retries = [item for item in events if item.get("event_type") == PUBLICATION_SESSION
+               and item.get("manual_delivery_event") in receipts]
+    return [*sessions, *retries]
 
 
 def _current_delivery(events: list[dict[str, Any]], task: dict[str, Any],

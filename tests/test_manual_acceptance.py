@@ -182,7 +182,7 @@ class ManualAcceptanceTests(ManualDeliveryFixture):
             return bd(args)
 
         with patch.object(self, "bd", side_effect=delayed_comment):
-            with self.assertRaisesRegex(ValueError, "delivery comment is unconfirmed"):
+            with self.assertRaisesRegex(SystemExit, "fixture comment timed out"):
                 self.deliver()
             with self.assertRaisesRegex(ValueError, "delivery comment is unconfirmed"):
                 self.deliver(why="Different summary")
