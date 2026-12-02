@@ -40,7 +40,7 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
             "bead_id": "proj-abc",
             "project": str(self.repo.resolve()),
             "database_sha256": self.DATABASE_ID,
-            "delivery_event": self.store.audit_events()[-1]["event_hash"],
+            "delivery_event": self.delivery_events()[-1]["event_hash"],
             "candidate_sha256": self.digest,
             "baseline_sha256": self.chain["digest"],
             "decision": "accept",
@@ -83,6 +83,10 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
         with patch.object(manual_delivery, "reviewer_session", side_effect=AssertionError("hand review guard called")):
             return self.invoke(args)
 
+    def last_evaluator_acceptance(self) -> dict:
+        return self.store.require_audit_event(manual_delivery.EVALUATOR_ACCEPTED,
+                                              evaluator_delivery_event=self.delivery_events()[-1]["event_hash"])
+
     def assert_evaluation_refused(self, expected_error: str) -> None:
         before = self.store.audit_events()
         effects = self.effects.copy()
@@ -104,7 +108,7 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
         self.assertEqual(self.bead["status"], "closed")
         self.assertIn("AI evaluator acceptance", self.bead["close_reason"])
         self.assertEqual([args[0] for args in self.effects], ["comment", "close"])
-        delivery, acceptance, closure = self.store.audit_events()
+        delivery, confirmation, acceptance, intent, closure = self.store.audit_events()
         self.assertEqual(delivery["event_type"], "manual_delivery_recorded")
         self.assertEqual(acceptance["event_type"], "evaluator_delivery_accepted")
         self.assertEqual(closure["event_type"], "evaluator_delivery_closed")
@@ -112,7 +116,11 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
         self.assertEqual(result["closure_event"], closure["event_hash"])
         self.assertEqual(acceptance["evaluator_delivery_event"], delivery["event_hash"])
         self.assertEqual(closure["evaluator_acceptance_event"], acceptance["event_hash"])
-        self.assertEqual(closure["previous_event_hash"], acceptance["event_hash"])
+        self.assertEqual(confirmation["event_type"], manual_delivery.COMMENT_CONFIRMED)
+        self.assertEqual(confirmation["manual_delivery_event"], delivery["event_hash"])
+        self.assertEqual(intent["event_type"], manual_delivery.CLOSE_INTENT)
+        self.assertEqual(intent["delivery_acceptance_event"], acceptance["event_hash"])
+        self.assertEqual(closure["previous_event_hash"], intent["event_hash"])
         for field in ("candidate_sha256", "baseline_sha256"):
             with self.subTest(field=field):
                 self.assertEqual(acceptance[field], self.decision[field])
@@ -131,7 +139,7 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
         self.assertEqual(code, 0, errors)
         self.assertIn("AI evaluator acceptance", output)
         self.assertEqual([args[0] for args in self.effects], ["comment", "close"])
-        self.assertEqual(self.store.audit_events(), [delivery, acceptance, closure])
+        self.assertEqual(self.store.audit_events(), [delivery, confirmation, acceptance, intent, closure])
 
     def test_missing_opt_in_refuses_a_valid_decision(self) -> None:
         self.assert_evaluation_refused("disabled")
@@ -176,19 +184,19 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
 
     def test_acceptance_records_the_observed_delivery_wrapper_family(self) -> None:
         self.deliver_as("openai")
-        delivery = self.store.audit_events()[-1]
+        delivery = self.delivery_events()[-1]
         self.assertEqual(delivery["delivery_wrapper_family"], "openai")
         self.write_json(self.decision_path, {**self.decision, "delivery_event": delivery["event_hash"]})
         self.write_json(self.policy_path, self.policy)
         code, _output, errors = self.evaluate()
         self.assertEqual(code, 0, errors)
-        acceptance = self.store.audit_events()[-2]
+        acceptance = self.last_evaluator_acceptance()
         self.assertEqual(acceptance["evaluator_delivering_family"], "openai")
         self.assertEqual(acceptance["evaluator_delivering_family_source"], "observed-delivery-wrapper")
 
     def test_policy_cannot_override_the_observed_delivery_wrapper_family(self) -> None:
         self.deliver_as("openai")
-        delivery = self.store.audit_events()[-1]
+        delivery = self.delivery_events()[-1]
         self.policy["projects"][0]["delivering_family"] = "anthropic"
         self.decision.update(delivery_event=delivery["event_hash"], reviewer_model="codex-reviewer", reviewer_family="openai")
         self.policy["projects"][0]["evaluators"] = [{"model": "codex-reviewer", "family": "openai"}]
@@ -247,13 +255,66 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
             ])
         self.assertEqual(code, 1, errors)
         self.assertIn("an agent session cannot accept a delivery by hand", errors)
-        self.assertEqual([event["event_type"] for event in self.store.audit_events()], ["manual_delivery_recorded"])
+        self.assertEqual([event["event_type"] for event in self.store.audit_events()],
+                         [manual_delivery.RECORDED, manual_delivery.COMMENT_CONFIRMED])
         self.assertEqual([args[0] for args in self.effects], ["comment"])
 
     def close_times_out(self, args: list[str]) -> str:
         if args[0] == "close":
             raise SystemExit("fixture close timed out")
         return self.original_bd(args)
+
+    def test_changed_delivery_after_evaluator_acceptance_refuses_close(self) -> None:
+        self.write_json(self.policy_path, self.policy)
+        with self.change_delivery_during_close_checks():
+            code, _output, errors = self.evaluate()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("delivery changed after acceptance", errors)
+        self.assertEqual([args[0] for args in self.effects], ["comment", "comment"])
+        self.assertEqual(self.bead["status"], "in_progress")
+        self.assert_changed_delivery_audited(manual_delivery.EVALUATOR_ACCEPTED, "before-close")
+
+    def test_pending_comment_readback_prevents_evaluator_accepting_older_delivery(self) -> None:
+        self.write_json(self.policy_path, self.policy)
+        comments = []
+        bd = self.bd
+
+        def invisible_comment(args):
+            if args[0] == "comment":
+                comments.append(args)
+                return ""
+            return bd(args)
+
+        with patch.object(self, "bd", side_effect=invisible_comment):
+            with self.assertRaisesRegex(ValueError, "delivery comment is unconfirmed"):
+                self.deliver_as(None)
+        self.assert_evaluation_refused("delivery comment is unconfirmed")
+        self.assertEqual(len(comments), 1)
+        bd(comments[0])
+        code, _output, errors = self.evaluate()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("does not match the latest posted delivery", errors)
+        self.assertEqual(self.store.audit_events()[-1]["event_type"], manual_delivery.COMMENT_CONFIRMED)
+        self.assertEqual([args[0] for args in self.effects], ["comment", "comment"])
+
+    def test_close_readback_does_not_confirm_a_changed_delivery(self) -> None:
+        self.write_json(self.policy_path, self.policy)
+        self.deliver_as(None)
+        replacement = self.bead["comments"].pop()
+        bd = self.bd
+
+        def changed_readback(args):
+            result = bd(args)
+            if args[0] == "close":
+                self.bead["comments"].append(replacement)
+            return result
+
+        with patch.object(self, "bd", side_effect=changed_readback):
+            code, _output, errors = self.evaluate()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("delivery changed after acceptance", errors)
+        self.assertEqual([args[0] for args in self.effects], ["comment", "comment", "close"])
+        self.assert_changed_delivery_audited(manual_delivery.EVALUATOR_ACCEPTED, "readback")
 
     def test_hand_acceptance_claim_cannot_be_consumed_as_evaluator_acceptance(self) -> None:
         self.write_json(self.policy_path, self.policy)
@@ -266,7 +327,8 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
             self.assert_evaluation_refused("different acceptance route")
             self.assertFalse(any(call.args[0][0] == "close" for call in transport.call_args_list))
         self.assertEqual([event["event_type"] for event in self.store.audit_events()],
-                         ["manual_delivery_recorded", "manual_delivery_accepted"])
+                         [manual_delivery.RECORDED, manual_delivery.COMMENT_CONFIRMED,
+                          manual_delivery.ACCEPTED, manual_delivery.CLOSE_INTENT])
 
     def test_evaluator_acceptance_claim_cannot_be_consumed_as_hand_acceptance(self) -> None:
         self.write_json(self.policy_path, self.policy)
@@ -282,7 +344,8 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
             self.assertFalse(any(call.args[0][0] == "close" for call in transport.call_args_list))
         self.assertEqual(self.bead["status"], "in_progress")
         self.assertEqual([event["event_type"] for event in self.store.audit_events()],
-                         ["manual_delivery_recorded", "evaluator_delivery_accepted"])
+                         [manual_delivery.RECORDED, manual_delivery.COMMENT_CONFIRMED,
+                          manual_delivery.EVALUATOR_ACCEPTED, manual_delivery.CLOSE_INTENT])
 
     def test_evaluator_acceptance_retry_requires_the_same_decision_bytes(self) -> None:
         self.write_json(self.policy_path, self.policy)
@@ -296,7 +359,8 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
             self.assert_evaluation_refused("different evaluator decision")
             self.assertFalse(any(call.args[0][0] == "close" for call in transport.call_args_list))
         self.assertEqual([event["event_type"] for event in self.store.audit_events()],
-                         ["manual_delivery_recorded", "evaluator_delivery_accepted"])
+                         [manual_delivery.RECORDED, manual_delivery.COMMENT_CONFIRMED,
+                          manual_delivery.EVALUATOR_ACCEPTED, manual_delivery.CLOSE_INTENT])
 
     def test_decision_cannot_be_replayed_after_reopening_and_redelivering(self) -> None:
         self.write_json(self.policy_path, self.policy)
@@ -307,7 +371,7 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
         self.bead["status"] = "in_progress"
         self.bead.pop("close_reason")
         self.deliver_as(None)
-        next_delivery = self.store.audit_events()[-1]
+        next_delivery = self.delivery_events()[-1]
         self.assertEqual(next_delivery["event_type"], "manual_delivery_recorded")
         self.assertNotEqual(first_delivery["event_hash"], next_delivery["event_hash"])
         for field in ("candidate_sha256", "baseline_sha256"):
@@ -321,7 +385,7 @@ class EvaluatorAcceptanceTests(fixtures.ManualDeliveryFixture):
         self.write_json(self.decision_path, {**self.decision, "delivery_event": next_delivery["event_hash"]})
         code, _output, errors = self.evaluate()
         self.assertEqual(code, 0, errors)
-        self.assertEqual(self.store.audit_events()[-2]["evaluator_delivery_event"], next_delivery["event_hash"])
+        self.assertEqual(self.last_evaluator_acceptance()["evaluator_delivery_event"], next_delivery["event_hash"])
 
     def continuation_projection(self, args: list[str]) -> str:
         epic = {"id": "proj-epic", "title": "Evaluator acceptance", "issue_type": "epic", "status": "open"}

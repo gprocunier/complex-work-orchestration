@@ -428,9 +428,8 @@ class DelegationPreparationTests(unittest.TestCase):
         summary = 'Exact prepared candidate ready for hand review.'
         with (patch.object(effects.tools.NamespacedFiniteRpcProcess, 'result', record_before_turn),
               patch.object(manual_delivery, 'project_beads', return_value=(self.database, lose_delivery_reply)),
-              patch.object(manual_delivery, 'delivery_session', return_value='EXAMPLE-delivery'),
-              self.assertRaisesRegex(SystemExit, 'delivery reply lost')):
-            effects.run_fixture(self, inputs, call=lambda: everyday_delegation.delegate(
+              patch.object(manual_delivery, 'delivery_session', return_value='EXAMPLE-delivery')):
+            initial = effects.run_fixture(self, inputs, call=lambda: everyday_delegation.delegate(
                 workflow, task, baseline=baseline, summary=summary))
         attempt = fixture.attempt(case)
         self.assertEqual(attempt['outcome'], 'completed')
@@ -443,7 +442,7 @@ class DelegationPreparationTests(unittest.TestCase):
         self.assertNotIn('host_report', compact['custody']['observation'])
         record_cap = preparation.runtime.native.MAX_RECORD_BYTES
         self.assertLess(len(raw_custody), record_cap)
-        effects_at_failure = len(self.bead['comments'])
+        published_comments = len(self.bead['comments'])
         recovered = self.reopen(task, case.ledger)
         expanded = recovered._load('custody.json')['custody']
         self.assertEqual(expanded['expected_target'], pending_target)
@@ -459,7 +458,8 @@ class DelegationPreparationTests(unittest.TestCase):
               patch.object(manual_delivery, 'delivery_session', return_value='EXAMPLE-restart')):
             result = everyday_delegation.delegate(recovered, task, baseline=baseline, summary=summary, resume=True)
         self.assertIsNone(recovered.factory)
-        self.assertEqual(len(self.bead['comments']), effects_at_failure)
+        self.assertEqual(len(self.bead['comments']), published_comments)
+        self.assertEqual(result['delivery_comment'], initial['delivery_comment'])
         self.assertEqual(len(observed), 1)
         self.assertEqual(fixture.attempt(case), attempt)
         self.assertEqual(self.bead['status'], 'in_progress')
@@ -470,10 +470,11 @@ class DelegationPreparationTests(unittest.TestCase):
         self.assertEqual((case.host.worker / 'result.txt').read_bytes(), offline.OUTPUT)
         self.assertFalse((case.host.target / 'result.txt').exists())
         args = Namespace(**result, reviewed_candidate=result['candidate_sha256'], note='Verified the exact candidate.')
-        with (patch.object(manual_delivery, 'project_beads', side_effect=self.writable_project_db),
-              patch.object(manual_delivery, 'reviewer_session', return_value=('uid:1000', ('EXAMPLE-delivery',))),
-              self.assertRaisesRegex(ValueError, 'delivering session')):
-            manual_delivery.accept_delivery(args)
+        for session in ('EXAMPLE-delivery', 'EXAMPLE-restart'):
+            with (patch.object(manual_delivery, 'project_beads', side_effect=self.writable_project_db),
+                  patch.object(manual_delivery, 'reviewer_session', return_value=('uid:1000', (session,))),
+                  self.assertRaisesRegex(ValueError, 'delivering session')):
+                manual_delivery.accept_delivery(args)
         with (patch.object(manual_delivery, 'project_beads', side_effect=self.writable_project_db),
               patch.object(manual_delivery, 'reviewer_session', return_value=('uid:1000', ('EXAMPLE-reviewer',)))):
             closed = manual_delivery.accept_delivery(args)

@@ -1019,7 +1019,8 @@ class InstalledCombinedReviewConsumerTests(unittest.TestCase):
         example = examples.CombinedReviewBindingTests(
             "test_real_mixed_positive_retains_whole_reports_and_no_authority")
         self.addCleanup(checked_cleanups, example)
-        workspaces = self.install.tmp / "EXAMPLE-fixture-workspaces"
+        # These absolute fixture paths recur throughout the bounded evidence.
+        workspaces = self.install.tmp / "EXAMPLE-workspaces"
         workspaces.mkdir(mode=0o700, exist_ok=True)
         native_workspace = examples.vf.TempGit
 

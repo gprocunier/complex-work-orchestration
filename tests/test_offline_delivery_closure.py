@@ -200,7 +200,8 @@ class OfflineDeliveryClosureTests(unittest.TestCase):
         wrappers = observation.production["validator_evidence"]
         self.assertEqual([entry["result"] for entry in wrappers], actual)
         for entry in wrappers:
-            self.assertEqual(set(entry["result"]), validators.RESULT_FIELDS)
+            self.assertEqual(set(entry["result"]), validators.RESULT_FIELDS | {"mutation_observation"})
+            self.assertEqual(entry["result"]["mutation_observation"], "workspace-only")
             self.assertEqual(entry["baseline_digest"], self.chain["digest"])
             self.assertEqual(entry["candidate_digest"], ci.candidate_digest(self.candidate))
         self.assertEqual(observation.context["validator_evidence"], wrappers)

@@ -206,7 +206,7 @@ python3 scripts/render_execution_status_report.py <inputs>
 ```
 
 Add closure memory before closing meaningful Beads. Mark deliveries `pending-acceptance`.
-After `delegate-pool`, post [integrated candidates](references/native-supervision-pools.md#review-and-accept-the-deliveries) or [review findings](references/native-supervision-pools.md#review-read-only-findings). `cwo delegate` posts deliveries. [Hand acceptance](references/run-readiness.md#accepting-a-delivery-by-hand) or [operator-enabled AI evaluator acceptance](references/run-readiness.md#evaluation-acceptance).
+Post [pool candidates](references/native-supervision-pools.md#review-and-accept-the-deliveries) or [findings](references/native-supervision-pools.md#review-read-only-findings). `cwo delegate` posts deliveries. Close the current delivery by [hand](references/run-readiness.md#accepting-a-delivery-by-hand) or [operator-enabled evaluator](references/run-readiness.md#evaluation-acceptance).
 Verified completion through `qualified_closure.py` requires single-use host acceptance bound to the original dispatch, exact requirement baseline and candidate, exact original observations seen by the accepted final review, current policy and setup database identity, an adjudicator distinct from the executor, every required clearance and no open blockers or children. It records consumption intent in the host audit before the first Beads write. Failure or reopening never permits reuse. Evidence disposition and delivery readiness are separate. [Closure requirements](references/run-readiness.md#verified-closure-library).
 
 ```bash

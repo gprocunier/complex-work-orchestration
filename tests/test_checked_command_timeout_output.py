@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from cwo_core.checked_command import execute_checked_command, normalize_command_spec
+from cwo_core.checked_command_process import CheckedProcessResult
 
 
 def command_spec(cwd: str, source: str, **updates):
@@ -63,20 +65,18 @@ class CheckedCommandTimeoutOutputTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             specification = command_spec(root, source)
 
-            def expire(argv, **kwargs):
-                raise subprocess.TimeoutExpired(
-                    argv, kwargs["timeout"], output=stdout, stderr=stderr,
-                )
+            def as_bytes(value):
+                return value.encode("utf-8") if isinstance(value, str) else value or b""
 
-            with mock.patch("cwo_core.checked_command.subprocess.run", side_effect=expire) as run:
+            completed = CheckedProcessResult("timeout", True, stdout=as_bytes(stdout), stderr=as_bytes(stderr))
+            with mock.patch("cwo_core.checked_command.run_checked_process", return_value=completed) as run:
                 result = execute_checked_command(specification)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0][0], sys.executable)
             self.assertEqual(Path(run.call_args.args[0][1]).name, "command.py")
             self.assertEqual(len(run.call_args.args[0]), 2)
             self.assertEqual(run.call_args.kwargs, {
-                "cwd": Path(root), "env": {}, "input": None, "text": True,
-                "capture_output": True, "timeout": 1, "shell": False,
+                "cwd": Path(root), "env": {}, "input_bytes": None, "timeout": 1,
             })
             self.assert_timeout_receipt(result, specification)
         return result
@@ -97,6 +97,47 @@ class CheckedCommandTimeoutOutputTest(unittest.TestCase):
             self.assert_timeout_receipt(result, specification)
         self.assertEqual(result["diagnostics"]["stdout"], "EXAMPLE timeout stdout: caf\u00e9 \u96ea\n")
         self.assertEqual(result["diagnostics"]["stderr"], "EXAMPLE timeout stderr: \u03bb\n")
+
+    def test_timeout_settles_a_child_in_its_own_session(self):
+        source = (
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(4)'], "
+            "start_new_session=True)\n"
+            "print(child.pid, flush=True)\n"
+            "time.sleep(4)\n"
+        )
+        with tempfile.TemporaryDirectory() as root:
+            result = execute_checked_command(command_spec(root, source))
+        self.assertEqual(result["failure_class"], "execution-timeout")
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(result["diagnostics"]["stdout"]), 0)
+
+    def test_interrupted_supervisor_is_signalled_and_quarantined(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "cwo_core.checked_command_process.subprocess.Popen",
+        ) as launch:
+            supervisor = launch.return_value
+            supervisor.communicate.side_effect = KeyboardInterrupt
+            supervisor.poll.return_value = None
+            result = execute_checked_command(command_spec(root, "print('control')\n"))
+        supervisor.terminate.assert_called_once_with()
+        self.assertEqual(result["failure_class"], "execution-interrupted")
+        self.assertEqual(result["mutation_observation"], "incomplete")
+        self.assertIsNone(result["mutation_started"])
+        self.assertTrue(result["quarantine_required"])
+
+    def test_unsettled_supervisor_pipes_quarantine_and_keep_partial_output(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "cwo_core.checked_command_process.subprocess.Popen",
+        ) as launch:
+            supervisor = launch.return_value
+            supervisor.communicate.side_effect = subprocess.TimeoutExpired("control", 1, output=b"partial")
+            supervisor.poll.return_value = 0
+            result = execute_checked_command(command_spec(root, "print('control')\n"))
+        self.assertEqual(result["diagnostics"]["stdout"], "partial")
+        self.assertEqual(result["failure_class"], "process-cleanup-unconfirmed")
+        self.assertEqual(result["mutation_observation"], "incomplete")
+        self.assertTrue(result["quarantine_required"])
 
     def test_real_timeout_redacts_and_bounds_invalid_utf8_text(self):
         source = (

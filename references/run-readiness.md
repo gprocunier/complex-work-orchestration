@@ -496,6 +496,20 @@ close result is uncertain, rerunning the command checks for that specific
 close and records it if confirmed. It will issue at most one close for the
 recorded delivery.
 
+The hand and evaluator routes share the delivery publication lock for the
+same Beads database and Bead. They compare the currently posted delivery
+with the accepted receipt immediately before close and at readback. A changed
+delivery records a refusal. An unresolved close holds further publication
+through the CWO helper until the original close is confirmed.
+If a delivery comment times out, CWO checks for the original comment before
+accepting or publishing another delivery. Retrying the same publication can
+resend the identical comment under its original receipt. A duplicate of that
+comment does not supersede a later delivery. An acceptance interrupted before
+its close was dispatched can resume the pre-close checks. An uncertain close
+dispatch remains readback-only.
+The independence check includes every session that published or resumed the
+same delivery.
+
 Process ancestry and foreground terminal ownership are observed by the
 kernel. They distinguish a normal reviewer shell from the recorded delivering
 process and known agent descendants within the verified host's integrity

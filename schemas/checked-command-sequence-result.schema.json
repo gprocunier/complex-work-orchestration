@@ -110,6 +110,13 @@
         "quarantine_required",
         "diagnostics"
       ],
+      "allOf": [{
+        "if": {
+          "required": ["mutation_observation"],
+          "properties": {"mutation_observation": {"const": "incomplete"}, "execution_started": {"const": true}}
+        },
+        "then": {"properties": {"mutation_started": {"type": "null"}, "quarantine_required": {"const": true}}}
+      }],
       "properties": {
         "result_type": {"const": "cwo-checked-command-result"},
         "version": {"const": 1},
@@ -120,7 +127,8 @@
         },
         "exit_code": {"type": ["integer", "null"]},
         "execution_started": {"type": "boolean"},
-        "mutation_started": {"type": "boolean"},
+        "mutation_started": {"type": ["boolean", "null"]},
+        "mutation_observation": {"enum": ["not-started", "workspace-only", "incomplete"]},
         "mutated_paths": {
           "type": "array",
           "maxItems": 100,

@@ -13,6 +13,7 @@
     "adjudication",
     "host_acceptance",
     "host_records",
+    "invocation_ledger",
     "local_http_admission",
     "outbound_screen",
     "policy",
@@ -657,6 +658,8 @@
     "util"
   ],
   "workspace": [
+    "native_authority",
+    "native_pool_leases",
     "path_contract",
     "paths",
     "util",
@@ -1115,8 +1118,10 @@
     "policy"
   ],
   "checked_command": [
+    "checked_command_process",
     "path_contract"
   ],
+  "checked_command_process": [],
   "checked_command_sequence": [
     "checked_command"
   ],

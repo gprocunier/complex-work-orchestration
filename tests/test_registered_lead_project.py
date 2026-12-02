@@ -45,9 +45,9 @@ class RegisteredLeadProjectTests(unittest.TestCase):
         baseline = requirement_baseline.resolve_chain(json.loads(self.baseline.read_text()))
 
         summary = 'Ready for independent review of the exact registered result.'
-        code, _, error = native.run_fixture(self, self.inputs, call=lambda: self.delegate_command(workflow, summary))
-        self.assertEqual(code, 1, error)
-        self.assertIn('comment reply lost', error)
+        code, initial, error = native.run_fixture(self, self.inputs, call=lambda: self.delegate_command(workflow, summary))
+        self.assertEqual(code, 0, error)
+        self.assertFalse(self.lose_delivery_reply)
         self.assertEqual([item[0] for item in json.loads(self.project_state.read_bytes())], ['comment', 'comment'])
         self.assertEqual(host._observe()['target'], expected)
         accounting = self.inputs.fixture.attempt(self.inputs.case)
@@ -62,6 +62,7 @@ class RegisteredLeadProjectTests(unittest.TestCase):
                 code, output, error = self.delegate_command(recovered, summary, resume=True)
         self.assertEqual(code, 0, error)
         result = json.loads(output)
+        self.assertEqual(result['delivery_comment'], json.loads(initial)['delivery_comment'])
         self.assertIsNone(recovered.factory)
         self.assertEqual(self.inputs.fixture.attempt(self.inputs.case), accounting)
         self.assertEqual(result['project'], str(self.project))

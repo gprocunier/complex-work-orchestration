@@ -120,9 +120,9 @@ class EverydayDelegationFlowTests(unittest.TestCase):
 
     def test_registered_delegation_delivers_exact_candidate_and_independent_cli_closes(self):
         summary = 'Ready for independent review of the result file.'
-        code, _, error = native.run_fixture(self, self.inputs, call=lambda: self.delegate_command(self.workflow, summary))
-        self.assertEqual(code, 1)
-        self.assertIn('comment reply lost', error)
+        code, initial, error = native.run_fixture(self, self.inputs, call=lambda: self.delegate_command(self.workflow, summary))
+        self.assertEqual(code, 0, error)
+        self.assertFalse(self.lose_delivery_reply)
         candidate_comment = self.task['comments'][1]
         candidate_comment['text'] = 'Verified locally.\n' + candidate_comment['text']
         with (patch.object(manual_delivery, 'project_beads', return_value=('0' * 64, self.bd)),
@@ -141,6 +141,7 @@ class EverydayDelegationFlowTests(unittest.TestCase):
         self.assertEqual(code, 0, error)
         self.assertIsNone(recovered.factory)
         result = json.loads(output)
+        self.assertEqual(result['delivery_comment'], json.loads(initial)['delivery_comment'])
         self.assertEqual(self.inputs.fixture.attempt(self.inputs.case), accounting)
         self.assertEqual(self.task['status'], 'in_progress')
         self.assertEqual(len(self.effects), 2)
@@ -155,9 +156,10 @@ class EverydayDelegationFlowTests(unittest.TestCase):
         self.assertEqual(posted[0]['manual_database_sha256'], native.DATABASE)
         with self.assertRaisesRegex(ValueError, 'use the original registered delivery'):
             manual_delivery.record_delivery(Namespace(**result), 'Unbound repost of the same candidate.')
-        code, _, error = self.accept(result, 'EXAMPLE-lead')
-        self.assertNotEqual(code, 0)
-        self.assertIn('delivering session', error)
+        for session in ('EXAMPLE-lead', 'EXAMPLE-restarted-lead'):
+            code, _, error = self.accept(result, session)
+            self.assertEqual(code, 1)
+            self.assertIn('delivering session', error)
         self.assertEqual(self.task['status'], 'in_progress')
         code, output, error = self.accept(result, 'EXAMPLE-independent-reviewer')
         self.assertEqual(code, 0, error)
@@ -286,10 +288,10 @@ class EverydayDelegationFlowTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn('No protected standing approval matches', error)
             self.assertEqual(selected, [])
-            code, _, error = native.run_fixture(self, self.inputs,
+            code, initial, error = native.run_fixture(self, self.inputs,
                 call=lambda: self.delegate_command(None, summary))
-            self.assertEqual(code, 1)
-            self.assertIn('comment reply lost', error)
+            self.assertEqual(code, 0, error)
+            self.assertFalse(self.lose_delivery_reply)
             self.assertEqual(len(selected), 1)
             self.assertEqual(selected[0].factory.operation_id, preparation['native_operation_id'])
             self.assertEqual(selected[0].config._standing_approval()[0], pending.approval_scope)
@@ -300,6 +302,7 @@ class EverydayDelegationFlowTests(unittest.TestCase):
                 code, output, error = self.delegate_command(None, summary, resume=True)
             self.assertEqual(code, 0, error)
             result = json.loads(output)
+            self.assertEqual(result['delivery_comment'], json.loads(initial)['delivery_comment'])
             self.assertEqual(result['bead'], self.task['id'])
             self.assertEqual(self.inputs.fixture.attempt(case), charged)
             self.assertIsNone(selected[-1].factory)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
+import fcntl
 from io import StringIO
 import json
 import os
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import close_bead_with_summary as narrative  # noqa: E402
-from cwo_core import candidate_identity as ci, host_records  # noqa: E402
+from cwo_core import candidate_identity as ci, host_records, manual_delivery  # noqa: E402
 from cwo_core.native_pool_admission import BeadsClaimAdapter  # noqa: E402
 from tests import test_candidate_identity as fixtures  # noqa: E402
 from tests.real_beads_fixture import initialize_real_beads, run_fixture_subprocess  # noqa: E402
@@ -57,9 +58,9 @@ class ManualDeliveryFixture(fixtures.WorkspaceTestCase):
             self.fail(f"unexpected Beads operation {args}")
         return ""
 
-    def deliver(self):
+    def deliver(self, *, why="Ready for hand review"):
         args = narrative.parser().parse_args([
-            *self.inputs, "--disposition", "pending-acceptance", "--why", "Ready for hand review"])
+            *self.inputs, "--disposition", "pending-acceptance", "--why", why])
         from cwo_core import manual_delivery as manual
         with patch.object(manual, "project_beads", return_value=(self.DATABASE_ID, self.bd)), \
                 patch.object(manual, "delivery_session", return_value="delivery-process"), \
@@ -78,6 +79,35 @@ class ManualDeliveryFixture(fixtures.WorkspaceTestCase):
             code = accept_delivery.main(args)
         return code, stdout.getvalue(), stderr.getvalue()
 
+    def change_delivery_during_close_checks(self):
+        self.deliver()
+        replacement = self.bead["comments"].pop()
+        check = manual_delivery.require_closed_prerequisites
+
+        def changed_projection(*args):
+            check(*args)
+            if self.store.audit_events()[-1]["event_type"] in (manual_delivery.ACCEPTED,
+                                                                   manual_delivery.EVALUATOR_ACCEPTED):
+                self.bead["comments"].append(replacement)
+
+        return patch.object(manual_delivery, "require_closed_prerequisites", side_effect=changed_projection)
+
+    def delivery_events(self):
+        return [event for event in self.store.audit_events() if event["event_type"] == manual_delivery.RECORDED]
+
+    def assert_changed_delivery_audited(self, acceptance_type, stage):
+        events = self.store.audit_events()
+        original, replacement = self.delivery_events()
+        acceptance, refusal = [event for event in events if event["event_type"] in (acceptance_type, manual_delivery.CLOSE_REFUSED)]
+        self.assertEqual(any(event["event_type"] == manual_delivery.CLOSE_INTENT for event in events), stage == "readback")
+        self.assertEqual(acceptance["event_type"], acceptance_type)
+        self.assertEqual(refusal["event_type"], manual_delivery.CLOSE_REFUSED)
+        self.assertEqual(refusal["delivery_acceptance_event"], acceptance["event_hash"])
+        self.assertEqual(refusal["expected_delivery_event"], original["event_hash"])
+        self.assertEqual(refusal["observed_delivery_event"], replacement["event_hash"])
+        self.assertEqual(refusal["delivery_close_stage"], stage)
+        self.assertEqual(refusal["delivery_close_refusal_reason"], "delivery-changed")
+
 
 class ManualAcceptanceTests(ManualDeliveryFixture):
     def test_accept_and_close_records_review_and_closure_on_the_host_chain(self):
@@ -88,7 +118,7 @@ class ManualAcceptanceTests(ManualDeliveryFixture):
         self.assertTrue(json.loads(output)["closed"])
         self.assertEqual(self.bead["status"], "closed")
         self.assertEqual([args[0] for args in self.effects], ["comment", "close"])
-        delivery, acceptance, closure = self.store.audit_events()
+        delivery, confirmation, acceptance, intent, closure = self.store.audit_events()
         self.assertEqual(delivery["event_type"], "manual_delivery_recorded")
         self.assertEqual(acceptance["event_type"], "manual_delivery_accepted")
         self.assertEqual(acceptance["manual_reviewer"], "uid:1000")
@@ -97,7 +127,11 @@ class ManualAcceptanceTests(ManualDeliveryFixture):
         self.assertEqual(acceptance["baseline_sha256"], self.chain["digest"])
         self.assertTrue(acceptance["timestamp"])
         self.assertEqual(closure["event_type"], "manual_delivery_closed")
-        self.assertEqual(closure["previous_event_hash"], acceptance["event_hash"])
+        self.assertEqual(confirmation["event_type"], manual_delivery.COMMENT_CONFIRMED)
+        self.assertEqual(confirmation["manual_delivery_event"], delivery["event_hash"])
+        self.assertEqual(intent["event_type"], manual_delivery.CLOSE_INTENT)
+        self.assertEqual(intent["delivery_acceptance_event"], acceptance["event_hash"])
+        self.assertEqual(closure["previous_event_hash"], intent["event_hash"])
 
     def assert_refused(self, expected, **kwargs):
         before = self.store.audit_events()
@@ -136,20 +170,87 @@ class ManualAcceptanceTests(ManualDeliveryFixture):
         self.children.append({"id": "proj-child", "status": "open", "dependency_type": "parent-child"})
         self.assert_refused("child")
 
-    def test_a_newer_failed_comment_keeps_the_last_posted_delivery_current(self):
+    def test_unconfirmed_comment_allows_only_exact_retry_and_late_duplicate_keeps_delivery_order(self):
         self.deliver()
-        original = self.store.audit_events()[0]
-        with patch.object(self, "bd", side_effect=lambda args: (
-                json.dumps([self.bead]) if args[0] == "show" else self.fail_comment())):
-            with self.assertRaisesRegex(SystemExit, "timed out"):
+        bd = self.bd
+        comments = []
+
+        def delayed_comment(args):
+            if args[0] == "comment":
+                comments.append(args)
+                raise SystemExit("fixture comment timed out")
+            return bd(args)
+
+        with patch.object(self, "bd", side_effect=delayed_comment):
+            with self.assertRaisesRegex(SystemExit, "fixture comment timed out"):
                 self.deliver()
-        self.assertEqual(len(self.store.audit_events()), 2)
+            with self.assertRaisesRegex(ValueError, "delivery comment is unconfirmed"):
+                self.deliver(why="Different summary")
+            code, _output, errors = self.accept()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("delivery comment is unconfirmed", errors)
+        self.assertEqual(len(comments), 1)
+        self.assertEqual(self.bead["status"], "in_progress")
+        self.assertEqual([args[0] for args in self.effects], ["comment"])
+
+        recorded = self.delivery_events()
+        self.deliver()
+        self.assertEqual(self.effects[-1], comments[0])
+        self.assertEqual(self.delivery_events(), recorded)
+        self.deliver(why="New delivery after confirmation")
+        replacement = self.delivery_events()[-1]
+        bd(comments[0])
         code, _output, errors = self.accept()
         self.assertEqual(code, 0, errors)
-        self.assertEqual(self.store.audit_events()[2]["manual_delivery_event"], original["event_hash"])
+        acceptance = next(event for event in self.store.audit_events() if event["event_type"] == manual_delivery.ACCEPTED)
+        self.assertEqual(acceptance["manual_delivery_event"], replacement["event_hash"])
 
-    def fail_comment(self):
-        raise SystemExit("fixture comment timed out")
+    def test_changed_delivery_after_acceptance_refuses_close_and_releases_publication(self):
+        self.deliver()
+        with self.change_delivery_during_close_checks():
+            code, _output, errors = self.accept()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("delivery changed after acceptance", errors)
+        self.assertEqual([args[0] for args in self.effects], ["comment", "comment"])
+        self.assertEqual(self.bead["status"], "in_progress")
+        self.assert_changed_delivery_audited(manual_delivery.ACCEPTED, "before-close")
+        self.deliver()
+        self.assertEqual(self.store.audit_events()[-1]["event_type"], manual_delivery.COMMENT_CONFIRMED)
+
+    def test_candidate_is_reverified_after_close_prerequisites(self):
+        self.deliver()
+        check = manual_delivery.require_closed_prerequisites
+
+        def change_candidate(*args):
+            check(*args)
+            if self.store.audit_events()[-1]["event_type"] == manual_delivery.ACCEPTED:
+                (self.repo / "src" / "tool.py").write_text("changed during prerequisite read\n", encoding="utf-8")
+
+        with patch.object(manual_delivery, "require_closed_prerequisites", side_effect=change_candidate):
+            code, _output, errors = self.accept()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("candidate or baseline refused", errors)
+        self.assertEqual([args[0] for args in self.effects], ["comment"])
+        self.assertEqual(self.store.audit_events()[-1]["delivery_close_refusal_reason"], "preconditions-changed")
+
+    def test_publication_and_acceptance_hold_the_same_bead_lock_during_mutations(self):
+        bd = self.bd
+        lock_paths = []
+
+        def check_lock(args):
+            if args[0] in ("comment", "close"):
+                lockfile, = self.store.state_root.glob("delivery-*.lock")
+                with lockfile.open("rb") as handle, self.assertRaises(BlockingIOError):
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                lock_paths.append(lockfile)
+            return bd(args)
+
+        with patch.object(self, "bd", side_effect=check_lock):
+            self.deliver()
+            code, _output, errors = self.accept()
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(len(lock_paths), 2)
+        self.assertEqual(lock_paths[0], lock_paths[1])
 
     def test_timeout_retry_never_reissues_close_and_can_confirm_a_late_write(self):
         self.deliver()
@@ -169,13 +270,41 @@ class ManualAcceptanceTests(ManualDeliveryFixture):
                 self.assertIn("closure is unconfirmed", errors)
         self.assertEqual(len(close_calls), 1)
         self.assertEqual([event["event_type"] for event in self.store.audit_events()],
-                         ["manual_delivery_recorded", "manual_delivery_accepted"])
+                         [manual_delivery.RECORDED, manual_delivery.COMMENT_CONFIRMED,
+                          manual_delivery.ACCEPTED, manual_delivery.CLOSE_INTENT])
+        with self.assertRaisesRegex(ValueError, "previous delivery close is unconfirmed"):
+            self.deliver()
+        self.assertEqual([args[0] for args in self.effects], ["comment"])
         bd(close_calls[0])
         (self.repo / "src" / "tool.py").write_text("changed after the close\n", encoding="utf-8")
         code, output, errors = self.accept()
         self.assertEqual(code, 0, errors)
         self.assertTrue(json.loads(output)["closed"])
-        self.assertEqual(len(self.store.audit_events()), 3)
+        self.assertEqual(len(self.store.audit_events()), 5)
+
+    def test_transient_read_failure_after_acceptance_can_retry_before_close_intent(self):
+        self.deliver()
+        check = manual_delivery.require_closed_prerequisites
+
+        def fail_before_close(*args):
+            if self.store.audit_events()[-1]["event_type"] == manual_delivery.ACCEPTED:
+                raise SystemExit("fixture prerequisite read timed out")
+            check(*args)
+
+        with patch.object(manual_delivery, "require_closed_prerequisites", side_effect=fail_before_close):
+            code, _output, errors = self.accept()
+        self.assertEqual(code, 1, errors)
+        self.assertIn("prerequisite read timed out", errors)
+        accepted = self.store.audit_events()[-1]
+        self.assertEqual(accepted["event_type"], manual_delivery.ACCEPTED)
+        self.assertEqual([args[0] for args in self.effects], ["comment"])
+
+        code, _output, errors = self.accept()
+        self.assertEqual(code, 0, errors)
+        self.assertEqual([args[0] for args in self.effects], ["comment", "close"])
+        intent, closure = self.store.audit_events()[-2:]
+        self.assertEqual(intent["delivery_acceptance_event"], accepted["event_hash"])
+        self.assertEqual(closure["manual_acceptance_event"], accepted["event_hash"])
 
     def test_readback_confirms_close_when_the_subprocess_lost_its_acknowledgment(self):
         self.deliver()

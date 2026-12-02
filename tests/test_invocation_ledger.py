@@ -1056,6 +1056,8 @@ class SchemaAndContainmentTests(unittest.TestCase):
             # The optional parent fallback records a same-budget child attempt.
             "scripts/cwo_core/cyber_fallback.py",
             "scripts/cwo_core/local_http_admission.py",
+            # Pinned TCP and TLS transport reports deadline expiry using InvocationTimeout.
+            "scripts/cwo_core/local_http_dispatch.py",
             "scripts/cwo_core/local_invocation.py",
             "scripts/cwo_core/native_pool_qualification_stage.py",
             "scripts/cwo_core/offline_admission.py",

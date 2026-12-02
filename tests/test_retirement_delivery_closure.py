@@ -177,7 +177,8 @@ class RetirementDeliveryClosureTests(unittest.TestCase):
         self.assertTrue(receipt["hash_match"])
         self.assertEqual(receipt["diagnostics"]["stdout"],
                          "EXAMPLE event active=True resource_present=True\n")
-        self.assertEqual(set(receipt), validators.RESULT_FIELDS)
+        self.assertEqual(set(receipt), validators.RESULT_FIELDS | {"mutation_observation"})
+        self.assertEqual(receipt["mutation_observation"], "workspace-only")
         artifact = production["artifact_diagnostic"]["criteria"][0]
         self.assertEqual(artifact["status"], "PASSED")
         self.assertFalse(production["validator_observations_complete"])

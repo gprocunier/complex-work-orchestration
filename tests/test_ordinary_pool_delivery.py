@@ -154,12 +154,16 @@ class OrdinaryPoolDeliveryTests(unittest.TestCase):
         self.assertEqual(result["baseline_sha256"], child["baseline_sha256"])
         self.assertEqual(fixture.database.commands.issues[bead_id]["status"], "closed")
         audit = [event for event in fixture.store.audit_events() if event.get("bead_id") == bead_id]
-        delivery, acceptance, closure = audit
+        delivery, confirmation, acceptance, intent, closure = audit
         self.assertEqual([event["event_type"] for event in audit],
-                         [manual_delivery.RECORDED, manual_delivery.ACCEPTED, manual_delivery.CLOSED])
+                         [manual_delivery.RECORDED, manual_delivery.COMMENT_CONFIRMED, manual_delivery.ACCEPTED,
+                          manual_delivery.CLOSE_INTENT, manual_delivery.CLOSED])
+        self.assertEqual(confirmation["manual_delivery_event"], delivery["event_hash"])
         self.assertEqual(acceptance["manual_review_session"], _REVIEWER)
         self.assertEqual(acceptance["manual_delivery_event"], delivery["event_hash"])
+        self.assertEqual(intent["delivery_acceptance_event"], acceptance["event_hash"])
         self.assertEqual(closure["manual_acceptance_event"], result["acceptance_event"])
+        self.assertEqual(closure["previous_event_hash"], intent["event_hash"])
         self.assertEqual(closure["event_hash"], result["closure_event"])
 
     def test_signed_terra_patches_reach_exact_independent_hand_acceptance(self):
