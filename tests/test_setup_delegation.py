@@ -5,6 +5,7 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from io import StringIO
 import os
 from pathlib import Path
+import shlex
 import stat
 import subprocess
 import sys
@@ -181,6 +182,79 @@ class DelegationSetupTests(unittest.TestCase):
         self.login.assert_not_called()
         self.assertEqual(stat.S_IMODE(self.worker_home.stat().st_mode), 0o755)
         self.assertIsNone(self.configured())
+
+    def invoke_pool(self, *homes):
+        import setup_delegation as setup
+        from registered_worker_login_config import read_pool_worker_login_homes
+
+        self.store.state_root.mkdir(mode=0o700, exist_ok=True)
+        args = ["--codex-home", str(self.main_home)]
+        for home in homes:
+            args.extend(("--pool-worker-home", str(home)))
+        with (host_records.using_test_store(self.store),
+              patch.object(qualification, "_controller_home", return_value=self.account),
+              patch.dict(os.environ, {"CODEX_HOME": str(self.main_home)}),
+              patch.object(setup.subprocess, "run", side_effect=AssertionError("pool setup launched a process")),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as err):
+            code = setup.main(args)
+            return code, err.getvalue(), read_pool_worker_login_homes(required=False)
+
+    def test_pool_setup_prints_exact_chmod_for_stock_auth_lock_then_accepts_private_mode(self):
+        homes = (self.account / "pool worker's home", self.worker_home)
+        for home in homes:
+            home.mkdir(mode=0o700)
+            (home / "auth.json").touch(mode=0o600)
+        lock = homes[0] / "auth.lock"
+        lock.touch()
+        lock.chmod(0o644)
+
+        code, error, configured = self.invoke_pool(*homes)
+        self.assertEqual(code, 1)
+        self.assertEqual(error.splitlines(), [
+            "Delegation setup failed. auth.lock has mode 0644. The worker login requires a private lock with mode 0600.",
+            f"chmod 600 -- {shlex.quote(str(lock))}",
+        ])
+        self.assertEqual(stat.S_IMODE(lock.stat().st_mode), 0o644)
+        self.assertEqual(configured, ())
+
+        lock.chmod(0o600)
+        self.assertEqual(self.invoke_pool(*homes), (0, "", homes))
+
+    def test_pool_setup_keeps_ordinary_refusals_for_other_locks(self):
+        homes = (self.account / "pool\nworker", self.worker_home)
+        for home in homes:
+            home.mkdir(mode=0o700)
+            (home / "auth.json").touch(mode=0o600)
+        target = self.account / "lock-target"
+        target.touch()
+        target.chmod(0o644)
+        cases = (
+            ("symlink", self.worker_home, lambda path: path.symlink_to(target), None),
+            ("hard link", self.worker_home, lambda path: path.hardlink_to(target), None),
+            ("directory", self.worker_home, Path.mkdir, 0o644),
+            ("different mode", self.worker_home, Path.touch, 0o640),
+            ("newline in path", homes[0], Path.touch, 0o644),
+        )
+        for case, home, create, permissions in cases:
+            with self.subTest(case=case):
+                lock = home / "auth.lock"
+                create(lock)
+                try:
+                    if permissions is not None:
+                        lock.chmod(permissions)
+                    mode = stat.S_IMODE(lock.lstat().st_mode)
+                    code, error, configured = self.invoke_pool(*homes)
+                    self.assertEqual(code, 1)
+                    self.assertEqual(error,
+                                     f"Delegation setup failed. auth.lock has mode {mode:04o}. "
+                                     "The worker login requires a private lock with mode 0600.\n")
+                    self.assertEqual(stat.S_IMODE(lock.lstat().st_mode), mode)
+                    self.assertEqual(configured, ())
+                finally:
+                    if lock.is_dir():
+                        lock.rmdir()
+                    else:
+                        lock.unlink()
 
     def test_exact_qualification_pool_configures_existing_logins_only(self):
         import setup_delegation as setup

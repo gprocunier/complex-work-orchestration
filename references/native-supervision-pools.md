@@ -122,6 +122,9 @@ python3 scripts/setup_delegation.py \
   --pool-worker-home ~/.cwo-pool-worker-b
 ```
 
+Stock Codex sign-in can leave a lock with mode `0644`. If setup prints a
+`chmod 600` command for that lock, run it and retry the same pool setup command.
+
 For a three-worker qualification using the existing dedicated qualification
 logins, list `~/.cwo-qual-codex`, `~/.cwo-qual-codex-2` and
 `~/.cwo-qual-codex-3` in that order. These homes require the original

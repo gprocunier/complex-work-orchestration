@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import shlex
 import shutil
 import stat
 import tempfile
@@ -298,8 +299,7 @@ class WorkerLoginMount(ManagedLoginMount):
     def _require_location(self, home: Path) -> None:
         require_worker_login_location(home)
 
-    @staticmethod
-    def _observe_auth(directory):
+    def _observe_auth(self, directory: int) -> tuple[int, int, int, int, int]:
         auth = ManagedLoginMount._observe_auth(directory)
         for name in ('auth.json.lock', 'auth.lock'):
             try:
@@ -307,9 +307,13 @@ class WorkerLoginMount(ManagedLoginMount):
             except FileNotFoundError:
                 continue
             mode = stat.S_IMODE(lock.st_mode)
-            _need(stat.S_ISREG(lock.st_mode) and mode == 0o600
-                  and lock.st_uid == os.getuid() and lock.st_nlink == 1,
-                  f'{name} has mode {mode:04o}. The worker login requires a private lock with mode 0600.')
+            message = f'{name} has mode {mode:04o}. The worker login requires a private lock with mode 0600.'
+            _need(stat.S_ISREG(lock.st_mode) and lock.st_uid == os.getuid() and lock.st_nlink == 1, message)
+            if mode != 0o600:
+                path = str(self.home / name)
+                if mode == 0o644 and path.isprintable():
+                    message += f'\nchmod 600 -- {shlex.quote(path)}'
+                raise QualificationError(message)
         return auth
 
     def _require_original_home(self):

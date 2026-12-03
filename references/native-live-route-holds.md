@@ -176,8 +176,10 @@ primary home, its active `CODEX_HOME` if set, and all qualification login homes.
 The worker home must be canonical and have mode `0700`. The controller account
 must own `auth.json` and any `auth.lock` or `auth.json.lock`. Each must be a
 regular file with mode `0600` and one hard link. Lock refusals report the filename
-and observed mode. Keep this home dedicated to sign-in so the operation's signed
-configuration and rollout paths can be mounted there.
+and observed mode. For an owned, regular lock with one link and mode `0644`,
+the refusal includes a command to set mode `0600` when its path can be shown
+safely. Run the command and retry setup. Keep this home dedicated to sign-in so
+the operation's signed configuration and rollout paths can be mounted there.
 
 The signed worker `config.toml` must set `cli_auth_credentials_store = "file"`
 and include `"/cwo/managed-login" = "deny"` in its filesystem permissions table.
