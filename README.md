@@ -108,9 +108,9 @@ The accepted tools ran on both fixtures, with a verified CI report and matching 
 The matched Sol baseline reports per-case coverage, commands, time and usage.
 [Luna and Sol comparison](references/evaluation-evidence.md#sol-high-baseline-on-read-only-findings)
 
-Set the architect launcher's model, reasoning effort and service tier under the
-Sol role (`sol`) in [`policy/model-roles.yaml`](policy/model-roles.yaml). Use the
-same settings in plain Codex for a like-for-like comparison. Cyber fallback is opt-in.
+From the installed skill, run `python3 scripts/cwo.py models show sol` to inspect
+the configured model and reasoning effort for the architect's Sol role. Match
+the model, effort and service tier in plain Codex for a like-for-like comparison.
 Candidate E is retired.
 
 ## Setup
@@ -153,6 +153,14 @@ task records do not mean prompts stay offline. Your configured model provider
 receives selected context. Additional outside review is off by default.
 Inspect the [redacted and screened packet](references/external-contracting.md#trust-model-and-enforcement-boundary)
 before sharing it with an outside reviewer.
+
+### Choose models
+
+Use the defaults at setup or run `python3 scripts/cwo.py models set ROLE MODEL`
+from the installed skill. Your choices are stored in your own configuration and
+survive upgrades. Run `python3 scripts/cwo.py models check` to see whether
+selected Codex models are still eligible. See the [model selection guide](references/native-supervision.md#choose-models-for-roles)
+for commands, review roles and migration.
 
 ### Upgrading from 0.2.0-dev
 

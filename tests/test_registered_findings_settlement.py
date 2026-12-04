@@ -96,6 +96,16 @@ class RegisteredFindingsSettlementTests(unittest.TestCase):
         self.assertIn("original app-server message", worker._result["findings_refusal"])
         worker.wire.findings_transcript.assert_not_called()
 
+    def test_pool_does_not_confirm_a_mismatched_trusted_turn_context(self):
+        worker = self._worker()
+        worker._model_selection = {"role": "luna", "model": _SELECTION[0], "effort": _SELECTION[1],
+                                   "source": "default", "verification_status": "listed"}
+        _, rows = worker._capture_active_rollout.return_value
+        rows[1]["payload"]["model"] = "gpt-6.1-terra"
+        with self.assertRaisesRegex(pool.NativeSessionBoundaryError, "model and effort attestation"):
+            worker.poll()
+        self.assertFalse(pool._PoolParent._settlement(worker)["model_selection_confirmed"])
+
     def test_unsettled_command_transcript_refuses_report(self):
         worker = self._worker()
         worker.wire.findings_transcript.side_effect = pool.PoolQualificationAdapterError("unsettled command")

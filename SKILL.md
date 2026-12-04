@@ -102,7 +102,7 @@ three units or six reads warn; four or eleven require replanning.
 
 ## Routing and Maintenance Controls
 
-- Set `work_kind`. Check roles and effort for approval/qualification in `policy/model-roles.yaml`.
+- Set `work_kind`. Check roles and effort with `cwo models list`.
 - Current dispatch needs verified model, tool profile, workspace, ownership,
   qualification, source image and attempt bindings. Caller JSON is evidence,
   not a grant. Omitted authority must not revive historical Spark dispatch. The absent-by-default `cyber_fallback` permits one unchanged, same-budget retry only with catalog access and an owner-private mark outside worker roots.

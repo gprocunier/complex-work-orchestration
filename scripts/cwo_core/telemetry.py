@@ -6,7 +6,7 @@ from typing import Any
 from .util import artifact_hash
 from .epic_convergence import CALL_CATEGORIES, GRAPH_COUNTER_FIELDS, nonnegative_integer_or_null
 from .peer_review import peer_review_result_fields, validate_peer_review_request
-from .peer_review_identity import validate_separation
+from .peer_review_identity import DispatchReader, validate_separation
 from .policy import load_policy
 
 
@@ -103,7 +103,7 @@ def _sanitize_graph_counters(value: Any) -> dict[str, int | None] | None:
     return sanitized
 
 
-def _audit_peer_review_fields(event: dict[str, Any]) -> dict[str, Any]:
+def _audit_peer_review_fields(event: dict[str, Any], read_dispatch: DispatchReader | None) -> dict[str, Any]:
     """Preserve the exact constrained pair, never normalize a bound identity."""
     status = event.get("peer_review_status")
     reviewer = event.get("peer_review_reviewer")
@@ -113,7 +113,7 @@ def _audit_peer_review_fields(event: dict[str, Any]) -> dict[str, Any]:
     record = validate_peer_review_request(status, reviewer, record)
     if record is None:
         return {}
-    separation = validate_separation(reviewer, event.get("peer_review_separation"))
+    separation = validate_separation(reviewer, event.get("peer_review_separation"), read_dispatch=read_dispatch)
     return peer_review_result_fields(reviewer, record, separation)
 
 
@@ -129,7 +129,7 @@ def _audit_database_identity_fields(value: Any) -> dict[str, Any]:
     return {"database_identity": dict(value)} if value["mode"] <= 0o777 else {}
 
 
-def sanitize_audit_event(event: dict[str, Any]) -> dict[str, Any]:
+def sanitize_audit_event(event: dict[str, Any], *, read_dispatch: DispatchReader | None = None) -> dict[str, Any]:
     sanitized: dict[str, Any] = {}
     for key, value in event.items():
         if key in SENSITIVE_AUDIT_FIELDS:
@@ -216,7 +216,7 @@ def sanitize_audit_event(event: dict[str, Any]) -> dict[str, Any]:
         output_tokens = sanitized.get("output_tokens")
         if isinstance(input_tokens, (int, float)) and isinstance(output_tokens, (int, float)):
             sanitized["total_tokens"] = input_tokens + output_tokens
-    sanitized.update(_audit_peer_review_fields(event))
+    sanitized.update(_audit_peer_review_fields(event, read_dispatch))
     sanitized.update(_audit_database_identity_fields(event.get("database_identity")))
     sanitized.update(_audit_findings_review_fields(event))
     sanitized.update(_audit_delivery_fields(event))

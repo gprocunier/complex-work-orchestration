@@ -133,6 +133,15 @@ def _read_regular_nofollow(root: Path, relative: str) -> bytes | None:
         raise ProjectionError(f"cannot read projection file {relative}: {_reason(exc)}") from None
 
 
+def read_model_roles_bytes(root: Path) -> bytes:
+    """Read the bundled role policy without following links below the skill root."""
+    relative = "policy/model-roles.yaml"
+    data = _read_regular_nofollow(root, relative)
+    if data is None:
+        raise ProjectionError(f"a regular file is required at {root / relative}")
+    return data
+
+
 def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     value: dict[str, Any] = {}
     for key, item in pairs:
@@ -341,6 +350,11 @@ def iter_manifest_files(
     return sorted(found, key=lambda item: item[0])
 
 
+def _content_digest(files: list[dict[str, Any]]) -> str:
+    payload = "\n".join(f"{item['path']}\0{item['sha256']}\0{item['size']}" for item in files)
+    return sha256_bytes(payload.encode("utf-8"))
+
+
 def build_manifest(
     root: Path, projection: dict[str, Any] | None = None, *, strict: bool = True
 ) -> dict[str, Any]:
@@ -372,14 +386,13 @@ def build_manifest(
     skill_version = None
     if version_bytes is not None:
         skill_version = version_bytes.decode("utf-8", errors="replace").strip() or None
-    payload = "\n".join(f"{item['path']}\0{item['sha256']}\0{item['size']}" for item in files)
     return {
         "manifest_type": "cwo-skill-content-manifest",
         "version": 1,
         "skill_name": SKILL_NAME,
         "skill_version": skill_version,
         "projection": projection_identity(projection),
-        "content_sha256": sha256_bytes(payload.encode("utf-8")),
+        "content_sha256": _content_digest(files),
         "file_count": len(files),
         "files": files,
         "entries": entries,
@@ -612,8 +625,17 @@ def _compare_record_manifest(record: dict[str, Any], manifest: dict[str, Any]) -
     return result
 
 
-def record_check_status(target_dir: Path) -> dict[str, Any]:
-    """Check local retained-record self-consistency without consulting a source checkout."""
+def _substitute_model_roles(manifest: dict[str, Any], data: bytes) -> None:
+    for item in manifest["files"]:
+        if item["path"] == "policy/model-roles.yaml" and item["sha256"] is not None:
+            item.update(sha256=sha256_bytes(data), size=len(data))
+            manifest["content_sha256"] = _content_digest(manifest["files"])
+            return
+    raise ProjectionError("installed model-role policy must be a regular file in the recorded projection")
+
+
+def record_check_status(target_dir: Path, *, model_roles_bytes: bytes | None = None) -> dict[str, Any]:
+    """Check local record consistency, optionally modeling restoration of the model-role file."""
     result = _record_check_result(target_dir)
 
     def refuse(code: str, message: str) -> dict[str, Any]:
@@ -657,6 +679,8 @@ def record_check_status(target_dir: Path) -> dict[str, Any]:
         return refuse("projection-mismatch", "Installed projection differs from the retained record; enumeration refused.")
     try:
         manifest = build_manifest(target_dir, projection, strict=False)
+        if model_roles_bytes is not None:
+            _substitute_model_roles(manifest, model_roles_bytes)
     except (ProjectionError, OSError, RecursionError, UnicodeError) as exc:
         return refuse("installed-unreadable", str(exc))
     result.update(_compare_record_manifest(record, manifest))

@@ -53,8 +53,11 @@ def _delegation_settings(arguments):
     if binary is None:
         raise ValueError('Codex CLI is required.')
     parent = [str(os.getpid()), str(Path(binary).resolve())]
+    env_vars = ['BEADS_DIR']
+    if os.environ.get('XDG_CONFIG_HOME'):
+        env_vars.append('XDG_CONFIG_HOME')
     settings = {'command': sys.executable, 'args': ['-B', '-E', '-s', str(script), *parent],
-                'cwd': _launch_directory(arguments), 'env_vars': ['BEADS_DIR'],
+                'cwd': _launch_directory(arguments), 'env_vars': env_vars,
                 'default_tools_approval_mode': 'approve'}
     return {prefix + key: value for key, value in settings.items()}
 
@@ -66,7 +69,7 @@ def main() -> None:
         for key in ("reasoning_effort", "service_tier"):
             if not sol.get(key, "").strip():
                 raise ValueError(f"model-roles sol {key} must be set in the routing configuration")
-        configure_cli_model_catalog(("sol",))
+        configure_cli_model_catalog(("sol",), config=config)
         settings = {
             "model": resolve_model("sol", config=config),
             "model_reasoning_effort": sol["reasoning_effort"],

@@ -63,6 +63,7 @@ from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from cwo_core.worker_sections import MAX_SECTION_FILE_BYTES
 from cwo_core.private_artifact import PrivateDirectory
 from cwo_core.supervision import registered_pool_approval as approval
+from cwo_core.supervision.model_selection import capture_worker_selection
 from cwo_core.supervision.registered_pool_approval import (
     calibration_limits as calibration_limits, ordinary_budget_id as ordinary_budget_id,
     ordinary_calibration_operation as ordinary_calibration_operation,
@@ -262,7 +263,7 @@ def _phase_authority(approved, admission, packets, beads, mode, controls, record
     return authority, hashes, children
 
 
-def _seal_phase(approved, admission, packets, mode, *, capability=None, opportunity=None):
+def _seal_phase(approved, admission, packets, mode, *, model_selection: dict[str, str], capability=None, opportunity=None):
     require_ordinary_custody(approved)
     beads = _current_beads(approved, admission)
     phase = approved.root / mode
@@ -271,6 +272,7 @@ def _seal_phase(approved, admission, packets, mode, *, capability=None, opportun
     controls.mkdir(mode=0o700)
     records.mkdir(mode=0o700)
     authority, hashes, children = _phase_authority(approved, admission, packets, beads, mode, controls, records, opportunity)
+    authority["model_selection"] = model_selection
     path, digest = _private_json(records, "authority.json", authority)
     factory = Path(build_pool_qualification_runtime.__code__.co_filename).resolve(strict=True)
     width = len(children)
@@ -515,16 +517,18 @@ def run_registered_contained_pool(approved, admission, *, packets):
     """Run the signed assignment, with callback calibration for concurrent workers."""
     require_ordinary_custody(approved)
     _require_ordinary_admission(approved, admission)
+    model_selection = capture_worker_selection(approved.model, approved.effort, escalation_reason=approved.escalation_reason)
     packets = _original_packets(approved, admission, packets)
     baseline = _fresh_baselines(approved)
     limits = _productive_limits(packets)
     mode = _ORDINARY_MODE if approved.single_worker else _CALIBRATION_MODE
-    first = _seal_phase(approved, admission, packets, mode)
+    first = _seal_phase(approved, admission, packets, mode, model_selection=model_selection)
     allowance = _allowance(approved, first, limits)
     productive, calibration = first, None
     if not approved.single_worker:
         capability, opportunity, calibration = _calibrate(approved, first, allowance, baseline)
-        productive = _seal_phase(approved, admission, packets, _ORDINARY_MODE, capability=capability, opportunity=opportunity)
+        productive = _seal_phase(approved, admission, packets, _ORDINARY_MODE, model_selection=model_selection,
+                                 capability=capability, opportunity=opportunity)
     runtime = _bound_productive_runtime(approved, productive, limits)
     result = _run_phase(productive, runtime, allowance, limits)
     result["request_pool_id"] = approved.pool_id

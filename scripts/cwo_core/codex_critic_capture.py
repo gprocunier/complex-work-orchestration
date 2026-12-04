@@ -29,7 +29,10 @@ from .native_session_boundary import (
 from .outbound_screen import require_clean
 from .peer_review import pending_evaluation_sha256, validate_peer_review_request
 from .peer_review_identity import identity_token, review_identity, separation_level
-from .policy import ASTRA_CRITIC_EXECUTOR, GEMINI_CRITIC_EXECUTOR, gemini_critic_dispatch_selection, load_policy
+from .policy import (
+    ASTRA_CRITIC_EXECUTOR, GEMINI_CRITIC_EXECUTOR, gemini_critic_dispatch_selection, load_policy,
+    model_selection_provenance,
+)
 from .policy_schema import strict_json_loads
 from .reasoning_effort import REASONING_EFFORTS, effort_arguments
 from .returns import make_acceptance_decision
@@ -328,10 +331,12 @@ def _rollout_messages(groups: dict, context_index: int, terminal_index: int, ses
               "legacy rollout messages differ from the original request or stdout")
 
 
-def _launch_identity(effort: str = "xhigh", model: str | None = None, *, role: str = "sol") -> tuple[str, str, str]:
+def _launch_identity(effort: str = "xhigh", model: str | None = None, *, role: str = "sol",
+                     config: dict | None = None) -> tuple[str, str, str]:
     # Captures prepared without an effort decision used the original fixed Sol effort.
-    model = model or resolve_model(role)
-    policy = load_policy("model-roles")["roles"]["sol"]
+    config = load_policy("model-roles") if config is None else config
+    model = model or resolve_model(role, config=config)
+    policy = config["roles"]["sol"]
     tier = policy.get("service_tier")
     _need(type(effort) is str and effort in REASONING_EFFORTS and tier == "default",
           "Sol launch policy is unavailable")
@@ -373,17 +378,35 @@ def _finish(store, dispatch_id: str, record_id: str, observation: _Observation) 
     return CodexCriticCompletion(record_id, receipt_id, observation.session_id, observation.final)
 
 
-def _critic_launch_identity(dispatch: dict) -> tuple[str, str, str]:
+def _critic_launch_identity(dispatch: dict, *, config: dict | None = None) -> tuple[str, str, str]:
     role = _CRITIC_ROLES[dispatch.get("executor", _EXECUTOR)]
     metadata = dispatch["evaluation_metadata"]
     selected = metadata.get("codex_reasoning", {})
     model = dispatch.get("model_id") or metadata.get("dispatch_workload", {}).get("execution", {}).get("model")
     if model is not None:
         _need(model_family_role(model) == role, f"recorded Codex critic model must be in the {role.title()} family")
-    default = "xhigh" if role == "sol" else load_policy("model-roles")["second_opinions"]["depth_reasoning_effort"]
+    config = load_policy("model-roles") if config is None else config
+    default = "xhigh" if role == "sol" else config["second_opinions"]["depth_reasoning_effort"]
     effort = selected.get("reasoning_effort", dispatch.get("reasoning_effort") or default)
     _need(role == "sol" or effort == default, "Astra critic effort differs from policy")
-    return _launch_identity(effort, model, role=role)
+    return _launch_identity(effort, model, role=role, config=config)
+
+
+def _prepared_critic_identity(dispatch: dict) -> tuple[str, str, str]:
+    metadata = dispatch["evaluation_metadata"]
+    selection = metadata.get("model_selection")
+    if selection is None:
+        return _critic_launch_identity(dispatch)
+    role = _CRITIC_ROLES[dispatch["executor"]]
+    workload = metadata.get("dispatch_workload")
+    _need(type(selection) is dict and type(workload) is dict and type(workload.get("execution")) is dict,
+          "prepared critic selection or workload is missing")
+    execution = workload["execution"]
+    model, effort = selection.get("model"), selection.get("effort")
+    _need(selection.get("role") == role and model_family_role(model) == role and type(effort) is str and effort in REASONING_EFFORTS
+          and (model, effort) == (execution.get("model"), execution.get("effort")),
+          "critic selection differs from the original workload")
+    return model, effort, "default"
 
 
 def _review_workload(workload, request: str, identity: tuple[str, str, str], *, bead_id, prompt=None,
@@ -407,7 +430,9 @@ def prepare_codex_critic_request(store, dispatch_id: str, *, request: bytes, bea
     metadata = {**(evaluation_metadata or {}), "dispatch_mode": _MODE}
     metadata.pop("dispatch_workload", None)
     _need(executor in _CRITIC_ROLES, "requested executor is not a Codex critic")
-    identity = _critic_launch_identity({"evaluation_metadata": metadata, "executor": executor})
+    config = load_policy("model-roles")
+    identity = _critic_launch_identity({"evaluation_metadata": metadata, "executor": executor}, config=config)
+    metadata["model_selection"] = model_selection_provenance(_CRITIC_ROLES[executor], *identity[:2], config=config)
     binding = _review_workload(workload, _utf8(request, MAX_CODEX_CAPTURE_BYTES), identity,
                                bead_id=bead_id, executor=executor)
     store.write_dispatch(dispatch_id=dispatch_id, dispatch_role="executor", provider="openai",
@@ -427,7 +452,7 @@ def record_codex_critic_completion(store, dispatch_id: str, *, request: bytes, s
           "dispatch is not the prepared Codex critic executor")
     _utf8(request, MAX_CODEX_CAPTURE_BYTES)
     _need(dispatch.get("request_sha256") == _sha(request), "original request differs from the prepared dispatch")
-    observation = _observe(request, stdout, codex_home, exit_code, _critic_launch_identity(dispatch))
+    observation = _observe(request, stdout, codex_home, exit_code, _prepared_critic_identity(dispatch))
     _distinct_session(store, dispatch_id, observation.session_id)
     if dispatch.get("stage") == "observed":
         _need(dispatch.get("observation_sha256") == observation.sha256

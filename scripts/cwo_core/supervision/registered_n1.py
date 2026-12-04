@@ -7,6 +7,7 @@ worker login. Signed qualification retains its own authentication selection.
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 import hashlib
 import json
 import os
@@ -17,11 +18,13 @@ import time as time
 import tomllib
 import weakref
 from types import MethodType
+from typing import Any
 
 from . import offline_admitted_n1 as admitted
 from . import offline_artifact_validation as validation
 from . import registered_n1_qualification as qualification
 from . import registered_finite_tool_calls as finite_calls
+from .model_selection import capture_worker_selection
 from cwo_core.maintenance_authority import require_maintenance_operation, MaintenanceStateStore
 from cwo_core.model_identities import registered_worker_role
 from cwo_core.work_sizing import worker_role_for_work_kind
@@ -465,6 +468,7 @@ class RegisteredN1Factory:
         self.review_target = copy.deepcopy(review_target)
         self._review_target_bytes = _snapshot(review_target)
         self.dispatch_record_sha256 = self.return_record_sha256 = None
+        self._model_selection = None
         self.boundary = self.server = self.adapter = None
         self.result = self.token = self.execution = None
         self._configured = False
@@ -679,6 +683,9 @@ class RegisteredN1Factory:
               "Qualification dispatch evidence stays in disposable worker custody.")
         registered = registered_review_model(self.spec['provider'], self.spec['model']) or {}
         dispatch, metadata = ({}, {}) if self._production_owner is None else self._production_owner._delegation_dispatch()
+        _need(not self.production_live or self._model_selection is not None, "The admitted model selection is missing.")
+        if self._model_selection is not None:
+            metadata['model_selection'] = self._model_selection
         self.dispatch_record_sha256 = self.host_records.write_dispatch(
             dispatch_id=self.dispatch_id,
             dispatch_role='peer-review' if self.review_target is not None else 'executor',
@@ -886,8 +893,11 @@ class RegisteredN1Factory:
     def _effect(self, request, execution, allowance, _report):
         _need(request == self.receipt.request_bytes and execution == json.loads(self.receipt.execution_bytes)
               and allowance == json.loads(self.receipt.amounts_bytes), "Original admission invocation binding differs.")
-        admitted._intent(self.ledger, self.receipt)
+        attempt_id = admitted._intent(self.ledger, self.receipt)
         self.guard()
+        if self._model_selection is not None:
+            self.record('model-selection', {'attempt_id': attempt_id, 'dispatch_id': self.dispatch_id,
+                                            'model_selection': self._model_selection})
         try:
             report = self.host.run_registered(self)
         except native.OfflineHostError as failure:
@@ -915,7 +925,12 @@ class RegisteredN1Factory:
         if type(self) is RegisteredN1Factory and self.qualification is not None:
             self.record('qualification-return', {'return_sha256': hashlib.sha256(return_bytes).hexdigest()})
             return
+        if self._model_selection is not None:
+            self._record_model_completion(report['summary'], return_bytes)
         if self.review_target is None:
+            selection = self._model_selection
+            if selection is not None and (selection['role'], selection['source']) == ('sol', 'overlay'):
+                self._observe_worker_completion(report['summary'], return_bytes)
             self.return_record_sha256 = record_received_return(self.host_records, self.dispatch_id, return_bytes)
         else:
             entries = report['artifact']['files']
@@ -925,6 +940,41 @@ class RegisteredN1Factory:
             _need(len(peer_bytes) == entry['size'] and hashlib.sha256(peer_bytes).hexdigest() == entry['sha256'],
                   "The peer-review native decision bytes differ from the captured artifact.")
             self.return_record_sha256 = record_received_return(self.host_records, self.dispatch_id, peer_bytes)
+
+    def _record_model_completion(self, summary: Mapping[str, Any], return_bytes: bytes) -> None:
+        selection = self._model_selection
+        if selection is None or summary.get('turn_status') != 'completed' or summary.get('model_exact') is not True:
+            return
+        self.record('model-selection-confirmed', {'dispatch_id': self.dispatch_id,
+                    'dispatch_record_sha256': self.dispatch_record_sha256,
+                    'return_sha256': hashlib.sha256(return_bytes).hexdigest(),
+                    'model_selection': {**selection, 'verification_status': 'confirmed'}})
+
+    def _observe_worker_completion(self, summary: Mapping[str, Any], return_bytes: bytes) -> None:
+        selection = self._model_selection
+        boundary = summary['session_boundary']
+        _need(selection is not None and summary['turn_status'] == 'completed' and summary['model_exact'] is True
+              and summary['reroute_count'] == 0 and boundary['attested_models'] == [selection['model']]
+              and boundary['attested_efforts'] == [selection['effort']],
+              'The registered native worker completion does not attest its selected model and effort.')
+        returned = hashlib.sha256(return_bytes).hexdigest()
+        confirmation = {'verification_status': 'confirmed', 'session_id': summary['thread_id'],
+            'turn_id': summary['turn_id'], 'model': boundary['attested_models'][0], 'effort': boundary['attested_efforts'][0],
+            'boundary_sha256': boundary['boundary_sha256'], 'return_sha256': returned}
+        dispatch = self.host_records.require_dispatch(self.dispatch_id)
+        if dispatch.get('stage') == 'observed':
+            _need(self.dispatch_record_sha256 in (dispatch['_record_sha256'], dispatch['prepared_record_sha256'])
+                  and dispatch['observation_sha256'] == returned
+                  and dispatch['evaluation_metadata'].get('model_confirmation') == confirmation,
+                  'The prior registered native completion differs from the host observation.')
+            self.dispatch_record_sha256 = dispatch['_record_sha256']
+            return
+        self.dispatch_record_sha256 = self.host_records.write_observed_dispatch(
+            self.dispatch_id, prepared_record_sha256=self.dispatch_record_sha256, observation_sha256=returned,
+            provider=self.spec['provider'], model_family='gpt', model_id=confirmation['model'],
+            reasoning_effort=confirmation['effort'], session_id=confirmation['session_id'],
+            evaluation_metadata={'model_confirmation': confirmation},
+        )
 
     def select_controlled_failure(self):
         """Protected parent opt-in before invocation; no old failure is relabelled."""
@@ -1055,6 +1105,11 @@ class RegisteredN1Factory:
         token, self._provider_access_token = self._provider_access_token, None
         return token
 
+    def _capture_model_selection(self) -> None:
+        if self.production_live:
+            self._model_selection = capture_worker_selection(self.spec['model'], self.spec['effort'],
+                                                             escalation_reason=self.spec.get('escalation_reason'))
+
     def run(self, *, provider_access_token=None):
         """Run once. Signed qualification can accept a trusted embedder's access token."""
         if not self._claim_run(provider_access_token):
@@ -1063,6 +1118,7 @@ class RegisteredN1Factory:
         primary = None
         try:
             self.guard()
+            self._capture_model_selection()
             result = admission.invoke_offline(self.receipt, self.route, self.node_id,
                 ledger=self.ledger, effect=self._effect, observer=self._observer)
             if self._controlled_pending is not None:

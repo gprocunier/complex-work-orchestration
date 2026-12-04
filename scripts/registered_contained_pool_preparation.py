@@ -55,7 +55,9 @@ from registered_pool_configuration import PoolContainmentError, trim_model_catal
 from registered_pool_containment import encode_pool_writer_text as _writer_bytes, pool_patch_path
 from registered_pool_qualification_capability import callback_implementation_sha256
 from registered_worker_login_config import read_pool_worker_login_homes, read_worker_login_home
-from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind, select_assignment_worker
+from registered_worker_selection import (
+    WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind, configure_assignment_model_catalog, select_assignment_worker,
+)
 
 
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -180,6 +182,7 @@ def _proposal(args, *, providerless: bool = False, paired: bool = False):
         return epic, (), assignments
     work_roles = {worker_role_for_work_kind(kind) for kind in kinds}
     pool.require(len(work_roles) == 1, "Use separate pools for Luna and Terra assignments.")
+    configure_assignment_model_catalog()
     _, model, effort = select_assignment_worker(work_roles.pop(), model=args.get("model"), effort=args.get("effort"),
                                                 escalation_reason=args.get("escalation_reason"),
                                                 allow_sol_findings=is_direct_single_findings(assignments, paired=paired))

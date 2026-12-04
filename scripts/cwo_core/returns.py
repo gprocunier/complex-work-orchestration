@@ -534,9 +534,9 @@ def make_acceptance_decision(
     local_model_preflight_status: str | None = None,
     local_http_status: int | None = None,
     _advisory_hold_reasons: tuple[str, ...] = (),
+    _historical_peer_review: bool = False,
 ) -> AcceptanceDecision:
-    peer_review_record, peer_review_separation = bound_peer_review_record(make_acceptance_decision, locals())
-    # Production thresholds come only from policy; a caller cannot choose them.
+    peer_review_record, peer_review_separation = bound_peer_review_record(make_acceptance_decision, locals(), historical=_historical_peer_review)
     refuse_threshold_overrides(
         sabotage_review_threshold=sabotage_review_threshold,
         sabotage_quarantine_threshold=sabotage_quarantine_threshold,

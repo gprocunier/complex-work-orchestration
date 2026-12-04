@@ -115,24 +115,41 @@ def require_follow_up_dispatch(store: host_records.HostRecordStore, follow_up: d
     store.require_audit_event(**_follow_up_event(follow_up), subject_sha256=approval_sha256)
 
 
-def record_execution_intent(approved: ApprovedOrdinaryPool, directory: PrivateDirectory, bead_ids: list[str],
-                            check_review: Callable[[list[dict]], None] | None = None) -> None:
+def _require_unused_follow_up(
+    store: host_records.HostRecordStore, state: int, binding: dict[str, str],
+    check_review: Callable[[list[dict]], None] | None,
+) -> None:
+    events = host_records.read_verified_host_audit(state, store.limits)
+    if check_review is None:
+        raise ValueError("The current source review is required for findings follow-up dispatch.")
+    check_review(events)
+    require(not any(manual_delivery._matches(event, **binding) for event in events),
+            "This findings follow-up attempt was already dispatched.")
+
+
+def record_execution_intent(
+    approved: ApprovedOrdinaryPool, directory: PrivateDirectory, bead_ids: list[str],
+    check_review: Callable[[list[dict]], None] | None = None, *, verify_selection: Callable[[], None] | None = None,
+) -> None:
     """Consume a follow-up slot only when the signed approval reaches dispatch."""
     scope = approved._scope
     follow_up = scope["children"][0].get("findings_follow_up")
     intent = {"approval_sha256": approved.binding_sha256, "beads": bead_ids}
-    if follow_up is None or "paired_approval" in scope:
+    binding = _follow_up_event(follow_up) if follow_up is not None and "paired_approval" not in scope else None
+    store = approved._store
+    if verify_selection is not None:
+        # Check the follow-up before accessing its login and recheck it before consuming the slot.
+        if binding is not None:
+            with store._guarded_state(create=True) as (state, _):
+                _require_unused_follow_up(store, state, binding, check_review)
+        approved.require_current()
+        verify_selection()
+        approved.require_current()
+    if binding is None:
         directory.write("execution-intent.json", encode(intent))
         return
-    binding = _follow_up_event(follow_up)
-    store = approved._store
     with store._guarded_state(create=True) as (state, lock):
-        events = host_records.read_verified_host_audit(state, store.limits)
-        if check_review is None:
-            raise ValueError("The current source review is required for findings follow-up dispatch.")
-        check_review(events)
-        require(not any(manual_delivery._matches(event, **binding) for event in events),
-                "This findings follow-up attempt was already dispatched.")
+        _require_unused_follow_up(store, state, binding, check_review)
         directory.write("execution-intent.json", encode(intent))
         manual_delivery._append(store, state, lock, **binding, subject_sha256=approved.binding_sha256)
 
@@ -308,6 +325,10 @@ class ApprovedOrdinaryPool:
         return self.model, self.effort, self.service_tier
 
     @property
+    def escalation_reason(self) -> str | None:
+        return self._scope.get("escalation_reason")
+
+    @property
     def single_worker(self) -> bool:
         return self._scope["scope"] in SINGLE_WORKER_SCOPES
 
@@ -328,12 +349,12 @@ class ApprovedOrdinaryPool:
                 and str(Path(database["selector"]).resolve(strict=True)) == database["selector"]
                 and (not resolve_database or database_coordinates(self.project) == database),
                 "The original project Beads database changed.")
-        homes = (read_worker_login_home(),) if self.single_worker else read_pool_worker_login_homes()
-        selected = self.login_homes
-        require(homes[:len(selected)] == selected, "The configured pool worker logins changed.")
         _verify(*self._approval, self.ledger.current_time())
         if 'paired_approval' in self._scope:
             _require_paired_approval(self.root, self._scope['paired_approval'])
+        homes = (read_worker_login_home(),) if self.single_worker else read_pool_worker_login_homes()
+        selected = self.login_homes
+        require(homes[:len(selected)] == selected, "The configured pool worker logins changed.")
 
     def _before_claim(self, _attempt_actor, bead_id):
         self.require_current(resolve_database=True)
@@ -368,7 +389,10 @@ def _require_paired_approval(root: Path, binding: list) -> None:
                 'The original paired approval changed.')
 
 
-def _verify(scope: dict, directive: dict, signature: PoolSignatureCheck, now: float) -> None:
+def _verify(
+    scope: dict, directive: dict, signature: PoolSignatureCheck, now: float,
+    *, configure_selection: Callable[[], None] | None = None,
+) -> None:
     require(type(scope) is dict and _SCOPE_FIELDS <= scope.keys()
             <= _SCOPE_FIELDS | {"callback_implementation_sha256", "readiness", "escalation_reason", "integration_head", "paired_approval"},
             "The original signed ordinary pool manifest is required.")
@@ -377,7 +401,10 @@ def _verify(scope: dict, directive: dict, signature: PoolSignatureCheck, now: fl
     require(authorized_scope == "complete-task" and directive["parent_receipt_sha256"] is None
             and issued_at.tzinfo is not None and issued_at.timestamp() <= now < scope["expires_at"],
             "The ordinary pool approval expired or does not authorize this cohort.")
-    (_verify_host_scope if scope['scope'] == HOST_TOOL_SCOPE else _verify_worker_scope)(scope)
+    if scope['scope'] == HOST_TOOL_SCOPE:
+        _verify_host_scope(scope)
+    else:
+        _verify_worker_scope(scope, configure_selection=configure_selection)
 
 
 def _verify_host_scope(scope: dict) -> None:
@@ -390,15 +417,18 @@ def _verify_host_scope(scope: dict) -> None:
     require(children[0]['tool_handoff']['result'] == 'host', 'A host tool sends no findings to a model.')
 
 
-def _verify_worker_scope(scope: dict) -> None:
-    role = configured_pool_role(tuple(scope["selection"]), escalation_reason=scope.get("escalation_reason"))
-    require(scope["scope"] in (APPROVAL_SCOPE, *SINGLE_WORKER_SCOPES) and role is not None
-            and scope["provider"] == "openai" and scope["disclosure"] == "provider-only",
-            "The exact contained pool model, effort, tier and provider disclosure are required.")
+def _verify_worker_scope(scope: dict, *, configure_selection: Callable[[], None] | None = None) -> None:
+    selection_error = "The exact contained pool model, effort, tier and provider disclosure are required."
+    require(scope["scope"] in (APPROVAL_SCOPE, *SINGLE_WORKER_SCOPES)
+            and scope["provider"] == "openai" and scope["disclosure"] == "provider-only", selection_error)
     children = scope["children"]
     single = scope["scope"] in SINGLE_WORKER_SCOPES
     if single:
         _verify_single_scope(children, scope["limits"], scope["productive_limits"], scope["calibration_seconds"])
+    if configure_selection is not None:
+        configure_selection()
+    role = configured_pool_role(tuple(scope["selection"]), escalation_reason=scope.get("escalation_reason"))
+    require(role is not None, selection_error)
     if scope["scope"] == SINGLE_PATCH_SCOPE:
         require(children[0].get("output_mode") in PATCH_OUTPUT_MODES, "Approve one contained patch.")
     elif scope["scope"] == SINGLE_FINDINGS_SCOPE or _has_findings(children):
@@ -458,7 +488,7 @@ def require_ordinary_custody(approved):
              "original-ordinary-approval-required")
     approved.require_current()
     require_ordinary_runtime_source(approved)
-    _require(configured_pool_role(approved.selection, escalation_reason=approved._scope.get("escalation_reason")) is not None,
+    _require(configured_pool_role(approved.selection, escalation_reason=approved.escalation_reason) is not None,
              "unsupported-run-selection")
 
 

@@ -40,6 +40,7 @@ from registered_delegation_entry import IDENTITY_SOURCE as IDENTITY_SOURCE, prot
 from registered_delegation_entry import bind_pool_signature
 from registered_native_pool_client import CONTAINED_EXECUTION_ROUTE, validate_structure
 from registered_pool_configuration import CATALOG_NAME, MAX_CATALOG_BYTES, require_trimmed_model_catalog
+from registered_worker_selection import configure_assignment_model_catalog, pool_worker_catalog_verifier
 
 
 REQUEST_FILE = "request.json"
@@ -325,7 +326,9 @@ def _admit(approved, directory, packet_builder):
         return child_binding(binding["child_id"])
 
     bindings = {child.bead_id: child_binding(key) for key, child in approved.children.items()}
-    approval.record_execution_intent(approved, directory, sorted(bindings), _follow_up_guard(approved))
+    verify_selection = pool_worker_catalog_verifier(approved.login_homes, approved.model, approved.effort)
+    approval.record_execution_intent(approved, directory, sorted(bindings), _follow_up_guard(approved),
+                                    verify_selection=verify_selection)
     admitted = reserve_pool_cohort(AdmissionCandidate(evidence, estimates, assessment, bindings),
         claim_adapter=approved.claim_adapter, admission_nonce=approved.binding_sha256, live_revalidate=revalidate)
     directory.write("admission.json", encode(admitted.receipt))
@@ -415,6 +418,8 @@ def read_pool_approval(project: Path, pool_id: str) -> tuple[Path, host_records.
 def open_approved_pool(project, pool_id):
     """Resolve caller IDs only within the installed controller's private store."""
     root, store, envelope, raw, signature = read_pool_approval(project, pool_id)
-    _verify(envelope['manifest'], envelope["directive"], signature, datetime.now().timestamp())
-    require(envelope['manifest']['scope'] != approval.HOST_TOOL_SCOPE, 'Run this approval through cwo run-tool.')
+    scope = envelope["manifest"]
+    _verify(scope, envelope["directive"], signature, datetime.now().timestamp(),
+            configure_selection=configure_assignment_model_catalog)
+    require(scope["scope"] != approval.HOST_TOOL_SCOPE, "Run this approval through cwo run-tool.")
     return RegisteredContainedPoolHost(ApprovedOrdinaryPool(_ISSUER, root, store, envelope, raw, signature))

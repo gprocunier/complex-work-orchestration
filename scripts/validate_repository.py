@@ -39,7 +39,7 @@ from cwo_core.harness import (
     validate_execution_environment_registry,
 )
 from cwo_core.model_identity_scope import lint_model_identities
-from cwo_core.policy import load_json_compatible_yaml, load_policy
+from cwo_core.policy import load_bundled_model_roles, load_json_compatible_yaml, load_policy
 from cwo_core.policy_schema import POLICY_SCHEMAS, POLICY_VALIDATION_BOUNDARIES, policy_document_errors, strict_json_loads
 from cwo_core.workspace_capture import WorkspaceDiscoveryError, trusted_git_completed, trusted_git_ignored
 from cwo_core.public_copy import (
@@ -488,7 +488,7 @@ def validate_repository() -> list[str]:
         zero_trust = load_policy("zero-trust-consensus-policy")
         acceptance = load_policy("acceptance-policy")
         native = load_policy("native-worker-execution")
-        model_roles = load_policy("model-roles")
+        model_roles = load_bundled_model_roles()
     except SystemExit as exc:
         return [str(exc)]
 

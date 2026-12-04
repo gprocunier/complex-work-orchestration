@@ -171,7 +171,7 @@ class F4FactoryPoolGuardTests(unittest.TestCase):
         report = {'status': 'artifact-ready', 'error': None}
         probe = SimpleNamespace(receipt=factory.receipt, ledger=factory.ledger,
             guard=factory.guard, host=SimpleNamespace(run_registered=lambda _factory: dict(report)),
-            execution=None, token=None)
+            execution=None, token=None, _model_selection=None)
         probe.host._initial = factory.host._initial
         probe.policy = factory.policy
         probe.record_native_return = lambda _report: None  # This status probe fakes the producer/custody surface.

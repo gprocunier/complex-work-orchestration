@@ -55,6 +55,7 @@ from cwo_core.native_session_boundary import (
     locate_unique_session,
     record_indices,
     session_source_identity,
+    telemetry_markers,
     trusted_terminal_event,
     trusted_turn_context,
 )
@@ -160,6 +161,7 @@ class _PoolWorker:
         self._findings_prefix = None
         self._turn_ready = Event()
         self._result = self._archived = None
+        self._model_selection = None
         self._start_ns = self._end_ns = None
         self._writer_done = False
         self._writer_authorization = None
@@ -241,6 +243,7 @@ class _PoolWorker:
         identity = canonical_sha256(capture_workspace_snapshot(self.worktree, allowed_paths=self.child["write_paths"])["identity"])
         _require(identity == self.child["worktree_identity_sha256"], "worker-worktree-identity-drift")
         self.limits.before_session(self.child_id)
+        self._model_selection = self.parent.authority.get("model_selection")
         self.parent.session_attempted()
         self.containment = PoolWorkerContainment(
             worker_id=self.child_id, worktree=self.worktree, spool=self.spool, login_slot=self.login_slot,
@@ -528,7 +531,7 @@ class _PoolWorker:
     def _verify_result(self, status):
         prefix = self._writer_prefix or self._findings_prefix or self._calibration_prefix or self._startup_prefix
         boundary, rows = self._capture_active_rollout(baseline=prefix)
-        self._require_rollout_context(boundary, rows, prefix, "terminal-source-drift")
+        context_index, context = self._require_rollout_context(boundary, rows, prefix, "terminal-source-drift")
         terminal = trusted_terminal_event(rows, turn_id=self.turn_id)
         _require(terminal is not None and terminal["status"] == status, "durable-terminal-missing")
         result = {"task_completed": False}
@@ -538,6 +541,11 @@ class _PoolWorker:
                 result.update(self._findings_result(payload))
             else:
                 result["task_completed"] = self._verify_marker(payload)
+        if self._model_selection is not None and status == "completed":
+            model, effort = context["model"], context.get("effort") or context.get("reasoning_effort")
+            if ((model, effort) == (self._model_selection["model"], self._model_selection["effort"])
+                    and not telemetry_markers(rows, turn_id=self.turn_id)["reroute_indices"]):
+                result["model_selection_observation"] = {"record_index": context_index, "model": model, "effort": effort}
         return {"terminal": terminal, "boundary": boundary, "tools": self._observe_tools(rows), **result}
 
     def _findings_result(self, terminal_payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -595,10 +603,11 @@ class _PoolWorker:
             return asdict(observe_worker_tools(rows, turn_id=self.turn_id, expected_tools=CONTAINED_FINDINGS_TOOLS))
         return asdict(observe_worker_tools(rows, turn_id=self.turn_id))
 
-    def _require_rollout_context(self, boundary: Mapping, rows: list[dict], prefix: Mapping | None, reason: str) -> None:
+    def _require_rollout_context(self, boundary: Mapping, rows: list[dict], prefix: Mapping | None,
+                                 reason: str) -> tuple[int, dict[str, Any]]:
         _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"], reason)
         self._verify_session_meta(rows)
-        trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
+        return trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
 
     def interrupt(self):
         if self.turn_id is None or self.wire.terminal is not None or self.wire.transport_failure is not None:
@@ -789,15 +798,17 @@ def _read_authority(path: Path, digest: str, *, single_worker: bool) -> dict[str
 
 
 def _check_authority_phase(value: dict[str, Any], *, single_worker: bool) -> None:
+    # The selection is audit evidence. Older authority records remain readable.
+    fields = value.keys() - {"model_selection"}
     mode = value.get("mode")
     if single_worker:
-        _require(mode == _ORDINARY_MODE and value.keys() == _AUTHORITY_FIELDS, "invalid-single-worker-authority")
+        _require(mode == _ORDINARY_MODE and fields == _AUTHORITY_FIELDS, "invalid-single-worker-authority")
     elif mode == _ORDINARY_MODE:
         opportunity = value.get(_OPPORTUNITY_FIELD)
-        _require(value.keys() == _AUTHORITY_FIELDS | {_OPPORTUNITY_FIELD} and type(opportunity) is str
+        _require(fields == _AUTHORITY_FIELDS | {_OPPORTUNITY_FIELD} and type(opportunity) is str
                  and re.fullmatch(r"[0-9a-f]{64}", opportunity) is not None, "invalid-qualification-authority")
     else:
-        _require(mode == _CALIBRATION_MODE and value.keys() == _AUTHORITY_FIELDS, "invalid-calibration-authority")
+        _require(mode == _CALIBRATION_MODE and fields == _AUTHORITY_FIELDS, "invalid-calibration-authority")
 
 
 def _check_admission(admission, authority):
@@ -826,6 +837,9 @@ class _PoolParent:
         self._ordinary = ordinary
         self.authority_path = _private_path(authority_path)
         self.authority = self._read_authority()
+        if (selection := self.authority.get("model_selection")) is not None:
+            _require(type(selection) is dict and (selection.get("model"), selection.get("effort")) == ordinary.selection[:2],
+                     "audit-model-selection-drift")
         self._capability = capability
         _check_admission(admission, self.authority)
         self.admission = admission
@@ -1176,6 +1190,16 @@ class _PoolParent:
                   "thread_profile": profile,
                   "host": None if worker.containment is None else worker.containment.receipt()}
         result = worker._result or {}
+        if worker._model_selection is not None:
+            selection = dict(worker._model_selection)
+            observation = result.get("model_selection_observation")
+            report["model_selection_confirmed"] = observation is not None
+            if observation is not None:
+                selection["verification_status"] = "confirmed"
+                report["model_selection_evidence"] = {"session_id": worker.thread_id, "turn_id": worker.turn_id,
+                                                      "boundary_sha256": result["boundary"]["boundary_sha256"],
+                                                      "turn_context": deepcopy(observation)}
+            report["model_selection"] = selection
         for key in ("findings_receipt", "findings_refusal", "tool_run_receipt"):
             if key in result:
                 report[key] = deepcopy(result[key])

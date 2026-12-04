@@ -678,6 +678,18 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
     def test_signed_single_worker_uses_one_productive_patch_session(self):
         for output_mode in (None, "unified-diff"):
             with self.subTest(output_mode=output_mode), _pool_test_directory() as scratch, ExitStack() as stack:
+                config = Path(scratch) / "model-config"
+                stack.enter_context(patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config)}))
+                stack.enter_context(patch("cwo_core.model_identities._startup_catalog", None))
+                model_selection = {"role": "terra", "model": "gpt-6.1-terra", "effort": "medium",
+                                   "source": "default", "verification_status": "unchecked"}
+                if output_mode:
+                    (config / "cwo").mkdir(mode=0o700, parents=True)
+                    overlay = config / "cwo" / "model-roles.yaml"
+                    data = b'{"claude":{"effort":"medium"}}\n'
+                    overlay.write_bytes(data)
+                    overlay.chmod(0o600)
+                    model_selection["overlay_sha256"] = sha256(data).hexdigest()
                 stack.enter_context(patch.object(runtime, "_calibrate",
                     side_effect=AssertionError("single patch dispatched a calibration session")))
                 fixture = _HostedPoolFixture(scratch, 1, stack, patch_slots=(1,), patch_output_mode=output_mode,
@@ -704,6 +716,10 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                 self.assertEqual(fixture.database.commands.claim_order, [child["bead_id"]])
                 self.assertEqual(report["manual_review_handoff"], {"released": [child["bead_id"]]})
                 worker = report["validation"]["worker_observations"][child["worker_id"]]
+                authority = json.loads((root / runtime._ORDINARY_MODE / "records" / "authority.json").read_bytes())
+                self.assertEqual(authority["model_selection"], model_selection)
+                self.assertEqual(worker["model_selection"], {**model_selection, "verification_status": "confirmed"})
+                self.assertRegex(worker["model_selection_evidence"]["boundary_sha256"], "^[0-9a-f]{64}$")
                 path, before, after, _ = fixture.patches[1]
                 self.assertEqual((Path(child["worktree"]) / path).read_bytes(), after)
                 self.assertEqual((fixture.project / path).read_bytes(), before)

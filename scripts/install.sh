@@ -15,6 +15,7 @@ ASSUME_YES=0
 DRY_RUN=0
 UNINSTALL=0
 SETUP_DELEGATION=0
+FIRST_INSTALL=0
 CODEX_HOME_OVERRIDE="${CODEX_HOME:-}"
 SKILLS_DIR_OVERRIDE="${CODEX_SKILLS_DIR:-}"
 INSTALL_STAGE_DIR=""
@@ -391,6 +392,8 @@ EOF_ENTRIES
 
   if [ "$backed_up" -eq 1 ]; then
     say "Previous install moved to backup: $prev_dir"
+  else
+    FIRST_INSTALL=1
   fi
   say "Installed skill: $target_dir"
 }
@@ -517,6 +520,17 @@ is_rpm_host() {
   return 1
 }
 
+offer_model_roles_setup() {
+  local cli="$1/$SKILL_NAME/scripts/cwo.py"
+
+  if [ "$FIRST_INSTALL" -eq 1 ] && is_interactive; then
+    python3 -B "$cli" models setup
+  else
+    say "To view or change model-role selections, run:"
+    printf '  python3 %q models list\n' "$cli"
+  fi
+}
+
 setup_delegation_if_requested() {
   local setup_script="$1/$SKILL_NAME/scripts/setup_delegation.py"
   local codex_home="$2"
@@ -582,6 +596,7 @@ main() {
   say "To opt in to the CWO architect profile after installing the skill:"
   printf '  python3 %q install --profile architect --codex-home %q\n' \
     "$skills_dir/$SKILL_NAME/scripts/manage_instruction_profile.py" "$codex_home"
+  offer_model_roles_setup "$skills_dir"
   setup_delegation_if_requested "$skills_dir" "$codex_home"
 }
 

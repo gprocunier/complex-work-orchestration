@@ -71,12 +71,43 @@ source revision and context, task scope, candidate and attempt identities, and
 allowance through the fit check (`precommit`), scoped brief (`packet`) and exact
 launch approval (`release evidence`).
 
-`policy/model-roles.yaml` is the source for the current and previous model of
-each role. The default selection uses `current`. Set a role's `selection` to
-`latest-in-family` to resolve its newest visible model from the Codex catalog
-at startup. The optional `pin` takes precedence over discovery. The selected
-model stays fixed for that attempt. To roll back, select the explicit mode and
-use the model recorded in `previous`.
+### Choose models for roles
+
+The bundled policy supplies the default selection and the previous Codex models.
+Choose defaults at setup or configure Sol, Astra, Luna, Terra and the Claude
+reviewer. Run `python3 scripts/cwo.py models` from the installed skill directory.
+The table uses `cwo models` as shorthand for that invocation.
+
+| Command | What it does |
+| --- | --- |
+| `cwo models list` | Show the effective model, effort, source and verification status by role. |
+| `cwo models show ROLE` | Show the same information for one role. |
+| `cwo models set ROLE MODEL [--effort LEVEL]` | Save an exact selection and optional effort. |
+| `cwo models reset ROLE` | Restore that role's bundled settings. |
+| `cwo models check` | Validate the choices and check the current public Codex catalog. |
+| `cwo models migrate --stock-file FILE` | Move eligible legacy edits into user configuration, then restore the verified bundled file. |
+
+Choices live in `$XDG_CONFIG_HOME/cwo/model-roles.yaml` or
+`~/.config/cwo/model-roles.yaml`. The CWO directory is private (0700) and the
+file uses mode 0600. The file is JSON-compatible YAML. A role entry overrides
+the fields it sets. A `latest-in-family` selection uses the newest visible
+Codex model in that role's family. An explicit `pin` takes precedence.
+Codex roles keep their existing model families. The Claude reviewer accepts an
+exact versioned Opus, Sonnet, or Haiku model. Review and acceptance checks still use the actual recorded
+identities. A selected model and effort stay fixed for the attempt.
+
+Each eligible Codex model has the status `listed` when it appears in the
+catalog. A manual Claude selection is `manual-unverified`. When a native
+invocation confirms the exact model, its attempt evidence records `confirmed`.
+If a configured model disappears or becomes ineligible, use `cwo models set` or
+`cwo models reset` for the role named in the diagnostic. Setup and checks do
+not send a model prompt.
+
+Installation and upgrades preserve the user file. To migrate local edits to an
+older installed bundled policy, supply the stock policy file for the same
+installed version. CWO verifies those bytes against the retained install
+projection and previews the move before writing. Use `--installed-dir PATH`
+to target an older install or its backup.
 
 Active routing resolves the role for each new attempt. Older Spark-first
 records use the historical routing policy and its exact-model rosters.

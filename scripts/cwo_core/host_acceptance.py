@@ -18,7 +18,7 @@ from .errors import CWOPolicyError
 from .host_records import HostRecordStore, configured_store
 from .peer_review import PEER_REVIEW_HOLDS, pending_evaluation_sha256
 from .peer_review_identity import (
-    IDENTITY_FIELDS, identity_token, recorded_dispatch as _recorded_dispatch,
+    DispatchReader, IDENTITY_FIELDS, identity_token, recorded_dispatch as _recorded_dispatch, require_observed_worker_return,
     require_registered_review_model as _registered_model, review_identity, separation_level, validate_separation,
 )
 from .returns import make_acceptance_decision, mark_advisory_return as _mark_advisory
@@ -142,6 +142,9 @@ def _host_inputs(dispatch, bead_id, dispatch_id, *, advisory=()):
     metadata.pop("codex_reasoning", None)
     metadata.pop("codex_retry_evidence", None)
     metadata.pop("codex_review_reasoning", None)
+    metadata.pop("model_selection", None)
+    metadata.pop("model_confirmation", None)
+    metadata.pop("model_selection_confirmation", None)
     if metadata.get("dispatch_mode") == "browser_automation":
         for key in (*BROWSER_PREPARATION_TRACE_FIELDS, "browser_handoff"):
             metadata.pop(key, None)
@@ -150,7 +153,7 @@ def _host_inputs(dispatch, bead_id, dispatch_id, *, advisory=()):
                     "outbound_screen_version"):
             metadata.pop(key, None)
     forbidden = {"text", "bead_id", "dispatch_id", "packet_sha256", "executor", "provider_key", "peer_review_status",
-                 "peer_review_record", "peer_review_reviewer", "_advisory_hold_reasons"}
+                 "peer_review_record", "peer_review_reviewer", "_advisory_hold_reasons", "_historical_peer_review"}
     _need(not forbidden.intersection(metadata), "dispatch metadata overrides host identity or review state")
     return {**metadata, "bead_id": bead_id, "dispatch_id": dispatch_id,
             "packet_sha256": dispatch.get("packet_sha256"), "executor": dispatch.get("executor"),
@@ -178,12 +181,12 @@ def dispatch_source_context(dispatch: dict[str, Any]) -> dict[str, Any] | None:
     return _copy(context)
 
 
-def _evaluate(text, inputs, review):
+def _evaluate(text, inputs, review, *, historical: bool = False):
     pending = make_acceptance_decision(text, peer_review_status="pending", **inputs)
     if review is None:
         return pending, make_acceptance_decision(text, **inputs)
     result = make_acceptance_decision(text, peer_review_status="passed", peer_review_record=review,
-        peer_review_reviewer=review.get("reviewer_identity"), **inputs)
+        peer_review_reviewer=review.get("reviewer_identity"), _historical_peer_review=historical, **inputs)
     return pending, result
 
 
@@ -217,7 +220,8 @@ def require_acceptance(store, acceptance_record: str, *, bead_id: str, return_sh
     _need(adjudication.get("decision") == "accepted"
           and adjudication.get("evaluation_record") == recorded["_record_sha256"], "adjudication does not accept evaluation")
     _adjudication_separation(store.require_dispatch(expected["dispatch_id"]),
-        adjudication.get("adjudication_identity"), expected["source_context"] is not None or delivery_context is not None)
+        adjudication.get("adjudication_identity"), expected["source_context"] is not None or delivery_context is not None,
+        read_dispatch=store.get)
     required, clearances = _required_clearances(accepted, pending)
     for hold in required:
         clearance = store.get(clearances[hold], record_type="hold-clearance")
@@ -231,7 +235,7 @@ def require_acceptance(store, acceptance_record: str, *, bead_id: str, return_sh
     return accepted
 
 
-def _adjudication_separation(dispatch, identity, required):
+def _adjudication_separation(dispatch, identity, required, *, read_dispatch: DispatchReader | None = None):
     """Bootstrap selects identity; the immutable host adjudication preserves it."""
     if identity is None and not required:
         return
@@ -239,8 +243,10 @@ def _adjudication_separation(dispatch, identity, required):
           "closing acceptance requires host-selected adjudication identity")
     reviewer = review_identity({name: identity[name] for name in IDENTITY_FIELDS})
     executor = review_identity({name: dispatch.get(name) for name in IDENTITY_FIELDS})
-    separation_level(executor, reviewer, identity_token(dispatch.get("session_id")),
-                     identity_token(identity["session_id"]))
+    session = identity_token(dispatch.get("session_id"))
+    observations = None if read_dispatch is None else ((session, dispatch["_record_sha256"], read_dispatch), None)
+    separation_level(executor, reviewer, session, identity_token(identity["session_id"]),
+                     historical=read_dispatch is not None, observations=observations)
 
 
 def _require_source_context(store, accepted, expected, delivery_context):
@@ -270,7 +276,7 @@ def _verified_evaluation(store, accepted, expected):
     receipt = store.require_return(expected["dispatch_id"], expected["return_sha256"])
     advisory = return_advisory.advisory_hold_reasons(store, dispatch, receipt)
     inputs = _host_inputs(dispatch, expected["bead_id"], expected["dispatch_id"], advisory=advisory)
-    actual_pending, actual_evaluation = _evaluate(text, inputs, evaluation.get("peer_review_record"))
+    actual_pending, actual_evaluation = _evaluate(text, inputs, evaluation.get("peer_review_record"), historical=True)
     _need(actual_pending == pending and actual_evaluation == evaluation,
           "recorded evaluation differs from current host-metadata evaluation")
     return recorded, evaluation, pending
@@ -278,10 +284,11 @@ def _verified_evaluation(store, accepted, expected):
 
 def _verified_receipts(store, recorded, expected):
     dispatch = store.require_dispatch(expected["dispatch_id"])
-    observed, identity, _ = _recorded_dispatch(expected["dispatch_id"])
-    _registered_model(identity)
+    observed, identity, digest = _recorded_dispatch(expected["dispatch_id"])
+    _registered_model(identity, historical=True, observation=(observed["session_id"], digest, store.get), executor=True)
     _need(observed == dispatch, "configured store differs from closure store")
     receipt = store.require_return(expected["dispatch_id"], expected["return_sha256"])
+    require_observed_worker_return(dispatch, receipt)
     _need(dispatch.get("bead_id") == expected["bead_id"] and dispatch.get("dispatch_role") == "executor",
           "executor task or role differs")
     _need(recorded.get("dispatch_record_sha256") == dispatch["_record_sha256"]
@@ -307,7 +314,6 @@ def _verified_peer_clearance(store, clearance, evaluation, pending, expected):
           and record.get("return_sha256") == expected["return_sha256"]
           and record.get("evaluation_sha256") == pending_evaluation_sha256(pending), "hold review target differs")
     reviewer = record["reviewer_identity"]
-    validate_separation(reviewer, separation)
     verify_review_dispatch(store, reviewer, record, separation, expected)
 
 
@@ -316,7 +322,7 @@ def verify_review_dispatch(
     separation: dict[str, Any], expected: dict[str, Any],
 ) -> None:
     """Verify the recorded peer review target and the dispatch identities behind its separation."""
-    from .peer_review_identity import separation_level
+    validate_separation(reviewer, separation, read_dispatch=store.get)
     own = store.require_dispatch(expected["dispatch_id"])
     review = store.require_dispatch(reviewer["dispatch_id"])
     observed = {name: own.get(name) for name in reviewer}
@@ -329,7 +335,7 @@ def verify_review_dispatch(
     _need(separation["executor_identity"] == observed
           and separation["executor_dispatch_sha256"] == own["_record_sha256"]
           and separation["reviewer_dispatch_sha256"] == review["_record_sha256"]
-          and separation["level"] == separation_level(observed, reviewer, own["session_id"], review["session_id"]),
+          and (separation["executor_session_id"], separation["reviewer_session_id"]) == (own["session_id"], review["session_id"]),
           "verified peer separation differs")
 
 
