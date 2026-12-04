@@ -8,6 +8,7 @@
 
 ### Tests
 
+- Wait for the registered reply before completing the delegated-delivery test fixture.
 - Report the factory and route action thread stacks when a registered finite-tool terminal publication test has no outcome at its deadline.
 
 ## 1.56.1 - 2026-12-02

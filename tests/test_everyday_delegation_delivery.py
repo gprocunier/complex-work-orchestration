@@ -46,6 +46,7 @@ class DelegatedDeliveryTests(unittest.TestCase):
         helper = native.WorkflowTests('runTest')
         self.addCleanup(native.F.cleanup_helper, self, helper)
         helper.setUp()
+        helper.case.settle_reply = True
         helper.run_native(archive_schedule='settled')
         host = helper.workflow.config.host
         output = host.worker / 'result.txt'
