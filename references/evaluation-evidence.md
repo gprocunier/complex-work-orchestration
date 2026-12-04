@@ -28,9 +28,20 @@ before a timed start. The estimates use the captured lead counters at the
 frozen rate basis. Full usage and provider billing were unavailable.
 
 The pilot produced zero qualified releases and zero neutral walkthroughs.
-Before scoring, document the regular-file capture rule to both leads, report
-incompatible entries at checkpoint preparation, and verify the repaired
-observer through both cold recoveries in a matched pilot.
+It identified three priorities for the redesign: publish the ordinary-file
+capture rule, inventory rejected entries at checkpoint preparation, and
+verify both cold recoveries before scoring.
+
+### LH-01 redesign
+
+Protocol 1.2 specifies a matched comparison of Plain Codex and two pinned CWO
+versions with independent AI acceptance. The public substrate adds offline
+adjudication of approval and checkpoint evidence, snapshot and transfer
+helpers, working-time accounting, and synthetic checks. The live evaluator
+must still qualify the custody, native approval, review, and grading paths
+before a scored block. Qualification and scored results are pending. The
+December 2 pilot remains an unscored engineering record.
+[Execution contract](../evaluation/long-horizon-service-consumption/EXECUTION-CONTRACT.md)
 
 ## Harder coding comparison
 
