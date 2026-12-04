@@ -20,6 +20,7 @@ COMMANDS = {
     "run-tool": "registered_host_tool.py",
     "dispatch": "dispatch_work.py",
     "manual-prompt": "generate_manual_dispatch_prompt.py",
+    "models": "model_roles_cli.py",
     "browser-review": "chatgpt_browser_review.py",
     "prepare-browser": "desktop_browser_review.py",
     "ingest-share": "ingest_chatgpt_share_return.py",

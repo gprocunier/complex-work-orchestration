@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from cwo_core.audit import record_audit_event, iter_audit_events  # noqa: E402
 from cwo_core.errors import CWOPolicyError  # noqa: E402
 from cwo_core.host_records import configured_store  # noqa: E402
-from cwo_core.model_identities import resolve_model  # noqa: E402
+from cwo_core.model_identities import previous_model, resolve_model  # noqa: E402
 from cwo_core.peer_review import pending_evaluation_sha256  # noqa: E402
 from cwo_core.peer_review_identity import _recorded_dispatch, review_identity, separation_level  # noqa: E402
 from cwo_core.returns import make_acceptance_decision  # noqa: E402
@@ -203,6 +203,11 @@ class R6ReviewerIndependenceTests(unittest.TestCase):
                 binding = self.binding(review_changes=changes)
                 with self.assertRaises(CWOPolicyError):
                     self.evaluate(binding)
+
+    def test_previous_codex_model_does_not_authorize_a_new_review(self):
+        binding = self.binding(review_changes={"model_id": previous_model("astra")})
+        with self.assertRaisesRegex(CWOPolicyError, "model family is not registered"):
+            self.evaluate(binding)
 
     def test_r5_r6_all_identity_components_bound_before_persisted_audit(self):
         binding = self.binding()

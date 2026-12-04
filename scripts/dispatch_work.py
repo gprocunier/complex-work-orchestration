@@ -31,6 +31,7 @@ from cwo_core.errors import CWOError, CWOPolicyError
 import local_http_admission
 from cwo_core.host_records import HostRecordError, configured_store
 from cwo_core.invocation_ledger import InvocationTimeout
+from cwo_core.model_role_overlay import CLAUDE_ROLE, ModelRoleOverlayError, configured_overlay
 from cwo_core.prepared_outbound import PreparedSource
 from cwo_core.outbound_screen import ScreeningArgumentParser, screen_request as screen_request, withheld_diagnostics
 from cwo_core.reasoning_effort import effort_arguments, failed_default_delivery
@@ -48,7 +49,10 @@ from cwo_core.audit import (
 )
 from cwo_core.telemetry import telemetry_fields
 from cwo_core.waivers import add_waiver_reason_argument, require_waiver_reason, waiver_audit_fields
-from cwo_core.policy import ASTRA_CRITIC_EXECUTOR, GEMINI_CRITIC_EXECUTOR, executor_config, load_policy
+from cwo_core.policy import (
+    ASTRA_CRITIC_EXECUTOR, CLAUDE_CRITIC_EXECUTOR, GEMINI_CRITIC_EXECUTOR,
+    configured_claude_critic, executor_config, load_policy, model_selection_provenance,
+)
 from cwo_core.util import (
     artifact_hash,
     make_dispatch_id,
@@ -377,7 +381,9 @@ def codex_dispatch_reasoning(route: dict[str, Any]) -> dict[str, str] | None:
     return (route.get("codex_reasoning") or {}).get(role)
 
 
-def codex_peer_effort_metadata(packet: dict[str, Any]) -> dict[str, Any]:
+def packet_model_metadata(packet: dict[str, Any]) -> dict[str, Any]:
+    if packet["executor"] == CLAUDE_CRITIC_EXECUTOR:
+        return claude_dispatch_model_metadata(packet["executor"], packet.get("executor_transport"))
     if packet["executor"] != GEMINI_CRITIC_EXECUTOR:
         return {}
     summary = packet["bead_summary"]
@@ -394,6 +400,17 @@ def codex_dispatch_metadata(route: dict[str, Any]) -> dict[str, Any]:
     if route.get("codex_retry_evidence"):
         metadata["codex_retry_evidence"] = route["codex_retry_evidence"]
     return metadata
+
+
+def claude_dispatch_model_metadata(executor: str, transport: object) -> dict[str, Any]:
+    if executor != CLAUDE_CRITIC_EXECUTOR:
+        return {}
+    overlay = configured_overlay()
+    configured = configured_claude_critic(overlay=overlay)
+    model, effort = configured['model'], configured['effort']
+    if not isinstance(transport, dict) or (transport.get('model'), transport.get('effort')) != (model, effort):
+        raise SystemExit('The prepared Claude model or effort has changed. Prepare a new dispatch with the current selection.')
+    return {'model_selection': model_selection_provenance(CLAUDE_ROLE, model, effort, overlay=overlay)}
 
 
 def codex_dispatch_command_settings(route: dict[str, Any]) -> dict[str, tuple[str, str]]:
@@ -457,6 +474,7 @@ def record_route_preparation(args: argparse.Namespace, route: dict[str, Any], ta
         'provider_conflict_domains': route.get('provider_conflict_domains', []),
         **codex_dispatch_metadata(route),
         **(outbound_metadata or {}),
+        **claude_dispatch_model_metadata(route['recommended_executor'], route['selected_executor'].get('transport')),
     }
     if route['recommended_executor'] in ('codex_architecture_critic', ASTRA_CRITIC_EXECUTOR):
         _record_critic_route(args, dispatch_id, task, metadata, route['recommended_executor'])
@@ -590,7 +608,7 @@ def main() -> None:
     with withheld_diagnostics("dispatch_work"):
         try:
             _main()
-        except InvocationTimeout as exc:
+        except (InvocationTimeout, ModelRoleOverlayError) as exc:
             raise SystemExit(str(exc)) from exc
 
 
@@ -767,7 +785,7 @@ def _main() -> None:
                     "expected_return_language": expected_language,
                     "expected_return_language_source": expected_language_source,
                     "dispatch_workload": sizing,
-                    **codex_peer_effort_metadata(packet),
+                    **packet_model_metadata(packet),
                     **prepared.metadata(),
                 },
             )

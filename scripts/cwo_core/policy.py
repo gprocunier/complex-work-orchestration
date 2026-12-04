@@ -5,12 +5,17 @@ import hashlib
 import json
 import re
 import shlex
+from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
 from .errors import CWOPolicyError, UnknownExecutorError
-from .model_identities import resolve_model
+from .model_identities import MODEL_ROLES, codex_model_verification, resolve_model, role_effort, validate_model_role_config
+from .model_role_overlay import (
+    CLAUDE_ROLE, TUNABLE_ROLES, EffectiveModelRoles, OverlaySnapshot, configure_model_role_snapshot,
+    configured_model_roles, configured_overlay, overlay_problem, validate_overlay,
+)
 from .paths import POLICY_DIR
 from .policy_schema import canonical_policy_filename, strict_json_loads, validate_policy_document
 from .util import rank_max as rank_max, term_hits
@@ -196,8 +201,18 @@ _EXECUTOR_CODEX_MODELS = {
 }
 
 
-def configured_claude_critic() -> dict[str, Any]:
+def _claude_transport(transport: dict[str, Any], overlay: OverlaySnapshot | None) -> dict[str, Any]:
+    snapshot = configured_overlay() if overlay is None else overlay
+    validate_overlay(snapshot.entries, path=snapshot.path)
+    return {**transport, **snapshot.entries.get(CLAUDE_ROLE, {})}
+
+
+def bundled_claude_critic() -> dict[str, Any]:
     return cast(dict[str, Any], load_policy("executor-registry")["executors"][CLAUDE_CRITIC_EXECUTOR]["transport"])
+
+
+def configured_claude_critic(*, overlay: OverlaySnapshot | None = None) -> dict[str, Any]:
+    return _claude_transport(bundled_claude_critic(), overlay)
 
 
 def configured_gemini_critic() -> dict[str, Any]:
@@ -285,11 +300,13 @@ def project_executor_model(
         role, display_name = binding
         value.update(model_label=resolve_model(role), display_name=display_name)
     if executor_key == CLAUDE_CRITIC_EXECUTOR:
-        transport = dict(value["transport"])
+        transport = _claude_transport(value["transport"], None)
         # Projected transport is shared in routes and contractor packets.
         transport.pop("run_as", None)
         transport["default_command"] = shlex.join(["claude", *_claude_critic_options(transport)])
         value["transport"] = transport
+        if "model_label" in value or transport["model"] != executor["transport"]["model"]:
+            value["model_label"] = transport["model"]
     elif executor_key == GEMINI_CRITIC_EXECUTOR:
         transport = dict(value["transport"])
         variant = transport.pop("gemini_critic_variants", {}).get(gemini_critic_variant, {})
@@ -390,6 +407,120 @@ _load_policy_cached = lru_cache(maxsize=None)(_read_policy)
 
 def clear_policy_cache() -> None:
     _load_policy_cached.cache_clear()
+    configure_model_role_snapshot(None)
+
+
+def load_bundled_model_roles(*, fresh: bool = False) -> dict[str, Any]:
+    """Load the installed policy file independently of user configuration."""
+    filename = "model-roles.yaml"
+    return _read_policy(filename) if fresh else copy.deepcopy(_load_policy_cached(filename))
+
+
+def _apply_codex_entry(config: dict[str, Any], role: str, selection: Mapping[str, str]) -> None:
+    entry = config["roles"][role]
+    if "model" in selection:
+        entry.update(current=selection["model"], selection="explicit")
+    if "selection" in selection:
+        entry["selection"] = selection["selection"]
+    if "pin" in selection:
+        entry["pin"] = selection["pin"]
+    elif "model" in selection or "selection" in selection:
+        entry.pop("pin", None)
+    if "effort" in selection:
+        if role == "astra":
+            config.setdefault("second_opinions", {})["depth_reasoning_effort"] = selection["effort"]
+        else:
+            entry["reasoning_effort"] = selection["effort"]
+
+
+def effective_model_roles(
+    *, overlay: OverlaySnapshot | None = None, bundled: Mapping[str, Any] | None = None, fresh: bool = False,
+) -> dict[str, Any]:
+    """Project ordinary user selections onto the validated installed policy."""
+    config = load_bundled_model_roles(fresh=fresh) if bundled is None else copy.deepcopy(dict(bundled))
+    if overlay is None and bundled is None and (startup := configured_model_roles()) is not None:
+        return startup
+    snapshot = configured_overlay() if overlay is None else overlay
+    validate_overlay(snapshot.entries, path=snapshot.path)
+    if not any(role in snapshot.entries for role in MODEL_ROLES):
+        return EffectiveModelRoles(config, snapshot)
+    validate_model_role_config(config)
+    for role in MODEL_ROLES:
+        if selection := snapshot.entries.get(role):
+            _apply_codex_entry(config, role, selection)
+    try:
+        validate_model_role_config(config)
+    except ValueError as exc:
+        # Only Sol can conflict with a separately configured optional model.
+        field = "pin" if "pin" in snapshot.entries.get("sol", {}) else "model"
+        raise overlay_problem(snapshot.path, "sol", field, str(exc)) from exc
+    return EffectiveModelRoles(config, snapshot)
+
+
+def _codex_model_row(role: str, config: Mapping[str, Any], catalog: Mapping[str, Any] | None) -> dict[str, Any]:
+    configured = config["roles"][role]
+    model = configured.get("pin")
+    if model is None and configured["selection"] == "explicit":
+        model = configured["current"]
+    effort = role_effort(role, config=config)
+    try:
+        model = resolve_model(role, config=config, catalog=catalog)
+        status = codex_model_verification(model, effort, catalog=catalog)
+    except ValueError as exc:
+        return {"model": model, "effort": effort, "verification_status": "unavailable", "reason": str(exc)}
+    return {"model": model, "effort": effort, "verification_status": status}
+
+
+def model_role_rows(
+    *, overlay: OverlaySnapshot | None = None, config: Mapping[str, Any] | None = None,
+    catalog: Mapping[str, Any] | None = None, roles: Iterable[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Describe the effective selections, including any individual catalog refusals."""
+    snapshot = _model_role_snapshot(config, overlay)
+    if not isinstance(config, EffectiveModelRoles):
+        config = effective_model_roles(overlay=snapshot, bundled=config)
+    rows: list[dict[str, Any]] = []
+    for role in TUNABLE_ROLES if roles is None else roles:
+        source = "overlay" if role in snapshot.entries else "default"
+        if role == CLAUDE_ROLE:
+            transport = configured_claude_critic(overlay=snapshot)
+            row = {"model": transport["model"], "effort": transport["effort"], "verification_status": "manual-unverified"}
+        elif role in MODEL_ROLES:
+            row = _codex_model_row(role, config, catalog)
+        else:
+            raise overlay_problem(snapshot.path, role, "role", "is unknown")
+        rows.append({"role": role, "source": source, **row})
+    return rows
+
+
+def _model_role_snapshot(config: Mapping[str, Any] | None, overlay: OverlaySnapshot | None) -> OverlaySnapshot:
+    if isinstance(config, EffectiveModelRoles):
+        if overlay is not None and overlay != config.overlay:
+            raise ValueError("The model role policy and its overlay snapshot disagree")
+        return config.overlay
+    return configured_overlay() if overlay is None else overlay
+
+
+def model_selection_provenance(
+    role: str, model: str, effort: str, *, config: Mapping[str, Any] | None = None,
+    overlay: OverlaySnapshot | None = None,
+) -> dict[str, str]:
+    """Describe the actual selected binding using the same overlay snapshot."""
+    snapshot = _model_role_snapshot(config, overlay)
+    if role == CLAUDE_ROLE:
+        status = "manual-unverified"
+    elif role in MODEL_ROLES:
+        try:
+            status = codex_model_verification(model, effort)
+        except ValueError:
+            status = "unavailable"
+    else:
+        raise overlay_problem(snapshot.path, role, "role", "is unknown")
+    source = "overlay" if role in snapshot.entries else "default"
+    result = dict(role=role, model=model, effort=effort, source=source, verification_status=status)
+    if snapshot.digest is not None:
+        result["overlay_sha256"] = snapshot.digest
+    return result
 
 
 def load_policy(name: str, *, fresh: bool = False) -> dict[str, Any]:
@@ -399,6 +530,8 @@ def load_policy(name: str, *, fresh: bool = False) -> dict[str, Any]:
     spellings are refused, so no spelling of a covered file can skip its schema.
     """
     filename = canonical_policy_filename(name)
+    if filename == "model-roles.yaml":
+        return effective_model_roles(fresh=fresh)
     return _read_policy(filename) if fresh else copy.deepcopy(_load_policy_cached(filename))
 
 

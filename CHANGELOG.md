@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Save model and effort choices across upgrades with user-owned role configuration and `cwo models`.
 - Define the long-horizon evaluation contract and add offline checks for native approval, custody evidence and failure disposition.
 - Show the exact `chmod` command when a dedicated worker login lock has mode `0644` after stock Codex sign-in.
 - Add a public starter, offline controller and pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison).

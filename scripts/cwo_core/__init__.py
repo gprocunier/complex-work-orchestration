@@ -125,6 +125,7 @@ __all__ = [
     "model_identity_scope",
     "model_identities",
     "model_catalog_startup",
+    "model_role_overlay",
     "proportional_execution",
     "public_copy",
     "qualification_target",

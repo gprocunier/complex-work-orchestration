@@ -138,6 +138,8 @@ class CodexCriticCaptureTests(unittest.TestCase):
             self.assertEqual(prepared.request, self.request)
             record = self.store.require_dispatch(dispatch_id)
             self.assertEqual(record["evaluation_metadata"]["dispatch_workload"], prepared.workload_binding)
+            selection = record["evaluation_metadata"]["model_selection"]
+            self.assertEqual((selection["role"], selection["model"], selection["effort"]), ("sol", *prepared.launch_identity[:2]))
             return record["_record_sha256"]
         return self.store.write_dispatch(dispatch_id=dispatch_id, dispatch_role="executor", provider="openai",
             model_family=None, model_id=None, reasoning_effort=None, session_id=None,
@@ -185,6 +187,7 @@ class CodexCriticCaptureTests(unittest.TestCase):
         observed = self.store.require_dispatch("astra")
         self.assertEqual((observed["executor"], observed["model_id"], observed["reasoning_effort"]),
                          (ASTRA_CRITIC_EXECUTOR, model, "high"))
+        self.assertEqual(observed["evaluation_metadata"]["model_selection"], prepared["evaluation_metadata"]["model_selection"])
         self.assertEqual(self.store.get(result.return_record_sha256)["capture_provenance"], "host-capture-v1")
 
     def test_internal_critic_requires_bounded_sizing_and_exact_screened_input(self):

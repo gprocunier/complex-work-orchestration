@@ -20,7 +20,7 @@ from cwo_core import native_live_availability
 from cwo_core.model_identities import registered_worker_models, select_worker_effort
 from cwo_core.worker_findings import FINDINGS_REPORT
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
-from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind
+from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind, configure_assignment_model_catalog
 
 
 _TOOL = {
@@ -122,6 +122,7 @@ def _pending_assignment(project, proposal):
         existing, replaces = entry.open_foreground_assignment(project, database, proposal.task, chain)
     except entry.StandingApprovalMissing:
         existing = replaces = None
+    configure_assignment_model_catalog()
     if existing is not None:
         _require_output(existing.config.policy.report, proposal)
         if replaces is None:

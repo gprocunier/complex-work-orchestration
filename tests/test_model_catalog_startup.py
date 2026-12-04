@@ -43,8 +43,10 @@ class ModelCatalogStartupTests(unittest.TestCase):
     @patch("model_catalog_startup._CatalogServer")
     @patch("model_catalog_startup.requires_model_catalog", return_value=False)
     def test_explicit_selection_skips_codex(self, required, server):
-        configure_cli_model_catalog(("luna",))
-        required.assert_called_once_with(("luna",))
+        policy = load_policy("model-roles")
+        configure_cli_model_catalog(("luna",), config=policy)
+        self.addCleanup(configure_model_catalog, None)
+        required.assert_called_once_with(("luna",), config=policy)
         server.assert_not_called()
 
     @patch("model_catalog_startup._CatalogServer")

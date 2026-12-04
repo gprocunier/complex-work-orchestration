@@ -31,6 +31,10 @@ _FAMILY_MODEL = re.compile(r"gpt-([1-9][0-9]*(?:\.(?:0|[1-9][0-9]*))*)-(sol|astr
 _startup_catalog: dict[str, dict[str, Any]] | None = None
 
 
+class CodexCatalogEffortError(ValueError):
+    """A listed model cannot satisfy the selected effort."""
+
+
 def is_hidden_codex_model(model: object) -> bool:
     """Recognize reserved Codex identities outside the public role families."""
     return isinstance(model, str) and model.strip().casefold() in {"gpt-reserve", "codex-auto-review"}
@@ -114,11 +118,16 @@ def validate_model_role_config(config: Any) -> None:
         _validate_cyber_fallback(roles[CYBER_FALLBACK_ROLE], roles["sol"])
 
 
-def _role_config(config: Mapping[str, Any] | None) -> Mapping[str, Mapping[str, Any]]:
+def _configured_roles(config: Mapping[str, Any] | None) -> Mapping[str, Any]:
     if config is None:
         from .policy import load_policy
 
         config = load_policy("model-roles")
+    return config
+
+
+def _role_config(config: Mapping[str, Any] | None) -> Mapping[str, Mapping[str, Any]]:
+    config = _configured_roles(config)
     validate_model_role_config(config)
     return cast(Mapping[str, Mapping[str, Any]], config["roles"])
 
@@ -172,16 +181,21 @@ def _public_catalog(catalog: Any) -> dict[str, dict[str, Any]]:
 
 
 def configure_model_catalog(catalog: Mapping[str, Any] | None) -> None:
-    """Capture a complete catalog once at process startup, or clear the snapshot."""
+    """Capture a complete catalog, or explicitly clear both startup snapshots."""
+    from .model_role_overlay import configure_model_role_snapshot
+
     global _startup_catalog
     _startup_catalog = None
-    if catalog is not None:
+    if catalog is None:
+        configure_model_role_snapshot(None)
+    else:
         _startup_catalog = _public_catalog(catalog)
 
 
 def requires_model_catalog(
     roles: Iterable[str] | None = None, *, config: Mapping[str, Any] | None = None,
 ) -> bool:
+    config = _configured_roles(config)
     entries = _role_config(config)
     selected = (
         MODEL_ROLES + ((CYBER_FALLBACK_ROLE,) if CYBER_FALLBACK_ROLE in entries else ())
@@ -191,20 +205,39 @@ def requires_model_catalog(
         raise ValueError("unknown Codex model role in catalog request")
     if CYBER_FALLBACK_ROLE in selected and CYBER_FALLBACK_ROLE in entries:
         return True
+    if overlaid_codex_roles(selected, config=config):
+        return True
     return any(entries[role]["selection"] == "latest-in-family" and "pin" not in entries[role]
                for role in selected if role in MODEL_ROLES)
+
+
+def overlaid_codex_roles(
+    roles: Iterable[str] | None = None, *, config: Mapping[str, Any] | None = None,
+) -> tuple[str, ...]:
+    from .model_role_overlay import EffectiveModelRoles
+
+    config = _configured_roles(config)
+    if not isinstance(config, EffectiveModelRoles):
+        return ()
+    return tuple(role for role in (MODEL_ROLES if roles is None else roles)
+                 if role in MODEL_ROLES and role in config.overlay.entries)
 
 
 def _model_version(model: str) -> tuple[int, ...]:
     return tuple(int(part) for part in model.split("-")[1].split("."))
 
 
-def resolve_model(
-    role: str, *, config: Mapping[str, Any] | None = None, catalog: Mapping[str, Any] | None = None,
-) -> str:
-    """Resolve the explicit model, pin, or newest public family member to one ID."""
+def role_effort(role: str, *, config: Mapping[str, Any] | None = None) -> str:
+    """Return the ordinary run's configured effort for a canonical Codex role."""
+    config = _configured_roles(config)
     entry = _role_entry(role, config)
-    models = _startup_catalog if catalog is None else _public_catalog(catalog)
+    if role == "astra":
+        return cast(str, config.get("second_opinions", {}).get("depth_reasoning_effort", "high"))
+    default = _WORKER_EFFORT_FIELDS.get(role, {}).get("reasoning_effort", "high")
+    return cast(str, entry.get("reasoning_effort", default))
+
+
+def _select_model(role: str, entry: Mapping[str, Any], models: Mapping[str, Any] | None) -> str:
     if "pin" in entry or entry["selection"] == "explicit":
         model = cast(str, entry.get("pin", entry["current"]))
         row = models.get(model) if models is not None else None
@@ -222,6 +255,64 @@ def resolve_model(
     return max(candidates, key=_model_version)
 
 
+def _catalog_verification(model: str, effort: str, models: Mapping[str, Any] | None) -> str:
+    if models is None:
+        return "unchecked"
+    row = models.get(model)
+    if row is None:
+        raise ValueError(f"{model} is no longer listed in the public Codex catalog")
+    if row["hidden"] or row["model"] != model:
+        raise ValueError(f"{model} is hidden or aliased in the Codex catalog")
+    if "supportedReasoningEfforts" in row:
+        efforts = row["supportedReasoningEfforts"]
+        if not isinstance(efforts, list) or not all(
+            isinstance(item, Mapping) and isinstance(item.get("reasoningEffort"), str) for item in efforts
+        ):
+            raise CodexCatalogEffortError(f"{model} reports invalid effort options in the Codex catalog")
+        if not any(item["reasoningEffort"] == effort for item in efforts):
+            raise CodexCatalogEffortError(f"{model} does not advertise effort {effort!r} in the Codex catalog")
+    return "listed"
+
+
+def codex_model_verification(
+    model: str, effort: str, *, catalog: Mapping[str, Any] | None = None,
+) -> str:
+    """Check an exact model and effort against the available catalog snapshot."""
+    return _catalog_verification(model, effort, _startup_catalog if catalog is None else _public_catalog(catalog))
+
+
+def _select_overlaid_model(
+    role: str, config: Mapping[str, Any], models: Mapping[str, Any] | None, effort: str | None,
+) -> str:
+    from .model_role_overlay import EffectiveModelRoles, overlay_problem
+
+    overlay = cast(EffectiveModelRoles, config).overlay
+    entry = _role_entry(role, config)
+    field = "pin" if "pin" in entry else "model"
+    try:
+        if models is None:
+            raise ValueError("requires the public Codex catalog before use")
+        model = _select_model(role, entry, models)
+        _catalog_verification(model, effort or role_effort(role, config=config), models)
+    except CodexCatalogEffortError as exc:
+        raise overlay_problem(overlay.path, role, "effort", str(exc)) from exc
+    except ValueError as exc:
+        raise overlay_problem(overlay.path, role, field, str(exc)) from exc
+    return model
+
+
+def resolve_model(
+    role: str, *, config: Mapping[str, Any] | None = None, catalog: Mapping[str, Any] | None = None,
+    effort: str | None = None,
+) -> str:
+    """Resolve the explicit model, pin, or newest public family member to one ID."""
+    config = _configured_roles(config)
+    models = _startup_catalog if catalog is None else _public_catalog(catalog)
+    if overlaid_codex_roles((role,), config=config):
+        return _select_overlaid_model(role, config, models, effort)
+    return _select_model(role, _role_entry(role, config), models)
+
+
 def role_for_model(
     model: Any, *, config: Mapping[str, Any] | None = None, catalog: Mapping[str, Any] | None = None,
     include_previous: bool = False,
@@ -230,6 +321,7 @@ def role_for_model(
     role = model_family_role(model)
     if role is None:
         return None
+    config = _configured_roles(config)
     if include_previous and previous_model(role, config=config) == model:
         return role
     return role if resolve_model(role, config=config, catalog=catalog) == model else None
@@ -265,6 +357,8 @@ def select_worker_effort(role: str, effort: str | None = None, *, escalation_rea
         not isinstance(escalation_reason, str) or not escalation_reason.strip()
     ):
         raise ValueError(f"Worker selection {role} {selected} requires a recorded escalation reason.")
+    if overlaid_codex_roles((role,), config=config):
+        resolve_model(role, config=config, effort=selected)
     return selected
 
 
@@ -288,12 +382,14 @@ def registered_worker_models(*, config: Mapping[str, Any] | None = None) -> dict
             for role in OPERATIVE_ROLES}
 
 
-def registered_worker_role(model: str, effort: str, *, escalation_reason: str | None = None) -> str | None:
+def registered_worker_role(model: str, effort: str, *, escalation_reason: str | None = None,
+                           config: Mapping[str, Any] | None = None) -> str | None:
     """Validate the exact worker selection bound to an approval."""
     from .policy import load_policy
 
     try:
-        config = load_policy("model-roles", fresh=True)
+        if config is None:
+            config = load_policy("model-roles", fresh=True)
         role, _ = registered_worker_models(config=config)[model]
         if effort == select_worker_effort(role, effort, escalation_reason=escalation_reason, config=config):
             return role

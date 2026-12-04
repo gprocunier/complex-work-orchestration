@@ -124,6 +124,7 @@
     "native_pool_contracts",
     "peer_review_identity",
     "supervision",
+    "supervision.model_selection",
     "supervision.offline_admitted_methods",
     "supervision.offline_admitted_n1",
     "supervision.offline_artifact_validation",
@@ -141,6 +142,10 @@
     "supervision.transport.registered_requests",
     "supervision.turn_observations",
     "work_sizing"
+  ],
+  "supervision.model_selection": [
+    "model_identities",
+    "policy"
   ],
   "supervision.registered_n1_workflow": [
     "adjudication_binding",
@@ -380,6 +385,7 @@
   "policy": [
     "errors",
     "model_identities",
+    "model_role_overlay",
     "paths",
     "policy_schema",
     "util"
@@ -497,7 +503,14 @@
     "private_artifact"
   ],
   "model_identities": [
+    "model_role_overlay",
     "policy"
+  ],
+  "model_role_overlay": [
+    "host_records",
+    "model_identities",
+    "policy_schema",
+    "private_artifact"
   ],
   "model_catalog_startup": [],
   "cyber_fallback": [
@@ -554,6 +567,7 @@
     "errors",
     "host_records",
     "model_identities",
+    "model_role_overlay",
     "peer_review",
     "policy"
   ],

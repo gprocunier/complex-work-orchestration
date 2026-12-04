@@ -10,6 +10,7 @@ import sys
 import everyday_delegation_delivery as delivery_records
 import registered_delegation_entry as entry
 import registered_n1_workflow as native
+from registered_worker_selection import configure_registered_worker_catalog
 from cwo_core import candidate_identity, host_records, manual_delivery, requirement_baseline, workspace_capture
 from cwo_core.native_live_availability import NativeLiveUnavailable
 
@@ -117,9 +118,11 @@ def _installed_assignment(args):
         if args.resume:
             raise
         raise ValueError(f'{exc} Use the cwo-delegation approval tool in the local cwo-codex session.') from None
-    if not args.resume and entry.renewable(workflow):
-        raise ValueError('The unused delegation admission is expired. Use the cwo-delegation approval tool '
-                         'in the local cwo-codex session to approve a fresh admission.')
+    if not args.resume:
+        if entry.renewable(workflow):
+            raise ValueError('The unused delegation admission is expired. Use the cwo-delegation approval tool '
+                             'in the local cwo-codex session to approve a fresh admission.')
+        configure_registered_worker_catalog()
     return workflow
 
 

@@ -337,10 +337,10 @@ def _verify_host_audit() -> dict[str, Any]:
 def prepare_host_audit_event(event: dict[str, Any], directory: int, limits: Any,
                              prior: list[dict[str, Any]] | None = None) -> tuple[dict[str, Any], bytes]:
     """Exact capacity preflight under the audit lock, before record creation."""
-    from .host_records import read_verified_host_audit
+    from .host_records import read_audited_dispatch, read_verified_host_audit
     from .audit_segments import append_plan
     prior = read_verified_host_audit(directory, limits) if prior is None else prior
-    enriched = sanitize_audit_event(dict(event))
+    enriched = sanitize_audit_event(dict(event), read_dispatch=lambda digest: read_audited_dispatch(directory, limits, prior, digest))
     enriched.setdefault('timestamp', dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))
     enriched.setdefault('audit_lock_mode', 'posix-flock')
     enriched.pop('previous_event_hash', None)

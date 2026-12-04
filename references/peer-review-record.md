@@ -46,9 +46,10 @@ executor alias must agree with the recorded alias. When a host records an execut
 alias, its provider is also checked against the executor/provider registries.
 
 The reviewer declaration must match every recorded identity component. Use the
-exact observed ID for the configured model. `policy/model-roles.yaml` defines
-the OpenAI reviewer roles. The Claude architecture critic uses the model
-configured for `claude_architecture_critic` in `policy/executor-registry.yaml`.
+exact observed ID for the configured model. The bundled policy defines the
+OpenAI reviewer roles and the default for `claude_architecture_critic`.
+[User model-role settings](native-supervision.md#choose-models-for-roles) can
+select eligible models within those families.
 The `review_models` table in `policy/provider-registry.yaml` supplies other
 provider identities and retains historical identities.
 `provider` names the underlying vendor/family, rather than an access-channel key:

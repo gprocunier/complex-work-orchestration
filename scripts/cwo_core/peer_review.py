@@ -57,7 +57,7 @@ def pending_evaluation_sha256(evaluation: dict[str, Any]) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def bound_peer_review_record(evaluate: Callable[..., dict[str, Any]], inputs: dict[str, Any]) -> tuple:
+def bound_peer_review_record(evaluate: Callable[..., dict[str, Any]], inputs: dict[str, Any], *, historical: bool = False) -> tuple:
     """Reevaluate identical inputs as pending; no result or review hashes itself."""
     record = validate_peer_review_request(inputs["peer_review_status"],
                                           inputs["peer_review_reviewer"], inputs["peer_review_record"])
@@ -70,7 +70,7 @@ def bound_peer_review_record(evaluate: Callable[..., dict[str, Any]], inputs: di
         raise CWOPolicyError("peer-review record return digest mismatch")
     if record["evaluation_sha256"] != pending_evaluation_sha256(pending):
         raise CWOPolicyError("peer-review record evaluation digest mismatch")
-    return record, recorded_separation(inputs, record["reviewer_identity"])
+    return record, recorded_separation(inputs, record["reviewer_identity"], historical=historical)
 
 
 def reviewed_hold_metadata(hold: dict[str, Any], record: dict[str, Any] | None) -> dict[str, Any]:

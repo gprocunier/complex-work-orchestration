@@ -483,7 +483,8 @@ class WriterChecks(unittest.TestCase):
         blob.write_bytes(raw); blob.chmod(0o400)
         entry = {'blob': 'file-0000', 'size': len(raw), 'sha256': sha(raw)}
         factory = SimpleNamespace(host=SimpleNamespace(state=state), review_target={},
-                                  host_records=self.store, dispatch_id='reviewer', return_record_sha256=None)
+                                  host_records=self.store, dispatch_id='reviewer', return_record_sha256=None,
+                                  _model_selection=None)
         for entries in ([], [{**entry, 'size': len(raw) + 1}], [{**entry, 'sha256': sha(b'wrong')}]):
             report = {'artifact': {'files': entries}}
             (state / 'operation.json').write_bytes(native._snapshot(report))

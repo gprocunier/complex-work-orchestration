@@ -368,6 +368,18 @@ def _verified_record_at(record_id, record_type, anchors, directory, limits):
     return {**value, '_record_sha256': record_id}
 
 
+def read_audited_dispatch(state: int, limits: RecordLimits, events: list[dict[str, Any]], digest: str) -> dict[str, Any]:
+    """Resolve a dispatch under the caller's existing host audit lock."""
+    directory = os.open('records', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=state)
+    try:
+        HostRecordStore._check_record_directory(directory)
+        return _verified_record_at(digest, 'dispatch', HostRecordStore._anchors(events), directory, limits)
+    except OSError as exc:
+        raise HostRecordError('host dispatch record unavailable or unsafe') from exc
+    finally:
+        os.close(directory)
+
+
 def _recovery_record_ids(anchors):
     return {record_id for record_id, kind, event in anchors if kind in _TYPES
             and event == ('dispatch_prepared' if kind == 'dispatch' else 'host_record_written')}
