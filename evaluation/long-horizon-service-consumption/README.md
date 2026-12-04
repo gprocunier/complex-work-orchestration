@@ -1,8 +1,8 @@
 # Long-horizon service consumption comparison
 
-This study compares a matched plain Codex team with a configured CWO team as
-they extend a Python and SQLite application, resume work in fresh sessions,
-and hand over a release. [Study method](PROTOCOL.md)
+The unscored pilot set out to compare a plain Codex team with a configured CWO
+team as they extended a Python and SQLite application, resumed work in fresh
+sessions, and attempted release handoff. [Pilot method](PROTOCOL.md)
 
 ## Public starter
 
@@ -28,8 +28,19 @@ PYTHONPATH=evaluation/long-horizon-service-consumption \
   python -m unittest discover -s evaluation/long-horizon-service-consumption/tests -v
 ```
 
-The controller accepts an isolated runtime adapter. Keep the benchmark
+The pilot controller accepts an isolated runtime adapter. Keep the benchmark
 checkout, contestant workspace, and evaluator storage separate. A measured
 run needs a pinned installation and end-to-end preflight on the selected
 runtime. The [evaluation record](../../references/evaluation-evidence.md#long-horizon-service-consumption-comparison)
 tracks measurement status.
+
+## Redesigned evaluation substrate
+
+The [execution contract](EXECUTION-CONTRACT.md) describes the evidence sources,
+native approval policy, qualification steps, and disposition of failures and
+missing measurements for Plain Codex and two pinned CWO versions. The public
+substrate provides offline evidence adjudication, synthetic checks, and helpers
+for native approval, cgroup custody, snapshot transfer, and working-time
+accounting. The evaluator holds the protocol-specific release and grading
+inputs. End-to-end qualification and scored results are pending.
+[Redesign status](../../references/evaluation-evidence.md#lh-01-redesign)
