@@ -10,13 +10,14 @@ from pathlib import Path
 import shlex
 import stat
 import sys
+from typing import TextIO
 from uuid import uuid4
 
 import everyday_delegation as everyday
 import registered_delegation_approval as approval
 import registered_delegation_entry as entry
 from cwo_core import manual_delivery, workspace_capture
-from cwo_core import native_live_availability
+from cwo_core import native_live_availability, telemetry
 from cwo_core.model_identities import registered_worker_models, select_worker_effort
 from cwo_core.worker_findings import FINDINGS_REPORT
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
@@ -47,8 +48,12 @@ _VERSIONS = {'2025-03-26', '2025-06-18', _VERSION}
 _FOREGROUND_GUIDE = 'Run cwo-codex from the project in a local terminal to approve delegation.'
 _RETAINED = ('Standing approval is retained. Run cwo delegate with the same task and requirement baseline. '
              'Dispatch still requires current routing and admission.')
+_DECLINED = 'The foreground did not approve this assignment.'
 _QUESTION = {'type': 'object', 'properties': {
-    'approve': {'type': 'boolean', 'title': 'Approve this delegation', 'default': False}},
+    'approve': {'type': 'boolean', 'title': 'Approve this delegation', 'default': False},
+    'decline_reason': {'type': 'string', 'title': 'Decline reason (optional)',
+                       'description': 'Choose False for approval and submit this reason to the lead and host audit.',
+                       'maxLength': telemetry.DECLINE_REASON_LIMIT}},
     'required': ['approve']}
 
 
@@ -193,25 +198,42 @@ def _cancelled(params, tool_call):
     return type(params) is dict and params.get('requestId') == tool_call
 
 
-def _ask_decision(source, sink, message, tool_call):
+def _ask_decision(source: TextIO, sink: TextIO, message: str, tool_call: str | int, *, project: Path,
+                  subject_sha256: str) -> str:
     request_id = 'cwo-standing-' + uuid4().hex
     params = {'message': message, 'requestedSchema': _QUESTION,
               '_meta': {'codex_requires_user_input': True}}
     _write(sink, id=request_id, method='elicitation/create', params=params)
-    response = _decision_frame(source, tool_call)
-    if _accepted(response, request_id):
+    content = _submitted_decision(_decision_frame(source, tool_call), request_id)
+    if content.get('approve') is True:
         return request_id
-    raise ValueError('The foreground did not approve this assignment.')
+    reason = telemetry.normalize_decline_reason(content.get('decline_reason'))
+    if reason is None:
+        raise ValueError(_DECLINED)
+    store = entry.protected_controller_store(project)
+    store.record_audit_event({'event_type': telemetry.NATIVE_DELEGATION_DECLINED, 'request_id': request_id,
+                              'subject_sha256': subject_sha256, 'decline_reason': reason})
+    raise ValueError(f'{_DECLINED}\nReason: {reason}')
 
 
-def _accepted(response, request_id):
+def _submitted_decision(response: dict | None, request_id: str) -> dict:
     if response is None or response.keys() != {'jsonrpc', 'id', 'result'} or response['id'] != request_id:
-        return False
+        return {}
     result = response['result']
-    if type(result) is not dict or result.get('action') != 'accept':
-        return False
+    if type(result) is not dict or result.get('action') not in ('accept', 'decline'):
+        return {}
     content = result.get('content')
-    return type(content) is dict and content.keys() == {'approve'} and content['approve'] is True
+    if type(content) is not dict or not content.keys() <= _QUESTION['properties'].keys():
+        return {}
+    reason = content.get('decline_reason', '')
+    if type(reason) is not str:
+        return {}
+    if result['action'] == 'decline':
+        return content if content.get('approve', False) is False else {}
+    accepted = content.get('approve')
+    if type(accepted) is not bool or (accepted and reason.strip()):
+        return {}
+    return content
 
 
 def _retain(pending, request_id):
@@ -233,7 +255,9 @@ def _authorize(source, sink, project, message, elicitation):
             if type(pending) is not approval.PendingDelegationApproval:
                 raise ValueError('The original protected preparation is required.')
             try:
-                _retain(pending, _ask_decision(source, sink, _prompt(pending, proposal), message['id']))
+                request_id = _ask_decision(source, sink, _prompt(pending, proposal), message['id'], project=project,
+                                           subject_sha256=approval.workflow.digest(pending.approval_scope))
+                _retain(pending, request_id)
             finally:
                 if pending._preparation_root is not None:
                     from registered_delegation_preparation import discard_unretained
@@ -376,7 +400,8 @@ def _authorize_pool(source, sink, project, message, elicitation):
         from registered_contained_pool_preparation import prepare_pool, retain_approved_pool
 
         with prepare_pool(project, message["params"].get("arguments")) as pending:
-            request_id = _ask_decision(source, sink, _pool_prompt(pending), message["id"])
+            request_id = _ask_decision(source, sink, _pool_prompt(pending), message['id'], project=project,
+                                       subject_sha256=sha256(pending.manifest).hexdigest())
             path = retain_approved_pool(pending, request_id)
         scope = json.loads(pending.manifest)
         prefix = (sys.executable, str(Path(__file__).resolve().with_name('cwo.py')))

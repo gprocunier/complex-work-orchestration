@@ -18,6 +18,8 @@ WORKERBEE_IMPORT_FIELDS = (
     "workerbee_actual_mode", "workerbee_actual_model", "workerbee_actual_lanes",
     "workerbee_delegation_status", "workerbee_delegation_source", "workerbee_delegation_gap_reasons",
 )
+NATIVE_DELEGATION_DECLINED = "native_delegation_declined"
+DECLINE_REASON_LIMIT = 240
 
 
 _FIELD_GROUPS = load_policy("telemetry-fields")
@@ -220,6 +222,7 @@ def sanitize_audit_event(event: dict[str, Any], *, read_dispatch: DispatchReader
     sanitized.update(_audit_database_identity_fields(event.get("database_identity")))
     sanitized.update(_audit_findings_review_fields(event))
     sanitized.update(_audit_delivery_fields(event))
+    sanitized.update(_audit_decline_fields(event))
     return sanitized
 
 
@@ -263,6 +266,13 @@ def _audit_findings_review_fields(event: dict[str, Any]) -> dict[str, str]:
     fields = ("findings_pool_id", "findings_review_sha256", "findings_prepared_event", "findings_pending_event",
               "findings_acceptance_event", "findings_assessment_sha256", "findings_disposition")
     return {key: text for key in fields if (text := normalize_short_text(event.get(key))) is not None}
+
+
+def _audit_decline_fields(event: dict[str, Any]) -> dict[str, str]:
+    if event.get("event_type") != NATIVE_DELEGATION_DECLINED:
+        return {}
+    reason = normalize_decline_reason(event.get("decline_reason"))
+    return {} if reason is None else {"decline_reason": reason}
 
 
 def sanitize_native_pool_summary(value: Any) -> dict[str, Any] | None:
@@ -366,6 +376,14 @@ def normalize_nonnegative_number(value: Any) -> int | float | None:
     if isinstance(value, float) and math.isfinite(value) and value >= 0:
         return value
     return None
+
+
+def normalize_decline_reason(value: object) -> str | None:
+    """Bound plain text consistently for the foreground reply and host audit."""
+    if type(value) is not str:
+        return None
+    text = "".join(character if character.isprintable() else " " for character in value[:DECLINE_REASON_LIMIT])
+    return text if text.strip() else None
 
 
 def normalize_short_text(value: Any, *, limit: int = 240) -> str | None:
