@@ -528,7 +528,7 @@
     "scripts/cwo_core/coach.py": "75f38b1b2b81d3ffd6d2c69fbd55d9f04639222453100d308f11229fa68f4b86",
     "scripts/cwo_core/codex_critic_capture.py": "03c8bee7c5eccb8f427bf163e1198fe5102671844648577625bba221a505f95a",
     "scripts/cwo_core/codex_hook_enforcement.py": "b988f0062b354cf193ec3528462168cb828f2721d29d046573c78f69ee1685a0",
-    "scripts/cwo_core/codex_protocol_capabilities.py": "9d0c0b5b036762c29ca01717cd63b7d068c280a5ff370700cd6c4e8a5b4528bb",
+    "scripts/cwo_core/codex_protocol_capabilities.py": "42723e9f37d8bab282799bede0797681cddd26d6c5d4fef674057d1c4f8c8775",
     "scripts/cwo_core/codex_protocol_pin.py": "e207c4df7f7865b30c70e9a527241c09b5b00e1299f8f862a7b34d0bced6ce33",
     "scripts/cwo_core/codex_tool_surface.py": "940bd330faae4e7fcd9da298272d96e145999b1691325672001a71c740db83d9",
     "scripts/cwo_core/dispatch_workload.py": "f72c41b0334af2e7e46f089a6a40298c85a5e2eca53337ef122fae0072e44b9a",

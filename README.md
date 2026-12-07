@@ -381,7 +381,9 @@ close exceeds its certified limit. [Pool calibration](references/native-supervis
 
 The native app-server integration supports Codex CLI 0.163.0 and later releases
 that provide the required protocol capabilities. CWO checks the installed CLI's
-schema and names any required capability it cannot verify. See the
+stable and experimental schemas and names any required capability it cannot
+verify. This includes checking `contentItems` tool replies against the Codex CLI
+0.174.0 experimental schema. See the
 [Codex protocol compatibility reference](references/codex-protocol-capability-matrix.md).
 
 The selected general `constrained-integrity` profile remains unqualified.
