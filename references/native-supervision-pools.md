@@ -594,10 +594,24 @@ Before opening the writer gate, the host verifies the original thread start,
 acknowledged turn and owned rollout for each pending callback. It charges the
 cohort's pending calls to the approved shared allowance and rechecks each
 outstanding request before releasing its writer. The allowance covers tool
-calls, runtime, compactions, full-suite runs and mutations. The verified
-terminal rollout retains provider token observations separately from pool
-accounting. Ambiguous effects or incomplete cleanup retain the corresponding
-charge for reconciliation.
+calls, runtime, compactions, full-suite runs and mutations. The host archives
+each started worker's rollout during settlement, including on failure or abort.
+The pool cannot report success without a verified archive for each started
+worker. Missing archive evidence is reported with the affected worker.
+
+In the pool result, `ordinary_pool_accounting.worker_token_usage` lists each
+started worker by phase, including calibration and productive execution. Usage
+is complete when the host observes a terminal counter. If the counter is
+missing, the report gives a verified cumulative lower bound when available and
+the reason usage is incomplete. `known_total_tokens` sums the observed counts
+and is a lower bound when any worker's usage is incomplete. It is `null` when
+no counter was observed. Ambiguous effects or incomplete cleanup retain the
+corresponding allowance charge for reconciliation.
+
+When execution raises after a worker starts, the host records available usage
+in `worker-token-usage.json` in the pool evidence directory. Find the folder
+named for the pool ID in the sibling of the configured host-state directory
+whose name ends in `.pool`.
 
 ## Historical pool qualification
 

@@ -289,6 +289,13 @@ def _existing_file_patch(slot, *, source_size=None):
 
 
 _PATCH_PATH, _PATCH_BEFORE, _PATCH_AFTER, _PATCH_DIFF = _existing_file_patch(1)
+
+
+def _peer_header(selection, *, calibration_behavior="calibration", productive_behaviors=None):
+    return (f"#!{_PYTHON}\ncalibration_behavior = {calibration_behavior!r}\n"
+            f"worker_selection = {selection!r}\nproductive_behaviors = {productive_behaviors or {}!r}\n")
+
+
 _PEER_ENTRY = r"""
 import errno
 import json
@@ -309,7 +316,7 @@ else:
 calibration = '/calibration-spool-' in os.environ['CODEX_SQLITE_HOME']
 sys.argv[1] = json.dumps({'home': str(login), 'login': str(login), 'worktree': str(worktree),
     'worker': worktree.name, 'marker': f'CWO_POOL_WORKER_{slot}_DONE',
-    'existing': slot == 2, 'behavior': calibration_behavior if calibration else '',
+    'existing': slot == 2, 'behavior': calibration_behavior if calibration else productive_behaviors.get(slot, ''),
     'namespace': 'cwo_finite', 'tool': 'write_selected_fixture', 'effort': worker_selection['effort']})
 """
 
@@ -372,12 +379,13 @@ class _DisposableBeads:
 class _HostedPoolFixture:
     def __init__(self, root, size, stack, *, calibration_behavior="calibration", patch_slots=(), model=None,
                  sparse_admission=False, patch_drift=None, patch_source_size=None, patch_output_mode="unified-diff",
-                 replacement_arguments=None):
+                 replacement_arguments=None, productive_behaviors=None):
         self.patch_drift = patch_drift
         self.patch_output_mode = patch_output_mode
         self.replacement_arguments = replacement_arguments
         self.root = Path(root)
         self.calibration_behavior = calibration_behavior
+        self.productive_behaviors = productive_behaviors or {}
         self.patches = {slot: _existing_file_patch(slot, source_size=patch_source_size) for slot in patch_slots}
         self.project = self.root / "project"
         self.project.mkdir(mode=0o700)
@@ -493,7 +501,8 @@ class _HostedPoolFixture:
         peer = _PEER.replace("        assert 'permissions' not in params",
                              "        assert 'permissions' not in params\n" + check_prompt)
         selection = {key: self.args[key] for key in ("model", "effort", "service_tier")}
-        header = f"#!{_PYTHON}\ncalibration_behavior = {self.calibration_behavior!r}\nworker_selection = {selection!r}\n"
+        header = _peer_header(selection, calibration_behavior=self.calibration_behavior,
+                              productive_behaviors=self.productive_behaviors)
         executable.write_text(header + _PEER_ENTRY + peer, encoding="utf-8")
         executable.chmod(0o700)
         return executable
@@ -710,6 +719,8 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                 accounting = report["ordinary_pool_accounting"]
                 self.assertIsNone(accounting["calibration"])
                 self.assertEqual(accounting["aggregate"]["charged"]["sessions"], 1)
+                usage, = accounting["worker_token_usage"]["workers"]
+                self.assertEqual((usage["phase"], usage["archive_state"]), ("productive", "archived"))
                 root = fixture.request_path.parent
                 self.assertEqual(json.loads((root / "admission.json").read_bytes())["candidate_mode"], "single")
                 self.assertFalse((root / "callback-calibration").exists())
@@ -842,6 +853,36 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                     # Ceilings on the five call durations can add at most four microseconds.
                     self.assertLessEqual(sum(row[field] for field in fields),
                                          row[f"{receipt}_file_write_us"] + len(fields) - 1, row)
+
+    def test_signed_n3_reports_exact_and_incomplete_worker_costs_in_both_phases(self):
+        behaviors = {1: "stock-terminal-counters", 2: "terminal-token-counters", 3: "interrupt-after-writer"}
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 3, stack, productive_behaviors=behaviors)
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, errors), (2, ""), (raw, errors))
+            report = json.loads(raw)
+            self.assertEqual((report["state"], report["accepted"]), ("CONTAINED", False))
+            cost = report["ordinary_pool_accounting"]["worker_token_usage"]
+            self.assertEqual((cost["state"], cost["known_total_tokens"]), ("incomplete", 45))
+            self.assertEqual(len(cost["workers"]), 6)
+            by_phase = {(row["phase"], row["worker_id"]): row for row in cost["workers"]}
+            for index, child in enumerate(fixture.scope["children"], 1):
+                for phase in ("calibration", "productive"):
+                    with self.subTest(index=index, phase=phase):
+                        row = by_phase[phase, child["worker_id"]]
+                        self.assertEqual(row["archive_state"], "archived")
+                        archive = Path(child[phase + "_spool"]) / "archived_sessions"
+                        self.assertEqual(len(list(archive.glob(f"*{row['session_id']}.jsonl"))), 1)
+                        self._assert_worker_token_row(row["usage"], phase, index)
+
+    def _assert_worker_token_row(self, row, phase, index):
+        if phase == "calibration":
+            self.assertEqual(row, {"state": "incomplete", "tokens": None, "reason": "cumulative-counter-unobserved"})
+        elif index == 3:
+            self.assertEqual((row["state"], row["tokens"]["total"], row["reason"]),
+                             ("incomplete", 21, "terminal-counter-unobserved"))
+        else:
+            self.assertEqual((row["state"], row["tokens"]["total"], row["reason"]), ("complete", 12, None))
 
     def test_signed_n3_settles_simultaneous_existing_file_patches(self):
         with _pool_test_directory() as scratch, ExitStack() as stack:
@@ -1329,6 +1370,32 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                 self.assertIn(reason, errors)
                 self.assertFalse((fixture.approval.parent / "ordinary").exists())
                 self.assertFalse(list(fixture.login_state.glob("login-*.lock")))
+                self._assert_failure_cost_report(fixture, ("calibration",))
+
+    def test_infrastructure_failure_before_validation_retains_costs_for_both_phases(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack)
+            stack.enter_context(patch.object(adapter._PoolParent, "bind_admitted_launch",
+                side_effect=NativePoolTransactionError("synthetic pre-validation infrastructure failure")))
+            code, raw, errors = fixture.submit()
+            self.assertEqual((code, raw), (2, ""))
+            self.assertIn("synthetic pre-validation infrastructure failure", errors)
+            self.assertFalse(list(fixture.login_state.glob("login-*.lock")))
+            accounting = self._assert_failure_cost_report(fixture, ("calibration", "productive"))
+            productive = [row for row in accounting["workers"] if row["phase"] == "productive"]
+            self.assertEqual({row["archive_state"] for row in productive}, {"unconfirmed", "archived"})
+
+    def _assert_failure_cost_report(self, fixture, phases):
+        path = fixture.approval.parent / "worker-token-usage.json"
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        report = json.loads(path.read_bytes())
+        self.assertFalse(report["accepted"])
+        self.assertEqual(report["request_pool_id"], fixture.request["pool_id"])
+        usage = report["ordinary_pool_accounting"]["worker_token_usage"]
+        expected = [(phase, child["worker_id"]) for phase in phases for child in fixture.scope["children"]]
+        self.assertCountEqual([(row["phase"], row["worker_id"]) for row in usage["workers"]], expected)
+        self.assertIsNone(usage["known_total_tokens"])
+        return usage
 
     def test_signed_cutoff_refuses_allocation_and_writer_before_effects(self):
         append = stage.PoolQualificationRunLimits._append

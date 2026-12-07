@@ -104,7 +104,7 @@ class _HostedFindingsFixture(pool._HostedPoolFixture):
 
     def _inert_appserver(self):
         executable = self.root / 'inert-findings-appserver'
-        header = f'#!{pool._PYTHON}\ncalibration_behavior = "calibration"\nworker_selection = {self.args!r}\n'
+        header = pool._peer_header(self.args)
         header += f'refuse_write = {self.refuse_write!r}\nsource = {_SOURCE!r}\n'
         header += f'tool_path = {_TOOL_PATH if self.scripted else None!r}\nbad_check = {self.bad_check!r}\n'
         entry = pool._PEER_ENTRY.replace("'write_selected_fixture'", "'exec_command'")

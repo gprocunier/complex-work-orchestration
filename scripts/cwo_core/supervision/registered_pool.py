@@ -12,10 +12,10 @@ import os
 from pathlib import Path
 import re
 import stat
-from threading import Event
+from threading import Event, RLock
 from time import monotonic, monotonic_ns, sleep
 from types import MethodType
-from typing import TYPE_CHECKING, Any, Protocol, TypeGuard
+from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence, TypeGuard
 
 from cwo_core import native_live_availability
 from cwo_core import native_pool_qualification_tasks as ordinary_tasks
@@ -48,6 +48,7 @@ from cwo_core.native_pool_transaction import (
 )
 from cwo_core.native_pool_workspace import PoolWorkspaceMonitor, capture_workspace_snapshot
 from cwo_core.native_session_boundary import (
+    LocatedSession,
     NativeSessionBoundaryError,
     NativeSessionPartialRecordError,
     assert_prefix_intact,
@@ -61,6 +62,9 @@ from cwo_core.native_session_boundary import (
 )
 from cwo_core.native_tool_isolation import CONTAINED_FINDINGS_TOOLS
 from cwo_core.supervision.registered_host_roots import require_private_roots
+from cwo_core.supervision.registered_pool_rollout import (
+    ROLLOUT_BYTES, archive_stamp, choose_usage, cumulative_tokens, incomplete_usage, retain_retired_rollout, spool_identity,
+)
 from cwo_core.supervision.transport import app_server as _transport
 from cwo_core.native_pool_qualification_errors import PoolQualificationAdapterError, require_pool_qualification as _require
 from cwo_core.supervision.transport.private_io import load_private_bytes
@@ -78,7 +82,6 @@ if TYPE_CHECKING:
 
 _WorkerWire, _CALIBRATION_REFUSAL = _transport._WorkerWire, _transport.POOL_CALIBRATION_REFUSAL
 AppServerError = _transport.AppServerError
-_ROLLOUT_BYTES = 8_388_608
 _ROLLOUT_RECHECK_SECONDS = .01
 _ORDINARY_SCOPE = "stock-codex-registered-contained-pool"
 _ORDINARY_MODE = "ordinary"
@@ -121,7 +124,7 @@ def _regular_rollout_stamp(path, *, allow_empty=False):
     info = path.lstat()
     minimum = 0 if allow_empty else 1
     _require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid() and info.st_nlink == 1
-             and not info.st_mode & 0o022 and minimum <= info.st_size <= _ROLLOUT_BYTES, "rollout-custody")
+             and not info.st_mode & 0o022 and minimum <= info.st_size <= ROLLOUT_BYTES, "rollout-custody")
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
@@ -161,6 +164,13 @@ class _PoolWorker:
         self._findings_prefix = None
         self._turn_ready = Event()
         self._result = self._archived = None
+        self._start_attempted = self._archive_attempted = self._resources_closed = self._archive_final = False
+        self._close_lock = RLock()
+        self._archive_reason = "archive-unconfirmed"
+        self._archive_stamp = self._archive_boundary = self._accounting_recorded = None
+        self._spool_identity = None
+        self._usage = incomplete_usage("turn-identity-unobserved")
+        self._wire_tokens = None
         self._model_selection = None
         self._start_ns = self._end_ns = None
         self._writer_done = False
@@ -242,9 +252,11 @@ class _PoolWorker:
         findings_options = self._findings_options()
         identity = canonical_sha256(capture_workspace_snapshot(self.worktree, allowed_paths=self.child["write_paths"])["identity"])
         _require(identity == self.child["worktree_identity_sha256"], "worker-worktree-identity-drift")
+        self._spool_identity = spool_identity(self.spool)
         self.limits.before_session(self.child_id)
         self._model_selection = self.parent.authority.get("model_selection")
         self.parent.session_attempted()
+        self._start_attempted = True
         self.containment = PoolWorkerContainment(
             worker_id=self.child_id, worktree=self.worktree, spool=self.spool, login_slot=self.login_slot,
             protected_roots=self.parent.protected_roots, write_path=self.task["write_path"],
@@ -529,11 +541,12 @@ class _PoolWorker:
         return self._result
 
     def _verify_result(self, status):
-        prefix = self._writer_prefix or self._findings_prefix or self._calibration_prefix or self._startup_prefix
+        prefix = self.rollout_prefix
         boundary, rows = self._capture_active_rollout(baseline=prefix)
         context_index, context = self._require_rollout_context(boundary, rows, prefix, "terminal-source-drift")
         terminal = trusted_terminal_event(rows, turn_id=self.turn_id)
         _require(terminal is not None and terminal["status"] == status, "durable-terminal-missing")
+        self._capture_usage(rows)
         result = {"task_completed": False}
         if status == "completed" and not self.parent.calibration_only:
             payload = rows[terminal["record_index"]]["payload"]
@@ -590,7 +603,7 @@ class _PoolWorker:
         if self.turn_id is None or self._rollout is None:
             return asdict(WorkerToolObservation())
         try:
-            prefix = self._writer_prefix or self._findings_prefix or self._calibration_prefix or self._startup_prefix
+            prefix = self.rollout_prefix
             source = locate_unique_session(self.spool, self.thread_id)
             boundary, rows = _capture_rollout(source.path, self.thread_id, baseline=prefix)
             self._require_rollout_context(boundary, rows, prefix, "retained-tool-rollout-source-drift")
@@ -617,26 +630,176 @@ class _PoolWorker:
         response, _ = self.wire.exchange("turn/interrupt")
         _require(response == {}, "interrupt-acknowledgement-drift")
 
-    def archive(self):
-        _require(self._archived is None and self.poll() is not None, "archive-without-observed-completion")
-        self.wire.archive_thread(self.thread_id)
-        response, exchange = self.wire.exchange("thread/archive")
-        _require(response == {}, "archive-acknowledgement-drift")
-        source = locate_unique_session(self.spool, self.thread_id)
-        baseline = self._result["boundary"]
+    def archive(self) -> None:
+        with self._close_lock:
+            if self._archived is not None:
+                return
+            _require(not self._archive_attempted and self.poll() is not None, "archive-without-observed-completion")
+            self._archive_attempted = True
+            self.wire.archive_thread(self.thread_id)
+            response, exchange = self.wire.exchange("thread/archive")
+            _require(response == {}, "archive-acknowledgement-drift")
+            source = locate_unique_session(self.spool, self.thread_id)
+            self._capture_archive(source, self._result["boundary"])
+            self._archived = exchange
+
+    def _capture_archive(self, source: LocatedSession, baseline: Mapping[str, Any]) -> None:
         _require(source.store == "archived_sessions" and source.source_identity_sha256 == baseline["source_identity_sha256"],
                  "archive-did-not-preserve-original-rollout")
-        archived, _ = _capture_rollout(source.path, self.thread_id, baseline=baseline)
+        stamp = archive_stamp(self.spool, source)
+        archived, rows = _capture_rollout(source.path, self.thread_id, baseline=baseline)
         _require(archived["source_identity_sha256"] == source.source_identity_sha256, "archive-source-replaced")
-        self._archived = exchange
+        _require(stamp == archive_stamp(self.spool, source), "archive-rollout-changed")
+        self._capture_usage(rows)
+        self._archive_stamp, self._archive_boundary = stamp, archived
 
-    def close(self, cutoff):
+    def observe_token_usage(self, params: Mapping[str, Any]) -> None:
+        wire = self.wire
+        turn = wire._wire_turn if wire is not None else None
+        if turn is None or (params.get("threadId"), params.get("turnId")) != turn[:2]:
+            return
+        usage = params.get("tokenUsage")
+        tokens = cumulative_tokens(usage.get("total"), wire=True) if isinstance(usage, Mapping) else None
+        if tokens is not None and (self._wire_tokens is None or tokens["total"] >= self._wire_tokens["total"]):
+            self._wire_tokens = tokens
+
+    def _capture_usage(self, rows: Sequence[Mapping[str, Any]] = (), *, incomplete_reason: str | None = None) -> None:
+        wire = self.wire
+        wire_turn = wire._wire_turn if self.turn_id is None and wire is not None else None
+        turn_id = self.turn_id or (wire_turn[1] if wire_turn is not None and wire_turn[0] == self.thread_id else None)
+        status = None if wire is None else wire.terminal
+        usage = choose_usage(rows, self.thread_id, turn_id, status, self._wire_tokens, incomplete_reason=incomplete_reason)
+        previously = self._usage["tokens"]
+        observed = usage["tokens"]
+        if previously is not None and (observed is None or previously["total"] >= observed["total"]):
+            if not rows and incomplete_reason is None:
+                return
+            if observed is None or previously["total"] > observed["total"]:
+                usage = incomplete_usage(incomplete_reason or "terminal-counter-unobserved", previously)
+        self._usage = usage
+
+    def _recover_rollout_coordinates(self) -> None:
+        if self._rollout is None and self.wire is not None:
+            response, _ = self.wire.exchange("thread/start")
+            thread = response.get("thread")
+            thread_id = thread.get("id") if isinstance(thread, Mapping) else None
+            _require(isinstance(thread_id, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,127}", thread_id),
+                     "archive-thread-identity-unobserved")
+            self._rollout = self.containment.rollout_path(thread.get("path"), thread_id=thread_id)
+            self.thread_id = thread_id
+
+    def _retain_retired_archive(self) -> None:
+        self._archive_reason = "thread-identity-unobserved"
+        try:
+            self._recover_rollout_coordinates()
+            if self._rollout is None:
+                return
+            self._archive_reason = "original-rollout-unavailable"
+            self._require_original_spool()
+            baseline = self._archive_boundary or (self._result or {}).get("boundary") or self.rollout_prefix
+            witness, self._archive_stamp, rows = retain_retired_rollout(
+                self.spool, self._rollout, self.worktree, self.thread_id, baseline)
+        except (KeyError, OSError, ValueError):
+            return
+        self._archived = witness
+        try:
+            if rows:
+                self._verify_session_meta(rows)
+            reason = None
+            if witness["partial"]:
+                reason = "partial-rollout-tail" if rows else "rollout-counter-unreadable"
+            self._capture_usage(rows, incomplete_reason=reason)
+        except ValueError:
+            self._capture_usage(incomplete_reason="rollout-counter-unreadable")
+
+    @property
+    def rollout_prefix(self) -> Mapping[str, Any] | None:
+        return self._writer_prefix or self._findings_prefix or self._calibration_prefix or self._startup_prefix
+
+    @property
+    def wire_settled(self) -> bool:
+        return (self._archived is not None and self._archived.get("method") != "contained-spool-retention"
+                and self.wire.transport_failure is None)
+
+    def close(self, cutoff: float, *, before_reap: Callable[[], None] | None = None) -> bool:
+        with self._close_lock:
+            if not self._resources_closed:
+                self._reap_after_archive(cutoff, before_reap)
+            if self._start_attempted:
+                self._finish_archive()
+            return self._resources_closed and (not self._start_attempted or self._archived is not None)
+
+    def _finish_archive(self) -> None:
+        if self._archive_final:
+            self._verify_retained_archive()
+            return
+        if not self._resources_closed:
+            self._archive_reason = "original-containment-unconfirmed"
+            self._capture_usage()
+            return
+        self._capture_usage()
+        self._verify_retained_archive(allow_append=True)
+        if self._archived is None:
+            self._retain_retired_archive()
+        self._archive_final = self._archived is not None
+
+    def _reap_after_archive(self, cutoff: float, before_reap: Callable[[], None] | None) -> None:
+        from .registered_pool_containment import measure_calibration_close_phase
+
+        try:
+            if self.wire is not None and self.wire.terminal is not None:
+                with measure_calibration_close_phase("archive_us"):
+                    self.archive()
+        except (OSError, ValueError, AppServerError):
+            # Terminal verification authorizes the RPC route. The retired spool
+            # can still preserve evidence after an unsuccessful exchange.
+            pass
+        finally:
+            try:
+                if before_reap is not None:
+                    before_reap()
+            finally:
+                self._resources_closed = self._close_wire(cutoff)
+
+    def _verify_retained_archive(self, *, allow_append: bool = False) -> None:
+        if self._archived is None:
+            return
+        try:
+            self._require_original_spool()
+            source = locate_unique_session(self.spool, self.thread_id)
+            current = archive_stamp(self.spool, source)
+            if current == self._archive_stamp:
+                return
+            _require(allow_append and current[:2] == self._archive_stamp[:2] and current[2] > self._archive_stamp[2],
+                     "archive-settlement-drift")
+            self._capture_archive(source, self._archive_boundary)
+        except (OSError, ValueError):
+            self._archived = None
+            self._archive_reason = "verified-archive-no-longer-present"
+
+    def _require_original_spool(self) -> None:
+        _require(self._spool_identity == spool_identity(self.spool), "archive-spool-identity-drift")
+
+    def _close_wire(self, cutoff: float) -> bool:
         if self.wire is None:
             return self.containment is None or self.containment.close().get("cleanup_confirmed") is True
         settled = self.wire.close(cutoff)
         if self._start_ns is not None and self._end_ns is None:
             self._end_ns = monotonic_ns()
         return settled["all_contained"] and settled["resources_closed"]
+
+    def accounting_observation(self) -> dict[str, Any]:
+        return {"session_id": self.thread_id, "usage": deepcopy(self._usage),
+                "archive_state": "archived" if self._archived is not None else "unconfirmed",
+                "archive_reason": None if self._archived is not None else self._archive_reason}
+
+    def persist_accounting(self) -> None:
+        with self._close_lock:
+            if self._start_attempted and self.containment is not None:
+                record = {**self.accounting_observation(), "archive": self._archived}
+                if record != self._accounting_recorded:
+                    self.containment.record("rollout-settlement", record)
+                    self._accounting_recorded = record
 
 
 _POOL_WORKER_EFFECT = _PoolWorker.require_effect
@@ -724,16 +887,11 @@ class _WorkerControl:
             _require(result is not None and result["task_completed"], "control-finalize-without-completion")
 
     def close(self, **_binding):
-        from .registered_pool_containment import measure_calibration_close_phase as _calibration_close_phase
-
         worker = self.worker
-        try:
-            if worker._result is not None and worker._archived is None:
-                with _calibration_close_phase("archive_us"):
-                    worker.archive()
-        finally:
-            worker.parent.cancel_unreleased_cohort()
-            _require(worker.close(worker.limits.deadline), "control-close-unconfirmed")
+        _require(worker.close(worker.limits.deadline, before_reap=worker.parent.cancel_unreleased_cohort),
+                 "control-close-unconfirmed")
+        if worker.parent.calibration_only or (worker._result or {}).get("task_completed"):
+            _require(worker.wire_settled, "control-archive-exchange-unconfirmed")
         return {"ack": "closed"}
 
     def sleep(self, *, seconds):
@@ -1158,13 +1316,22 @@ class _PoolParent:
                 settled = bool(worker.close(cutoff)) and settled
             except Exception:
                 settled = False
+            try:
+                worker.persist_accounting()
+            except (OSError, ValueError):
+                settled = False
         return settled
+
+    def worker_accounting(self, phase: str) -> list[dict[str, Any]]:
+        return [{"worker_id": worker.child_id, "phase": phase, **worker.accounting_observation()}
+                for worker in self.workers.values() if worker._start_attempted]
 
     def contain(self, _started, _reason, _context):
         cutoff = monotonic() + 1
         if self.limits is not None:
             self.limits._close()
-        return {"all_contained": self.cleanup(cutoff)}
+        self.cleanup(cutoff)
+        return {"all_contained": all(worker._resources_closed for worker in self.workers.values())}
 
     def validate(self, launched, _context):
         _require(not self.calibration_only, "calibration-cannot-validate-productive-launch")
@@ -1184,9 +1351,9 @@ class _PoolParent:
         startup = worker._startup
         profile = None if startup is None else {"id": startup.profile,
             "owner_identity_sha256": startup.owner_identity_sha256, "widening_refused": worker._widening_refused}
-        report = {"archive": worker._archived, "tools": worker.retained_tools(),
+        report = {"archive": worker._archived, "tools": worker.retained_tools(), **worker.accounting_observation(),
                   "task_completed": worker._result is not None and worker._result["task_completed"],
-                  "wire_settled": worker._archived is not None and worker.wire.transport_failure is None,
+                  "wire_settled": worker.wire_settled,
                   "thread_profile": profile,
                   "host": None if worker.containment is None else worker.containment.receipt()}
         result = worker._result or {}

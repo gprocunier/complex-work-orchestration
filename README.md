@@ -369,8 +369,9 @@ or line ranges in a larger existing file. The worker receives the selected
 sections and bounded read-only context, then returns complete replacements
 for the approved sections. The host builds the diff and preserves all other
 bytes. [Section edits](references/native-supervision-pools.md#edit-sections-of-a-large-file)
-The pool report includes patch refusals in its worker
-observations after cleanup.
+The pool report includes patch refusals, rollout archive status and token
+usage for each started worker. If terminal usage is missing, the report
+shows any observed lower bound and the reason usage is incomplete.
 Each worker uses a separate configured login. A three-worker qualification can
 use the existing dedicated logins as a complete roster. The host accounts for
 execution and any concurrency calibration against the approved allowance. Renew
