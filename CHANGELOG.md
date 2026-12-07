@@ -12,6 +12,7 @@
 
 ### Tests
 
+- Show bounded monitor diagnostics when the read-only findings overflow fixture cannot confirm cleanup.
 - Wait for the registered reply before completing the delegated-delivery test fixture.
 - Report the factory and route action thread stacks when a registered finite-tool terminal publication test has no outcome at its deadline.
 
