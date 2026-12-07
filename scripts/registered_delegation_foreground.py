@@ -17,9 +17,8 @@ import everyday_delegation as everyday
 import registered_delegation_approval as approval
 import registered_delegation_entry as entry
 from cwo_core import manual_delivery, workspace_capture
-from cwo_core import native_live_availability
+from cwo_core import native_live_availability, telemetry
 from cwo_core.model_identities import registered_worker_models, select_worker_effort
-from cwo_core.supervision import approval_decline
 from cwo_core.worker_findings import FINDINGS_REPORT
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
 from registered_worker_selection import WORK_KIND_FIELD, WORKER_FIELDS, assignment_work_kind, configure_assignment_model_catalog
@@ -54,7 +53,7 @@ _QUESTION = {'type': 'object', 'properties': {
     'approve': {'type': 'boolean', 'title': 'Approve this delegation', 'default': False},
     'decline_reason': {'type': 'string', 'title': 'Decline reason (optional)',
                        'description': 'Choose False for approval and submit this reason to the lead and host audit.',
-                       'maxLength': approval_decline.REASON_LIMIT}},
+                       'maxLength': telemetry.DECLINE_REASON_LIMIT}},
     'required': ['approve']}
 
 
@@ -208,11 +207,11 @@ def _ask_decision(source: TextIO, sink: TextIO, message: str, tool_call: str | i
     content = _submitted_decision(_decision_frame(source, tool_call), request_id)
     if content.get('approve') is True:
         return request_id
-    reason = approval_decline.normalize_reason(content.get('decline_reason'))
+    reason = telemetry.normalize_decline_reason(content.get('decline_reason'))
     if reason is None:
         raise ValueError(_DECLINED)
     store = entry.protected_controller_store(project)
-    store.record_audit_event({'event_type': approval_decline.EVENT_TYPE, 'request_id': request_id,
+    store.record_audit_event({'event_type': telemetry.NATIVE_DELEGATION_DECLINED, 'request_id': request_id,
                               'subject_sha256': subject_sha256, 'decline_reason': reason})
     raise ValueError(f'{_DECLINED}\nReason: {reason}')
 
