@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 from threading import Barrier, Event
-from time import monotonic_ns
+from time import monotonic_ns, sleep
 import tomllib
 from types import BuiltinFunctionType, MethodType
 import unittest
@@ -62,16 +62,23 @@ def _observe_pool_callbacks(*, observe_close):
     monitoring = getattr(sys, "monitoring", None)
     if monitoring is None:
         unavailable = {"unavailable": "sys.monitoring is unavailable"}
-        yield unavailable, unavailable
+        yield unavailable, unavailable, unavailable
         return
     tool = next((slot for slot in (3, 4) if monitoring.get_tool(slot) is None), None)
     if tool is None:
         unavailable = {"unavailable": "no test monitoring slot"}
-        yield unavailable, unavailable
+        yield unavailable, unavailable, unavailable
         return
 
     control_code = adapter._WorkerControl.send_input.__code__
     close_code = adapter._WorkerControl.close.__code__
+    check_code = adapter._WorkerControl.check.__code__
+    poll_code = adapter._PoolWorker.poll.__code__
+    worker_effect_code = adapter._PoolWorker.require_effect.__code__
+    parent_effect_code = adapter._PoolParent.require_effect.__code__
+    limits = stage.PoolQualificationRunLimits
+    intent_code = limits._require_intent.__code__
+    intent_custody_code = limits._check_intent_custody.__code__
     turn_code = adapter._PoolWorker.start_turn.__code__
     record_code = containment.PoolWorkerContainment.record.__code__
     interlock_code = login._release_login.__code__
@@ -83,6 +90,19 @@ def _observe_pool_callbacks(*, observe_close):
         adapter._WorkerWire.request.__code__: "wire_request",
         stage.PoolQualificationRunLimits.ack_turn.__code__: "turn_ack",
     }
+    # These durations are inclusive of their nested calls.
+    check_phases = {
+        check_code: "total_us",
+        poll_code: "poll_us",
+        worker_effect_code: "effect_verification_us",
+        intent_code: "intent_verification_us",
+        limits._require_effect_authority.__code__: "effect_authority_us",
+        intent_custody_code: "intent_custody_us",
+        stage._StageAllowance.check_custody.__code__: "accounting_custody_us",
+        InvocationLedger.attempt.__code__: "ledger_attempt_us",
+        adapter._PoolWorker._verify_result.__code__: "result_verification_us",
+    }
+    check_ancestors = {poll_code, worker_effect_code, parent_effect_code, intent_code, intent_custody_code}
     receipt_operations = {
         containment.native._write_new.__code__: ("file_write", {
             os.open: "file_open",
@@ -101,9 +121,51 @@ def _observe_pool_callbacks(*, observe_close):
                       for helper, calls in receipt_operations.values() for operation in (helper, *calls.values())]
     rows, active = [], {}
     closes, close_active = [], {}
+    checks, check_active = [], {}
     receipt_active, call_active = {}, {}
     send_timings = {"callbacks_ms": rows, "omitted_callbacks": 0}
     close_timings = {"callbacks_us": closes, "omitted_callbacks": 0}
+    check_timings = {"callbacks_us": checks, "omitted_callbacks": 0}
+
+    def record_check(code, frame, returned):
+        control = frame
+        if code is check_code and not returned:
+            worker = frame.f_locals["self"].worker
+            if worker.parent.calibration_only:
+                return
+            row = dict.fromkeys(check_phases.values())
+            row["worker_id"] = worker.child_id
+            check_active[id(frame)] = row, {}
+        elif code is not check_code:
+            control = frame.f_back
+            # Attribute only this check's poll and its effect/intent call chain.
+            while control is not None and control.f_code in check_ancestors:
+                control = control.f_back
+            if control is None or control.f_code is not check_code:
+                return
+        key = id(control)
+        if (current := check_active.get(key)) is None:
+            return
+        row, started = current
+        phase = check_phases[code]
+        now = monotonic_ns()
+        if not returned:
+            row[phase] = "incomplete"
+            started[phase] = now
+            return
+        if (begun := started.pop(phase, None)) is not None:
+            row[phase] = (now - begun + 999) // 1000
+        if code is check_code:
+            del check_active[key]
+            row["decision"] = returned[0]["decision"]
+            # Frequent idle checks must leave room for later overruns.
+            if len(checks) == 6:
+                check_timings["omitted_callbacks"] += 1
+                if row["total_us"] <= checks[-1]["total_us"]:
+                    return
+                checks.pop()
+            checks.append(row)
+            checks.sort(key=lambda sample: sample["total_us"], reverse=True)
 
     def record_close(frame, returned):
         worker = frame.f_locals["self"].worker
@@ -205,6 +267,10 @@ def _observe_pool_callbacks(*, observe_close):
         row[phase] = (elapsed + 999) // 1000
 
     def observe(code, _offset, *returned):
+        if code in check_phases:
+            if check_active or code is check_code:
+                record_check(code, sys._getframe(1), returned)
+            return
         frame = sys._getframe(1)
         if code is close_code:
             record_close(frame, returned)
@@ -251,6 +317,7 @@ def _observe_pool_callbacks(*, observe_close):
     events = monitoring.events
     python_events = events.PY_START | events.PY_RETURN
     watched = dict.fromkeys(labels, python_events)
+    watched.update(dict.fromkeys(check_phases, python_events))
     observers = {events.PY_START: observe, events.PY_RETURN: observe}
     with ExitStack() as stack:
         if observe_close:
@@ -267,7 +334,7 @@ def _observe_pool_callbacks(*, observe_close):
                 monitoring.register_callback(tool, event, observer)
             for code, mask in watched.items():
                 monitoring.set_local_events(tool, code, mask)
-            yield send_timings, close_timings
+            yield send_timings, close_timings, check_timings
         finally:
             for code in watched:
                 monitoring.set_local_events(tool, code, 0)
@@ -544,12 +611,13 @@ class _HostedPoolFixture:
         raise AssertionError("The registered pool CLI failed to report its exit code")
 
     def submit_with_callback_timings(self, *, observe_close=True):
-        with _observe_pool_callbacks(observe_close=observe_close) as (send_timings, close_timings):
+        with _observe_pool_callbacks(observe_close=observe_close) as (send_timings, close_timings, check_timings):
             exit_code, raw, errors = self.submit()
         self.close_timings = close_timings
         failure = f"{(raw, errors)}\nsend_input subphase timings {json.dumps(send_timings)}"
         if observe_close:
             failure = f"{failure}\nclose subphase timings {json.dumps(close_timings)}"
+        failure = f"{failure}\ncheck subphase timings {json.dumps(check_timings)}"
         return exit_code, raw, errors, failure
 
 
@@ -1017,6 +1085,45 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertEqual(candidate["ordinary_approval_sha256"], canonical_sha256(fixture.scope))
             events = [json.loads(line) for line in (phase / "control" / "run.jsonl").read_text().splitlines()]
             self.assertEqual(events[-1]["details"]["validation_sha256"], canonical_sha256(report["validation"]))
+
+    @unittest.skipUnless(hasattr(sys, "monitoring"), "Callback observation requires sys.monitoring")
+    def test_signed_empty_check_overrun_reports_the_worker_and_accounting_custody(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack,
+                                         productive_behaviors={1: "mid-request-abort", 2: "mid-request-abort"})
+            worker_id = fixture.scope["children"][1]["worker_id"]
+            custody = stage._custody_binding
+            allowance_code = stage._StageAllowance.check_custody.__code__
+            poll_code = adapter._PoolWorker.poll.__code__
+            check_code = adapter._WorkerControl.check.__code__
+            delayed = []
+
+            def slow_accounting_custody(path):
+                caller = sys._getframe(1)
+                if not delayed and caller.f_code is allowance_code:
+                    poll = caller.f_back
+                    while poll is not None and poll.f_code is not poll_code:
+                        poll = poll.f_back
+                    if poll is not None and poll.f_back.f_code is check_code:
+                        worker = poll.f_locals["self"]
+                        if worker.child_id == worker_id and not worker.parent.calibration_only:
+                            delayed.append(worker.child_id)
+                            sleep(0.250)
+                return custody(path)
+
+            stack.enter_context(patch.object(stage, "_custody_binding", slow_accounting_custody))
+            with self.assertRaisesRegex(AssertionError, '"code": "callback-overrun:check"') as raised:
+                self._submit_settling_cohort(fixture)
+            self.assertEqual(delayed, [worker_id])
+            _, marker, payload = str(raised.exception).partition("\ncheck subphase timings ")
+            self.assertTrue(marker, "The signed check overrun lacks subphase timings")
+            timings = json.loads(payload.splitlines()[0])
+            slowest = timings["callbacks_us"][0]
+            self.assertEqual((slowest["worker_id"], slowest["decision"]), (worker_id, "continue"))
+            self.assertIsNone(slowest["result_verification_us"])
+            self.assertGreaterEqual(slowest["accounting_custody_us"], 250_000)
+            self.assertGreaterEqual(slowest["effect_verification_us"], slowest["accounting_custody_us"])
+            self.assertGreaterEqual(slowest["total_us"], slowest["effect_verification_us"])
 
     def test_signed_whole_file_refuses_another_path_and_oversize_bytes(self):
         for invalid in ({"content": "Different approved wording.\n", "path": "different.txt"},
