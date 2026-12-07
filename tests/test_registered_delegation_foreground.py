@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from contextlib import chdir, nullcontext
+from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 import shlex
@@ -18,10 +20,13 @@ from unittest.mock import patch
 from tests import test_delegate_internal_work as native
 from tests.test_registered_delegation_approval import fixture_preparation
 
+from cwo_core.host_records import HostRecordStore
 import registered_delegation_approval as approval
 import registered_delegation_foreground as foreground
 import registered_contained_pool_preparation as pool_preparation
 import launch_architect
+
+DECLINED = 'The foreground did not approve this assignment.'
 
 
 class ForegroundTests(unittest.TestCase):
@@ -30,6 +35,9 @@ class ForegroundTests(unittest.TestCase):
         self.pending = approval.prepare_assignment(**fixture_preparation(self.inputs))
         self.project = self.inputs.case.host.target
         self.enterContext(patch.object(foreground.entry, 'retain_approved_assignment'))
+        audit_root = Path(self.enterContext(TemporaryDirectory())) / 'host-records'
+        self.store = HostRecordStore.for_tests(audit_root)
+        self.enterContext(patch.object(foreground.entry, 'protected_controller_store', return_value=self.store))
 
     def connect(self, *, elicitation=True):
         front, controller = socket.socketpair()
@@ -82,8 +90,11 @@ class ForegroundTests(unittest.TestCase):
         self.assertIn('Worker role Terra, model gpt-6.1-terra, effort medium', question['params']['message'])
         foreground.entry.retain_approved_assignment.assert_not_called()
         self.send(method='notifications/roots/list_changed')
-        self.send(id=question['id'], result={'action': 'accept', 'content': {'approve': True}})
-        self.assertFalse(self.receive()['result'].get('isError', False))
+        self.send(id=question['id'], result={'action': 'accept', 'content': {'approve': True, 'decline_reason': ''}})
+        result = self.receive()['result']
+        self.assertFalse(result.get('isError', False))
+        self.assertNotIn('Reason:', result['content'][0]['text'])
+        self.assertEqual(self.store.audit_events(), [])
         retained = foreground.entry.retain_approved_assignment.call_args.args[0]
         scope, _directive = retained.config._standing_approval()
         self.assertEqual(scope, self.pending.approval_scope)
@@ -109,7 +120,67 @@ class ForegroundTests(unittest.TestCase):
         self.request()
         question = self.receive()
         self.send(id=question['id'], result={'action': 'decline'})
-        self.assertTrue(self.receive()['result']['isError'])
+        response = self.receive()['result']
+        self.assertTrue(response['isError'])
+        self.assertEqual(response['content'][0]['text'], DECLINED)
+        self.assertEqual(self.store.audit_events(), [])
+        foreground.entry.retain_approved_assignment.assert_not_called()
+        self.assert_unstarted()
+
+    def test_typed_decline_reaches_the_turn_and_protected_host_audit(self):
+        self.connect()
+        self.request()
+        question = self.receive()
+        reason = 'Narrow the output to one section.  Use the current baseline.'
+        self.send(id=question['id'], result={'action': 'accept', 'content': {'approve': False, 'decline_reason': reason}})
+        response = self.receive()['result']
+        self.assertTrue(response['isError'])
+        self.assertEqual(response['content'][0]['text'], f'{DECLINED}\nReason: {reason}')
+        self.assertEqual(question['params']['requestedSchema']['properties']['decline_reason']['type'], 'string')
+        event = self.store.require_audit_event('native_delegation_declined', request_id=question['id'],
+                                               subject_sha256=approval.workflow.digest(self.pending.approval_scope))
+        self.assertEqual(event['decline_reason'], reason)
+        foreground.entry.retain_approved_assignment.assert_not_called()
+        self.assert_unstarted()
+
+    def test_decline_reason_is_bounded_plain_text_in_result_and_audit(self):
+        self.connect()
+        self.request()
+        question = self.receive()
+        self.assertEqual(question['params']['requestedSchema']['properties']['decline_reason']['maxLength'], 240)
+        reason = 'One\nline\x1b\u202e' + 'é' * 300 + 'never echoed'
+        expected = 'One line  ' + 'é' * 230
+        self.send(id=question['id'], result={'action': 'accept', 'content': {'approve': False, 'decline_reason': reason}})
+        response = self.receive()['result']
+        self.assertTrue(response['isError'])
+        self.assertEqual(response['content'][0]['text'], f'{DECLINED}\nReason: {expected}')
+        event = self.store.require_audit_event('native_delegation_declined', request_id=question['id'])
+        self.assertEqual(event['decline_reason'], expected)
+        foreground.entry.retain_approved_assignment.assert_not_called()
+        self.assert_unstarted()
+
+    def test_decline_reasons_require_an_explicit_matching_form_submission(self):
+        self.connect()
+        for action, content, matching in (
+            ('accept', {'approve': False}, True),
+            ('accept', {'approve': False, 'decline_reason': '\n\x00'}, True),
+            ('accept', {'approve': False, 'decline_reason': ['unexpected value']}, True),
+            ('accept', {'decline_reason': 'No approval choice'}, True),
+            ('accept', {'approve': False, 'decline_reason': 'Wrong request'}, False),
+            ('accept', {'approve': True, 'decline_reason': 'Contradictory'}, True),
+            ('accept', {'approve': True, 'other': ''}, True),
+            ('cancel', {'approve': False, 'decline_reason': 'Cancelled'}, True),
+            ('decline', {'approve': True, 'decline_reason': 'Contradictory'}, True),
+            ('decline', {'decline_reason': 'Wrong request'}, False),
+        ):
+            with self.subTest(action=action, content=content, matching=matching):
+                self.request()
+                question = self.receive()
+                self.send(id=question['id'] if matching else 'other-form', result={'action': action, 'content': content})
+                response = self.receive()['result']
+                self.assertTrue(response['isError'])
+                self.assertEqual(response['content'][0]['text'], DECLINED)
+        self.assertEqual(self.store.audit_events(), [])
         foreground.entry.retain_approved_assignment.assert_not_called()
         self.assert_unstarted()
 
@@ -161,8 +232,7 @@ class ForegroundTests(unittest.TestCase):
         foreground.entry.retain_approved_assignment.assert_not_called()
         self.assert_unstarted()
 
-    def test_guided_pool_approval_binds_scope_and_returns_installed_command(self):
-        self.connect()
+    def pool_offer(self):
         digest = "a" * 64
         scope = {
             "project": str(self.project), "epic_id": "example-epic", "selection": ["gpt-6.1-terra", "high", "default"],
@@ -184,6 +254,11 @@ class ForegroundTests(unittest.TestCase):
              "output_path": "helper.py", "output_text": "result = 1\n"},
         ]}
         pending = pool_preparation.PendingOrdinaryPool(self.project, json.dumps(scope).encode())
+        return assignment, pending
+
+    def test_guided_pool_approval_binds_scope_and_returns_installed_command(self):
+        self.connect()
+        assignment, pending = self.pool_offer()
         request_path = self.project / "pool's private request.json"
         with (patch.object(pool_preparation, "prepare_pool", return_value=nullcontext(pending)) as prepare,
               patch.object(pool_preparation, "retain_approved_pool", return_value=request_path) as retain):
@@ -212,9 +287,45 @@ class ForegroundTests(unittest.TestCase):
                      "Independent review is required before acceptance.",
                      "Expires 2026-11-29 01:00:00 UTC",
                      "10 tool calls", "300 seconds", "4 sessions", "11 tool calls", "480 seconds", "180 seconds",
-                     'Edit "src/first.py"', digest, 'Fresh file "helper.py"', json.dumps("result = 1\n")):
+                     'Edit "src/first.py"', 'a' * 64, 'Fresh file "helper.py"', json.dumps("result = 1\n")):
             self.assertIn(text, prompt)
         self.assertLess(prompt.index('Bead "example-epic.1"'), prompt.index('Bead "example-epic.2"'))
+        self.assert_unstarted()
+
+    def test_policy_decline_allows_a_corrected_pool_request_to_be_approved(self):
+        self.connect()
+        assignment, pending = self.pool_offer()
+        corrected = deepcopy(assignment)
+        corrected['assignments'][0]['task'] = 'Revise only the documentation section.'
+        scope = json.loads(pending.manifest)
+        scope['children'][0]['task'] = corrected['assignments'][0]['task']
+        revised = pool_preparation.PendingOrdinaryPool(self.project, json.dumps(scope).encode())
+        path = self.project / 'request.json'
+        with (patch.object(pool_preparation, 'prepare_pool', side_effect=[nullcontext(pending), nullcontext(revised)]) as prepare,
+              patch.object(pool_preparation, 'retain_approved_pool', return_value=path) as retain):
+            self.send(id=2, method='tools/call', params={'name': 'authorize_pool', 'arguments': assignment})
+            question = self.receive()
+            reason = 'This cohort may only revise the documentation section.'
+            self.send(id=question['id'], result={'action': 'decline', 'content': {'decline_reason': reason}})
+            response = self.receive()['result']
+            self.assertTrue(response['isError'])
+            self.assertEqual(response['content'][0]['text'], f'{DECLINED}\nReason: {reason}')
+            retain.assert_not_called()
+            event = self.store.require_audit_event('native_delegation_declined', request_id=question['id'],
+                                                   subject_sha256=sha256(pending.manifest).hexdigest())
+            self.assertEqual(event['decline_reason'], reason)
+
+            self.send(id=3, method='tools/call', params={'name': 'authorize_pool', 'arguments': corrected})
+            second = self.receive()
+            self.assertNotEqual(question['id'], second['id'])
+            self.assertIn(corrected['assignments'][0]['task'], second['params']['message'])
+            self.send(id=second['id'], result={'action': 'accept', 'content': {'approve': True}})
+            result = self.receive()['result']
+            self.assertFalse(result['isError'])
+            self.assertIn('Pool approval retained.', result['content'][0]['text'])
+            retain.assert_called_once_with(revised, second['id'])
+            self.assertEqual([call.args for call in prepare.call_args_list], [(self.project, assignment), (self.project, corrected)])
+        self.assertEqual(self.store.audit_events(), [event])
         self.assert_unstarted()
 
 

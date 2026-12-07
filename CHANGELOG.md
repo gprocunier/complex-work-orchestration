@@ -6,6 +6,7 @@
 - Define the long-horizon evaluation contract and add offline checks for native approval, custody evidence and failure disposition.
 - Show the exact `chmod` command when a dedicated worker login lock has mode `0644` after stock Codex sign-in.
 - Add a public starter, offline controller and pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison).
+- Carry optional foreground decline reasons for single and pooled native approvals to the lead and protected host audit.
 
 ### Tests
 

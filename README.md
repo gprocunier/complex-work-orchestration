@@ -79,6 +79,9 @@ and give the worker one absent path in a directory already in the committed
 checkout. For an eligible
 assignment with one known text output, the local architect session can ask
 for standing approval for `cwo delegate`.
+When declining a single assignment or pool in `cwo-codex`, choose **False**,
+enter an optional reason and submit the form. The lead can use the reason to
+correct the request and ask once more. [Foreground declines](references/native-supervision.md#respond-to-a-foreground-decline).
 
 Use the same pool approval for bounded repository inspection by Luna. Choose
 `findings-report` and approve a command count for each worker. The worker

@@ -111,21 +111,19 @@ three units or six reads warn; four or eleven require replanning.
 - Preserve ordinary finite budgets. Explicit mission-scoped maintenance may
   use an unbounded mission with finite per-operation reservations and timeouts.
   Never infer maintenance authority from a filename, worker return or summary.
-- Fix and test authorized CWO self-repair despite broken admission. Prove the
-  repaired installed path works. Retain old receipts and UNKNOWN findings.
-  Verify current ownership and isolation before new operations.
-- Diagnose failed steps and repair them within scope. Revalidate bindings and
-  rerun failed checks before dependent work resumes. Record blockers with
-  their causes and continue independent work within scope.
+- Fix and test authorized self-repair despite broken admission. Verify the
+  repaired install, ownership and isolation before new operations. Retain old receipts and UNKNOWN findings.
+- Diagnose and repair failures within scope. Revalidate bindings and rerun failed checks
+  before resuming dependent work. Record blocker causes. Continue independent work.
 - Consult the strongest authorized available adviser for unresolved architecture
   or repeated materially different failed repairs. Advice is evidence, not authority
   to waive a gate. Disclose genuine access/outage/security boundaries plainly.
 - No stopped worker resumes. Use fresh identities after terminal failure;
   realignment remains nonaccepted. Containment precedes owned-state restoration.
-- For exact text output, get standing approval in local `cwo-codex` using `cwo-delegation`. Run `cwo delegate` with the approved task and baseline.
-  Lead-run checks are advisory. [Production requirements](references/native-live-route-holds.md#standing-approved-delegation).
-- Use one [pool approval](references/native-supervision-pools.md#start-an-approved-cohort) per cohort. Run `cwo delegate-pool` for edits, `new_output: true` creations or [findings](references/native-supervision-pools.md#review-read-only-findings). Review outputs, escalate errors and follow up.
-- [Use checked tools](references/native-supervision-pools.md#build-and-run-a-tool) for repeatable procedures and complete answers. Luna interprets results. Hosts return direct answers.
+- Get [standing approval](references/native-live-route-holds.md#standing-approved-delegation) for exact text via local `cwo-codex` (`cwo-delegation`). Run `cwo delegate` with approved task and baseline. Lead checks are advisory.
+- Run `cwo delegate-pool` for edits, `new_output: true` creations or [findings](references/native-supervision-pools.md#review-read-only-findings). Get one [pool approval](references/native-supervision-pools.md#start-an-approved-cohort) per cohort. Review, escalate errors and follow up.
+- Read [decline reasons](references/native-supervision.md#respond-to-a-foreground-decline). Correct and resubmit once when fixable. Report other declines and continue. Never wait in sleep loops.
+- [Checked tools](references/native-supervision-pools.md#build-and-run-a-tool) support repeatable procedures and complete answers. Luna interprets results. Hosts answer directly.
 - Patch approvals default to `whole-file` (64 KiB output, 8 KiB screened source).
   Use `source_range` with `unified-diff` for [ranged edits](references/native-supervision-pools.md#start-an-approved-cohort).
   Use `section-replacements` for [named sections](references/native-supervision-pools.md#edit-sections-of-a-large-file).

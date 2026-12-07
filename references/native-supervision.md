@@ -71,6 +71,20 @@ source revision and context, task scope, candidate and attempt identities, and
 allowance through the fit check (`precommit`), scoped brief (`packet`) and exact
 launch approval (`release evidence`).
 
+### Respond to a foreground decline
+
+In `cwo-codex`, choose **False** for **Approve this delegation**, enter an
+optional **Decline reason**, then submit the form. The lead receives up to 240
+characters of plain text and the protected host audit records the same text.
+The decline shortcut or a blank reason returns the generic decline message.
+An automated foreground may supply a fixed reason with its decline response.
+Declining leaves the request unapproved.
+
+As the lead, read the reason and correct a fixable request problem before
+resubmitting once for a fresh decision. Report an authority or policy decline,
+a decline without a reason, or a second decline and continue independent work.
+Never wait in a sleep loop for approval.
+
 ### Choose models for roles
 
 The bundled policy supplies the default selection and the previous Codex models.

@@ -8,6 +8,7 @@ from .epic_convergence import CALL_CATEGORIES, GRAPH_COUNTER_FIELDS, nonnegative
 from .peer_review import peer_review_result_fields, validate_peer_review_request
 from .peer_review_identity import DispatchReader, validate_separation
 from .policy import load_policy
+from .supervision import approval_decline
 
 
 # Ordered fields copied by the usage importer and report merge.
@@ -220,6 +221,7 @@ def sanitize_audit_event(event: dict[str, Any], *, read_dispatch: DispatchReader
     sanitized.update(_audit_database_identity_fields(event.get("database_identity")))
     sanitized.update(_audit_findings_review_fields(event))
     sanitized.update(_audit_delivery_fields(event))
+    sanitized.update(approval_decline.audit_fields(event))
     return sanitized
 
 
