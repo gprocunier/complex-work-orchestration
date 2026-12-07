@@ -1,5 +1,6 @@
 """Offline coverage for the registered findings command and original wire custody."""
 
+import errno
 from hashlib import sha256
 import json
 import os
@@ -15,7 +16,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 
-from cwo_core import protocol_frames
+from cwo_core import invocation_ledger, protocol_frames
 from cwo_core.native_pool_qualification_errors import PoolQualificationAdapterError
 from cwo_core.outbound_screen import OutboundRefused
 from cwo_core.supervision import registered_containment_observations
@@ -27,6 +28,75 @@ from cwo_core.supervision.transport.errors import OfflineHostError
 from cwo_core.supervision.transport.registered_requests import RegisteredServerRequests
 from cwo_core.supervision.transport.registered_tool_observations import FINITE_TOOL_NAMESPACE, QualifiedToolEvidence
 from tests.ordinary_pool_test_helpers import _pool_test_directory
+
+
+def _overflow_monitor_reason(reason, pid):
+    if type(reason) is not str:
+        return 'unavailable'
+    if pid is not None:
+        for field, label in (('exe', 'exe'), ('cwd', 'cwd'), ('ns/pid', 'namespace'),
+                             ('stat', 'stat'), ('status', 'status')):
+            missing = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), f'/proc/{pid}/{field}')
+            if reason == str(missing):
+                return f'proc-{label}-missing'
+    return {
+        'The observed process has no valid live start identity.': 'invalid-live-identity',
+        'The retained handle poll did not confirm an exact supported exit indication.': 'unsupported-exit-indication',
+        str(ChildProcessError(errno.ECHILD, os.strerror(errno.ECHILD))): 'no-child-status',
+    }.get(reason, 'other')
+
+
+def _overflow_monitor_note(lifetime):
+    report = lifetime.termination
+    if type(report) is not dict:
+        return 'Overflow monitor settlement: report unavailable'
+
+    birth = lifetime.birth
+    pid = getattr(birth, 'pid', None)
+    pid = pid if type(pid) is int and 0 < pid <= 2**31 - 1 else None
+    reported_pid = report.get('child_pid')
+    outcome = report.get('outcome')
+    outcomes = {
+        'terminated', 'killed', 'already-exited', 'exited-before-signal', 'identity-unavailable',
+        'identity-mismatch', 'ownership-lost', 'invalid-session', 'unavailable', 'permission-denied',
+        'signal-failed', 'wait-failed', 'still-running', 'producer-busy', 'producer-closed', 'interrupted',
+    }
+    signals = report.get('signals')
+    signal_names = {'SIGTERM', 'SIGKILL'}
+    if type(signals) is not list or len(signals) > 2 or not all(
+            type(name) is str and name in signal_names for name in signals):
+        signals = None
+    stage = report.get('stage')
+    returncode = getattr(lifetime.process, 'returncode', None)
+    close_error = report.get('close_error')
+    cleanup_errors = (report.get('cleanup_errors'), report.get('retained_cleanup_errors'))
+    facts = {
+        key: value if type(value := report.get(key)) is bool else None
+        for key in ('registration_committed', 'receipt_available', 'child_exit_confirmed', 'child_reaped')
+    }
+    facts.update(
+        outcome=outcome if type(outcome) is str and outcome in outcomes else 'unclassified',
+        reason=_overflow_monitor_reason(report.get('reason'), pid),
+        stage=stage if type(stage) is str and stage in signal_names else None,
+        signals=signals,
+        birth_matches=lifetime.receipt is not None and getattr(birth, 'receipt', None) is lifetime.receipt,
+        child_matches=pid is not None and type(reported_pid) is int and reported_pid == pid,
+        birth_exit_confirmed=getattr(birth, 'exit_confirmed', None) is True,
+        birth_reaped=getattr(birth, 'reaped', None) is True,
+        returncode=returncode if type(returncode) is int and -255 <= returncode <= 255 else None,
+        cleanup_error=(type(close_error) is str and bool(close_error))
+        or any(type(errors) is list and errors for errors in cleanup_errors),
+    )
+    return 'Overflow monitor settlement: ' + json.dumps(facts, sort_keys=True)
+
+
+def _execute_overflow_witness(lifetime, command):
+    try:
+        lifetime.execute(command, 'overflow')
+    except OfflineHostError as failure:
+        if isinstance(failure.__context__, findings.FindingsOutputLimitRefused):
+            invocation_ledger.add_failure_note(failure, _overflow_monitor_note(lifetime))
+        raise
 
 
 class FindingsCommandTests(unittest.TestCase):
@@ -166,10 +236,69 @@ class FindingsCommandTests(unittest.TestCase):
             lifetime = _FindingsLifetime(factory, 'tool', command.argv, startup_deadline=monotonic() + 5,
                                          require_current=Mock(), release_gate=lambda gate: gate())
             with self.assertRaisesRegex(findings.FindingsSettledOutputLimitRefused, 'output exceeds its byte limit'):
-                lifetime.execute(command, 'overflow')
+                _execute_overflow_witness(lifetime, command)
             self.assertTrue(lifetime.gate_released)
             self.assertTrue(lifetime.cleanup_complete)
             self.assertIs(lifetime.termination['child_reaped'], True)
+
+    def test_overflow_witness_notes_rejected_monitor_report(self):
+        overflow = findings.FindingsOutputLimitRefused()
+        command = findings.FindingsCommand(('/usr/bin/cat', 'large.txt'), 'cat large.txt')
+        detail = '/fixture/private-sensitive-detail'
+        pid = 83127
+        missing = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), f'/proc/{pid}/ns/pid')
+        complete_report = {
+            'outcome': 'identity-unavailable', 'reason': str(missing), 'signals': [], 'child_pid': pid,
+            'child_exit_confirmed': True, 'child_reaped': True, 'registration_committed': True,
+            'receipt_available': False, 'close_error': '', 'cleanup_errors': [], 'retained_cleanup_errors': [],
+        }
+        malformed_report = {
+            **complete_report, 'outcome': detail, 'reason': detail, 'stage': detail, 'signals': [detail],
+            'child_pid': detail, 'child_exit_confirmed': 1, 'receipt_available': [],
+            'cleanup_errors': [detail],
+        }
+        for report, expected in (
+            (complete_report, {'outcome': 'identity-unavailable', 'reason': 'proc-namespace-missing',
+                               'signals': [], 'child_matches': True, 'child_exit_confirmed': True,
+                               'receipt_available': False, 'cleanup_error': False}),
+            (malformed_report, {'outcome': 'unclassified', 'reason': 'other', 'signals': None,
+                                'child_matches': False, 'child_exit_confirmed': None,
+                                'receipt_available': None, 'cleanup_error': True}),
+        ):
+            with self.subTest(expected_outcome=expected['outcome']):
+                factory = SimpleNamespace(home=None, server=None, record=Mock())
+                lifetime = _FindingsLifetime(factory, 'tool', command.argv, startup_deadline=monotonic() + 5,
+                                             require_current=Mock(), release_gate=Mock())
+                lifetime.receipt = object()
+                lifetime.birth = SimpleNamespace(pid=pid, receipt=lifetime.receipt, exit_confirmed=True, reaped=True)
+                lifetime.controller = SimpleNamespace(terminate=Mock(return_value=report))
+                lifetime.process = Mock(returncode=0)
+                lifetime.namespace_handle = object()
+                lifetime.gate_released = True
+                with (
+                        patch.object(lifetime, 'launch', return_value=lifetime.process),
+                        patch.object(findings, 'read_command_output', side_effect=overflow),
+                        patch.object(lifetime, '_stop_namespace') as stop_namespace,
+                        self.assertRaisesRegex(OfflineHostError, 'same-handle reaping') as caught):
+                    _execute_overflow_witness(lifetime, command)
+
+                self.assertIs(caught.exception, lifetime._termination_error)
+                self.assertIs(caught.exception.__context__, overflow)
+                self.assertIs(lifetime.termination, report)
+                self.assertFalse(lifetime.cleanup_complete)
+                self.assertFalse(lifetime.contained)
+                stop_namespace.assert_called_once_with()
+                factory.record.assert_not_called()
+                for stream in (lifetime.process.stdin, lifetime.process.stdout, lifetime.process.stderr):
+                    stream.close.assert_called_once_with()
+                note, = caught.exception.__notes__
+                for raw in (detail, str(pid), command.display):
+                    self.assertNotIn(raw, note)
+                facts = json.loads(note.removeprefix('Overflow monitor settlement: '))
+                self.assertEqual(facts, {
+                    **expected, 'stage': None, 'birth_matches': True, 'birth_exit_confirmed': True,
+                    'birth_reaped': True, 'child_reaped': True, 'registration_committed': True, 'returncode': 0,
+                })
 
     def test_scripted_tool_receipt_checks_the_complete_v2_observations(self):
         source = b'print("check")\n'
