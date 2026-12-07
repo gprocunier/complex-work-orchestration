@@ -3509,6 +3509,8 @@ class _WorkerWire(RegisteredAppServer):
             self._observe_completion(params, item)
         elif method == "turn/completed":
             self._observe_terminal(params)
+        elif method == "thread/tokenUsage/updated":
+            self.factory.observe_token_usage(params)
         self.requests.observe(message)
 
     def _observe_completion(self, params, item):

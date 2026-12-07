@@ -34,6 +34,7 @@ from cwo_core.native_pool_contracts import MAX_CERTIFIED_CHECK_MS, canonical_sha
 from cwo_core.native_pool_qualification_stage import PoolQualificationRunLimits  # noqa: E402
 from cwo_core.native_pool_scheduler import AggregateUsageLedger  # noqa: E402
 from cwo_core.native_pool_transaction import NativePoolTransactionError, TransactionJournal, TransactionRuntime, seal_transaction_plan  # noqa: E402
+from cwo_core.supervision import registered_pool_rollout as rollout_accounting  # noqa: E402
 from tests.ordinary_pool_test_helpers import _PEER, _pool_test_directory  # noqa: E402
 from tests.test_native_pool_transaction import bead, transaction_plan  # noqa: E402
 
@@ -124,6 +125,9 @@ class _InertContainment:
     def receipt(self):
         return {"observations": self.observations}
 
+    def record(self, stage, observation):
+        self.observations.append({"stage": stage, "observation": observation})
+
     def thread_start_selectors(self):
         return config.thread_start_selectors(self.worktree, POOL_SELECTION)
 
@@ -163,7 +167,7 @@ class _InertContainment:
             self.process.wait(timeout=2)
             self.process.stdout.close()
             self.process.stderr.close()
-        return {"cleanup_confirmed": self.process is not None and self.process.poll() == 0}
+        return {"cleanup_confirmed": self.process is not None and self.process.poll() is not None}
 
 
 @contextmanager
@@ -366,7 +370,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-production-login-custody-drift"):
                 _ = worker.production_login_home
 
-    def _prepare_workers(self, size, behaviors=(), *, calibrating=False):
+    def _prepare_workers(self, size, behaviors=(), *, calibrating=False, start_failures=()):
         root = self.enterContext(_fixture_root())
         plan, tasks, fixture = _fixture(root, size)
         parent = object.__new__(adapter._PoolParent)
@@ -401,7 +405,11 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         self.enterContext(patch.object(_InertContainment, "__init__", initialize))
         self.addCleanup(self._cleanup_fixture, parent)
         for index, (child, task) in enumerate(zip(plan["children"], tasks)):
-            self._start_worker(parent, fixture, root, child, task, index)
+            if index in start_failures:
+                with self.assertRaises(adapter.AppServerError):
+                    self._start_worker(parent, fixture, root, child, task, index)
+            else:
+                self._start_worker(parent, fixture, root, child, task, index)
         return parent
 
     @staticmethod
@@ -742,6 +750,232 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             worker.archive()
         self.assertTrue(parent.cleanup(monotonic() + 2))
 
+    def test_cleanup_archives_unpolled_completions_and_attaches_every_worker_usage(self):
+        parent = self._prepare_workers(3, ('terminal-token-counters', 'terminal-token-counters', 'mid-request-abort'))
+        parent.limits.barrier = Barrier(2)
+        first, second, aborted = parent.workers.values()
+        for worker in (first, second, aborted):
+            worker.start_turn()
+        self._wait(lambda: first.wire.terminal == second.wire.terminal == 'completed')
+        aborted.interrupt()
+        self._wait(lambda: aborted.wire.terminal == 'interrupted')
+        identities = {worker.child_id: adapter.locate_unique_session(worker.spool, worker.thread_id).source_identity_sha256
+                      for worker in (first, second, aborted)}
+
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        for worker in (first, second, aborted):
+            with self.subTest(child=worker.child_id):
+                source = adapter.locate_unique_session(worker.spool, worker.thread_id)
+                self.assertEqual((source.store, source.source_identity_sha256), ('archived_sessions', identities[worker.child_id]))
+                usage = parent._settlement(worker)['usage']
+                self.assertEqual(usage['state'], 'incomplete' if worker is aborted else 'complete')
+                self.assertEqual(usage['tokens']['total'], 21 if worker is aborted else 12)
+                self.assertEqual(usage['reason'], 'terminal-counter-unobserved' if worker is aborted else None)
+        reports = {key: parent._settlement(worker) for key, worker in parent.workers.items()}
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        self.assertEqual({key: parent._settlement(worker) for key, worker in parent.workers.items()}, reports)
+
+    def test_interrupted_worker_with_terminal_counter_keeps_exact_usage(self):
+        parent = self._prepare_workers(1, ('terminal-counter-abort',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        worker.interrupt()
+        self._wait(lambda: worker.wire.terminal == 'interrupted')
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        usage = parent._settlement(worker)['usage']
+        self.assertEqual((usage['state'], usage['tokens']['total'], usage['reason']), ('complete', 27, None))
+
+    def test_interrupted_worker_with_only_a_postterminal_count_has_a_lower_bound(self):
+        parent = self._prepare_workers(1, ('postterminal-count-only',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        worker.interrupt()
+        self._wait(lambda: worker.wire.terminal == 'interrupted')
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        usage = parent._settlement(worker)['usage']
+        self.assertEqual((usage['state'], usage['tokens']['total'], usage['reason']),
+                         ('incomplete', 21, 'terminal-counter-unobserved'))
+
+    def test_failed_and_completed_turns_keep_terminal_and_preterminal_counters_distinct(self):
+        parent = self._prepare_workers(2, ('failed-terminal-with-counter', 'preterminal-counter-only'))
+        failed, completed = parent.workers.values()
+        failed.start_turn()
+        completed.start_turn()
+        self._wait(lambda: failed.wire.terminal == 'failed' and completed.wire.terminal == 'completed')
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        first, second = (parent._settlement(worker) for worker in (failed, completed))
+        self.assertEqual((first['task_completed'], first['archive_state']), (False, 'archived'))
+        self.assertEqual((first['usage']['state'], first['usage']['tokens']['total']), ('complete', 9))
+        self.assertEqual((second['task_completed'], second['archive_state']), (True, 'archived'))
+        self.assertEqual((second['usage']['state'], second['usage']['tokens']['total'], second['usage']['reason']),
+                         ('incomplete', 8, 'terminal-counter-unobserved'))
+
+    def test_stock_final_response_usage_requires_its_bound_provider_record(self):
+        parent = self._prepare_workers(3, ('stock-terminal-counters', 'stock-stale-terminal-counters',
+                                           'stock-inconsistent-terminal-counters'))
+        for worker in parent.workers.values():
+            worker.start_turn()
+        self._wait(lambda: all(worker.wire.terminal == 'completed' for worker in parent.workers.values()))
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        first, second, third = (parent._settlement(worker)['usage'] for worker in parent.workers.values())
+        self.assertEqual((first['state'], first['tokens']['total'], first['reason']), ('complete', 12, None))
+        self.assertEqual((second['state'], second['tokens']['total'], second['reason']),
+                         ('incomplete', 12, 'terminal-counter-unobserved'))
+        self.assertEqual(third, second)
+
+    def test_transport_exit_retains_original_partial_rollout_and_exact_turn_wire_lower_bound(self):
+        parent = self._prepare_workers(1, ('transport-exit-mid-request',))
+        worker, = parent.workers.values()
+        try:
+            worker.start_turn()
+        except adapter.AppServerError:
+            # The reader may detect EOF before the caller receives its start reply.
+            self.assertIsNotNone(worker.wire._wire_turn)
+        self._wait(lambda: worker.wire.transport_failure is not None)
+        self.assertIsNone(worker.wire.terminal)
+        active = adapter.locate_unique_session(worker.spool, worker.thread_id)
+        raw = active.path.read_bytes()
+        self.assertTrue(raw.endswith(b'{"uncommitted":'))
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        source = adapter.locate_unique_session(worker.spool, worker.thread_id)
+        self.assertEqual((source.store, source.source_identity_sha256, source.path.read_bytes()),
+                         ('archived_sessions', active.source_identity_sha256, raw))
+        observation = parent._settlement(worker)
+        self.assertFalse(observation['wire_settled'])
+        self.assertEqual(observation['archive']['method'], 'contained-spool-retention')
+        usage = observation['usage']
+        self.assertEqual((usage['state'], usage['tokens']['total'], usage['reason']),
+                         ('incomplete', 25, 'partial-rollout-tail'))
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        self.assertEqual([row['observation'] for row in worker.containment.observations
+                          if row['stage'] == 'rollout-settlement'],
+                         [{**worker.accounting_observation(), 'archive': observation['archive']}])
+
+    def test_missing_rollout_prevents_worker_settlement(self):
+        parent = self._prepare_workers(1, ('mid-request-abort',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        worker.interrupt()
+        self._wait(lambda: worker.wire.terminal == 'interrupted')
+        worker._rollout.unlink()
+        self.assertFalse(parent.cleanup(monotonic() + 2))
+        self.assertIsNone(parent._settlement(worker)['archive'])
+
+    def test_unpinned_rollout_cannot_archive_opaque_or_wrong_session_bytes(self):
+        for raw in (b'{opaque}\n', b'{"type":"session_meta","payload":{"id":"unrelated-thread"}}\n'):
+            with self.subTest(raw=raw):
+                parent = self._prepare_workers(1)
+                worker, = parent.workers.values()
+                self.assertIsNone(worker._startup_prefix)
+                worker._rollout.parent.mkdir(exist_ok=True)
+                worker._rollout.write_bytes(raw)
+                self.assertFalse(parent.cleanup(monotonic() + 2))
+                self.assertTrue(worker._resources_closed)
+                self.assertIsNone(parent._settlement(worker)['archive'])
+                self.assertEqual(worker._rollout.read_bytes(), raw)
+
+    def test_archive_stamp_refuses_bytes_appended_after_its_captured_boundary(self):
+        parent = self._prepare_workers(1, ('terminal-token-counters',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        self._wait(lambda: worker.poll() is not None)
+        capture = adapter._capture_rollout
+
+        def append_after_capture(path, thread_id, **kwargs):
+            captured = capture(path, thread_id, **kwargs)
+            with path.open('ab') as stream:
+                stream.write(b'{"type":"unrelated_telemetry"}\n')
+            return captured
+
+        with patch('cwo_core.supervision.registered_pool._capture_rollout', side_effect=append_after_capture):
+            with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, 'archive-rollout-changed'):
+                worker.archive()
+        self.assertIsNone(worker._archived)
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        self.assertEqual(parent._settlement(worker)['archive']['method'], 'contained-spool-retention')
+
+    def test_archive_accepts_intact_append_until_app_server_is_reaped(self):
+        parent = self._prepare_workers(1, ('terminal-token-counters',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        self._wait(lambda: worker.wire.terminal == 'completed')
+        worker.archive()
+        original = worker._archived
+        source = adapter.locate_unique_session(worker.spool, worker.thread_id)
+        with source.path.open('ab') as stream:
+            stream.write(b'{"type":"unrelated_telemetry"}\n')
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        self.assertEqual(parent._settlement(worker)['archive'], original)
+        self.assertTrue(parent._settlement(worker)['wire_settled'])
+
+    def test_malformed_complete_tail_keeps_original_bytes_and_previous_lower_bound(self):
+        parent = self._prepare_workers(1, ('malformed-rollout-counter-tail',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        self._wait(lambda: worker._rollout.exists() and worker._rollout.read_bytes().endswith(b'{malformed complete record}\n'))
+        raw = worker._rollout.read_bytes()
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        source = adapter.locate_unique_session(worker.spool, worker.thread_id)
+        self.assertEqual((source.store, source.path.read_bytes()), ('archived_sessions', raw))
+        usage = parent._settlement(worker)['usage']
+        self.assertEqual((usage['state'], usage['tokens']['total'], usage['reason']), ('incomplete', 21, 'partial-rollout-tail'))
+
+    def test_retired_archive_can_confirm_its_original_rename_after_sync_failure(self):
+        parent = self._prepare_workers(1, ('mid-request-abort',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        self._wait(lambda: worker._rollout.exists() and b'token_count' in worker._rollout.read_bytes())
+        original = adapter.locate_unique_session(worker.spool, worker.thread_id).source_identity_sha256
+        sync = rollout_accounting._sync_owned
+
+        def refuse_first_archive_sync(path, *, directory=False):
+            if not directory:
+                raise OSError('fixture archive fsync failure after the original rename')
+            return sync(path, directory=directory)
+
+        with patch.object(rollout_accounting, '_sync_owned', side_effect=refuse_first_archive_sync):
+            self.assertFalse(parent.cleanup(monotonic() + 2))
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        source = adapter.locate_unique_session(worker.spool, worker.thread_id)
+        self.assertEqual((source.store, source.source_identity_sha256), ('archived_sessions', original))
+        records = [row['observation'] for row in worker.containment.observations if row['stage'] == 'rollout-settlement']
+        self.assertEqual([row['archive_state'] for row in records], ['unconfirmed', 'archived'])
+
+    def test_started_worker_without_acknowledged_identity_retains_an_explicit_failure(self):
+        parent = self._prepare_workers(1, ('exit-before-thread-start-response',), start_failures=(0,))
+        worker, = parent.workers.values()
+        self.assertEqual(parent.session_count(), 1)
+        self.assertFalse(parent.cleanup(monotonic() + 2))
+        cost, = parent.worker_accounting('productive')
+        self.assertEqual(cost, {'worker_id': worker.child_id, 'phase': 'productive', 'session_id': None,
+                                'archive_state': 'unconfirmed', 'archive_reason': 'thread-identity-unobserved',
+                                'usage': {'state': 'incomplete', 'tokens': None, 'reason': 'turn-identity-unobserved'}})
+        self.assertTrue(worker._resources_closed)
+        record, = [row['observation'] for row in worker.containment.observations if row['stage'] == 'rollout-settlement']
+        self.assertEqual(record, {**worker.accounting_observation(), 'archive': None})
+
+    def test_concurrent_repeated_close_archives_only_once(self):
+        parent = self._prepare_workers(1, ('terminal-token-counters',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        self._wait(lambda: worker.wire.terminal == 'completed')
+        with patch.object(worker.wire, 'archive_thread', wraps=worker.wire.archive_thread) as archive:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                cutoff = monotonic() + 2
+                closes = [pool.submit(worker.close, cutoff) for _ in range(2)]
+                self.assertTrue(all(close.result() for close in closes))
+            archive.assert_called_once_with(worker.thread_id)
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        self.assertEqual(parent._settlement(worker)['usage']['tokens']['total'], 12)
+        source = adapter.locate_unique_session(worker.spool, worker.thread_id)
+        source.path.unlink()
+        self.assertFalse(parent.cleanup(monotonic() + 2))
+        self.assertFalse(parent.cleanup(monotonic() + 2))
+        archive_records = [row['observation'] for row in worker.containment.observations if row['stage'] == 'rollout-settlement']
+        self.assertEqual([row['archive_state'] for row in archive_records], ['archived', 'unconfirmed'])
+        self.assertEqual(archive_records[-1]['archive_reason'], 'verified-archive-no-longer-present')
+
     def test_original_rollout_replacement_refuses_after_charge_before_write(self):
         parent = self._prepare_workers(2, ("replace-rollout",))
         first, second = parent.workers.values()
@@ -919,7 +1153,10 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
 
     def test_transport_eof_after_retirement_has_no_observation(self):
         parent = self._prepare_workers(2)
-        self.assertTrue(parent.cleanup(monotonic() + 2))
+        self.assertFalse(parent.cleanup(monotonic() + 2))
+        first, second = parent.workers.values()
+        self.assertEqual(parent._settlement(first)['archive_reason'], 'original-rollout-unavailable')
+        self.assertEqual(parent._settlement(second)['archive_state'], 'archived')
         for worker in parent.workers.values():
             wire = worker.wire
             self.assertIsNone(wire.transport_failure)

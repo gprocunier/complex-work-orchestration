@@ -51,17 +51,48 @@ def response(req, result):
 def event(kind, **extra):
     return {'type': 'event_msg', 'payload': {**extra, 'type': kind, 'turn_id': turn}}
 
+def add_counter(input_tokens, output_tokens, cached=0, reasoning=0):
+    append([event('token_count', info={'total_token_usage': counter(input_tokens, output_tokens, cached, reasoning)})])
+
+def counter(input_tokens, output_tokens, cached=0, reasoning=0):
+    return {'input_tokens': input_tokens, 'cached_input_tokens': cached, 'output_tokens': output_tokens,
+            'reasoning_output_tokens': reasoning, 'total_tokens': input_tokens + output_tokens,
+            'cache_write_input_tokens': 0}
+
+def stock_completion_counters(marker):
+    total = counter(9, 3)
+    last = counter(7, 2)
+    provider_turn = 'unrelated-turn' if behavior == 'stock-stale-terminal-counters' else turn
+    thread_total = counter(290, 10) if behavior == 'stock-inconsistent-terminal-counters' else total
+    append([
+        {'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'phase': 'final_answer',
+            'content': [{'type': 'output_text', 'text': marker}],
+            'internal_chat_message_metadata_passthrough': {'turn_id': turn}}},
+        {'type': 'token_usage_record', 'payload': {'thread_id': thread, 'session_id': thread, 'turn_id': provider_turn,
+            'root_turn_id': turn, 'response_id': 'provider-final-response', 'usage': last,
+            'turn_token_usage': total, 'thread_token_usage': thread_total}},
+        {'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {'last_token_usage': last, 'total_token_usage': total}}},
+    ])
+
+def wire_counter(scope, total):
+    counters = {'inputTokens': total - 1, 'cachedInputTokens': 0, 'outputTokens': 1,
+                'reasoningOutputTokens': 0, 'totalTokens': total}
+    notify('thread/tokenUsage/updated', scope | {'tokenUsage': {'total': counters, 'last': counters}})
+
 def finish_answer(marker):
     final = {'id': answer, 'type': 'agentMessage', 'text': ''}
     if behavior != 'missing-marker-phase':
         final['phase'] = 'finalAnswer' if behavior == 'wrong-marker-phase' else 'final_answer'
     notify('item/started', dict(thread_scope, item=final))
+    if behavior == 'preterminal-counter-only':
+        add_counter(6, 2)
+    if behavior.startswith('stock-'):
+        stock_completion_counters(marker)
+    terminal = event('task_complete', last_agent_message=marker, error=None)
     if behavior == 'terminal-token-counters':
-        counters = {'input_tokens': 9, 'cached_input_tokens': 4 if inputs['existing'] else 0,
-                    'output_tokens': 3, 'reasoning_output_tokens': 1 if inputs['existing'] else 0,
-                    'total_tokens': 12}
-        append([event('token_count', info={'total_token_usage': counters})])
-    append([event('task_complete', last_agent_message=marker, error=None)])
+        total = counter(9, 3, cached=4 if inputs['existing'] else 0, reasoning=1 if inputs['existing'] else 0)
+        terminal['payload'].update(info={'total_token_usage': total}, token_count=total)
+    append([terminal])
     notify('item/completed', dict(thread_scope, item=dict(final, text=marker)))
     notify('turn/completed', {'threadId': thread, 'turn': {'id': turn, 'status': 'completed', 'items': []}})
 
@@ -74,6 +105,8 @@ for line in sys.stdin:
     elif method == 'initialized':
         continue
     elif method == 'thread/start':
+        if behavior == 'exit-before-thread-start-response':
+            sys.exit(7)
         meta['payload']['dynamic_tools'] = params['dynamicTools']
         if inputs['existing']:
             append([meta])
@@ -99,6 +132,22 @@ for line in sys.stdin:
             {'type': 'world_state', 'payload': {'full': True, 'state': {'top_level_tools': {'apply_patch': 'f' * 40}}}},
             {'type': 'turn_context', 'payload': {'turn_id': turn, 'model': params['model'], 'effort': effort}}])
         response(req, {'turn': {'id': turn, 'items': [], 'status': 'inProgress'}})
+        if behavior in ('mid-request-abort', 'terminal-counter-abort', 'postterminal-count-only', 'malformed-rollout-counter-tail'):
+            add_counter(18, 3)
+            if behavior == 'malformed-rollout-counter-tail':
+                with active.open('ab', buffering=0) as stream:
+                    stream.write(b'{malformed complete record}\n')
+            continue
+        if behavior == 'transport-exit-mid-request':
+            add_counter(18, 3)
+            wire_counter(thread_scope, 25)
+            wire_counter(dict(thread_scope, turnId='unrelated-turn'), 200)
+            wire_counter({'threadId': thread}, 300)
+            with active.open('ab', buffering=0) as stream:
+                stream.write(b'{"uncommitted":')
+            sys.exit(7)
+        if behavior.startswith('stock-'):
+            add_counter(2, 1)
         if behavior == 'no-writer':
             finish_answer(marker)
             continue
@@ -137,9 +186,17 @@ for line in sys.stdin:
             marker = 'The fixture write was refused.'
         status = 'completed' if result['success'] else 'failed'
         notify('item/completed', dict(thread_scope, item=dict(tool, status=status) | result))
-        if behavior == 'failed-terminal':
+        if behavior == 'interrupt-after-writer':
+            add_counter(18, 3)
+            append([event('turn_aborted')])
+            notify('turn/completed', {'threadId': thread, 'turn': {'id': turn, 'status': 'interrupted', 'items': []}})
+            continue
+        if behavior in ('failed-terminal', 'failed-terminal-with-counter'):
             error = {'message': 'Synthetic worker failure after the registered write'}
-            append([event('task_complete', last_agent_message=None, error=error)])
+            terminal = event('task_complete', last_agent_message=None, error=error)
+            if behavior == 'failed-terminal-with-counter':
+                terminal['payload']['info'] = {'total_token_usage': counter(5, 4)}
+            append([terminal])
             notify('turn/completed', {'threadId': thread, 'turn': {'id': turn, 'status': 'failed', 'items': [], 'error': error}})
             continue
         finish_answer(marker)
@@ -149,7 +206,12 @@ for line in sys.stdin:
             active.rename(archived)
         response(req, {})
     elif method == 'turn/interrupt':
-        append([event('turn_aborted')])
+        terminal = event('turn_aborted')
+        if behavior == 'terminal-counter-abort':
+            terminal['payload']['info'] = {'total_token_usage': counter(22, 5)}
+        append([terminal])
+        if behavior == 'postterminal-count-only':
+            append([{'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {'total_token_usage': counter(18, 3)}}}])
         response(req, {})
         notify('turn/completed', {'threadId': thread, 'turn': {'id': turn, 'status': 'interrupted', 'items': []}})
     else:

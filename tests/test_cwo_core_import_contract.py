@@ -132,9 +132,11 @@ ALLOWED_IMPORTS = {
         "native_pool_workspace", "native_session_boundary", "native_tool_isolation", "policy_schema",
         "supervision.registered_findings_commands", "supervision.registered_host_roots", "supervision.registered_pool_configuration",
         "supervision.registered_pool_containment", "supervision.registered_pool_qualification_capability",
+        "supervision.registered_pool_rollout",
         "supervision.transport", "supervision.transport.app_server", "supervision.transport.private_io",
         "supervision.transport.registered_requests", "supervision.transport.registered_tool_observations", "worker_patch", "worker_findings",
     },
+    "supervision.registered_pool_rollout": {"native_pool_qualification_errors", "native_session_boundary"},
     "supervision.registered_n1_qualification": {
         "codex_protocol_capabilities", "host_records", "maintenance_authority", "model_identities",
         "native_session_boundary", "policy", "supervision", "supervision.registered_schema_probe",

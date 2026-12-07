@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -69,6 +70,7 @@ from cwo_core.supervision.registered_pool_approval import (
     ordinary_calibration_operation as ordinary_calibration_operation,
     require_ordinary_custody as require_ordinary_custody, require_ordinary_runtime_source as require_ordinary_runtime_source,
 )
+from cwo_core.supervision.registered_pool_rollout import worker_token_summary
 from cwo_core.supervision.transport.app_server import prepare_native_request_frame as _prepare_native_frame
 from cwo_core.workspace_capture import pin_private_directory, read_at
 from registered_pool_configuration import PoolContainmentError, thread_start_selectors
@@ -513,6 +515,31 @@ def _require_ordinary_admission(approved, admission):
     _check_admission(admission, {"reservation_sha256": admission.receipt["reservation_sha256"], "beads": _beads(attempt)})
 
 
+def _worker_usage(phases: list[tuple[str, stage.PoolQualificationRun]]) -> dict:
+    workers = [row for phase, run in phases for row in original_calibration_parent(run.runtime).worker_accounting(phase)]
+    return worker_token_summary(workers)
+
+
+def _retain_failed_worker_usage(
+    approved: approval.ApprovedOrdinaryPool, phases: list[tuple[str, stage.PoolQualificationRun]], failure: BaseException,
+) -> None:
+    try:
+        usage = _worker_usage(phases)
+        if not usage["workers"]:
+            return
+        with PrivateDirectory.open(approved.root) as directory:
+            info = os.fstat(directory.descriptor)
+            _require([info.st_dev, info.st_ino] == approved._scope["root_identity"], "worker-cost-report-custody-drift")
+            report = approval.encode({"version": 1, "request_pool_id": approved.pool_id, "accepted": False,
+                                      "approval_sha256": approved.binding_sha256,
+                                      "ordinary_pool_accounting": {"worker_token_usage": usage}})
+            _require(len(report) <= 16_384, "worker-cost-report-size-limit")
+            path = directory.write("worker-token-usage.json", report)
+        failure.add_note(f"Original worker token usage retained in {path}")
+    except (OSError, RuntimeError, TypeError, ValueError) as error:
+        failure.add_note(f"Worker token usage evidence could not be retained: {type(error).__name__}")
+
+
 def run_registered_contained_pool(approved, admission, *, packets):
     """Run the signed assignment, with callback calibration for concurrent workers."""
     require_ordinary_custody(approved)
@@ -525,14 +552,23 @@ def run_registered_contained_pool(approved, admission, *, packets):
     first = _seal_phase(approved, admission, packets, mode, model_selection=model_selection)
     allowance = _allowance(approved, first, limits)
     productive, calibration = first, None
-    if not approved.single_worker:
-        capability, opportunity, calibration = _calibrate(approved, first, allowance, baseline)
-        productive = _seal_phase(approved, admission, packets, _ORDINARY_MODE, model_selection=model_selection,
-                                 capability=capability, opportunity=opportunity)
-    runtime = _bound_productive_runtime(approved, productive, limits)
-    result = _run_phase(productive, runtime, allowance, limits)
-    result["request_pool_id"] = approved.pool_id
-    result["worker_selection"] = dict(zip(("model", "effort", "service_tier"), approved.selection, strict=True))
-    result["ordinary_pool_accounting"] = {"calibration": calibration, "productive": result["qualification_accounting"],
-                                          "aggregate": approved.ledger.summary(allowance.budget_id)}
+    phases = [("productive" if approved.single_worker else "calibration", first)]
+    reported = False
+    try:
+        if not approved.single_worker:
+            capability, opportunity, calibration = _calibrate(approved, first, allowance, baseline)
+            productive = _seal_phase(approved, admission, packets, _ORDINARY_MODE, model_selection=model_selection,
+                                     capability=capability, opportunity=opportunity)
+            phases.append(("productive", productive))
+        runtime = _bound_productive_runtime(approved, productive, limits)
+        result = _run_phase(productive, runtime, allowance, limits)
+        result["request_pool_id"] = approved.pool_id
+        result["worker_selection"] = dict(zip(("model", "effort", "service_tier"), approved.selection, strict=True))
+        result["ordinary_pool_accounting"] = {"calibration": calibration, "productive": result["qualification_accounting"],
+                                              "aggregate": approved.ledger.summary(allowance.budget_id),
+                                              "worker_token_usage": _worker_usage(phases)}
+        reported = True
+    finally:
+        if not reported and (failure := sys.exception()) is not None:
+            _retain_failed_worker_usage(approved, phases, failure)
     return result

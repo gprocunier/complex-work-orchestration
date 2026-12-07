@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Archive started pool worker rollouts on settlement and report terminal or incomplete token usage for each worker.
 - Save model and effort choices across upgrades with user-owned role configuration and `cwo models`.
 - Define the long-horizon evaluation contract and add offline checks for native approval, custody evidence and failure disposition.
 - Show the exact `chmod` command when a dedicated worker login lock has mode `0644` after stock Codex sign-in.

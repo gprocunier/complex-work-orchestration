@@ -99,8 +99,9 @@ def capture_boundary(
     session_id: str,
     *,
     baseline: Mapping[str, Any] | None = None,
+    allow_partial_tail: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Check any baseline prefix and capture the boundary from the same bytes."""
+    """Capture the same bytes checked against any baseline, optionally stopping at an invalid tail."""
 
     session_path = Path(path)
     source_before = session_source_identity(session_path, session_id)
@@ -109,30 +110,8 @@ def capture_boundary(
     if not raw:
         raise NativeSessionBoundaryError("session file has no complete records")
     if not raw.endswith(b"\n"):
-        raise NativeSessionPartialRecordError(raw, source_before)
-    records: list[dict[str, Any]] = []
-    for number, line in enumerate(raw.splitlines(keepends=True), 1):
-        if not line.strip():
-            continue
-        try:
-            value = strict_json_loads(line.decode("utf-8"))
-        except (ValueError, RecursionError):
-            raise NativeSessionBoundaryError(f"session record {number} is invalid") from None
-        if not isinstance(value, dict):
-            raise NativeSessionBoundaryError(f"session record {number} is not an object")
-        explicit = value.get("session_id")
-        if isinstance(explicit, str) and explicit and explicit != session_id:
-            raise NativeSessionBoundaryError("session identity changed inside JSONL boundary")
-        if value.get("type") == "session_meta":
-            payload = value.get("payload")
-            if isinstance(payload, Mapping):
-                for field in ("id", "session_id"):
-                    current = payload.get(field)
-                    if isinstance(current, str) and current and current != session_id:
-                        raise NativeSessionBoundaryError(
-                            "session_meta identity does not match requested session"
-                        )
-        records.append(value)
+        raw = _complete_prefix(raw, source_before, allow_partial_tail)
+    raw, records = _read_records(raw, session_id, allow_partial_tail)
     if not records:
         raise NativeSessionBoundaryError("session file has no complete object records")
     identities = {
@@ -163,28 +142,74 @@ def capture_boundary(
     )
 
 
+def _complete_prefix(raw: bytes, source_identity_sha256: str, allow_partial_tail: bool) -> bytes:
+    if not allow_partial_tail:
+        raise NativeSessionPartialRecordError(raw, source_identity_sha256)
+    return raw[: raw.rfind(b"\n") + 1]
+
+
+def _read_records(raw: bytes, session_id: str, allow_partial_tail: bool) -> tuple[bytes, list[dict[str, Any]]]:
+    records: list[dict[str, Any]] = []
+    offset = 0
+    for number, line in enumerate(raw.splitlines(keepends=True), 1):
+        if line.strip():
+            try:
+                records.append(_decode_session_record(line, session_id, number))
+            except NativeSessionBoundaryError:
+                if not allow_partial_tail:
+                    raise
+                return raw[:offset], records
+        offset += len(line)
+    return raw, records
+
+
+def _decode_session_record(line: bytes, session_id: str, number: int) -> dict[str, Any]:
+    try:
+        value = strict_json_loads(line.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise NativeSessionBoundaryError(f"session record {number} is invalid") from None
+    if not isinstance(value, dict):
+        raise NativeSessionBoundaryError(f"session record {number} is not an object")
+    explicit = value.get("session_id")
+    if isinstance(explicit, str) and explicit and explicit != session_id:
+        raise NativeSessionBoundaryError("session identity changed inside JSONL boundary")
+    if value.get("type") == "session_meta" and isinstance(payload := value.get("payload"), Mapping):
+        for field in ("id", "session_id"):
+            current = payload.get(field)
+            if isinstance(current, str) and current and current != session_id:
+                raise NativeSessionBoundaryError("session_meta identity does not match requested session")
+    return value
+
+
 def same_boundary(expected: Mapping[str, Any], actual: Mapping[str, Any]) -> bool:
     return all(actual.get(field) == expected.get(field) for field in BOUNDARY_FIELDS)
 
 
 def assert_prefix_intact(path: Path | str, baseline: Mapping[str, Any]) -> None:
     session_path = Path(path)
-    _regular_owner_stat(session_path)
-    if baseline is None:
-        raise NativeSessionBoundaryError("baseline byte offset is invalid")
-    _assert_prefix_bytes(session_path.read_bytes(), baseline)
+    info = _regular_owner_stat(session_path)
+    offset = _baseline_offset(baseline)
+    if offset > info.st_size:
+        raise NativeSessionBoundaryError("session JSONL was truncated below the baseline byte offset")
+    with session_path.open("rb") as stream:
+        _assert_prefix_bytes(stream.read(offset), baseline)
 
 
 def _assert_prefix_bytes(raw: bytes, baseline: Mapping[str, Any] | None) -> None:
     if baseline is None:
         return
-    offset = baseline.get("byte_offset")
-    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
-        raise NativeSessionBoundaryError("baseline byte offset is invalid")
+    offset = _baseline_offset(baseline)
     if len(raw) < offset:
         raise NativeSessionBoundaryError("session JSONL was truncated below the baseline byte offset")
     if hashlib.sha256(raw[:offset]).hexdigest() != baseline.get("boundary_sha256"):
         raise NativeSessionBoundaryError("session JSONL prefix was rewritten after baseline capture")
+
+
+def _baseline_offset(baseline: Mapping[str, Any] | None) -> int:
+    offset = baseline.get("byte_offset") if baseline is not None else None
+    if type(offset) is not int or offset < 0:
+        raise NativeSessionBoundaryError("baseline byte offset is invalid")
+    return offset
 
 
 def locate_unique_session(

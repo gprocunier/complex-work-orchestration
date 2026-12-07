@@ -79,6 +79,7 @@ _SOURCE_PATHS = (
     "cwo_core/native_recovery_authority.py",
     "cwo_core/native_tool_isolation.py",
     "cwo_core/native_session_boundary.py",
+    "cwo_core/supervision/registered_pool_rollout.py",
     "cwo_core/supervision/registered_findings_commands.py",
     "cwo_core/frozen_protocol.py",
     "cwo_core/worker_findings.py",
