@@ -8,6 +8,7 @@
 - Show the exact `chmod` command when a dedicated worker login lock has mode `0644` after stock Codex sign-in.
 - Add a public starter, offline controller and pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison).
 - Carry optional foreground decline reasons for single and pooled native approvals to the lead and protected host audit.
+- Accept existing `contentItems` tool replies in the offline contract check for the Codex CLI 0.174.0 experimental schema.
 
 ### Tests
 

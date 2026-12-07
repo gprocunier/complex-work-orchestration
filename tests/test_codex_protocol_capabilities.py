@@ -12,10 +12,12 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from cwo_core import codex_protocol_capabilities as capabilities
 from cwo_core.codex_protocol_capabilities import CapabilityError, check_codex_capabilities
 
 
 FIXTURE = ROOT / "tests/fixtures/codex-protocol-provisional/0.164.0"
+COMPOSED_TOOL_REPLY = ROOT / "tests/fixtures/codex-protocol-0174-dynamic-tool-response.json"
 PROTOCOL = "codex_app_server_protocol.schemas.json"
 PROTOCOL_V2 = "codex_app_server_protocol.v2.schemas.json"
 
@@ -56,6 +58,15 @@ class CodexProtocolCapabilitiesTests(unittest.TestCase):
             selected = selected[key]
         edit(selected)
         path.write_text(json.dumps(document), encoding="utf-8")
+
+    def install_composed_tool_reply(self):
+        # Two definitions from the tagged 0.174.0 experimental export. The
+        # referenced v2 content item definition matches the base fixture.
+        path = self.root / "experimental" / PROTOCOL
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document["definitions"].update(json.loads(COMPOSED_TOOL_REPLY.read_text(encoding="utf-8")))
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return capabilities._Schema(document)
 
     def test_intact_schema_is_supported(self):
         with mock.patch.dict("os.environ", {"OPENAI_API_KEY": "unused-fixture-value"}):
@@ -112,6 +123,45 @@ class CodexProtocolCapabilitiesTests(unittest.TestCase):
         check_codex_capabilities(self.binary)
         with self.assertRaisesRegex(CapabilityError, r"item/tool/call.*success"):
             check_codex_capabilities(self.binary, n1_qualification=True)
+
+    def test_composed_tool_reply_supports_native_and_n1_contracts(self):
+        self.install_composed_tool_reply()
+        check_codex_capabilities(self.binary, n1_qualification=True)
+
+    def test_composed_tool_reply_requires_payload_field_declarations(self):
+        self.install_composed_tool_reply()
+        self.edit_schema(PROTOCOL, "DynamicToolCallContentItems.properties", lambda schema: schema.pop("success"))
+        with self.assertRaisesRegex(CapabilityError, r"item/tool/call reply DynamicToolCallResponse"):
+            check_codex_capabilities(self.binary)
+
+    def test_composed_tool_reply_refuses_malformed_values(self):
+        protocol = self.install_composed_tool_reply()
+        response = protocol.definition("DynamicToolCallResponse")
+        reply = {"contentItems": [{"type": "inputText", "text": "result"}], "success": True}
+        with self.assertRaisesRegex(CapabilityError, r"reply\.success$"):
+            protocol.require_value(response, {**reply, "success": "true"}, "reply")
+        for malformed in (
+            {"contentItems": reply["contentItems"]},
+            {**reply, "contentItems": [{"type": "inputText"}]},
+            {**reply, "unknown": True},
+            {**reply, "structuredContent": {}},
+        ):
+            with self.subTest(reply=malformed):
+                self.assertFalse(protocol.allows_value(response, malformed))
+
+    def test_composed_tool_reply_requires_exactly_one_selector(self):
+        protocol = self.install_composed_tool_reply()
+        response = protocol.definition("DynamicToolCallResponse")
+        reply = {"success": True, "contentItems": [{"type": "inputText", "text": "result"}]}
+        content_items, structured_content, error = response["oneOf"]
+        for selectors in (
+            [structured_content, error],
+            [content_items, structured_content, error, {"required": ["success"]}],
+            [{**content_items, "required": {"contentItems": True}}],
+        ):
+            with self.subTest(selectors=selectors):
+                self.assertFalse(protocol.allows_value({**response, "oneOf": selectors}, reply))
+        self.assertFalse(protocol.allows_value({"oneOf": [content_items]}, reply))
 
     def test_missing_method_names_the_capability(self):
         check_codex_capabilities(self.binary)

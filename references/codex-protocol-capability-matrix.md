@@ -14,6 +14,13 @@ the Codex CLI on `PATH`, use `python scripts/check_codex_protocol_capabilities.p
 The command only exports schemas and checks their contents. Assessments of
 worker identity, execution profiles and containment require their own evidence.
 
+The Codex CLI 0.174.0 experimental `DynamicToolCallResponse` schema uses `anyOf`
+for payload definitions and `oneOf` for required-field selectors. CWO checks
+the fields against the payload definitions and requires exactly one matching
+selector. The `contentItems` reply passes with `success: true` for the native
+contract and `success: false` for the registered finite tool (N1) contract.
+[Upstream schema change](https://github.com/openai/codex/pull/63766)
+
 ## Historical schema fixtures
 
 `policy/codex-protocol-pins.yaml` and `cwo_core.codex_protocol_pin` identify and

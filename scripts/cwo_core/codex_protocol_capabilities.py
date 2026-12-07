@@ -218,6 +218,17 @@ def _declares_value(node: dict, value: Any) -> bool:
             or isinstance(values, list) and value in values)
 
 
+def _has_payload_selectors(node: dict) -> bool:
+    selectors = node.get("oneOf")
+    return "anyOf" in node and isinstance(selectors, list) and bool(selectors) and all(
+        isinstance(part, dict)
+        and part.keys() <= {"required", "title", "description"}
+        and isinstance(part.get("required"), list)
+        and all(isinstance(name, str) for name in part["required"])
+        for part in selectors
+    )
+
+
 def _schema_object(data: bytes) -> dict:
     value = json.loads(data)
     if not isinstance(value, dict) or not isinstance(value.get("definitions"), dict):
@@ -270,10 +281,11 @@ class _Schema:
             if isinstance(wrapper, list) and len(wrapper) == 1 and _child(wrapper[0], "$ref") is not None:
                 yield from self.alternatives(wrapper[0], references)
             return
-        options = node.get("oneOf", node.get("anyOf", ()))
+        # Required-only selectors share a node with the variants that declare the payload fields.
+        options = node["anyOf"] if _has_payload_selectors(node) else node.get("oneOf", node.get("anyOf", ()))
         # A tagged branch may declare common fields beside a union, as in
         # imageGeneration's inline-data and attachment-store variants.
-        if not options or "properties" in node or "type" in node:
+        if not options or node.keys() & {"properties", "type"}:
             yield node
         for option in options:
             yield from self.alternatives(option, references)
@@ -292,9 +304,15 @@ class _Schema:
     def _accepts_groups(self, node: dict, value: Any, references: tuple) -> bool:
         if not all(self.allows_value(part, value, references) for part in node.get("allOf", ())):
             return False
-        if "oneOf" in node and sum(self.allows_value(part, value, references) for part in node["oneOf"]) != 1:
+        if "oneOf" in node and not self._accepts_one_of(node, value, references):
             return False
         return "anyOf" not in node or any(self.allows_value(part, value, references) for part in node["anyOf"])
+
+    def _accepts_one_of(self, node: dict, value: Any, references: tuple) -> bool:
+        options = node["oneOf"]
+        if _has_payload_selectors(node):
+            return isinstance(value, dict) and sum(set(part["required"]) <= value.keys() for part in options) == 1
+        return sum(self.allows_value(part, value, references) for part in options) == 1
 
     def _accepts_variant(self, node: dict, value: Any) -> bool:
         value_type = {dict: "object", list: "array", str: "string", int: "integer",
