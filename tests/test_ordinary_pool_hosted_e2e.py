@@ -289,6 +289,13 @@ def _existing_file_patch(slot, *, source_size=None):
 
 
 _PATCH_PATH, _PATCH_BEFORE, _PATCH_AFTER, _PATCH_DIFF = _existing_file_patch(1)
+
+
+def _peer_header(selection, *, calibration_behavior="calibration", productive_behaviors=None):
+    return (f"#!{_PYTHON}\ncalibration_behavior = {calibration_behavior!r}\n"
+            f"worker_selection = {selection!r}\nproductive_behaviors = {productive_behaviors or {}!r}\n")
+
+
 _PEER_ENTRY = r"""
 import errno
 import json
@@ -494,8 +501,8 @@ class _HostedPoolFixture:
         peer = _PEER.replace("        assert 'permissions' not in params",
                              "        assert 'permissions' not in params\n" + check_prompt)
         selection = {key: self.args[key] for key in ("model", "effort", "service_tier")}
-        header = (f"#!{_PYTHON}\ncalibration_behavior = {self.calibration_behavior!r}\n"
-                  f"worker_selection = {selection!r}\nproductive_behaviors = {self.productive_behaviors!r}\n")
+        header = _peer_header(selection, calibration_behavior=self.calibration_behavior,
+                              productive_behaviors=self.productive_behaviors)
         executable.write_text(header + _PEER_ENTRY + peer, encoding="utf-8")
         executable.chmod(0o700)
         return executable
