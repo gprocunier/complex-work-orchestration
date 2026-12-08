@@ -589,9 +589,12 @@ has no provider relay or login mount. Its screened reply is recorded under
 the original worker turn. The host retires the command after it verifies
 cleanup, including when it refuses the output. The host verifies the original
 reply and completion when a read reaches its command budget or output limit.
-When a monitor's executable link disappears during natural exit, the host
-can wait within the cleanup allowance for the original process handle to
-confirm exit and reap.
+When a monitor's executable link disappears during natural exit, or the
+original child becomes a zombie during identity verification, the host can
+wait within the existing cleanup allowance without signalling the child.
+The zombie check requires the observed identity, PID, parent and start time
+to match the retained registration. Settlement still requires exit and reap
+on the original process handle and confirmation that the namespace is gone.
 Those calls supply no citation evidence. Command policy refusals, screening
 failures and incomplete command evidence still withhold the report.
 

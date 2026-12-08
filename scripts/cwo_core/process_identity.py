@@ -195,6 +195,12 @@ class ProcAdapter:
 
 def observe_identity(pid: int, adapter: ProcAdapter) -> ProcessIdentity:
     """Read a process identity from /proc. Raises on any missing or malformed field."""
+    identity, _ = observe_identity_with_stat(pid, adapter)
+    return identity
+
+
+def observe_identity_with_stat(pid: int, adapter: ProcAdapter) -> tuple[ProcessIdentity, ProcStat]:
+    """Read an identity and retain the stat sample used to obtain its start time."""
     stat = parse_proc_stat(adapter.read_text(f"{pid}/stat"))
     if stat.pid != pid:
         raise ValueError("stat pid does not match the requested pid")
@@ -207,7 +213,7 @@ def observe_identity(pid: int, adapter: ProcAdapter) -> ProcessIdentity:
             break
     if uid is None:
         raise ValueError("status has no Uid line")
-    return ProcessIdentity(
+    identity = ProcessIdentity(
         pid=pid,
         boot_id=adapter.read_text("sys/kernel/random/boot_id").strip(),
         pid_namespace=adapter.readlink(f"{pid}/ns/pid"),
@@ -216,6 +222,7 @@ def observe_identity(pid: int, adapter: ProcAdapter) -> ProcessIdentity:
         uid=uid,
         cwd=adapter.readlink(f"{pid}/cwd"),
     )
+    return identity, stat
 
 
 def canonical_workspace(path: str) -> bool:
