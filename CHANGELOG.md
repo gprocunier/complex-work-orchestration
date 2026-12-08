@@ -6,6 +6,7 @@
 - Save model and effort choices across upgrades with user-owned role configuration and `cwo models`.
 - Define the long-horizon evaluation contract and add offline checks for native approval, custody evidence and failure disposition.
 - Show the exact `chmod` command when a dedicated worker login lock has mode `0644` after stock Codex sign-in.
+- Confirm a naturally exiting findings command on its original process handle when the executable link disappears during cleanup.
 - Add a public starter, offline controller and pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison).
 - Carry optional foreground decline reasons for single and pooled native approvals to the lead and protected host audit.
 - Accept the stock Codex CLI 0.174.0 result format hint on registered pool tool callbacks.
