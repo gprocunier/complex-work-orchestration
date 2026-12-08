@@ -15,6 +15,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import registered_finite_tool_calls as tools  # noqa: E402
+from cwo_core.supervision.transport.registered_tool_observations import parse_finite_tool_request  # noqa: E402
 
 
 class RegisteredFiniteToolWireTests(unittest.TestCase):
@@ -73,6 +74,28 @@ class RegisteredFiniteToolWireTests(unittest.TestCase):
         message['method'] = 'item/tool/requestUserInput'
         with self.assertRaises(tools.FiniteToolError):
             tools.RegisteredFiniteToolCalls._params(message)
+
+    def test_namespaced_callback_retains_only_the_documented_result_format_hint(self):
+        for tool, arguments in (('write_selected_fixture', {'diff': 'EXAMPLE-diff'}),
+                                ('exec_command', {'command': 'EXAMPLE-command'})):
+            base = {'arguments': arguments, 'callId': 'EXAMPLE-call', 'namespace': 'cwo_finite',
+                    'threadId': 'EXAMPLE-thread', 'turnId': 'EXAMPLE-turn', 'tool': tool}
+            fields = ({}, {'supportedResultFormat': 'structuredContent'})
+            for extra in fields:
+                with self.subTest(tool=tool, extra=extra):
+                    params = {**base, **extra}
+                    frame = {'id': 'EXAMPLE-request', 'method': 'item/tool/call', 'params': params}
+                    request, observed = parse_finite_tool_request(frame, namespace='cwo_finite', permitted_tools=(tool,))
+                    self.assertEqual(json.loads(request.params_json), params)
+                    self.assertEqual(observed, params)
+            for invalid in ({'supportedResultFormat': 'text'}, {'supportedResultFormat': None},
+                            {'supportedResultFormat': {'type': 'structuredContent'}},
+                            {'supportedResultFormat': 'structuredContent', 'extra': True},
+                            {'supportedResultFormat': 'structuredContent', 'namespace': 'functions'},
+                            {'supportedResultFormat': 'structuredContent', 'tool': 'write_stdin'}):
+                with self.subTest(tool=tool, invalid=invalid), self.assertRaises(tools.FiniteToolError):
+                    frame = {'id': 'EXAMPLE-request', 'method': 'item/tool/call', 'params': {**base, **invalid}}
+                    parse_finite_tool_request(frame, namespace='cwo_finite', permitted_tools=(tool,))
 
     def test_offline_capture_file_refuses_public_mode_symlink_and_duplicate_fields(self):
         with tempfile.TemporaryDirectory() as directory:

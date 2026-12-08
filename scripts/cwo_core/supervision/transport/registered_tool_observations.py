@@ -336,13 +336,13 @@ def parse_finite_tool_request(
     message: object, *, namespace: str | None = None, permitted_tools: Collection[str] = (FINITE_COMMAND, FINITE_POLL),
     classify: Callable[[object], object] | None = None,
 ) -> tuple[protocol.ServerRequest, dict[str, Any]]:
-    """Validate a dynamic call against its selected tools and namespace."""
+    """Validate the selected tool and optional result format hint while retaining the original request."""
     request = (protocol.classify_message if classify is None else classify)(message)
     if type(request) is not protocol.ServerRequest or request.method != 'item/tool/call':
         raise FiniteToolError('Only the pinned dynamic tool request is supported.')
     params = json.loads(request.params_json)
-    if (set(params) not in ({'arguments', 'callId', 'threadId', 'tool', 'turnId'},
-                            {'arguments', 'callId', 'namespace', 'threadId', 'tool', 'turnId'})
+    if (params.keys() - {'namespace', 'supportedResultFormat'} != {'arguments', 'callId', 'threadId', 'tool', 'turnId'}
+            or ('supportedResultFormat' in params and params['supportedResultFormat'] != 'structuredContent')
             or any(not is_bounded_tool_text(params.get(key)) for key in ('callId', 'threadId', 'turnId'))
             or params.get('namespace') != namespace or params['tool'] not in permitted_tools
             or type(params['arguments']) is not dict):
