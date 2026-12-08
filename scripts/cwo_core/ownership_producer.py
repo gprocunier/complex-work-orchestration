@@ -1167,7 +1167,26 @@ class _LinuxEngine(_RetainedOwnershipProducer):
         # it through the same handle before containment can be confirmed.
         if self._settle_observed_exit and self._verified_birth(entry).exit_confirmed:
             return self._report("already-exited", signals)
-        return super()._act(entry, grace, minimum, kill, signals)
+        try:
+            return super()._act(entry, grace, minimum, kill, signals)
+        except FileNotFoundError as exc:
+            if self._settle_observed_exit and not signals and self._wait_for_missing_exe(entry, exc, grace):
+                return self._report("already-exited", signals)
+            raise
+
+    def _wait_for_missing_exe(self, entry: _Live, exc: FileNotFoundError, grace: float) -> bool:
+        pid = entry.registration.pid
+        if exc.errno != errno.ENOENT or exc.filename != f"/proc/{pid}/exe":
+            return False
+        birth = self._verified_birth(entry)
+        if not birth.registered or birth.receipt is not entry.session or birth.pid != pid or birth.signal_count:
+            return False
+        # Linux can drop the executable link before the original pidfd is ready.
+        stage = "natural-exit"
+        if not self._wait(entry.descriptor, grace, stage):
+            # A later cleanup reap must not turn the expired wait into a settlement.
+            raise _Refusal("wait-failed", "The retained child natural exit wait expired.", stage=stage)
+        return True
 
     def _wait(self, descriptor: int, grace: float, label: str) -> bool:
         self._ensure_open()

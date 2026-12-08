@@ -957,6 +957,114 @@ class ControllerTests(unittest.TestCase):
                     controller.close()
                     self.assertEqual(self.waitid_api.call_count, calls)
 
+    def _natural_exit_race(self, *, enabled=True, leaf="exe", path=None, error=errno.ENOENT):
+        table, controller, receipt = self.registered()
+        controller._engine._settle_observed_exit = enabled
+        table.events.clear()
+
+        def missing():
+            raise FileNotFoundError(error, os.strerror(error), path or f"/proc/{TARGET}/{leaf}")
+
+        table.hooks[f"{TARGET}/{leaf}"] = missing
+        return table, controller, receipt
+
+    def test_findings_reaps_original_exit_after_its_exe_disappears(self):
+        table, controller, receipt = self._natural_exit_race()
+        descriptor = table.next_fd
+        original = table.procs[TARGET]
+        table.hooks["wait"] = lambda: setattr(original, "alive", False)
+
+        report = controller.terminate(receipt, .1, allow_kill=True)
+
+        self.assertEqual(report["outcome"], "already-exited", report)
+        self.assertEqual(report["signals"], [])
+        self.assertEqual(report["child_pid"], TARGET)
+        self.assertTrue(report["registration_committed"])
+        self.assertTrue(report["child_exit_confirmed"])
+        self.assertTrue(report["child_reaped"])
+        self.assertFalse(report["receipt_available"])
+        self.assertEqual(table.children[0].returncode, 0)
+        self.assertEqual(table.waits, [(descriptor, .1)])
+        self.assertEqual(table.events, [
+            ("exit-wait", descriptor),
+            ("waitid", descriptor, os.WEXITED | os.WNOHANG | os.WNOWAIT),
+            ("waitid", descriptor, os.WEXITED | os.WNOHANG),
+            ("close", descriptor),
+        ])
+
+    def test_natural_exit_race_does_not_signal_or_retry_a_refused_identity(self):
+        for name, settings, polls in (
+            ("not waitable within grace", {}, True),
+            ("ordinary controller", {"enabled": False}, False),
+            ("missing cwd", {"leaf": "cwd"}, False),
+            ("missing another exe", {"path": f"/proc/{TARGET + 1}/exe"}, False),
+            ("different errno", {"error": errno.EACCES}, False),
+        ):
+            with self.subTest(name=name):
+                table, controller, receipt = self._natural_exit_race(**settings)
+                descriptor = table.next_fd
+                report = controller.terminate(receipt, .1, allow_kill=True)
+                self.assertEqual(report["outcome"], "wait-failed" if polls else "identity-unavailable", report)
+                self.assertEqual(report["signals"], [])
+                self.assertFalse(report["child_exit_confirmed"])
+                self.assertFalse(report["child_reaped"])
+                self.assertFalse(report["receipt_available"])
+                self.assertEqual(table.waits, [(descriptor, .1)] if polls else [])
+                self.assertEqual(table.closes, [descriptor])
+                self.assertEqual(controller.terminate(receipt, .1)["outcome"], "invalid-session")
+
+    def test_findings_missing_exe_does_not_treat_ambiguous_poll_as_exit(self):
+        table, controller, receipt = self._natural_exit_race()
+        descriptor = table.next_fd
+        poller = mock.Mock()
+        poller.poll.return_value = [(descriptor, linux.select.POLLIN | linux.select.POLLHUP)]
+        with mock.patch.object(linux.select, "poll", return_value=poller):
+            report = controller.terminate(receipt, .1, allow_kill=True)
+        poller.register.assert_called_once_with(descriptor, linux.select.POLLIN)
+        poller.poll.assert_called_once_with(100)
+        self.assertEqual(report["outcome"], "wait-failed", report)
+        self.assertEqual(report["signals"], [])
+        self.assertFalse(report["child_exit_confirmed"])
+        self.assertFalse(report["child_reaped"])
+        self.assertFalse(report["receipt_available"])
+        self.assertEqual(table.closes, [descriptor])
+
+    def test_findings_natural_exit_timeout_still_refuses_after_late_reap(self):
+        table, controller, receipt = self._natural_exit_race()
+        descriptor = table.next_fd
+        table.hooks["waitid:observe"] = lambda: setattr(table.procs[TARGET], "alive", False)
+
+        report = controller.terminate(receipt, .1, allow_kill=True)
+
+        self.assertEqual(report["outcome"], "wait-failed", report)
+        self.assertEqual(report["stage"], "natural-exit")
+        self.assertEqual(report["signals"], [])
+        self.assertTrue(report["child_exit_confirmed"])
+        self.assertTrue(report["child_reaped"])
+        self.assertFalse(report["receipt_available"])
+        self.assertEqual(table.waits, [(descriptor, .1)])
+        self.assertEqual(table.children[0].returncode, 0)
+
+    def test_findings_exit_poll_without_original_wait_status_remains_unreaped(self):
+        table, controller, receipt = self._natural_exit_race()
+        descriptor = table.next_fd
+        table.hooks["wait"] = lambda: setattr(table.procs[TARGET], "alive", False)
+        table.waitid_error = ChildProcessError(errno.ECHILD, "EXAMPLE original child status is unavailable")
+
+        report = controller.terminate(receipt, .1, allow_kill=True)
+
+        self.assertEqual(report["signals"], [])
+        self.assertTrue(report["child_exit_confirmed"])
+        self.assertFalse(report["child_reaped"])
+        self.assertFalse(report["receipt_available"])
+        self.assertIsNone(table.children[0].returncode)
+        self.assertIn("close_error", report)
+        self.assertEqual(table.events, [
+            ("exit-wait", descriptor),
+            ("waitid", descriptor, os.WEXITED | os.WNOHANG | os.WNOWAIT),
+            ("close", descriptor),
+        ])
+
     def test_outside_reaping_and_pid_reuse_never_target_the_replacement(self):
         for stage in ("after-release", "before-observe", "before-reap"):
             with self.subTest(stage=stage):

@@ -589,6 +589,9 @@ has no provider relay or login mount. Its screened reply is recorded under
 the original worker turn. The host retires the command after it verifies
 cleanup, including when it refuses the output. The host verifies the original
 reply and completion when a read reaches its command budget or output limit.
+When a monitor's executable link disappears during natural exit, the host
+can wait within the cleanup allowance for the original process handle to
+confirm exit and reap.
 Those calls supply no citation evidence. Command policy refusals, screening
 failures and incomplete command evidence still withhold the report.
 
