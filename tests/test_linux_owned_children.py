@@ -1065,6 +1065,226 @@ class ControllerTests(unittest.TestCase):
             ("close", descriptor),
         ])
 
+    def _findings_stat_race(self, sample, *, state="Z", pid=TARGET, stat_pid=None, tick=None, parent=None, earlier=None):
+        table, controller, receipt = self.registered()
+        controller._engine._settle_observed_exit = True
+        table.events.clear()
+        read_text = table.read_text
+        samples = 0
+        observations = {**(earlier or {}), sample: {"state": state, "pid": stat_pid, "tick": tick, "parent": parent}}
+
+        def read_stat(path):
+            nonlocal samples
+            text = read_text(path)
+            if path != f"{pid}/stat":
+                return text
+            samples += 1
+            changes = observations.get(samples)
+            if changes is None:
+                return text
+            name, fields = text.rsplit(") ", 1)
+            if (shown_pid := changes.get("pid")) is not None:
+                name = f"{shown_pid} " + name.split(" ", 1)[1]
+            parts = fields.split()
+            parts[0] = changes.get("state", parts[0])
+            if (shown_tick := changes.get("tick")) is not None:
+                parts[19] = str(shown_tick)
+            if (shown_parent := changes.get("parent")) is not None:
+                parts[1] = str(shown_parent)
+            return name + ") " + " ".join(parts)
+
+        self.enterContext(mock.patch.object(table, "read_text", side_effect=read_stat))
+        original = table.procs[TARGET]
+        table.hooks["waitid:observe"] = lambda: setattr(original, "alive", False)
+        return table, controller, receipt
+
+    def test_findings_reaps_original_zombie_at_either_target_verification_read(self):
+        for sample in (2, 3):
+            with self.subTest(target_stat_read=sample):
+                table, controller, receipt = self._findings_stat_race(sample)
+                descriptor = table.next_fd
+                table.hooks["wait"] = lambda: setattr(table.procs[TARGET], "alive", False)
+
+                report = controller.terminate(receipt, .1, allow_kill=True)
+
+                self.assertEqual(report["outcome"], "already-exited", report)
+                self.assertEqual(report["signals"], [])
+                self.assertEqual(report["child_pid"], TARGET)
+                self.assertTrue(report["registration_committed"])
+                self.assertTrue(report["child_exit_confirmed"])
+                self.assertTrue(report["child_reaped"])
+                self.assertFalse(report["receipt_available"])
+                self.assertEqual(table.children[0].returncode, 0)
+                self.assertEqual(table.waits, [(descriptor, .1)])
+                self.assertEqual(table.events, [
+                    ("exit-wait", descriptor),
+                    ("waitid", descriptor, os.WEXITED | os.WNOHANG | os.WNOWAIT),
+                    ("waitid", descriptor, os.WEXITED | os.WNOHANG),
+                    ("close", descriptor),
+                ])
+
+    def test_findings_zombie_wait_timeout_preserves_refusal_after_late_reap(self):
+        table, controller, receipt = self._findings_stat_race(2)
+        descriptor = table.next_fd
+
+        report = controller.terminate(receipt, .1, allow_kill=True)
+
+        self.assertEqual(report["outcome"], "wait-failed", report)
+        self.assertEqual(report["stage"], "natural-exit")
+        self.assertEqual(report["signals"], [])
+        self.assertTrue(report["child_exit_confirmed"])
+        self.assertTrue(report["child_reaped"])
+        self.assertEqual(table.waits, [(descriptor, .1)])
+
+    def test_findings_zombie_does_not_accept_an_ambiguous_stat(self):
+        for name, sample, changed in (
+            ("wrong PID", 2, {"stat_pid": TARGET + 1}),
+            ("wrong parent", 2, {"parent": PARENT}),
+            ("changed start ticks", 3, {"tick": 101}),
+            ("invalid start ticks", 2, {"tick": -1}),
+            ("dead state", 2, {"state": "X"}),
+            ("unknown state", 2, {"state": "?"}),
+            ("unrelated ancestor", 1, {"pid": PARENT}),
+            ("already zombie", 2, {"earlier": {1: {"state": "Z"}}}),
+            ("unknown initial state", 2, {"earlier": {1: {"state": "?"}}}),
+            ("wrong initial parent", 2, {"earlier": {1: {"parent": PARENT}}}),
+            ("invalid initial start ticks", 2, {"earlier": {1: {"tick": -1}}}),
+            ("wrong second parent", 3, {"earlier": {2: {"parent": PARENT}}}),
+        ):
+            with self.subTest(observation=name):
+                table, controller, receipt = self._findings_stat_race(sample, **changed)
+                report = controller.terminate(receipt, .1, allow_kill=True)
+                self.assertEqual(report["outcome"], "identity-unavailable", report)
+                self.assertEqual(report["signals"], [])
+                self.assertTrue(report["child_reaped"])
+                self.assertEqual(table.waits, [])
+
+    def test_findings_zombie_still_checks_the_prior_complete_identity_and_ancestry(self):
+        for attribute, replacement in (("executable", "/EXAMPLE/bin/rewritten"),
+                                       ("cwd", "/EXAMPLE/work/alias"), ("start_ticks", 101)):
+            with self.subTest(changed=attribute):
+                table, controller, receipt = self._findings_stat_race(2, tick=100)
+                setattr(table.procs[TARGET], attribute, replacement)
+                report = controller.terminate(receipt, .1, allow_kill=True)
+                self.assertEqual(report["outcome"], "identity-mismatch", report)
+                self.assertEqual(report["signals"], [])
+                self.assertEqual(table.waits, [])
+
+        table, controller, receipt = self._findings_stat_race(2)
+        table.read_errors[f"{PARENT}/stat"] = FileNotFoundError(errno.ENOENT, "EXAMPLE unreadable ancestry")
+        report = controller.terminate(receipt, .1, allow_kill=True)
+        self.assertEqual(report["outcome"], "identity-unavailable", report)
+        self.assertEqual(report["signals"], [])
+        self.assertEqual(table.waits, [])
+
+    def test_findings_zombie_wait_requires_an_exact_final_pidfd_binding(self):
+        table, controller, receipt = self._findings_stat_race(2)
+        table.hooks[f"{PARENT}/stat"] = lambda: setattr(table, "binding", -1)
+        report = controller.terminate(receipt, .1, allow_kill=True)
+        self.assertEqual(report["outcome"], "identity-unavailable", report)
+        self.assertEqual(report["signals"], [])
+        self.assertTrue(report["child_reaped"])
+        self.assertEqual(table.waits, [])
+
+    def test_findings_initial_zombie_with_missing_exe_keeps_the_existing_wait(self):
+        table, controller, receipt = self._findings_stat_race(1)
+
+        def missing():
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), f"/proc/{TARGET}/exe")
+
+        table.hooks[f"{TARGET}/exe"] = missing
+        table.hooks["wait"] = lambda: setattr(table.procs[TARGET], "alive", False)
+        report = controller.terminate(receipt, .1, allow_kill=True)
+        self.assertEqual(report["outcome"], "already-exited", report)
+        self.assertEqual(report["signals"], [])
+        self.assertTrue(report["child_reaped"])
+        self.assertEqual(table.waits, [(table.next_fd, .1)])
+
+    def test_ordinary_controller_and_previously_signalled_child_do_not_use_zombie_wait(self):
+        table, controller, receipt = self._findings_stat_race(2)
+        controller._engine._settle_observed_exit = False
+        report = controller.terminate(receipt, .1, allow_kill=True)
+        self.assertEqual(report["outcome"], "identity-unavailable", report)
+        self.assertEqual(report["signals"], [])
+        self.assertEqual(table.waits, [])
+
+        table, controller, receipt = self._findings_stat_race(8)
+        table.procs[TARGET].exits_on = set()
+        report = controller.terminate(receipt, .1, allow_kill=True)
+        self.assertEqual(report["outcome"], "identity-unavailable", report)
+        self.assertEqual(report["signals"], ["SIGTERM"])
+        self.assertEqual(table.waits, [(table.next_fd, .1)])
+
+    def test_findings_overflow_requires_verified_monitor_and_namespace_exit(self):
+        from cwo_core.supervision import registered_containment
+        from cwo_core.supervision import registered_findings_commands as findings
+        from cwo_core.supervision.registered_pool_containment import _FindingsLifetime
+        from cwo_core.supervision.transport.errors import OfflineHostError
+        from tests.test_registered_findings_commands import _execute_overflow_witness
+
+        command = findings.FindingsCommand(("/usr/bin/cat", "large.txt"), "cat large.txt")
+        cases = (
+            (2, "Z", True, True, "already-exited", None),
+            (3, "Z", True, True, "already-exited", None),
+            (2, "?", False, True, "identity-unavailable", "same-handle reaping"),
+            (3, "Z", False, True, "wait-failed", "same-handle reaping"),
+            (3, "Z", True, False, "already-exited", "namespace init is not confirmed dead"),
+        )
+        for sample, state, wait_ready, namespace_ready, outcome, refusal in cases:
+            with self.subTest(sample=sample, state=state, wait_ready=wait_ready, namespace_ready=namespace_ready):
+                table, controller, receipt = self._findings_stat_race(sample, state=state)
+                birth = table.births[0]
+                if wait_ready:
+                    table.hooks["wait"] = lambda: setattr(birth.child.process, "alive", False)
+                factory = SimpleNamespace(home=None, server=None, record=mock.Mock())
+                lifetime = _FindingsLifetime(factory, "tool", command.argv, startup_deadline=time.monotonic() + 5,
+                                             require_current=mock.Mock(), release_gate=mock.Mock())
+                lifetime.controller, lifetime.receipt = controller, receipt
+                lifetime.birth, lifetime.process = birth, birth.child
+                lifetime.gate_released = True
+                for stream in ("stdin", "stdout", "stderr"):
+                    setattr(lifetime.process, stream, mock.Mock())
+                namespace = birth.descriptor + 1
+                lifetime.namespace_handle = namespace
+                select_namespace = mock.Mock(return_value=([namespace] if namespace_ready else [], [], []))
+                close_namespace = mock.Mock()
+                error = OfflineHostError if refusal else findings.FindingsSettledOutputLimitRefused
+                with (
+                    mock.patch.object(lifetime, "launch", return_value=lifetime.process),
+                    mock.patch.object(findings, "read_command_output", side_effect=findings.FindingsOutputLimitRefused),
+                    mock.patch.object(registered_containment, "select", SimpleNamespace(select=select_namespace)),
+                    mock.patch.object(registered_containment, "os",
+                                      SimpleNamespace(close=close_namespace, strerror=os.strerror)),
+                    mock.patch.object(lifetime, "_signal_namespace") as signal_namespace,
+                    self.assertRaisesRegex(error, refusal or "output exceeds its byte limit") as caught,
+                ):
+                    _execute_overflow_witness(lifetime, command)
+
+                report = lifetime.termination
+                self.assertEqual(report["outcome"], outcome, report)
+                self.assertEqual(report["signals"], [])
+                self.assertTrue(report["registration_committed"])
+                self.assertTrue(report["child_exit_confirmed"])
+                self.assertTrue(report["child_reaped"])
+                self.assertEqual(lifetime.process.returncode, 0)
+                self.assertEqual(table.waits, [(birth.descriptor, .1)] if state == "Z" else [])
+                self.assertEqual(select_namespace.call_args_list, [
+                    mock.call([namespace], [], [], .1), mock.call([namespace], [], [], 5),
+                ])
+                if namespace_ready:
+                    close_namespace.assert_called_once_with(namespace)
+                    signal_namespace.assert_not_called()
+                else:
+                    close_namespace.assert_not_called()
+                    signal_namespace.assert_called_once_with()
+                self.assertEqual(lifetime.cleanup_complete, refusal is None)
+                if refusal is None:
+                    factory.record.assert_called_once_with("tool-terminated", report)
+                else:
+                    factory.record.assert_not_called()
+                if state == "?":
+                    self.assertIn('"reason": "invalid-live-identity"', caught.exception.__notes__[0])
+
     def test_outside_reaping_and_pid_reuse_never_target_the_replacement(self):
         for stage in ("after-release", "before-observe", "before-reap"):
             with self.subTest(stage=stage):

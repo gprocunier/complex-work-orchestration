@@ -105,6 +105,10 @@ matching evidence are labeled unbacked. [Findings review](native-supervision-poo
 Findings cleanup requires exit and reap on the originally retained process
 handle. If the original monitor loses its executable link during natural
 exit, the host can wait on that handle within the existing cleanup allowance.
+The same wait can settle a zombie observation only after the host confirms
+the original child's complete identity, PID, parent and start time against
+the retained registration, controller context and ancestry. Failed checks
+or a wait that expires still refuse settlement.
 
 For a repeatable procedure, the trusted host binds the accepted script,
 sample, arguments and budget to the original approval. It runs a bounded

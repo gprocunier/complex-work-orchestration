@@ -30,12 +30,14 @@ from .process_identity import (
     canonical_workspace,
     identity_mismatches,
     observe_identity,
+    observe_identity_with_stat,
     parse_proc_stat,
 )
 
 MAX_MIN_AGE_SECONDS = 365 * 24 * 60 * 60
 PID_LIMIT = 4194304
 MAX_UPTIME_SECONDS = 10**12
+_LIVE_STATES = {"R", "S", "D", "T", "t", "W", "K", "P", "I"}
 
 
 class OfflineProcAdapter(Protocol):
@@ -162,6 +164,13 @@ class _Refusal(Exception):
         self.detail = detail
 
 
+class _ObservedZombie(ValueError):
+    def __init__(self, reason: str, identity: ProcessIdentity, stat: ProcStat) -> None:
+        super().__init__(reason)
+        self.identity = identity
+        self.stat = stat
+
+
 def _offline_report(outcome: str, signals: list[str] | None = None, **detail: Any) -> dict[str, Any]:
     return {
         "outcome": outcome, "signals": list(signals or []), **detail,
@@ -246,6 +255,7 @@ class _RetainedOwnershipProducer:
     _session_type = OfflineSession
     _mode = "offline"
     _kind = "fake"
+    _settle_observed_exit = False
 
     def __init__(self, adapter: OfflineProcAdapter, *, controller_pid: int, name: str) -> None:
         methods = (
@@ -418,27 +428,38 @@ class _RetainedOwnershipProducer:
         if supported is not True:
             raise _Refusal("unavailable", reason)
 
-    def _bound(self, pid: int, descriptor: int) -> None:
+    def _bound(self, pid: int, descriptor: int, *, allow_already_exited: bool = True) -> None:
         bound = self._call(self._adapter.pidfd_pid, descriptor)
-        if type(bound) is int and bound == -1:
+        if allow_already_exited and type(bound) is int and bound == -1:
             raise _Refusal("already-exited", "The retained handle reports that its original process exited.")
         if not _integer(bound, 1, PID_LIMIT):
             raise _Refusal("identity-unavailable", "The retained handle has no valid visible PID.")
         if bound != pid:
             raise _Refusal("identity-mismatch", "The retained handle is bound to another PID.")
 
-    def _stat(self, pid: int) -> ProcStat:
+    def _stat(self, pid: int, *, observed: ProcessIdentity | None = None) -> ProcStat:
         stat = parse_proc_stat(self._reads.read_text(f"{pid}/stat"))
         if stat.pid != pid or not _integer(stat.ppid, 0, PID_LIMIT):
             raise ValueError(f"The {self._kind} stat PID or parent is invalid.")
-        if not _integer(stat.start_ticks, 0, 2**63 - 1) or stat.state not in {"R", "S", "D", "T", "t", "W", "K", "P", "I"}:
-            raise ValueError(f"The {self._kind} process has no valid live start identity.")
-        return stat
+        valid_ticks = _integer(stat.start_ticks, 0, 2**63 - 1)
+        if valid_ticks and stat.state in _LIVE_STATES:
+            return stat
+        reason = f"The {self._kind} process has no valid live start identity."
+        if valid_ticks and stat.state == "Z" and observed is not None:
+            raise _ObservedZombie(reason, observed, stat)
+        raise ValueError(reason)
 
     def _observe(self, pid: int, descriptor: int) -> ProcessIdentity:
+        observed, _ = self._observe_target(pid, descriptor)
+        return observed
+
+    def _observe_target(self, pid: int, descriptor: int) -> tuple[ProcessIdentity, bool]:
         self._bound(pid, descriptor)
-        observed = observe_identity(pid, self._reads)
-        stat = self._stat(pid)
+        observed, initial = observe_identity_with_stat(pid, self._reads)
+        live_child = (self._settle_observed_exit and self._state == "terminating"
+                      and initial.state in _LIVE_STATES and initial.ppid == self._controller_pid
+                      and _integer(initial.start_ticks, 0, 2**63 - 1))
+        stat = self._stat(pid, observed=observed if live_child else None)
         self._bound(pid, descriptor)
         if stat.start_ticks != observed.start_ticks or not _integer(observed.uid, 0, 2**32 - 1):
             raise ValueError(f"The {self._kind} process fields are inconsistent.")
@@ -446,7 +467,7 @@ class _RetainedOwnershipProducer:
             raise ValueError(f"The {self._kind} boot or namespace identity is malformed.")
         if not all(_offline_path(value) for value in (observed.cwd, observed.executable)):
             raise ValueError(f"The {self._kind} process paths are malformed.")
-        return observed
+        return observed, live_child and stat.ppid == self._controller_pid
 
     def _ancestors(self) -> set[int]:
         result: set[int] = set()
@@ -466,6 +487,10 @@ class _RetainedOwnershipProducer:
         if self._call(self._adapter.own_pid_namespace) != entry.registration.pid_namespace:
             raise _Refusal("identity-mismatch", "The controller namespace does not match the registration.")
         observed = self._observe(entry.identity.pid, entry.descriptor)
+        self._verify_observation(entry, observed)
+        return observed
+
+    def _verify_observation(self, entry: _Live, observed: ProcessIdentity, *, allow_already_exited: bool = True) -> None:
         reasons = identity_mismatches(entry.registration, observed)
         if observed.cwd != entry.expected.workspace:
             reasons.append("exact-workspace-mismatch")
@@ -473,8 +498,7 @@ class _RetainedOwnershipProducer:
             raise _Refusal("identity-mismatch", f"The {self._kind} identity differs from the controller specification.", reasons=reasons)
         if observed.pid in self._ancestors():
             raise _Refusal("protected", f"The target is the {self._kind} controller or one of its ancestors.")
-        self._bound(observed.pid, entry.descriptor)
-        return observed
+        self._bound(observed.pid, entry.descriptor, allow_already_exited=allow_already_exited)
 
     def _age(self, identity: ProcessIdentity) -> float:
         uptime = self._call(self._adapter.uptime_seconds)
@@ -1169,19 +1193,30 @@ class _LinuxEngine(_RetainedOwnershipProducer):
             return self._report("already-exited", signals)
         try:
             return super()._act(entry, grace, minimum, kill, signals)
-        except FileNotFoundError as exc:
-            if self._settle_observed_exit and not signals and self._wait_for_missing_exe(entry, exc, grace):
+        except (FileNotFoundError, _ObservedZombie) as exc:
+            if (self._settle_observed_exit and not signals and self._observed_natural_exit(entry, exc)
+                    and self._wait_for_natural_exit(entry, grace)):
                 return self._report("already-exited", signals)
             raise
 
-    def _wait_for_missing_exe(self, entry: _Live, exc: FileNotFoundError, grace: float) -> bool:
-        pid = entry.registration.pid
-        if exc.errno != errno.ENOENT or exc.filename != f"/proc/{pid}/exe":
+    def _observed_natural_exit(self, entry: _Live, exc: FileNotFoundError | _ObservedZombie) -> bool:
+        registration = entry.registration
+        if isinstance(exc, FileNotFoundError):
+            # Linux can drop the executable link before the original pidfd is ready.
+            return exc.errno == errno.ENOENT and exc.filename == f"/proc/{registration.pid}/exe"
+        stat = exc.stat
+        if (stat.pid, stat.ppid, stat.start_ticks) != (registration.pid, self._controller_pid, registration.start_ticks):
             return False
+        # A zombie can appear after the complete identity read. Finish checking
+        # that identity, controller ancestry and pidfd binding before any wait.
+        self._verify_observation(entry, exc.identity, allow_already_exited=False)
+        return True
+
+    def _wait_for_natural_exit(self, entry: _Live, grace: float) -> bool:
         birth = self._verified_birth(entry)
-        if not birth.registered or birth.receipt is not entry.session or birth.pid != pid or birth.signal_count:
+        if (not birth.registered or birth.receipt is not entry.session
+                or birth.pid != entry.registration.pid or birth.signal_count):
             return False
-        # Linux can drop the executable link before the original pidfd is ready.
         stage = "natural-exit"
         if not self._wait(entry.descriptor, grace, stage):
             # A later cleanup reap must not turn the expired wait into a settlement.
@@ -1243,9 +1278,9 @@ class _LinuxEngine(_RetainedOwnershipProducer):
             raise _Refusal("invalid-spawn", "No unclaimed controller birth matches this handle.")
 
     def _observe(self, pid: int, descriptor: int):
-        identity = super()._observe(pid, descriptor)
+        identity, live_child = self._observe_target(pid, descriptor)
         self._bound(pid, descriptor)
-        stat_value = self._stat(pid)
+        stat_value = self._stat(pid, observed=identity if live_child else None)
         self._bound(pid, descriptor)
         if stat_value.ppid != self._controller_pid or stat_value.start_ticks != identity.start_ticks:
             raise _Refusal("identity-mismatch", "The target is not the observed direct child of this controller.")
