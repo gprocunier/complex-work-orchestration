@@ -124,9 +124,10 @@ to the allowlisted OpenAI service and authentication destinations. The relay
 checks the destination and TLS server name. The finite command, pool writer and
 validator run in separate network namespaces without that relay. The encrypted
 payload is opaque to the relay. Admission and packet screening govern which
-data is approved for disclosure. This network boundary applies to these
-registered processes. Desktop, external CLI and ordinary lead traffic use
-their own environment's network access.
+data is approved for disclosure. In hard pool containment the host revokes
+every worker's provider connection before waiting for per-worker cleanup.
+This network boundary applies to the registered processes. Desktop, external
+CLI and ordinary lead traffic use their own environment's network access.
 [Registered provider relay](../scripts/cwo_core/supervision/registered_provider_network.py).
 
 **Dedicated worker logins.** The worker sign-in uses a separate owner-private

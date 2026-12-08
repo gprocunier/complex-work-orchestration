@@ -608,6 +608,10 @@ calls, runtime, compactions, full-suite runs and mutations. The host archives
 each started worker's rollout during settlement, including on failure or abort.
 The pool cannot report success without a verified archive for each started
 worker. Missing archive evidence is reported with the affected worker.
+When the host must contain the transaction, it closes the run's effect
+authority and revokes each worker's provider connection before beginning
+per-worker archive and cleanup. If a revocation fails, the host still attempts
+the remaining revocations and records containment as unconfirmed.
 
 In the pool result, `ordinary_pool_accounting.worker_token_usage` lists each
 started worker by phase, including calibration and productive execution. Usage
