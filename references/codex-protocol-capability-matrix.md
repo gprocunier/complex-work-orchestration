@@ -21,6 +21,11 @@ selector. The `contentItems` reply passes with `success: true` for the native
 contract and `success: false` for the registered finite tool (N1) contract.
 [Upstream schema change](https://github.com/openai/codex/pull/63766)
 
+On a registered pool callback, the host accepts the optional 0.174.0
+`supportedResultFormat: "structuredContent"` hint and retains the full received
+request for callback verification. It still sends the approved `contentItems`
+reply. Unknown format values and unexpected request fields are refused.
+
 ## Historical schema fixtures
 
 `policy/codex-protocol-pins.yaml` and `cwo_core.codex_protocol_pin` identify and

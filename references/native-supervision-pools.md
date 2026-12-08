@@ -19,7 +19,9 @@ shared accounting, cleanup and isolation of an individual writer failure after
 the cohort had proved and charged its pending calls. Earlier cohort-wide
 refusals contain every affected worker. Tool declarations are recorded as
 observations. The host checks its Codex CLI for the protocol capabilities
-required from version 0.163.0 onward. Confidential operation is unsupported.
+required from version 0.163.0 onward. Registered callbacks accept the 0.174.0
+result format hint while retaining the original `contentItems` reply format.
+Confidential operation is unsupported.
 See the [protocol compatibility and qualification evidence](codex-protocol-capability-matrix.md).
 
 Current routing selects the exact qualified worker for the assignment. Historical
