@@ -116,6 +116,7 @@ def _observe_pool_callbacks(*, observe_close):
     receipt_prefixes = {
         "appserver-terminated": "termination_receipt",
         "login-projections-retired": "projection_receipt",
+        "login-released": "login_release_receipt",
     }
     receipt_fields = [f"{prefix}_{operation}_us" for prefix in receipt_prefixes.values()
                       for helper, calls in receipt_operations.values() for operation in (helper, *calls.values())]
@@ -912,7 +913,7 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertCountEqual([row["worker_id"] for row in timings["callbacks_us"]],
                                   ("worker-1", "worker-2", "worker-3"))
             for row in timings["callbacks_us"]:
-                for receipt in ("termination_receipt", "projection_receipt"):
+                for receipt in ("termination_receipt", "projection_receipt", "login_release_receipt"):
                     calls = ("open", "write_calls", "fchmod", "fsync", "close")
                     fields = [f"{receipt}_file_{call}_us" for call in calls]
                     for field in fields:
@@ -921,6 +922,14 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                     # Ceilings on the five call durations can add at most four microseconds.
                     self.assertLessEqual(sum(row[field] for field in fields),
                                          row[f"{receipt}_file_write_us"] + len(fields) - 1, row)
+                    directory_sync = row[f"{receipt}_directory_sync_us"]
+                    directory_fsync = row[f"{receipt}_directory_fsync_us"]
+                    self.assertIs(type(directory_sync), int, row)
+                    self.assertIs(type(directory_fsync), int, row)
+                    self.assertLessEqual(directory_fsync, directory_sync, row)
+                self.assertLessEqual(row["login_release_receipt_file_write_us"]
+                                     + row["login_release_receipt_directory_sync_us"],
+                                     row["lease_release_receipt_us"] + 1, row)
 
     def test_signed_n3_reports_exact_and_incomplete_worker_costs_in_both_phases(self):
         behaviors = {1: "stock-terminal-counters", 2: "terminal-token-counters", 3: "interrupt-after-writer"}
