@@ -140,10 +140,11 @@ def _capture_rollout(path, thread_id, *, baseline=None, allow_empty=False, obser
     else:
         boundary, records = capture_boundary(path, thread_id, baseline=baseline)
         after = _regular_rollout_stamp(path)
-        if observe_growth and stamp[:2] == after[:2] and stamp[2] <= boundary["byte_offset"] < after[2]:
+        if (observe_growth and stamp[:2] == after[:2] and stamp[2] < after[2]
+                and stamp[2] <= boundary["byte_offset"] <= after[2]):
             _require(source == session_source_identity(path, thread_id), "rollout-drift")
             raise _CompleteRolloutGrowth(boundary, source)
-        same_stamp = stamp == after
+        same_stamp = stamp == after and boundary["byte_offset"] == after[2]
     _require(same_stamp and source == session_source_identity(path, thread_id),
              "rollout-drift")
     return {**boundary, "source_identity_sha256": source}, records
@@ -399,18 +400,24 @@ class _PoolWorker:
         trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
         return True
 
-    def _capture_pending_rollout(self, pending):
-        try:
-            return self._capture_active_rollout(baseline=self._findings_prefix or self._startup_prefix, observe_growth=True)
-        except (NativeSessionPartialRecordError, _CompleteRolloutGrowth) as advance:
-            # This callback may re-observe one append. The strict reader must verify all earlier bytes.
-            sleep(min(_ROLLOUT_RECHECK_SECONDS, self.remaining()))
+    def _capture_pending_rollout(self, pending: _transport.PoolWriterRequest) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        prefix = self._findings_prefix or self._startup_prefix
+        source = prefix["source_identity_sha256"] if prefix is not None else None
+        replacement = "findings-callback-source-drift" if self.findings_mode else "startup-rollout-replaced"
+        while True:
             self._recheck_pending(pending)
-            boundary, records = self._capture_active_rollout(baseline=advance.prefix)
-            _require(boundary["source_identity_sha256"] == advance.source_identity_sha256,
-                     "callback-rollout-replaced")
-            self._recheck_pending(pending)
-            return boundary, records
+            try:
+                boundary, records = self._capture_active_rollout(baseline=prefix, observe_growth=True)
+            except (NativeSessionPartialRecordError, _CompleteRolloutGrowth) as advance:
+                _require(source is None or advance.source_identity_sha256 == source, replacement)
+                _require(advance.prefix["byte_offset"] <= ROLLOUT_BYTES, "rollout-custody")
+                # Each observation must preserve all prior bytes, even a split record.
+                prefix, source, replacement = advance.prefix, advance.source_identity_sha256, "callback-rollout-replaced"
+                sleep(min(_ROLLOUT_RECHECK_SECONDS, self.remaining()))
+            else:
+                _require(source is None or boundary["source_identity_sha256"] == source, replacement)
+                self._recheck_pending(pending)
+                return boundary, records
 
     def _attest_turn(self, pending):
         from cwo_core.native_pool_deferred_attestation import attest_deferred_turn

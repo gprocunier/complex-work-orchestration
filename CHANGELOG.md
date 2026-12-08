@@ -9,6 +9,7 @@
 - Add a public starter, offline controller and pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison).
 - Carry optional foreground decline reasons for single and pooled native approvals to the lead and protected host audit.
 - Accept existing `contentItems` tool replies in the offline contract check for the Codex CLI 0.174.0 experimental schema.
+- Keep signed pool callback attestation open for append-only rollout growth within the existing deadline.
 
 ### Tests
 
