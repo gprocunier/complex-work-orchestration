@@ -60,6 +60,8 @@ The host binds each registered product worker's configured model, role and
 reasoning effort to the original approval. An actual thread with different
 settings fails before the worker receives the assignment. The pool also checks
 the selected model and effort in its owned rollout before releasing its writer.
+When the rollout is still appending, the host rechecks it within the original
+runtime and verifies the file identity and prior bytes on each observation.
 
 The registered single-worker and contained pool app servers run
 with read-only checkout mounts. The finite single-worker profile exposes the

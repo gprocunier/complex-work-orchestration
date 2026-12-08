@@ -355,6 +355,8 @@ The same approval workflow runs one file assignment using the configured
 single-worker login. The host prepares sizing, tool scope and the allowance
 before it presents the assignments for approval.
 Each app server sees a read-only checkout and reaches only the model provider.
+The host rechecks an append-only worker rollout within the approved runtime
+until it can verify the callback against a stable boundary.
 The registered writer can create one approved new file or apply a checked
 patch to one existing assigned file in its checkout. A worker-authored new
 file can contain up to 8 KiB of UTF-8 text. New registered patch

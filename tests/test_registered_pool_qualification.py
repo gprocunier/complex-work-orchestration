@@ -89,6 +89,7 @@ class _Limits:
 
 
 POOL_SELECTION = ("gpt-6-luna", "high", "default")
+REASONING_ROW = b'{"type":"event_msg","payload":{"type":"agent_reasoning"}}\n'
 
 
 class _InertContainment:
@@ -514,30 +515,38 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         parent = self._prepare_workers(2, ("split-rollout-append", "complete-rollout-append"))
         split, complete = parent.workers.values()
         capture = adapter.capture_boundary
-        observed_partial = []
-        observed_complete = []
-        complete_prefix = []
+        split_baselines, split_prefixes = [], []
+        complete_baselines, complete_prefixes = [], []
+        pieces = (REASONING_ROW[:5], b"", REASONING_ROW[5:18], REASONING_ROW[18:])
 
         def finish_after_partial(path, thread_id, *, baseline=None):
+            if path == complete._rollout:
+                complete_baselines.append(baseline)
+                if len(complete_baselines) == 2:
+                    self._append_complete_rollout_row(path)
+            else:
+                split_baselines.append(baseline)
             try:
                 boundary, records = capture(path, thread_id, baseline=baseline)
-            except adapter.NativeSessionBoundaryError as failure:
+            except adapter.NativeSessionPartialRecordError as failure:
                 self.assertEqual((path, thread_id), (split._rollout, split.thread_id))
-                self.assertEqual(str(failure), "session file has a trailing partial record")
                 self.assertNotIn(split.child_id, parent.limits.proofs)
                 self.assertNotIn(split.child_id, parent.limits.debits)
                 self.assertFalse((split.worktree / split.task["write_path"]).exists())
                 self.assertEqual(adapter._WorkerControl(split, {}).check(), {"decision": "continue"})
-                observed_partial.append(path)
-                self._finish_split_append(split)
+                split_prefixes.append(failure.prefix)
+                if len(split_prefixes) == 1:
+                    self._finish_split_append(split)
+                if piece := pieces[len(split_prefixes) - 1]:
+                    with path.open("ab") as stream:
+                        stream.write(piece)
                 raise
-            if path == complete._rollout:
-                observed_complete.append(baseline)
-                if len(observed_complete) == 1:
-                    self.assertNotIn(complete.child_id, parent.limits.proofs)
-                    self.assertNotIn(complete.child_id, parent.limits.debits)
-                    self.assertFalse((complete.worktree / complete.task["write_path"]).exists())
-                    complete_prefix.append({key: boundary[key] for key in ("byte_offset", "boundary_sha256")})
+            if path == complete._rollout and len(complete_baselines) <= 3:
+                self.assertNotIn(complete.child_id, parent.limits.proofs)
+                self.assertNotIn(complete.child_id, parent.limits.debits)
+                self.assertFalse((complete.worktree / complete.task["write_path"]).exists())
+                complete_prefixes.append({key: boundary[key] for key in ("byte_offset", "boundary_sha256")})
+                if len(complete_baselines) != 2:
                     self._append_complete_rollout_row(path)
             return boundary, records
 
@@ -546,10 +555,12 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             complete.start_turn()
             self._wait(lambda: any(worker.wire.transport_failure is not None for worker in (split, complete))
                        or all(worker.wire.terminal is not None for worker in (split, complete)))
-        self.assertEqual(observed_partial, [split._rollout])
+        self.assertEqual(len(split_prefixes), 4)
+        self.assertEqual(split_prefixes[1], split_prefixes[2])
+        self.assertEqual(split_baselines, [split._startup_prefix, *split_prefixes])
         self.assertIsNone(split.wire.transport_failure)
         self.assertIsNone(complete.wire.transport_failure)
-        self.assertEqual(observed_complete, [complete._startup_prefix, *complete_prefix])
+        self.assertEqual(complete_baselines, [complete._startup_prefix, *complete_prefixes])
         self.assertEqual(parent.limits.proofs.keys(), parent.workers.keys())
         self.assertEqual(parent.limits.debits, parent.workers.keys())
         for worker in (split, complete):
@@ -565,7 +576,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
     @staticmethod
     def _append_complete_rollout_row(path):
         with path.open("ab") as stream:
-            stream.write(b'{"type":"event_msg","payload":{"type":"agent_reasoning"}}\n')
+            stream.write(REASONING_ROW)
 
     def _assert_rollout_refusal(self, behavior, reason, captures, *, finish_split=False, edit=None,
                                 first_capture=None, after_capture=None):
@@ -603,8 +614,37 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         self.assertFalse((worker.worktree / worker.task["write_path"]).exists())
         self._cleanup_fixture(parent)
 
-    def test_writer_refuses_a_persistent_rollout_tail_after_one_recheck(self):
-        self._assert_rollout_refusal("persistent-rollout-tail", "trailing partial record$", 2)
+    def test_writer_rechecks_a_persistent_rollout_tail_until_its_deadline(self):
+        self._assert_rollout_observes_deadline("persistent-rollout-tail")
+
+    def test_original_writer_rechecks_continuous_growth_until_its_deadline(self):
+        self._assert_rollout_observes_deadline("complete-rollout-append")
+
+    def _assert_rollout_observes_deadline(self, behavior):
+        parent = self._prepare_workers(2, (behavior,))
+        worker = next(iter(parent.workers.values()))
+        capture = adapter.capture_boundary
+        observations = []
+
+        def append(path, thread_id, *, baseline=None):
+            try:
+                result = capture(path, thread_id, baseline=baseline)
+                self._append_complete_rollout_row(path)
+                return result
+            finally:
+                observations.append(path)
+                if len(observations) == 3:
+                    parent.limits.deadline = monotonic()
+
+        with patch.object(adapter._runtime, "capture_boundary", append):
+            worker.start_turn()
+            self._wait(lambda: worker.wire.transport_failure is not None)
+        self.assertRegex(str(worker.wire.transport_failure), "inert witness exceeded its deadline$")
+        self.assertEqual(observations, [worker._rollout] * 3)
+        self.assertFalse(parent.limits.proofs)
+        self.assertFalse(parent.limits.debits)
+        self.assertNotIn((worker.child_id, "writer-gate"), parent.limits.rows)
+        self.assertFalse((worker.worktree / worker.task["write_path"]).exists())
 
     def test_writer_refuses_a_malformed_complete_record_without_a_recheck(self):
         self._assert_rollout_refusal("malformed-rollout-row", r"session record [0-9]+ is invalid$", 1)
@@ -627,8 +667,34 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         path.write_bytes(previous.read_bytes())
 
     def test_writer_refuses_a_replaced_source_during_a_split_append(self):
-        self._assert_rollout_refusal("split-rollout-append", "callback-rollout-replaced$", 2,
-                                     finish_split=True, edit=self._replace_rollout_source)
+        def append_again(path, _worker, _observation):
+            self._append_complete_rollout_row(path)
+
+        for after_capture in (None, append_again):
+            with self.subTest(grows=after_capture is not None):
+                self._assert_rollout_refusal("split-rollout-append", "callback-rollout-replaced$", 2,
+                                             finish_split=True, edit=self._replace_rollout_source,
+                                             after_capture=after_capture)
+
+    def test_writer_refuses_rewrite_of_a_complete_append_read_in_the_same_observation(self):
+        def rewrite_append(path, _worker, observation):
+            if observation == 1:
+                with path.open("r+b") as stream:
+                    stream.seek(-len(REASONING_ROW), os.SEEK_END)
+                    stream.write(REASONING_ROW.replace(b"agent_reasoning", b"other_reasoning"))
+
+        self._assert_rollout_refusal("complete-rollout-append", "prefix was rewritten", 2,
+                                     first_capture=self._append_complete_rollout_row, after_capture=rewrite_append)
+
+    def test_writer_refuses_a_callback_revoked_during_a_growth_recheck(self):
+        def revoke(path, worker, observation):
+            if observation == 1:
+                self._append_complete_rollout_row(path)
+            else:
+                worker.wire.requests.cancel_turn(worker.thread_id, worker.turn_id)
+
+        self._assert_rollout_refusal("complete-rollout-append", "callback-no-longer-pending$", 2,
+                                     after_capture=revoke)
 
     def test_writer_refuses_source_drift_at_the_first_partial_capture(self):
         self._assert_rollout_refusal("split-rollout-append", "active-rollout-source-drift$", 1,
@@ -665,7 +731,6 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
                 stream.write((json.dumps(row) + "\n").encode())
 
         cases = (
-            ("repeated growth", append, "rollout-drift$", 2),
             ("equal-size rewrite", rewrite, "rollout-drift$", 1),
             ("rewrite plus growth", rewrite_and_grow, "prefix was rewritten", 2),
             ("replacement plus growth", replace_and_grow, "rollout-drift$", 1),
@@ -675,7 +740,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         for name, change, reason, captures in cases:
             with self.subTest(name=name):
                 def mutate(path, worker, observation):
-                    if observation == 1 or change is append:
+                    if observation == 1:
                         change(path, worker)
 
                 self._assert_rollout_refusal("complete-rollout-append", reason, captures, after_capture=mutate)

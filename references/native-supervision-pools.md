@@ -591,7 +591,9 @@ Those calls supply no citation evidence. Command policy refusals, screening
 failures and incomplete command evidence still withhold the report.
 
 Before opening the writer gate, the host verifies the original thread start,
-acknowledged turn and owned rollout for each pending callback. It charges the
+acknowledged turn and owned rollout for each pending callback. It can recheck
+an append in progress within the approved runtime. Each recheck verifies the
+original file and all previously observed bytes. It charges the
 cohort's pending calls to the approved shared allowance and rechecks each
 outstanding request before releasing its writer. The allowance covers tool
 calls, runtime, compactions, full-suite runs and mutations. The host archives
