@@ -968,6 +968,66 @@ class ControllerTests(unittest.TestCase):
         table.hooks[f"{TARGET}/{leaf}"] = missing
         return table, controller, receipt
 
+    def _findings_cwd_exit_race(self, *, exe_error=errno.ENOENT, binding=None):
+        table, controller, receipt = self._natural_exit_race(leaf="cwd")
+        missing_cwd = table.hooks[f"{TARGET}/cwd"]
+
+        def missing_exe():
+            if binding is not None:
+                table.binding = binding
+            if exe_error is not None:
+                raise OSError(exe_error, os.strerror(exe_error), f"/proc/{TARGET}/exe")
+
+        def lose_cwd():
+            table.hooks[f"{TARGET}/exe"] = missing_exe
+            missing_cwd()
+
+        table.hooks[f"{TARGET}/cwd"] = lose_cwd
+        return table, controller, receipt
+
+    def test_findings_reaps_original_exit_after_both_proc_links_disappear(self):
+        for exit_hook, outcome in (("wait", "already-exited"), ("waitid:observe", "wait-failed")):
+            with self.subTest(exit_hook=exit_hook):
+                table, controller, receipt = self._findings_cwd_exit_race()
+                birth = table.births[0]
+                descriptor = birth.descriptor
+                table.hooks[exit_hook] = lambda: setattr(birth.child.process, "alive", False)
+
+                report = controller.terminate(receipt, .1, allow_kill=True)
+
+                self.assertEqual(report["outcome"], outcome, report)
+                self.assertEqual(report.get("stage"), "natural-exit" if outcome == "wait-failed" else None)
+                self.assertEqual(report["signals"], [])
+                self.assertEqual(report["child_pid"], birth.pid)
+                self.assertIs(birth.receipt, receipt)
+                self.assertTrue(report["registration_committed"])
+                self.assertTrue(report["child_exit_confirmed"])
+                self.assertTrue(report["child_reaped"])
+                self.assertFalse(report["receipt_available"])
+                self.assertEqual(birth.child.returncode, 0)
+                self.assertEqual(table.waits, [(descriptor, .1)])
+                self.assertEqual(table.events, [
+                    ("exit-wait", descriptor),
+                    ("waitid", descriptor, os.WEXITED | os.WNOHANG | os.WNOWAIT),
+                    ("waitid", descriptor, os.WEXITED | os.WNOHANG),
+                    ("close", descriptor),
+                ])
+                self.assertEqual(controller.terminate(receipt, .1)["outcome"], "invalid-session")
+
+    def test_findings_unconfirmed_cwd_disappearance_preserves_the_identity_refusal(self):
+        for settings in ({"exe_error": None}, {"exe_error": errno.EACCES}, {"binding": TARGET + 1}, {"binding": -1}):
+            with self.subTest(settings=settings):
+                table, controller, receipt = self._findings_cwd_exit_race(**settings)
+                table.hooks["waitid:observe"] = lambda: setattr(table.procs[TARGET], "alive", False)
+                report = controller.terminate(receipt, .1, allow_kill=True)
+                self.assertEqual(report["outcome"], "identity-unavailable", report)
+                missing_cwd = FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), f"/proc/{TARGET}/cwd")
+                self.assertEqual(report["reason"], str(missing_cwd))
+                self.assertEqual(report["signals"], [])
+                self.assertTrue(report["child_reaped"])
+                self.assertFalse(report["receipt_available"])
+                self.assertEqual(table.waits, [])
+
     def test_findings_reaps_original_exit_after_its_exe_disappears(self):
         table, controller, receipt = self._natural_exit_race()
         descriptor = table.next_fd
