@@ -375,9 +375,10 @@ for the approved sections. The host builds the diff and preserves all other
 bytes. [Section edits](references/native-supervision-pools.md#edit-sections-of-a-large-file)
 The pool report includes patch refusals, rollout archive status and token
 usage for each started worker. Provider usage records must identify the worker's
-original turn unambiguously. If terminal usage is missing or an archived
-counter regresses, the report shows any verified lower bound and the reason
-usage is incomplete.
+original turn unambiguously. Provider cumulative totals stop contributing to
+the report at the first repeated response ID. If terminal usage is missing or
+an archived counter regresses, the report shows any verified lower bound and
+the reason usage is incomplete.
 When the host must contain the pool, it revokes all worker provider
 connections before collecting archives and cleaning up individual workers.
 When a protected fault stops the cohort, it also revokes those connections

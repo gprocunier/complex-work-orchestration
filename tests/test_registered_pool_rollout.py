@@ -60,6 +60,48 @@ class RegisteredPoolRolloutTests(unittest.TestCase):
         refused = choose_usage(rows, _THREAD, _TURN, "completed", wire_tokens, incomplete_reason="partial-rollout-tail")
         self.assertEqual(refused, {**usage, "reason": "partial-rollout-tail"})
 
+    def test_repeated_response_cannot_inflate_the_worker_lower_bound(self):
+        usage = _tokens(10, 4, 2)
+        doubled = _tokens(20, 8, 4)
+        tripled = _tokens(30, 12, 6)
+        wire_tokens = {"input": 11, "cached_input": 2, "output": 4, "reasoning": 0, "total": 15}
+        for response_id, wire, bound in (("first", wire_tokens, 15), ("first", None, 14), ("second", wire_tokens, 42)):
+            with self.subTest(response_id=response_id, wire=wire):
+                rows = [_provider("first", usage, usage=usage), _provider(response_id, doubled, usage=usage),
+                        _provider("third", tripled, usage=usage)]
+                observed = choose_usage(rows, _THREAD, _TURN, "interrupted", wire)
+                self.assertEqual((observed["state"], observed["tokens"]["total"], observed["reason"]),
+                                 ("incomplete", bound, "terminal-counter-unobserved"))
+
+    def test_repeated_response_preserves_the_earlier_provider_bound_and_direct_terminal(self):
+        first = _tokens(10, 4, 2)
+        doubled = _tokens(20, 8, 4)
+        tripled = _tokens(30, 12, 6)
+        rows = [_provider("first", first, usage=first), _provider("second", doubled, usage=first),
+                _provider("second", tripled, usage=first)]
+        observed = choose_usage(rows, _THREAD, _TURN, "interrupted", None)
+        self.assertEqual((observed["state"], observed["tokens"]["total"]), ("incomplete", 28))
+        rows.append(_event("turn_aborted", info={"total_token_usage": _tokens(21, 9, 4)}))
+        observed = choose_usage(rows, _THREAD, _TURN, "interrupted", None)
+        self.assertEqual((observed["state"], observed["tokens"]["total"]), ("complete", 30))
+
+    def test_repeated_response_cannot_corroborate_the_stock_terminal_counter(self):
+        earlier = _tokens(8, 3, 1)
+        cases = {
+            "repeated final response": ("incomplete", (_provider("final-response", earlier, usage=earlier),)),
+            "earlier repeated response": ("incomplete", (_provider("earlier", earlier, usage=earlier),) * 2),
+            "distinct response": ("complete", (_provider("earlier", earlier, usage=earlier),)),
+            "another turn": ("complete", (_provider("final-response", earlier, usage=earlier, turn_id=_FOREIGN_TURN),)),
+        }
+        for case, (state, earlier_rows) in cases.items():
+            with self.subTest(case=case):
+                observed = choose_usage(_stock_archive(earlier_rows=earlier_rows), _THREAD, _TURN, "completed", None)
+                self.assertEqual((observed["state"], observed["tokens"]["total"]), (state, 18))
+
+        later_duplicate = _provider("final-response", _tokens(16, 6, 5), usage=_tokens(3, 1, 2))
+        observed = choose_usage([*_stock_archive(), later_duplicate], _THREAD, _TURN, "completed", None)
+        self.assertEqual((observed["state"], observed["tokens"]["total"]), ("incomplete", 18))
+
     def test_original_provider_totals_cannot_regress_and_recover_to_exact_usage(self):
         cases = {"component": _tokens(9, 4, 2), "total": _tokens(12, 4, 1)}
         for kind, first_provider_total in cases.items():
