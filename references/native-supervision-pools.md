@@ -619,7 +619,9 @@ In the pool result, `ordinary_pool_accounting.worker_token_usage` lists each
 started worker by phase, including calibration and productive execution. Usage
 is complete when the host observes a terminal counter. If the counter is
 missing, the report gives a verified cumulative lower bound when available and
-the reason usage is incomplete. `known_total_tokens` sums the observed counts
+the reason usage is incomplete. A provider usage record contributes to terminal
+verification or a lower bound only when it has canonical thread, session, turn,
+root turn and response identities. `known_total_tokens` sums the verified counts
 and is a lower bound when any worker's usage is incomplete. It is `null` when
 no counter was observed. Ambiguous effects or incomplete cleanup retain the
 corresponding allowance charge for reconciliation.

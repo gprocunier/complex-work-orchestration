@@ -89,6 +89,8 @@ def _terminal_response_text(row: Mapping[str, Any], turn_id: str) -> str | None:
 def _provider_usage_record(row: Mapping[str, Any], thread_id: str, turn_id: str) -> Mapping[str, Any]:
     if row.get("type") != "token_usage_record" or not isinstance(payload := row.get("payload"), Mapping):
         return {}
+    if payload.keys() & {"threadId", "sessionId", "turnId", "rootTurnId", "responseId"}:
+        return {}
     if (payload.get("thread_id"), payload.get("session_id"), payload.get("turn_id"), payload.get("root_turn_id")) != (
             thread_id, thread_id, turn_id, turn_id):
         return {}
