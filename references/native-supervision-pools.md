@@ -228,6 +228,11 @@ execution. The controller checks the configured worker logins before admission.
 A signed one-worker file or findings request reserves one productive session and skips
 concurrency calibration. A two- or three-worker pool calibrates its callbacks
 under the approved shared allowance before productive work can start.
+Calibration waits for each original worker's durable turn context before
+requesting an interrupt. If a rollout grows during a read or ends in a partial
+record, the next calibration poll checks that the same file preserves every
+previously observed byte. Polls continue for all workers within the signed
+deadline. A replacement, rewritten prefix, or early terminal ends calibration.
 Within one signed pool invocation, workers using the same verified executable
 reuse its offline schema check. Each launch still verifies the executable and
 keeps its own login, session, callback checks and cleanup evidence.

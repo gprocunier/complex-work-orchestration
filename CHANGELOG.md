@@ -21,6 +21,7 @@
 - Accept the stock Codex CLI 0.174.0 result format hint on registered pool tool callbacks.
 - Accept existing `contentItems` tool replies in the offline contract check for the Codex CLI 0.174.0 experimental schema.
 - Keep signed pool callback attestation open for append-only rollout growth within the existing deadline.
+- Recheck append-only rollout growth in the normal signed pool calibration poll before interrupting workers.
 
 ### Tests
 

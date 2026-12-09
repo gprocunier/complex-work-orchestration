@@ -386,8 +386,9 @@ When a protected fault stops the cohort, it also revokes those connections
 before sending the first worker interrupt request.
 Each worker uses a separate configured login. A three-worker qualification can
 use the existing dedicated logins as a complete roster. The host accounts for
-execution and any concurrency calibration against the approved allowance. Renew
-worker and pool approvals after an upgrade changes their installed source
+execution and any concurrency calibration against the approved allowance. The
+calibration polls recheck append-only rollout growth before interrupting workers.
+Renew worker and pool approvals after an upgrade changes their installed source
 bindings. The private pool calibration receipt breaks down lease release when
 close exceeds its certified limit. [Pool calibration](references/native-supervision-pools.md#start-an-approved-cohort)
 

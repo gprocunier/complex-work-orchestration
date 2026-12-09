@@ -1716,6 +1716,131 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                 self._assert_settled(fixture, 2, self._submit_settling_cohort(fixture))
                 self.assertEqual(interrupt_counts, [2, 2])
 
+    def test_calibration_reobserves_original_rollout_growth_before_interrupt(self):
+        capture = registered_pool.capture_boundary
+        ready = adapter._PoolWorker.calibration_context_ready
+        observe = callbacks.ConnectedCallbackCalibration.observe_callback
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack, calibration_behavior="deferred-context")
+            observations = {}
+            readiness = []
+            interrupts = []
+
+            def watch_context(worker):
+                captures = observations.setdefault(worker.child_id, [])
+
+                def append_during_capture(path, thread_id, *, baseline=None):
+                    try:
+                        boundary, rows = capture(path, thread_id, baseline=baseline)
+                    except native_session_boundary.NativeSessionPartialRecordError as partial:
+                        self.assertEqual((worker.login_slot, len(captures)), (2, 1))
+                        captures.append((baseline, partial.prefix))
+                        with path.open("ab") as stream:
+                            stream.write(b'"event_msg","payload":{"type":"fixture_growth"}}\n')
+                        raise
+                    captures.append((baseline, boundary))
+                    if len(captures) == 1:
+                        self.assertEqual(path, worker._rollout)
+                        self.assertFalse(any(row["type"] == "turn_context" for row in rows))
+                        self._publish_context(worker, rows)
+                        if worker.login_slot == 2:
+                            with path.open("ab") as stream:
+                                stream.write(b'{"type":')
+                    return boundary, rows
+
+                archive_prefix = worker.rollout_prefix
+                with patch.object(registered_pool, "capture_boundary", append_during_capture):
+                    result = ready(worker)
+                if not result:
+                    self.assertIs(worker.rollout_prefix, archive_prefix)
+                readiness.append((worker.login_slot, result))
+                return result
+
+            def check_interrupt(calibration, control, name, **kwargs):
+                if name == "interrupt":
+                    interrupts.append(control.worker.child_id)
+                    self.assertEqual(readiness, [
+                        (1, False), (2, False), (1, True), (2, False), (1, True), (2, True),
+                    ])
+                return observe(calibration, control, name, **kwargs)
+
+            stack.enter_context(patch.object(adapter._PoolWorker, "calibration_context_ready", watch_context))
+            stack.enter_context(patch.object(callbacks.ConnectedCallbackCalibration, "observe_callback", check_interrupt))
+            self._assert_settled(fixture, 2, self._submit_settling_cohort(fixture))
+            self.assertCountEqual(interrupts, observations.keys())
+            self.assertEqual([len(captures) for captures in observations.values()], [3, 3])
+            for captures in observations.values():
+                for (_, prior), (prefix, _) in zip(captures, captures[1:]):
+                    self.assertEqual(prefix["boundary_sha256"], prior["boundary_sha256"])
+                    self.assertEqual(prefix["byte_offset"], prior["byte_offset"])
+            byte_offsets = [[boundary["byte_offset"] for _, boundary in captures] for captures in observations.values()]
+            peer_offsets, split_offsets = byte_offsets
+            self.assertLess(peer_offsets[0], peer_offsets[1])
+            self.assertEqual(peer_offsets[1], peer_offsets[2])
+            self.assertLess(split_offsets[0], split_offsets[1])
+            self.assertLess(split_offsets[1], split_offsets[2])
+
+    def test_calibration_refuses_replacement_rewrite_and_early_terminal_during_growth(self):
+        capture = registered_pool.capture_boundary
+        ready = adapter._PoolWorker.calibration_context_ready
+        observe = callbacks.ConnectedCallbackCalibration.observe_callback
+        cases = (
+            ("replacement", "calibration-rollout-replaced"),
+            ("rewrite", "session JSONL prefix was rewritten"),
+            ("terminal", "calibration-worker-ended-before-interrupt"),
+        )
+        for change, reason in cases:
+            with self.subTest(change=change), _pool_test_directory() as scratch, ExitStack() as stack:
+                fixture = _HostedPoolFixture(scratch, 2, stack, calibration_behavior="deferred-context")
+                captures, interrupts = [], []
+
+                def watch_context(worker):
+                    if worker.login_slot != 1:
+                        return ready(worker)
+                    if captures and change == "replacement":
+                        path = worker._rollout
+                        previous = path.rename(path.with_suffix(".previous"))
+                        path.touch(mode=0o600)
+                        path.write_bytes(previous.read_bytes())
+
+                    def change_during_capture(path, thread_id, *, baseline=None):
+                        captures.append(baseline)
+                        if len(captures) == 1:
+                            boundary, rows = capture(path, thread_id, baseline=baseline)
+                            self._publish_context(worker, rows)
+                            return boundary, rows
+                        if change == "rewrite":
+                            with path.open("r+b") as stream:
+                                self.assertEqual(stream.read(1), b"{")
+                                stream.seek(0)
+                                stream.write(b" ")
+                        elif change == "terminal":
+                            row = {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": worker.turn_id}}
+                            with path.open("a", encoding="utf-8") as stream:
+                                stream.write(json.dumps(row) + "\n")
+                        boundary, rows = capture(path, thread_id, baseline=baseline)
+                        # Force complete growth on the replacement and terminal observations.
+                        with path.open("ab") as stream:
+                            stream.write(b'{"type":"event_msg","payload":{"type":"fixture_growth"}}\n')
+                        return boundary, rows
+
+                    with patch.object(registered_pool, "capture_boundary", change_during_capture):
+                        return ready(worker)
+
+                def record_interrupt(calibration, control, name, **kwargs):
+                    if name == "interrupt":
+                        interrupts.append(control.worker.child_id)
+                    return observe(calibration, control, name, **kwargs)
+
+                stack.enter_context(patch.object(adapter._PoolWorker, "calibration_context_ready", watch_context))
+                stack.enter_context(patch.object(callbacks.ConnectedCallbackCalibration, "observe_callback", record_interrupt))
+                code, raw, errors = fixture.submit()
+                self.assertEqual((code, raw), (2, ""))
+                self.assertIn(reason, errors)
+                self.assertEqual(len(captures), 2)
+                self.assertFalse(interrupts)
+                self.assertFalse(list(fixture.login_state.glob("login-*.lock")))
+
     @staticmethod
     def _publish_context(worker, rows):
         records = []
