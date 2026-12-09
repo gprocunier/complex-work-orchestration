@@ -30,11 +30,12 @@ import registered_pool_qualification as adapter
 import registered_pool_qualification_capability as callbacks
 import registered_worker_login_config as login_config
 from cwo_core import beads, host_records, native_live_availability as availability, requirement_baseline as baseline
+from cwo_core import native_pool
 from cwo_core import native_pool_qualification_stage as stage
 from cwo_core import native_pool_transaction, native_session_boundary
 from cwo_core.invocation_ledger import InvocationLedger
 from cwo_core.native_pool_qualification_patch import MAX_POOL_PATCH_SOURCE_BYTES
-from cwo_core.native_pool_contracts import canonical_sha256
+from cwo_core.native_pool_contracts import canonical_sha256, write_private_artifact
 from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.policy import load_policy
 from cwo_core.private_artifact import PrivateArtifactError
@@ -45,6 +46,7 @@ from tests import test_registered_pool_containment as containment_fixture
 from tests.real_beads_fixture import configure_git_fixture
 from tests.test_beads_ready_set import ready_item
 from tests.test_native_pool_admission import MemoryBdRunner
+from tests.test_native_pool_contracts import control_request
 from tests.test_native_pool_proportionality import _set_runtime
 from tests.ordinary_pool_test_helpers import _PEER, _pool_test_directory
 
@@ -1260,6 +1262,48 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertGreaterEqual(slowest["accounting_custody_us"], 250_000)
             self.assertGreaterEqual(slowest["effect_verification_us"], slowest["accounting_custody_us"])
             self.assertGreaterEqual(slowest["total_us"], slowest["effect_verification_us"])
+
+    def test_signed_hard_interrupt_reports_worker_lower_bound_and_keeps_peer_exact(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            peer = _PEER.replace("        if behavior == 'interrupt-after-writer':",
+                "        if behavior == 'held-after-writer':\n"
+                "            add_counter(18, 3)\n"
+                "            wire_counter(thread_scope, 21)\n"
+                "            continue\n"
+                "        if behavior == 'interrupt-after-writer':")
+            stack.enter_context(patch(f"{__name__}._PEER", peer))
+            _, interruptions = self._observe_original_provider_sockets(stack)
+            fixture = _HostedPoolFixture(scratch, 2, stack, productive_behaviors={
+                1: "terminal-token-counters", 2: "held-after-writer",
+            })
+            step = native_pool.NativePoolCoordinator.step
+            requested = False
+
+            def request_hard_stop(coordinator):
+                nonlocal requested
+                progress = step(coordinator)
+                parent = coordinator.pool_callbacks["read_child_evidence"].__self__
+                completed, active = parent.workers["worker-1"], parent.workers["worker-2"]
+                if not requested and completed.wire.terminal == "completed" and active._wire_tokens is not None:
+                    self.assertIsNone(active.wire.terminal)
+                    self.assertEqual(active._wire_tokens["total"], 21)
+                    request = control_request(coordinator.contract, progress["state"])
+                    write_private_artifact(coordinator.control_file, request)
+                    requested = True
+                return progress
+
+            stack.enter_context(patch.object(native_pool.NativePoolCoordinator, "step", request_hard_stop))
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, errors), (2, ""), (raw, errors))
+            self.assertTrue(requested)
+            self.assertEqual(interruptions, [((True, "completed", True, b"", b""), (True, None, True, b"", b""))])
+            report = json.loads(raw)
+            self.assertEqual((report["state"], report["accepted"]), ("CONTAINED", False))
+            rows = report["ordinary_pool_accounting"]["worker_token_usage"]["workers"]
+            productive = {row["worker_id"]: row["usage"] for row in rows if row["phase"] == "productive"}
+            completed, active = productive["worker-1"], productive["worker-2"]
+            self.assertEqual((completed["state"], completed["tokens"]["total"], completed["reason"]), ("complete", 12, None))
+            self.assertEqual((active["state"], active["tokens"]["total"], active["reason"]), ("incomplete", 21, "hard-stop"))
 
     def test_signed_protected_fault_revokes_original_brokers_before_interrupt(self):
         for mode in ("natural", "protected", "revocation-failure"):

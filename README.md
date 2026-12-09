@@ -379,6 +379,7 @@ original turn unambiguously. After a repeated response ID, the report keeps
 verified counters from before the repeat and marks the worker's usage incomplete.
 If terminal usage is missing or an archived counter regresses, the report shows
 any verified lower bound and the reason usage is incomplete.
+If a hard stop or deadline interrupted the worker, the report includes that cause.
 When the host must contain the pool, it revokes all worker provider
 connections before collecting archives and cleaning up individual workers.
 When a protected fault stops the cohort, it also revokes those connections

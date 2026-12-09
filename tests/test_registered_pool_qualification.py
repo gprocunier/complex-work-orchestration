@@ -12,7 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from threading import Barrier, Event, Lock
+from threading import Barrier, Condition, Event, Lock
 from time import monotonic, sleep
 from types import SimpleNamespace
 import unittest
@@ -820,7 +820,7 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
     def _hard_stop_witness(self):
         parent = object.__new__(adapter._PoolParent)
         parent.authority = {"mode": "ordinary"}
-        parent.limits, parent.workers = Mock(deadline=monotonic() + 5), {}
+        parent.limits, parent.workers = Mock(deadline=monotonic() + 5, _deadline_observed=False, _refusal=None), {}
         parent.limits._last_hash = None
         brokers = []
         peers = []
@@ -899,6 +899,24 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         self.assertFalse(validation["accepted"])
         self.assertEqual(before_cleanup, [(b"",) * 4])
 
+    def test_hard_stop_attempts_every_revocation_when_usage_recording_fails(self):
+        for protected in (False, True):
+            with self.subTest(protected=protected):
+                parent, brokers, before_cleanup = self._hard_stop_witness()
+                failure = RuntimeError("inert usage recording failure")
+                with (patch.object(parent, "_record_hard_stop_usage", side_effect=failure),
+                      self.assertRaises(ExceptionGroup) as raised):
+                    if protected:
+                        revocations = tuple((child_id, broker.revoke)
+                                            for child_id, broker in zip(parent.workers, brokers, strict=True))
+                        parent._stop_protected_cohort(revocations)
+                    else:
+                        parent.contain([], "inert containment", {})
+                self.assertEqual(raised.exception.exceptions, (failure,))
+                if protected:
+                    self.assertTrue(parent.cleanup(monotonic() + 2))
+                self.assertEqual(before_cleanup, [(b"",) * 4])
+
     def test_active_failure_fallback_revokes_every_broker_after_unconfirmed_cleanup(self):
         parent, _, before_cleanup = self._hard_stop_witness()
         active = stage._ActiveRun(parent.limits, parent.cleanup, cleanup_confirmed=False)
@@ -909,6 +927,81 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         self.assertTrue(active.cleanup_confirmed)
         self.assertEqual(before_cleanup, [(b"",) * 4])
         self.assertFalse(hasattr(failure, "__notes__"))
+
+    def test_hard_stop_reports_original_signed_deadline_without_sampling_the_ledger_again(self):
+        cases = (("transaction", "hard-deadline"), ("protected-clock", "hard-deadline"),
+                 ("protected-refusal", "hard-deadline"), ("monotonic", "hard-deadline"),
+                 ("unrelated", "hard-stop"), ("first-stop", "hard-stop"),
+                 ("close-crosses-deadline", "hard-stop"))
+        for source, reason in cases:
+            with self.subTest(source=source):
+                parent = object.__new__(adapter._PoolParent)
+                limits = parent.limits = object.__new__(PoolQualificationRunLimits)
+                clock = Mock(return_value=100.0)
+                limits._allowance = SimpleNamespace(accounting=SimpleNamespace(
+                    expires_at=100.0, ledger=SimpleNamespace(current_time=clock),
+                ))
+                deadline = monotonic() + 5
+                limits._deadline, limits._condition, limits._refusal = deadline, Condition(), None
+                limits._deadline_observed = False
+                worker = adapter._PoolWorker(parent, {"child_id": "worker"}, {}, None, None, 1)
+                peer = adapter._PoolWorker(parent, {"child_id": "peer"}, {}, None, None, 2)
+                parent.workers = {member.child_id: member for member in (worker, peer)}
+                worker.containment, worker.wire = Mock(), SimpleNamespace(terminal=None)
+                worker.thread_id, worker.turn_id = "thread", "turn"
+                tokens = {"input": 18, "cached_input": 0, "output": 3, "reasoning": 0, "total": 21}
+                worker._wire_tokens = tokens
+                peer.wire = SimpleNamespace(terminal="completed")
+                peer.thread_id, peer.turn_id, peer._wire_tokens = "peer-thread", "peer-turn", tokens
+                peer._capture_usage()
+                revoke = worker.containment.revoke_provider_network
+
+                def settle(_cutoff):
+                    self.assertTrue(revoke.called)
+                    worker._capture_usage()
+                    worker._resources_closed = True
+                    return True
+
+                def settle_peer(_cutoff):
+                    peer._resources_closed = True
+                    return True
+
+                now = deadline if source == "monotonic" else deadline - 1
+
+                def close_authority():
+                    nonlocal now
+                    if source == "close-crosses-deadline":
+                        now = deadline
+                    PoolQualificationRunLimits._close(limits)
+
+                with (patch.object(stage, "monotonic", lambda: now),
+                      patch.object(adapter._runtime, "monotonic", lambda: now),
+                      patch.object(limits, "_close", side_effect=close_authority),
+                      patch.object(worker, "close", side_effect=settle),
+                      patch.object(peer, "close", side_effect=settle_peer)):
+                    if source == "protected-clock":
+                        with self.assertRaisesRegex(NativePoolTransactionError, "^pool-qualification-run-deadline-expired$"):
+                            limits._time_left()
+                        self.assertIsNone(limits._refusal)
+                    if source == "protected-refusal":
+                        with limits._condition, self.assertRaises(NativePoolTransactionError):
+                            limits._refuse_effect("run-deadline-expired")
+                    if source.startswith("protected") or source == "first-stop":
+                        parent._stop_protected_cohort(((worker.child_id, revoke),))
+                    cause = str(stage._qualification_error("run-deadline-expired"))
+                    if source in {"monotonic", "unrelated", "close-crosses-deadline"}:
+                        cause += ":unrelated"
+                    if source == "protected-clock":
+                        self.assertEqual(worker.accounting_observation()["usage"]["reason"], "hard-deadline")
+                    self.assertEqual(parent.contain([], cause, {}), {"all_contained": True})
+                    self.assertTrue(parent.cleanup(deadline, hard=True))
+                self.assertEqual(clock.call_count, int(source == "protected-clock"))
+                self.assertEqual(worker.accounting_observation()["usage"], {
+                    "state": "incomplete", "tokens": tokens, "reason": reason,
+                })
+                self.assertEqual(peer.accounting_observation()["usage"], {
+                    "state": "incomplete", "tokens": tokens, "reason": "terminal-counter-unobserved",
+                })
 
     def test_cleanup_archives_unpolled_completions_and_attaches_every_worker_usage(self):
         parent = self._prepare_workers(3, ('terminal-token-counters', 'terminal-token-counters', 'mid-request-abort'))
