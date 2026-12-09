@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Revoke registered pool workers' provider connections before sending worker interrupt requests when a protected fault stops the cohort.
 - Revoke every registered pool worker's provider connection before archiving or reaping workers during hard containment.
 - Archive started pool worker rollouts on settlement and report terminal or incomplete token usage for each worker.
 - Save model and effort choices across upgrades with user-owned role configuration and `cwo models`.

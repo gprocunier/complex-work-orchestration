@@ -341,6 +341,8 @@ def _pool_lease_error_evidence(error: PoolLeaseError) -> tuple[str, str]:
 class NativePoolCoordinator:
     """Drive an admitted cohort with one native adapter callback per step."""
 
+    _protected_stop: Callable[[], None] | None = None
+
     def __init__(
         self,
         contract: Mapping[str, Any],
@@ -1069,6 +1071,20 @@ class NativePoolCoordinator:
         self._decision = value
         return value
 
+    def _latch_protected_cohort_fault(self, reason: str, *, control_failed: bool) -> None:
+        self._add_reason(reason)
+        self._protected_fault = True
+        self._control_failed = self._control_failed or control_failed
+        action, self._protected_stop = self._protected_stop, None
+        if action is None:
+            return
+        try:
+            action()
+        except BaseExceptionGroup:
+            # The stop action attempts every retained broker before reporting a failure.
+            self._control_failed = True
+            self._add_reason("protected-cohort-revocation-failed")
+
     def _enter_fault(
         self,
         reason: str,
@@ -1168,9 +1184,7 @@ class NativePoolCoordinator:
                 "certified_callback_max_ms": certified_callback_max_ms,
                 "latched_state_sequence": state_sequence,
             }
-        self._add_reason(reason)
-        self._protected_fault = True
-        self._control_failed = self._control_failed or control_failed
+        self._latch_protected_cohort_fault(reason, control_failed=control_failed)
         self._rejected_children.update(self.child_ids)
         if affected_child_id is not None:
             self._classified_fault_children.add(affected_child_id)
@@ -2442,6 +2456,10 @@ class NativePoolCoordinator:
             self._wait_started_ns = self._monotonic_ns()
         return progress
 
+    def _run_with_protected_stop(self, action: Callable[[], None] | None) -> dict[str, Any]:
+        self._protected_stop = action
+        return self.run()
+
     def run(self) -> dict[str, Any]:
         """Blocking compatibility wrapper; only this method sleeps."""
         crashed = False
@@ -2635,7 +2653,7 @@ def run_admitted_native_pool(
                 "admitted-launch-tool-enforcement-activation-invalid:" + str(error)
             ) from error
 
-    require_contained_pool_dispatch(_contained_admission, activation_capability, contained_inputs, consume=True)
+    protected_stop = require_contained_pool_dispatch(_contained_admission, activation_capability, contained_inputs, consume=True)
     child_ids = [str(child["child_id"]) for child in contract["children"]]
     acquired = lease_registry.acquire_many(contract, child_ids, capacity_limits=capacity_limits)
     lease_ownership_transferred = False
@@ -2673,7 +2691,7 @@ def run_admitted_native_pool(
                 recovery_action_resolver=recovery_action_resolver,
             )
             lease_ownership_transferred = True
-            terminal["pool_receipt"] = coordinator.run()
+            terminal["pool_receipt"] = coordinator._run_with_protected_stop(protected_stop)
 
         dispatch = consume_pool_admission(
             admission_capability,

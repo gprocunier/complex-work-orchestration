@@ -231,13 +231,18 @@ class _PoolWorker:
                  "original-production-login-custody-drift")
         return home
 
-    def remaining(self):
+    def remaining(self, *, settlement: bool = False):
+        if settlement and self.parent._protected_stop_started:
+            return self.limits._remaining_for_settlement()
         return self.limits.remaining()
 
-    def require_effect(self):
+    def require_effect(self, *, settlement: bool = False):
         _require(type(self.parent) is _PoolParent and self.parent.workers.get(self.child_id) is self,
                  "original-worker-not-retained")
-        self.parent.require_effect()
+        if settlement and self.parent._protected_stop_started:
+            self.parent.require_effect(settlement=True)
+        else:
+            self.parent.require_effect()
         if self.wire is not None:
             _require(not self.wire._retiring.is_set() and self.wire.transport_failure is None,
                      "worker-wire-no-longer-available")
@@ -536,7 +541,7 @@ class _PoolWorker:
                                         pending.request_sha256, release)
 
     def poll(self):
-        self.require_effect()
+        self.require_effect(settlement=True)
         # The reader publishes terminal status once under the request lock.
         # A pending writer may hold that lock across its release checks.
         if self.wire.terminal is None:
@@ -634,7 +639,7 @@ class _PoolWorker:
         if self.turn_id is None or self.wire.terminal is not None or self.wire.transport_failure is not None:
             return
         self.wire.requests.cancel_turn(self.thread_id, self.turn_id)
-        self.wire.interrupt_turn(self.thread_id, self.turn_id, timeout=min(15, self.remaining()))
+        self.wire.interrupt_turn(self.thread_id, self.turn_id, timeout=min(15, self.remaining(settlement=True)))
         response, _ = self.wire.exchange("turn/interrupt")
         _require(response == {}, "interrupt-acknowledgement-drift")
 
@@ -1018,6 +1023,8 @@ class _RetainHardStopFailure:
 class _PoolParent:
     """One selected source, approved plan and immutable controller inputs."""
 
+    _protected_stop_started = False
+
     def __init__(self, plan, authority_path, admission, capability, ordinary):
         self.plan = deepcopy(plan)
         self._ordinary = ordinary
@@ -1111,11 +1118,15 @@ class _PoolParent:
         _require(self.calibration_only is (getattr(limits, "calibration_only", False) is True),
                  "original-stage-mode-drift")
 
-    def require_effect(self):
+    def require_effect(self, *, settlement: bool = False):
         native_live_availability.require_registered_contained_pool_live()
         _require(self.limits is not None, "stage-limits-unbound")
         self._require_stage_mode(self.limits)
-        self.limits.remaining()
+        if self._protected_stop_started:
+            _require(settlement, self.limits._refusal or "run-effects-closed")
+            self.limits._remaining_for_settlement()
+        else:
+            self.limits.remaining()
         self.limits._require_intent()
 
     def cancel_unreleased_cohort(self):
@@ -1301,10 +1312,21 @@ class _PoolParent:
         request = self._bind_preflight(contract)
         preflight = run_pool_preflight(request)
         _require(preflight.get("accepted") is True, "original-pool-preflight-refused")
+        self._bind_protected_stop()
         return AdmittedPoolLaunch(self.receipt, self.admission.capability, contract, request, preflight,
             {key: control.contract for key, control in self.controls.items()},
             {key: task["prompt"] for key, task in self.tasks.items()},
             {key: control.callbacks() for key, control in self.controls.items()}, self._launch_options(contract, capability))
+
+    def _bind_protected_stop(self) -> None:
+        revocations = []
+        for child_id, worker in self.workers.items():
+            lifetime = worker.wire.lifetime
+            _require(worker.parent is self and worker.child_id == child_id and lifetime is worker.containment._appserver
+                     and worker.wire.process is lifetime.process, "protected-stop-original-lifetime-required")
+            if lifetime.provider_network is not None:
+                revocations.append((child_id, lifetime.provider_network.revoke))
+        self.limits._contained_admission.bind_protected_stop(partial(self._stop_protected_cohort, tuple(revocations)))
 
     def _require_original_cohort(self, plan, allocations):
         threads = {key: worker.thread_id for key, worker in self.workers.items()}
@@ -1338,7 +1360,7 @@ class _PoolParent:
         return request
 
     def _hard_cleanup(self, cutoff: float) -> bool:
-        failures = []
+        failures: list[BaseException] = []
         if self.limits is not None:
             with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
                 self.limits._close()
@@ -1351,6 +1373,18 @@ class _PoolParent:
         with _RetainHardStopFailure(failures, "Original pool worker settlement failed"):
             self.cleanup(cutoff)
         raise BaseExceptionGroup("Pool hard stop failed", failures)
+
+    def _stop_protected_cohort(self, revocations: tuple[tuple[str, Callable[[], None]], ...]) -> None:
+        self._protected_stop_started = True
+        self.limits._latch_protected_stop()
+        failures: list[BaseException] = []
+        for child_id, revoke in revocations:
+            with _RetainHardStopFailure(failures, f"Original pool worker {child_id} provider revocation failed"):
+                revoke()
+        with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
+            self.limits._close()
+        if failures:
+            raise BaseExceptionGroup("Pool hard stop failed", failures)
 
     def cleanup(self, cutoff: float, *, hard: bool = False) -> bool:
         if hard:

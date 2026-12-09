@@ -3268,17 +3268,19 @@ class _WorkerWire(RegisteredAppServer):
 
     def request(self, method, params, *, timeout=30):
         _require_pool_qualification(method in _REGISTERED_EFFECT_RPCS | _POOL_CONTROL_RPCS | {"initialize"}, "rpc-unavailable")
-        self.factory.require_effect()
-        if method in _POOL_CONTROL_RPCS:
+        settlement = method in _POOL_CONTROL_RPCS
+        self.factory.require_effect(settlement=settlement)
+        if settlement:
             expected = {"threadId": self.thread_id}
             if method == "turn/interrupt":
                 expected["turnId"] = self.factory.turn_id
             _require_pool_qualification(params == expected and all(expected.values()), "control-rpc-binding")
-        return super().request(method, params, timeout=min(timeout, self.factory.remaining()))
+        return super().request(method, params, timeout=min(timeout, self.factory.remaining(settlement=settlement)))
 
     def _write_payload(self, payload, *, method, timeout):
         _require_pool_qualification(method not in self._sent, "one-shot-rpc-replayed")
-        return super()._write_payload(payload, method=method, timeout=min(timeout, self.factory.remaining()))
+        remaining = self.factory.remaining(settlement=method in _POOL_CONTROL_RPCS)
+        return super()._write_payload(payload, method=method, timeout=min(timeout, remaining))
 
     def notify(self, method, params):
         _require_pool_qualification(method == "initialized" and params == {}, "notification-unavailable")
