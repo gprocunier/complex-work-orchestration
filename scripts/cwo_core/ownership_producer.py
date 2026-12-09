@@ -1202,8 +1202,12 @@ class _LinuxEngine(_RetainedOwnershipProducer):
     def _observed_natural_exit(self, entry: _Live, exc: FileNotFoundError | _ObservedZombie) -> bool:
         registration = entry.registration
         if isinstance(exc, FileNotFoundError):
-            # Linux can drop the executable link before the original pidfd is ready.
-            return exc.errno == errno.ENOENT and exc.filename == f"/proc/{registration.pid}/exe"
+            if exc.errno != errno.ENOENT:
+                return False
+            if exc.filename == f"/proc/{registration.pid}/exe":
+                return True
+            return (exc.filename == f"/proc/{registration.pid}/cwd"
+                    and self._cwd_exit_corroborated(entry))
         stat = exc.stat
         if (stat.pid, stat.ppid, stat.start_ticks) != (registration.pid, self._controller_pid, registration.start_ticks):
             return False
@@ -1211,6 +1215,22 @@ class _LinuxEngine(_RetainedOwnershipProducer):
         # that identity, controller ancestry and pidfd binding before any wait.
         self._verify_observation(entry, exc.identity, allow_already_exited=False)
         return True
+
+    def _cwd_exit_corroborated(self, entry: _Live) -> bool:
+        # Linux can remove cwd after the earlier exe read but before pidfd readiness.
+        # The same bound child must now be missing its executable link.
+        pid = entry.registration.pid
+        try:
+            self._bound(pid, entry.descriptor, allow_already_exited=False)
+            try:
+                self._reads.readlink(f"{pid}/exe")
+            except FileNotFoundError as missing:
+                if missing.errno == errno.ENOENT and missing.filename == f"/proc/{pid}/exe":
+                    self._bound(pid, entry.descriptor, allow_already_exited=False)
+                    return True
+        except (_Refusal, OSError, ValueError):
+            pass
+        return False
 
     def _wait_for_natural_exit(self, entry: _Live, grace: float) -> bool:
         birth = self._verified_birth(entry)
