@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from itertools import pairwise
 import os
@@ -99,13 +100,27 @@ def _provider_usage_record(row: Mapping[str, Any], thread_id: str, turn_id: str)
     return payload if isinstance(response_id, str) and response_id else {}
 
 
-def _provider_totals(rows: Sequence[Mapping[str, Any]], thread_id: str, turn_id: str) -> Iterable[dict[str, int]]:
-    for row in rows:
-        record = _provider_usage_record(row, thread_id, turn_id)
-        if record:
-            _, total = _provider_counters(record)
-            if total is not None:
-                yield total
+def _provider_evidence(
+    rows: Sequence[Mapping[str, Any]], thread_id: str, turn_id: str,
+) -> tuple[list[dict[str, int]], dict[int, Mapping[str, Any]]]:
+    records = {index: record for index, row in enumerate(rows)
+               if (record := _provider_usage_record(row, thread_id, turn_id))}
+    counts = Counter(record["response_id"] for record in records.values())
+    seen = set()
+    totals = []
+    terminal_records = {}
+    for index, record in records.items():
+        response_id = record["response_id"]
+        if response_id in seen:
+            # Cumulative claims at and after the repeat can include double-counted usage.
+            break
+        seen.add(response_id)
+        _, total = _provider_counters(record)
+        if total is not None:
+            totals.append(total)
+        if counts[response_id] == 1:
+            terminal_records[index] = record
+    return totals, terminal_records
 
 
 def _provider_counters(record: Mapping[str, Any]) -> tuple[dict[str, int] | None, dict[str, int] | None]:
@@ -126,7 +141,8 @@ def _matching_provider_totals(record: Mapping[str, Any], info: Mapping[str, Any]
 
 
 def _stock_terminal_counter(
-    rows: Sequence[Mapping[str, Any]], index: int, terminal_index: int, thread_id: str, turn_id: str,
+    rows: Sequence[Mapping[str, Any]], index: int, terminal_index: int,
+    providers: Mapping[int, Mapping[str, Any]], turn_id: str,
     counter: dict[str, int], previous: dict[str, int] | None,
 ) -> bool:
     if index < 2 or index != terminal_index - 1:
@@ -134,10 +150,10 @@ def _stock_terminal_counter(
     answer = _terminal_response_text(rows[index - 2], turn_id)
     if not answer or answer != rows[terminal_index]["payload"].get("last_agent_message"):
         return False
-    record = _provider_usage_record(rows[index - 1], thread_id, turn_id)
+    record = providers.get(index - 1)
     count = rows[index].get("payload")
     info = count.get("info") if isinstance(count, Mapping) and count.get("type") == "token_count" else None
-    return bool(record) and isinstance(info, Mapping) and _matching_provider_totals(record, info, counter, previous)
+    return record is not None and isinstance(info, Mapping) and _matching_provider_totals(record, info, counter, previous)
 
 
 def choose_usage(
@@ -148,7 +164,7 @@ def choose_usage(
     if thread_id is None or turn_id is None:
         return incomplete_usage("turn-identity-unobserved")
     observed = list(_observed_counters(rows, turn_id))
-    provider_totals = list(_provider_totals(rows, thread_id, turn_id))
+    provider_totals, providers = _provider_evidence(rows, thread_id, turn_id)
     durable = max((counter for _, counter in reversed(observed)), key=lambda counter: counter["total"], default=None)
     provider_bound = max(provider_totals, key=lambda counter: counter["total"], default=None)
     bounds = (durable, provider_bound, wire_counter)
@@ -158,7 +174,7 @@ def choose_usage(
         return incomplete_usage("cumulative-counter-unobserved")
     if incomplete_reason is not None:
         return incomplete_usage(incomplete_reason, lower_bound)
-    return _assess_terminal_usage(rows, observed, provider_totals, thread_id, turn_id, wire_status, lower_bound)
+    return _assess_terminal_usage(rows, observed, provider_totals, providers, turn_id, wire_status, lower_bound)
 
 
 def _cumulative_counter_regressed(counters: Iterable[Mapping[str, int]]) -> bool:
@@ -170,8 +186,8 @@ def _cumulative_counter_regressed(counters: Iterable[Mapping[str, int]]) -> bool
 
 def _assess_terminal_usage(
     rows: Sequence[Mapping[str, Any]], observed: list[tuple[int, dict[str, int]]],
-    provider_totals: Sequence[Mapping[str, int]], thread_id: str, turn_id: str, wire_status: str | None,
-    lower_bound: dict[str, int],
+    provider_totals: Sequence[Mapping[str, int]], providers: Mapping[int, Mapping[str, Any]],
+    turn_id: str, wire_status: str | None, lower_bound: dict[str, int],
 ) -> dict[str, Any]:
     try:
         terminal = trusted_terminal_event(rows, turn_id=turn_id)
@@ -182,14 +198,14 @@ def _assess_terminal_usage(
     if terminal is not None and wire_status in {None, terminal["status"]}:
         terminal_index = terminal["record_index"]
         through_terminal = [(index, counter) for index, counter in observed if index <= terminal_index]
-        if _has_terminal_counter(rows, through_terminal, terminal, thread_id, turn_id, lower_bound):
+        if _has_terminal_counter(rows, through_terminal, terminal, providers, turn_id, lower_bound):
             return {"state": "complete", "tokens": lower_bound, "reason": None}
     return incomplete_usage("terminal-counter-unobserved", lower_bound)
 
 
 def _has_terminal_counter(
     rows: Sequence[Mapping[str, Any]], observed: list[tuple[int, dict[str, int]]], terminal: Mapping[str, Any],
-    thread_id: str, turn_id: str, lower_bound: dict[str, int],
+    providers: Mapping[int, Mapping[str, Any]], turn_id: str, lower_bound: dict[str, int],
 ) -> bool:
     if not observed:
         return False
@@ -201,7 +217,7 @@ def _has_terminal_counter(
         return True
     previous = observed[-2][1] if len(observed) > 1 else None
     return terminal["status"] == "completed" and _stock_terminal_counter(
-        rows, index, terminal_index, thread_id, turn_id, counter, previous)
+        rows, index, terminal_index, providers, turn_id, counter, previous)
 
 
 def _owned_rollout(source: LocatedSession) -> os.stat_result:
