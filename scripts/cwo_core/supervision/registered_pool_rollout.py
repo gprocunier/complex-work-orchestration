@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import pairwise
 import os
 from pathlib import Path
 import stat
@@ -98,10 +99,13 @@ def _provider_usage_record(row: Mapping[str, Any], thread_id: str, turn_id: str)
     return payload if isinstance(response_id, str) and response_id else {}
 
 
-def _provider_bound(rows: Sequence[Mapping[str, Any]], thread_id: str, turn_id: str) -> dict[str, int] | None:
-    records = (_provider_usage_record(row, thread_id, turn_id) for row in rows)
-    groups = (_provider_counters(record) for record in records if record)
-    return max((total for _, total in groups if total is not None), key=lambda count: count["total"], default=None)
+def _provider_totals(rows: Sequence[Mapping[str, Any]], thread_id: str, turn_id: str) -> Iterable[dict[str, int]]:
+    for row in rows:
+        record = _provider_usage_record(row, thread_id, turn_id)
+        if record:
+            _, total = _provider_counters(record)
+            if total is not None:
+                yield total
 
 
 def _provider_counters(record: Mapping[str, Any]) -> tuple[dict[str, int] | None, dict[str, int] | None]:
@@ -144,27 +148,36 @@ def choose_usage(
     if thread_id is None or turn_id is None:
         return incomplete_usage("turn-identity-unobserved")
     observed = list(_observed_counters(rows, turn_id))
+    provider_totals = list(_provider_totals(rows, thread_id, turn_id))
     durable = max((counter for _, counter in reversed(observed)), key=lambda counter: counter["total"], default=None)
-    bounds = (durable, _provider_bound(rows, thread_id, turn_id), wire_counter)
+    provider_bound = max(provider_totals, key=lambda counter: counter["total"], default=None)
+    bounds = (durable, provider_bound, wire_counter)
     lower_bound = max((counter for counter in bounds if counter is not None),
                       key=lambda counter: counter["total"], default=None)
     if lower_bound is None:
         return incomplete_usage("cumulative-counter-unobserved")
     if incomplete_reason is not None:
         return incomplete_usage(incomplete_reason, lower_bound)
-    return _assess_terminal_usage(rows, observed, thread_id, turn_id, wire_status, lower_bound)
+    return _assess_terminal_usage(rows, observed, provider_totals, thread_id, turn_id, wire_status, lower_bound)
+
+
+def _cumulative_counter_regressed(counters: Iterable[Mapping[str, int]]) -> bool:
+    for previous, current in pairwise(counters):
+        if any(count < previous[key] for key, count in current.items()):
+            return True
+    return False
 
 
 def _assess_terminal_usage(
-    rows: Sequence[Mapping[str, Any]], observed: list[tuple[int, dict[str, int]]], thread_id: str, turn_id: str,
-    wire_status: str | None, lower_bound: dict[str, int],
+    rows: Sequence[Mapping[str, Any]], observed: list[tuple[int, dict[str, int]]],
+    provider_totals: Sequence[Mapping[str, int]], thread_id: str, turn_id: str, wire_status: str | None,
+    lower_bound: dict[str, int],
 ) -> dict[str, Any]:
     try:
         terminal = trusted_terminal_event(rows, turn_id=turn_id)
     except NativeSessionBoundaryError:
         return incomplete_usage("terminal-evidence-invalid", lower_bound)
-    totals = [counter["total"] for _, counter in observed]
-    if totals != sorted(totals):
+    if _cumulative_counter_regressed(counter for _, counter in observed) or _cumulative_counter_regressed(provider_totals):
         return incomplete_usage("cumulative-counter-regressed", lower_bound)
     if terminal is not None and wire_status in {None, terminal["status"]}:
         terminal_index = terminal["record_index"]
