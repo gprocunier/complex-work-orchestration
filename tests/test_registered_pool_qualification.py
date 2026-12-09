@@ -8,6 +8,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,7 @@ from cwo_core.native_pool_qualification_stage import PoolQualificationRunLimits 
 from cwo_core.native_pool_scheduler import AggregateUsageLedger  # noqa: E402
 from cwo_core.native_pool_transaction import NativePoolTransactionError, TransactionJournal, TransactionRuntime, seal_transaction_plan  # noqa: E402
 from cwo_core.supervision import registered_pool_rollout as rollout_accounting  # noqa: E402
+from cwo_core.supervision.registered_provider_network import ProviderBroker  # noqa: E402
 from tests.ordinary_pool_test_helpers import _PEER, _pool_test_directory  # noqa: E402
 from tests.test_native_pool_transaction import bead, transaction_plan  # noqa: E402
 
@@ -814,6 +816,99 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         for worker in parent.workers.values():
             worker.archive()
         self.assertTrue(parent.cleanup(monotonic() + 2))
+
+    def _hard_stop_witness(self):
+        parent = object.__new__(adapter._PoolParent)
+        parent.authority = {"mode": "ordinary"}
+        parent.limits, parent.workers = Mock(deadline=monotonic() + 5), {}
+        parent.limits._last_hash = None
+        brokers = []
+        peers = []
+        for child_id in ("worker-1", "worker-2"):
+            downstream, downstream_peer = socket.socketpair()
+            upstream, upstream_peer = socket.socketpair()
+            for stream in (downstream, downstream_peer, upstream, upstream_peer):
+                self.addCleanup(stream.close)
+            downstream_peer.settimeout(1)
+            upstream_peer.settimeout(1)
+            broker = ProviderBroker(Mock())
+            self.addCleanup(broker.close)
+            brokers.append(broker)
+            self.assertTrue(broker._connections.start(downstream, lambda client: client.recv(1)))
+            self.assertTrue(broker._connections.retain_upstream(downstream, upstream))
+            peers.extend((downstream_peer, upstream_peer))
+            containment = object.__new__(host.PoolWorkerContainment)
+            containment.server = None
+            lifetime = host._PoolLifetime(containment, "appserver", ())
+            lifetime.provider_network = broker
+            containment._appserver = lifetime
+            parent.workers[child_id] = Mock(child_id=child_id, containment=containment, wire=None, _resources_closed=False)
+        first, second = parent.workers.values()
+        before_cleanup = []
+
+        def observe_first_close(_cutoff):
+            before_cleanup.append(tuple(peer.recv(1) for peer in peers))
+            first._resources_closed = True
+            return True
+
+        def observe_second_close(_cutoff):
+            second._resources_closed = True
+            return True
+
+        first.close.side_effect = observe_first_close
+        second.close.side_effect = observe_second_close
+        return parent, brokers, before_cleanup
+
+    def test_hard_containment_revokes_every_broker_before_worker_cleanup(self):
+        parent, _, before_cleanup = self._hard_stop_witness()
+
+        self.assertEqual(parent.contain([], "run-deadline-expired", {}), {"all_contained": True})
+        self.assertEqual(before_cleanup, [(b"",) * 4])
+
+    def test_hard_containment_keeps_revoking_and_cleaning_up_when_one_revoke_fails(self):
+        for settlement_failure in (None, RuntimeError("inert settlement failure")):
+            with self.subTest(settlement_failure=settlement_failure):
+                self._assert_hard_stop_retains_failures(settlement_failure)
+
+    def _assert_hard_stop_retains_failures(self, settlement_failure):
+        parent, brokers, before_cleanup = self._hard_stop_witness()
+        failed_broker = brokers[0]._connections
+        wake = failed_broker._on_revoke
+        revoke_failure = OSError("inert broker wake failure")
+        parent.workers["worker-2"].persist_accounting.side_effect = settlement_failure
+
+        def failed_wake():
+            wake()
+            raise revoke_failure
+
+        with patch.object(failed_broker, "_on_revoke", failed_wake), self.assertRaises(ExceptionGroup) as raised:
+            parent.contain([], "run-deadline-expired", {})
+        expected = (revoke_failure,) if settlement_failure is None else (revoke_failure, settlement_failure)
+        self.assertEqual(raised.exception.exceptions, expected)
+        self.assertIn("worker-1", revoke_failure.__notes__[0])
+        self.assertEqual(before_cleanup, [(b"",) * 4])
+        for worker in parent.workers.values():
+            worker.close.assert_called_once()
+            worker.persist_accounting.assert_called_once()
+
+    def test_quarantined_productive_receipt_revokes_unsettled_workers_before_cleanup(self):
+        parent, _, before_cleanup = self._hard_stop_witness()
+        launched = {"pool_receipt": {"accepting": False, "pool_disposition": "quarantined"}}
+        with patch.object(parent, "_settlement", return_value={}):
+            validation = parent.validate(launched, {})
+        self.assertFalse(validation["accepted"])
+        self.assertEqual(before_cleanup, [(b"",) * 4])
+
+    def test_active_failure_fallback_revokes_every_broker_after_unconfirmed_cleanup(self):
+        parent, _, before_cleanup = self._hard_stop_witness()
+        active = stage._ActiveRun(parent.limits, parent.cleanup, cleanup_confirmed=False)
+        failure = RuntimeError("inert active run failure")
+
+        stage._close_after_active_failure(active, Mock(), failure)
+
+        self.assertTrue(active.cleanup_confirmed)
+        self.assertEqual(before_cleanup, [(b"",) * 4])
+        self.assertFalse(hasattr(failure, "__notes__"))
 
     def test_cleanup_archives_unpolled_completions_and_attaches_every_worker_usage(self):
         parent = self._prepare_workers(3, ('terminal-token-counters', 'terminal-token-counters', 'mid-request-abort'))

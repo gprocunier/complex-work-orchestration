@@ -1186,6 +1186,12 @@ class PoolWorkerContainment:
         except BaseException as error:
             primary.add_note(label + ': ' + type(error).__name__)
 
+    def revoke_provider_network(self) -> None:
+        """Cut the original app server's network without waiting for cleanup."""
+        lifetime = self._appserver
+        if lifetime is not None and lifetime.provider_network is not None:
+            lifetime.provider_network.revoke()
+
     def close(self):
         """Settle every original lifetime before reporting or releasing login custody."""
         with self._lock:

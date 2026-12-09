@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -14,7 +15,7 @@ import re
 import stat
 from threading import Event, RLock
 from time import monotonic, monotonic_ns, sleep
-from types import MethodType
+from types import MethodType, TracebackType
 from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence, TypeGuard
 
 from cwo_core import native_live_availability
@@ -994,6 +995,26 @@ def _check_admission(admission, authority):
 require_original_pool_admission = _check_admission
 
 
+@dataclass(frozen=True, slots=True)
+class _RetainHardStopFailure:
+    """Hold the exact failure from one independently attempted stop operation."""
+
+    failures: list[BaseException]
+    operation: str
+
+    def __enter__(self) -> None:
+        pass
+
+    def __exit__(self, _kind: type[BaseException] | None, failure: BaseException | None,
+                 _traceback: TracebackType | None) -> bool:
+        if failure is None:
+            return False
+        self.failures.append(failure)
+        with suppress(BaseException):
+            BaseException.add_note(failure, self.operation)
+        return True
+
+
 class _PoolParent:
     """One selected source, approved plan and immutable controller inputs."""
 
@@ -1316,7 +1337,24 @@ class _PoolParent:
             row.update(session_id=thread_id, agent_id=thread_id)
         return request
 
-    def cleanup(self, cutoff):
+    def _hard_cleanup(self, cutoff: float) -> bool:
+        failures = []
+        if self.limits is not None:
+            with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
+                self.limits._close()
+        for child_id, worker in self.workers.items():
+            if worker.containment is not None:
+                with _RetainHardStopFailure(failures, f"Original pool worker {child_id} provider revocation failed"):
+                    worker.containment.revoke_provider_network()
+        if not failures:
+            return self.cleanup(cutoff)
+        with _RetainHardStopFailure(failures, "Original pool worker settlement failed"):
+            self.cleanup(cutoff)
+        raise BaseExceptionGroup("Pool hard stop failed", failures)
+
+    def cleanup(self, cutoff: float, *, hard: bool = False) -> bool:
+        if hard:
+            return self._hard_cleanup(cutoff)
         settled = True
         for worker in self.workers.values():
             try:
@@ -1334,19 +1372,20 @@ class _PoolParent:
                 for worker in self.workers.values() if worker._start_attempted]
 
     def contain(self, _started, _reason, _context):
-        cutoff = monotonic() + 1
-        if self.limits is not None:
-            self.limits._close()
-        self.cleanup(cutoff)
+        self.cleanup(monotonic() + 1, hard=True)
         return {"all_contained": all(worker._resources_closed for worker in self.workers.values())}
 
     def validate(self, launched, _context):
         _require(not self.calibration_only, "calibration-cannot-validate-productive-launch")
-        self.cancel_unreleased_cohort()
-        settled = self.cleanup(self.limits.deadline)
+        pool_receipt = launched.get("pool_receipt", {})
+        hard = pool_receipt.get("pool_disposition") == "quarantined" and any(
+            not worker._resources_closed for worker in self.workers.values())
+        if not hard:
+            self.cancel_unreleased_cohort()
+        settled = self.cleanup(self.limits.deadline, hard=hard)
         retain_transport_failures(self.start_worker)
         workers = {key: self._settlement(worker) for key, worker in self.workers.items()}
-        accepted = settled and launched.get("pool_receipt", {}).get("accepting") is True
+        accepted = settled and pool_receipt.get("accepting") is True
         accepted = accepted and len(workers) == len(self.children) and all(row["task_completed"] and row["wire_settled"]
                                                                           for row in workers.values())
         validation = {"accepted": accepted, "healthy_evidence_retained": settled, "atomic_promotion_authorized": False,

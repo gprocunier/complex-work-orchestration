@@ -17,7 +17,7 @@ import sys
 from threading import Condition, Lock, get_ident
 from time import monotonic
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any, Protocol, TypeGuard
 
 from .invocation_ledger import LEDGER_FILE, MAX_UNITS, InvocationLedger, add_failure_note, request_sha256
 from .native_live_availability import require_registered_contained_pool_live
@@ -140,6 +140,10 @@ def _contained_pool_phase_matches(child: Mapping[str, Any], expected: ContainedP
     return phase == "render"
 
 
+class _PoolCleanup(Protocol):
+    def __call__(self, cutoff: float, *, hard: bool = False) -> bool: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ContainedPoolSelection:
     """Exact runtime returned by the registered contained qualification factory."""
@@ -149,7 +153,7 @@ class ContainedPoolSelection:
     factory_sha256: str
     runtime: object
     bind_limits: Callable[..., None]
-    cleanup: Callable[[float], bool]
+    cleanup: _PoolCleanup
     issuer: InitVar[object]
     ordinary: ApprovedOrdinaryPool
 
@@ -371,7 +375,7 @@ class PoolQualificationRun:
     journal_path: Path
     fixture_root: Path
     bind_limits: Callable[[PoolQualificationRunLimits], None] | None = None
-    cleanup: Callable[[float], bool] | None = None
+    cleanup: _PoolCleanup | None = None
     contained_selection: ContainedPoolSelection | None = None
     ordinary_policy_children: Mapping[str, ContainedPoolChildBinding] | None = None
 
@@ -1048,19 +1052,21 @@ class PoolQualificationRunLimits:
 @dataclass(slots=True)
 class _ActiveRun:
     limits: PoolQualificationRunLimits
-    cleanup: Callable[[float], bool]
+    cleanup: _PoolCleanup
     cleanup_confirmed: bool | None = None
     settlement_required: bool = False
     leases_confirmed: bool = False
     end_recorded: bool = False
 
-    def close(self) -> None:
-        if self.cleanup_confirmed is not None:
+    def close(self, *, hard: bool = False) -> None:
+        if self.cleanup_confirmed is True or (self.cleanup_confirmed is False and not hard):
             return
         self.cleanup_confirmed = False
-        self.limits._close()
+        if not hard:
+            self.limits._close()
         cutoff = monotonic() + _CLEANUP_SECONDS
-        self.cleanup_confirmed = self.cleanup(cutoff) is True and monotonic() <= cutoff
+        settled = self.cleanup(cutoff, hard=True) if hard else self.cleanup(cutoff)
+        self.cleanup_confirmed = settled is True and monotonic() <= cutoff
 
     def _close_for_validation(self, validation: dict[str, Any]) -> None:
         try:
@@ -1246,7 +1252,7 @@ def _settle_active_run(allowance: _StageAllowance, reservation_id: str, *, failu
 
 def _close_after_active_failure(active: _ActiveRun, journal: TransactionJournal, failure: BaseException) -> None:
     try:
-        active.close()
+        active.close(hard=True)
     except BaseException as secondary:
         add_failure_note(failure, f"qualification cleanup failed ({type(secondary).__name__})")
     try:

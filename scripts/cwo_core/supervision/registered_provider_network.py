@@ -278,14 +278,16 @@ class _Connections:
 
     def revoke(self):
         self.stopped.set()
-        if self._on_revoke is not None:
-            self._on_revoke()
-        with self.lock:
-            for stream in (*self.active, *self._upstreams.values()):
-                try:
-                    stream.shutdown(socket.SHUT_RDWR)
-                except OSError:
-                    pass
+        try:
+            if self._on_revoke is not None:
+                self._on_revoke()
+        finally:
+            with self.lock:
+                for stream in (*self.active, *self._upstreams.values()):
+                    try:
+                        stream.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
 
     def join(self, deadline):
         with self.lock:
