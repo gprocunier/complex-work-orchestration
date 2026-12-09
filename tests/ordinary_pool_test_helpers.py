@@ -64,15 +64,25 @@ def stock_completion_counters(marker):
     last = counter(7, 2)
     provider_turn = 'unrelated-turn' if behavior == 'stock-stale-terminal-counters' else turn
     thread_total = counter(290, 10) if behavior == 'stock-inconsistent-terminal-counters' else total
+    provider = {'thread_id': thread, 'session_id': thread, 'turn_id': provider_turn, 'root_turn_id': turn,
+                'response_id': 'provider-final-response', 'usage': last,
+                'turn_token_usage': total, 'thread_token_usage': thread_total}
+    if behavior == 'stock-duplicate-response-identity':
+        provider['responseId'] = provider['response_id']
+    if behavior == 'stock-conflicting-response-identity':
+        provider['responseId'] = 'unrelated-response'
     append([
         {'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'phase': 'final_answer',
             'content': [{'type': 'output_text', 'text': marker}],
             'internal_chat_message_metadata_passthrough': {'turn_id': turn}}},
-        {'type': 'token_usage_record', 'payload': {'thread_id': thread, 'session_id': thread, 'turn_id': provider_turn,
-            'root_turn_id': turn, 'response_id': 'provider-final-response', 'usage': last,
-            'turn_token_usage': total, 'thread_token_usage': thread_total}},
+        {'type': 'token_usage_record', 'payload': provider},
         {'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {'last_token_usage': last, 'total_token_usage': total}}},
     ])
+    if behavior == 'stock-conflicting-turn-usage':
+        inflated = counter(25, 8)
+        append([{'type': 'token_usage_record', 'payload': dict(provider, turnId='unrelated-turn',
+                 response_id='provider-unrelated-response', usage=inflated,
+                 turn_token_usage=inflated, thread_token_usage=inflated)}])
 
 def wire_counter(scope, total):
     counters = {'inputTokens': total - 1, 'cachedInputTokens': 0, 'outputTokens': 1,

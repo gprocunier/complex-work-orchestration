@@ -983,6 +983,22 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
                          ('incomplete', 12, 'terminal-counter-unobserved'))
         self.assertEqual(third, second)
 
+    def test_archived_provider_usage_requires_canonical_identities(self):
+        behaviors = ('stock-conflicting-turn-usage', 'stock-conflicting-response-identity',
+                     'stock-duplicate-response-identity')
+        parent = self._prepare_workers(3, behaviors)
+        for worker in parent.workers.values():
+            worker.start_turn()
+        self._wait(lambda: all(worker.wire.terminal == 'completed' for worker in parent.workers.values()))
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        for behavior, worker in zip(behaviors, parent.workers.values(), strict=True):
+            with self.subTest(behavior=behavior):
+                observation = parent._settlement(worker)
+                self.assertEqual(observation['archive_state'], 'archived')
+                usage = observation['usage']
+                self.assertEqual((usage['state'], usage['tokens']['total'], usage['reason']),
+                                 ('incomplete', 12, 'terminal-counter-unobserved'))
+
     def test_transport_exit_retains_original_partial_rollout_and_exact_turn_wire_lower_bound(self):
         parent = self._prepare_workers(1, ('transport-exit-mid-request',))
         worker, = parent.workers.values()
