@@ -6,6 +6,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 from threading import Barrier, Condition, Event
@@ -38,6 +39,7 @@ from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.policy import load_policy
 from cwo_core.private_artifact import PrivateArtifactError
 from cwo_core.supervision import registered_pool, registered_pool_approval
+from cwo_core.supervision.registered_provider_network import ProviderBroker
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES
 from tests import test_registered_pool_containment as containment_fixture
 from tests.real_beads_fixture import configure_git_fixture
@@ -1258,6 +1260,109 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertGreaterEqual(slowest["accounting_custody_us"], 250_000)
             self.assertGreaterEqual(slowest["effect_verification_us"], slowest["accounting_custody_us"])
             self.assertGreaterEqual(slowest["total_us"], slowest["effect_verification_us"])
+
+    def test_signed_protected_fault_revokes_original_brokers_before_interrupt(self):
+        for mode in ("natural", "protected", "revocation-failure"):
+            with self.subTest(mode=mode), _pool_test_directory() as scratch, ExitStack() as stack:
+                calibration, productive = self._observe_original_provider_sockets(stack)
+                protected = mode != "natural"
+                fail_revocation = mode == "revocation-failure"
+                behaviors = {1: "mid-request-abort", 2: "mid-request-abort"} if protected else {}
+                fixture = _HostedPoolFixture(scratch, 2, stack, productive_behaviors=behaviors)
+                if protected:
+                    self._delay_check_with_both_turns_active(stack, fail_revocation=fail_revocation)
+                    receipt = self._submit_callback_overrun(fixture, "check", 200.0)
+                    self.assertIs("protected-cohort-revocation-failed" in receipt["reasons"], fail_revocation)
+                    self.assertEqual(productive, [((True, None, True, b"", b""),) * 2])
+                else:
+                    status, raw, errors = fixture.submit()
+                    self.assertEqual((status, json.loads(raw)["accepted"], errors), (0, True, ""))
+                    self.assertEqual(productive, [])
+                self.assertEqual(calibration, [(None, None)] * 2)
+
+    def _observe_original_provider_sockets(self, stack):
+        bindings, calibration, productive = {}, [], []
+        interrupt_turn = adapter._WorkerWire.interrupt_turn
+
+        def bind_network(lifetime):
+            if lifetime.role == "appserver":
+                downstream, downstream_peer = (stack.enter_context(stream) for stream in socket.socketpair())
+                upstream, upstream_peer = (stack.enter_context(stream) for stream in socket.socketpair())
+                broker = ProviderBroker(lambda _observation: None)
+                stack.callback(broker.close)
+                lifetime.provider_network = broker
+                self.assertTrue(broker._connections.start(downstream, lambda client: client.recv(1)))
+                self.assertTrue(broker._connections.retain_upstream(downstream, upstream))
+                bindings[lifetime] = downstream_peer, upstream_peer
+            return ()
+
+        def provider_socket_status(worker):
+            def state(stream):
+                try:
+                    return stream.recv(1, socket.MSG_DONTWAIT)
+                except BlockingIOError:
+                    return None
+
+            return tuple(state(stream) for stream in bindings[worker.wire.lifetime])
+
+        def observe_interrupt(wire, *args, **kwargs):
+            worker = wire.factory
+            if worker.parent.calibration_only:
+                calibration.append(provider_socket_status(worker))
+            elif not productive:
+                productive.append(tuple((peer._turn_ready.is_set(), peer.wire.terminal,
+                                         peer.limits._closed,
+                                         *provider_socket_status(peer)) for peer in worker.parent.workers.values()))
+                with self.assertRaisesRegex(registered_pool.PoolQualificationAdapterError, "run-effects-closed"):
+                    wire.request("turn/start", {})
+            return interrupt_turn(wire, *args, **kwargs)
+
+        fixture = containment_fixture.PoolWorkerContainmentTests
+        stack.enter_context(patch.object(fixture, "_inert_network", staticmethod(bind_network)))
+        stack.enter_context(patch.object(adapter._WorkerWire, "interrupt_turn", observe_interrupt))
+        return calibration, productive
+
+    def _delay_check_with_both_turns_active(self, stack, *, fail_revocation):
+        custody = stage._custody_binding
+        allowance_code = stage._StageAllowance.check_custody.__code__
+        poll_code = adapter._PoolWorker.poll.__code__
+        check_code = adapter._WorkerControl.check.__code__
+        delayed = []
+
+        def slow_custody(path):
+            caller = sys._getframe(1)
+            if not delayed and caller.f_code is allowance_code:
+                poll = caller.f_back
+                while poll is not None and poll.f_code is not poll_code:
+                    poll = poll.f_back
+                if poll is not None and poll.f_back.f_code is check_code:
+                    worker = poll.f_locals["self"]
+                    if not worker.parent.calibration_only and all(
+                            peer._turn_ready.is_set() and peer.wire.terminal is None
+                            for peer in worker.parent.workers.values()):
+                        delayed.append(worker.child_id)
+                        if fail_revocation:
+                            self._fail_first_broker_wake(stack, worker.parent)
+                        sleep(0.300)
+            return custody(path)
+
+        stack.enter_context(patch.object(stage, "_custody_binding", slow_custody))
+
+    @staticmethod
+    def _fail_first_broker_wake(stack, parent):
+        first = next(iter(parent.workers.values()))
+        connections = first.wire.lifetime.provider_network._connections
+        wake = connections._on_revoke
+        failed = False
+
+        def fail_once():
+            nonlocal failed
+            wake()
+            if not failed:
+                failed = True
+                raise KeyboardInterrupt("inert broker wake failure")
+
+        stack.enter_context(patch.object(connections, "_on_revoke", fail_once))
 
     def test_signed_whole_file_refuses_another_path_and_oversize_bytes(self):
         for invalid in ({"content": "Different approved wording.\n", "path": "different.txt"},

@@ -377,6 +377,8 @@ usage for each started worker. If terminal usage is missing, the report
 shows any observed lower bound and the reason usage is incomplete.
 When the host must contain the pool, it revokes all worker provider
 connections before collecting archives and cleaning up individual workers.
+When a protected fault stops the cohort, it also revokes those connections
+before sending the first worker interrupt request.
 Each worker uses a separate configured login. A three-worker qualification can
 use the existing dedicated logins as a complete roster. The host accounts for
 execution and any concurrency calibration against the approved allowance. Renew

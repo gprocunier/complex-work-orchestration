@@ -215,6 +215,7 @@ class ContainedPoolAdmission:
         self._launch_artifacts_sha256: str | None = None
         self._dispatch_consumed = False
         self._calibration = calibration
+        self._protected_stop: Callable[[], None] | None = None
 
     def _guard(self) -> None:
         _require_deadline(self._cutoff, now=monotonic())
@@ -295,6 +296,17 @@ class ContainedPoolAdmission:
             _require_attestation(not self._dispatch_consumed, "contained-dispatch-already-consumed")
             self._dispatch_consumed = True
 
+    def bind_protected_stop(self, stop: Callable[[], None]) -> None:
+        _require_attestation(self._claimed and self._calibration is None and self._protected_stop is None,
+                             "contained-protected-stop-binding-refused")
+        self._protected_stop = stop
+
+    def protected_stop_action(self) -> Callable[[], None]:
+        stop = self._protected_stop
+        _require_attestation(self._dispatch_consumed and stop is not None, "contained-protected-stop-unbound")
+        assert stop is not None
+        return stop
+
     def run_calibration(self, plan: Mapping[str, Any], allocations: Sequence[Mapping[str, Any]],
                         context: Mapping[str, Any], require_release_horizon: Callable[[], None]) -> str:
         self._check_availability()
@@ -349,14 +361,15 @@ def is_claimed_contained_pool_admission(value: object) -> TypeGuard[ContainedPoo
 
 
 def require_contained_pool_dispatch(admission: object, activation: object, inputs: tuple[object, ...], *,
-                                    consume: bool = False) -> None:
+                                    consume: bool = False) -> Callable[[], None] | None:
     scope = _active_contained_tool_scope()
     if scope is None and admission is None:
-        return
+        return None
     if scope is None or type(admission) is not ContainedPoolAdmission or activation is not None:
         raise NativePoolAdmissionError("contained-pool-dispatch-authority-required")
     try:
         admission.require_dispatch(scope, inputs, consume=consume)
+        return admission.protected_stop_action() if consume else None
     except DeferredAttestationError as failure:
         raise NativePoolAdmissionError(str(failure)) from failure
 
@@ -695,6 +708,9 @@ class PoolQualificationRunLimits:
     def remaining(self) -> float:
         """Return the time left under the original deadline, or refuse operation."""
         _require(not self._closed, self._refusal or "run-effects-closed")
+        return self._remaining_for_settlement()
+
+    def _remaining_for_settlement(self) -> float:
         _require(not self._record_failed, "active-effect-journal-refused")
         return self._time_left()
 
@@ -1024,6 +1040,10 @@ class PoolQualificationRunLimits:
     def _close(self) -> None:
         with self._condition:
             self._close_locked()
+
+    def _latch_protected_stop(self) -> None:
+        # The hard stop cuts provider access before waiting for a writer holding the condition.
+        self._closed = True
 
     def _close_locked(self) -> None:
         self._closed = True

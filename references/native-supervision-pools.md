@@ -610,8 +610,10 @@ The pool cannot report success without a verified archive for each started
 worker. Missing archive evidence is reported with the affected worker.
 When the host must contain the transaction, it closes the run's effect
 authority and revokes each worker's provider connection before beginning
-per-worker archive and cleanup. If a revocation fails, the host still attempts
-the remaining revocations and records containment as unconfirmed.
+per-worker archive and cleanup. When a protected fault stops the cohort,
+this revocation happens before the first worker interrupt request. The host
+attempts every worker's revocation and records any failure with the original
+protected fault.
 
 In the pool result, `ordinary_pool_accounting.worker_token_usage` lists each
 started worker by phase, including calibration and productive execution. Usage
