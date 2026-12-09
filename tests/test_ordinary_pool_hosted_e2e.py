@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from threading import Barrier, Event
+from threading import Barrier, Condition, Event
 from time import monotonic_ns, sleep
 import tomllib
 from types import BuiltinFunctionType, MethodType
@@ -30,13 +30,14 @@ import registered_pool_qualification_capability as callbacks
 import registered_worker_login_config as login_config
 from cwo_core import beads, host_records, native_live_availability as availability, requirement_baseline as baseline
 from cwo_core import native_pool_qualification_stage as stage
+from cwo_core import native_pool_transaction, native_session_boundary
 from cwo_core.invocation_ledger import InvocationLedger
 from cwo_core.native_pool_qualification_patch import MAX_POOL_PATCH_SOURCE_BYTES
 from cwo_core.native_pool_contracts import canonical_sha256
 from cwo_core.native_pool_transaction import NativePoolTransactionError
 from cwo_core.policy import load_policy
 from cwo_core.private_artifact import PrivateArtifactError
-from cwo_core.supervision import registered_pool_approval
+from cwo_core.supervision import registered_pool, registered_pool_approval
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES
 from tests import test_registered_pool_containment as containment_fixture
 from tests.real_beads_fixture import configure_git_fixture
@@ -77,18 +78,43 @@ def _observe_pool_callbacks(*, observe_close):
     worker_effect_code = adapter._PoolWorker.require_effect.__code__
     parent_effect_code = adapter._PoolParent.require_effect.__code__
     limits = stage.PoolQualificationRunLimits
+    before_turn_code = limits.before_turn.__code__
+    intent_append_code = limits._append.__code__
     intent_code = limits._require_intent.__code__
     intent_custody_code = limits._check_intent_custody.__code__
+    journal_read_code = native_pool_transaction.TransactionJournal.read.__code__
+    journal_append_code = native_pool_transaction.TransactionJournal.append.__code__
+    result_code = adapter._PoolWorker._verify_result.__code__
+    active_rollout_code = adapter._PoolWorker._capture_active_rollout.__code__
+    capture_rollout_code = registered_pool._capture_rollout.__code__
     turn_code = adapter._PoolWorker.start_turn.__code__
     record_code = containment.PoolWorkerContainment.record.__code__
     interlock_code = login._release_login.__code__
     worker_lease_code = login.WorkerLoginMount._release_lease.__code__
     interlock_field = "lease_interlock_directory_fsync_us"
-    labels = {
+    send_phases = {
         control_code: "send_input_control",
-        stage.PoolQualificationRunLimits.before_turn.__code__: "turn_intent",
+        before_turn_code: "turn_intent",
         adapter._WorkerWire.request.__code__: "wire_request",
-        stage.PoolQualificationRunLimits.ack_turn.__code__: "turn_ack",
+        limits.ack_turn.__code__: "turn_ack",
+    }
+    send_intent_phases = {
+        Condition.__enter__.__code__: "turn_intent_condition_enter",
+        intent_append_code: "turn_intent_record",
+        intent_custody_code: "turn_intent_custody",
+        journal_read_code: "turn_intent_journal_read",
+        journal_append_code: "turn_intent_journal_append",
+    }
+    append_read_phase = "turn_intent_journal_append_read"
+    result_phases = {
+        active_rollout_code: "result_rollout_us",
+        registered_pool.locate_unique_session.__code__: "result_rollout_lookup_us",
+        registered_pool.capture_boundary.__code__: "result_rollout_boundary_us",
+        adapter._PoolWorker._require_rollout_context.__code__: "result_context_us",
+        registered_pool.trusted_terminal_event.__code__: "result_terminal_event_us",
+        adapter._PoolWorker._capture_usage.__code__: "result_usage_us",
+        adapter._PoolWorker._verify_marker.__code__: "result_marker_us",
+        adapter._PoolWorker._observe_tools.__code__: "result_tools_us",
     }
     # These durations are inclusive of their nested calls.
     check_phases = {
@@ -100,9 +126,11 @@ def _observe_pool_callbacks(*, observe_close):
         intent_custody_code: "intent_custody_us",
         stage._StageAllowance.check_custody.__code__: "accounting_custody_us",
         InvocationLedger.attempt.__code__: "ledger_attempt_us",
-        adapter._PoolWorker._verify_result.__code__: "result_verification_us",
+        result_code: "result_verification_us",
+        **result_phases,
     }
     check_ancestors = {poll_code, worker_effect_code, parent_effect_code, intent_code, intent_custody_code}
+    rollout_ancestors = {active_rollout_code, capture_rollout_code}
     receipt_operations = {
         containment.native._write_new.__code__: ("file_write", {
             os.open: "file_open",
@@ -139,6 +167,12 @@ def _observe_pool_callbacks(*, observe_close):
             check_active[id(frame)] = row, {}
         elif code is not check_code:
             control = frame.f_back
+            if code in result_phases:
+                while control is not None and control.f_code in rollout_ancestors:
+                    control = control.f_back
+                if control is None or control.f_code is not result_code:
+                    return
+                control = control.f_back
             # Attribute only this check's poll and its effect/intent call chain.
             while control is not None and control.f_code in check_ancestors:
                 control = control.f_back
@@ -267,21 +301,21 @@ def _observe_pool_callbacks(*, observe_close):
             totals[phase] = elapsed
         row[phase] = (elapsed + 999) // 1000
 
-    def observe(code, _offset, *returned):
-        if code in check_phases:
-            if check_active or code is check_code:
-                record_check(code, sys._getframe(1), returned)
-            return
-        frame = sys._getframe(1)
-        if code is close_code:
-            record_close(frame, returned)
-            return
-        if code in receipt_operations:
-            record_receipt(code, frame, returned)
-            return
+    def record_send(code, frame, returned):
         control = frame
+        label = send_phases.get(code)
         if code is not control_code:
             turn = frame.f_back
+            if code in send_intent_phases:
+                label = send_intent_phases[code]
+                if code is journal_read_code and turn is not None and turn.f_code is journal_append_code:
+                    label = append_read_phase
+                    turn = turn.f_back
+                if turn is not None and turn.f_code is intent_append_code:
+                    turn = turn.f_back
+                if turn is None or turn.f_code is not before_turn_code:
+                    return
+                turn = turn.f_back
             if turn is None or turn.f_code is not turn_code:
                 return
             control = turn.f_back
@@ -294,7 +328,7 @@ def _observe_pool_callbacks(*, observe_close):
                 send_timings["omitted_callbacks"] += 1
                 return
             worker = frame.f_locals["self"].worker
-            row = dict.fromkeys(labels.values())
+            row = dict.fromkeys((*send_phases.values(), *send_intent_phases.values(), append_read_phase))
             row.update(worker_id=worker.child_id, phase="calibration" if worker.parent.calibration_only else "productive")
             rows.append(row)
             active[key] = row, {}
@@ -302,7 +336,6 @@ def _observe_pool_callbacks(*, observe_close):
         if current is None:
             return
         row, started = current
-        label = labels[code]
         now = monotonic_ns()
         if returned:
             begun = started.pop(code, None)
@@ -315,10 +348,20 @@ def _observe_pool_callbacks(*, observe_close):
             row[label] = "incomplete"
             started[code] = now
 
+    def observe(code, _offset, *returned):
+        frame = sys._getframe(1)
+        if code in check_phases and (check_active or code is check_code):
+            record_check(code, frame, returned)
+        if code in send_phases or (active and code in send_intent_phases):
+            record_send(code, frame, returned)
+        elif code is close_code:
+            record_close(frame, returned)
+        elif code in receipt_operations:
+            record_receipt(code, frame, returned)
+
     events = monitoring.events
     python_events = events.PY_START | events.PY_RETURN
-    watched = dict.fromkeys(labels, python_events)
-    watched.update(dict.fromkeys(check_phases, python_events))
+    watched = dict.fromkeys((*send_phases, *send_intent_phases, *check_phases), python_events)
     observers = {events.PY_START: observe, events.PY_RETURN: observe}
     with ExitStack() as stack:
         if observe_close:
@@ -614,7 +657,7 @@ class _HostedPoolFixture:
     def submit_with_callback_timings(self, *, observe_close=True):
         with _observe_pool_callbacks(observe_close=observe_close) as (send_timings, close_timings, check_timings):
             exit_code, raw, errors = self.submit()
-        self.close_timings = close_timings
+        self.send_timings, self.close_timings, self.check_timings = send_timings, close_timings, check_timings
         failure = f"{(raw, errors)}\nsend_input subphase timings {json.dumps(send_timings)}"
         if observe_close:
             failure = f"{failure}\nclose subphase timings {json.dumps(close_timings)}"
@@ -1094,6 +1137,88 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             self.assertEqual(candidate["ordinary_approval_sha256"], canonical_sha256(fixture.scope))
             events = [json.loads(line) for line in (phase / "control" / "run.jsonl").read_text().splitlines()]
             self.assertEqual(events[-1]["details"]["validation_sha256"], canonical_sha256(report["validation"]))
+
+    @unittest.skipUnless(hasattr(sys, "monitoring"), "Callback observation requires sys.monitoring")
+    def test_signed_send_overrun_reports_productive_turn_intent_journal_append(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 3, stack)
+            worker_id = fixture.scope["children"][1]["worker_id"]
+            event_hash = native_pool_transaction._event_hash
+            journal_append = native_pool_transaction.TransactionJournal.append.__code__
+            intent_append = stage.PoolQualificationRunLimits._append.__code__
+            delayed = []
+
+            def slow_turn_intent_hash(row):
+                caller = sys._getframe(1)
+                if (not delayed and caller.f_code is journal_append
+                        and row["event_type"] == "qualification-turn-intent" and row["details"]["child_id"] == worker_id):
+                    intent = caller.f_back
+                    if intent.f_code is intent_append and not intent.f_locals["self"].calibration_only:
+                        delayed.append(worker_id)
+                        sleep(0.300)
+                return event_hash(row)
+
+            stack.enter_context(patch.object(native_pool_transaction, "_event_hash", slow_turn_intent_hash))
+            self._submit_callback_overrun(fixture, "send_input", 275.0)
+            self.assertEqual(delayed, [worker_id])
+            row, = [sample for sample in fixture.send_timings["callbacks_ms"]
+                    if sample["worker_id"] == worker_id and sample["phase"] == "productive"]
+            self.assertGreaterEqual(row["turn_intent_journal_append"], 300.0, row)
+            self.assertGreaterEqual(row["turn_intent_record"], row["turn_intent_journal_append"], row)
+            self.assertGreaterEqual(row["turn_intent"], row["turn_intent_record"], row)
+            self.assertIsInstance(row["wire_request"], float, row)
+            self.assertIsInstance(row["turn_ack"], float, row)
+
+    @unittest.skipUnless(hasattr(sys, "monitoring"), "Callback observation requires sys.monitoring")
+    def test_signed_terminal_check_overrun_reports_result_rollout_boundary(self):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            fixture = _HostedPoolFixture(scratch, 2, stack, patch_slots=(1, 2), sparse_admission=True)
+            worker_id = fixture.scope["children"][0]["worker_id"]
+            read_records = native_session_boundary._read_records
+            boundary_code = native_session_boundary.capture_boundary.__code__
+            rollout_codes = {registered_pool._capture_rollout.__code__, adapter._PoolWorker._capture_active_rollout.__code__}
+            result_code = adapter._PoolWorker._verify_result.__code__
+            delayed = []
+
+            def slow_terminal_records(raw, session_id, allow_partial_tail):
+                boundary = sys._getframe(1)
+                if not delayed and boundary.f_code is boundary_code:
+                    result = boundary.f_back
+                    while result is not None and result.f_code in rollout_codes:
+                        result = result.f_back
+                    if result is not None and result.f_code is result_code:
+                        worker = result.f_locals["self"]
+                        if worker.child_id == worker_id and not worker.parent.calibration_only:
+                            delayed.append(worker_id)
+                            sleep(0.250)
+                return read_records(raw, session_id, allow_partial_tail)
+
+            stack.enter_context(patch.object(native_session_boundary, "_read_records", slow_terminal_records))
+            receipt = self._submit_callback_overrun(fixture, "check", 200.0)
+            self.assertEqual(delayed, [worker_id])
+            terminal, = [row for row in receipt["child_terminal_receipts"] if row["child_id"] == worker_id]
+            self.assertIn("complete", terminal["control_receipt"]["decisions"])
+            row = fixture.check_timings["callbacks_us"][0]
+            self.assertEqual((row["worker_id"], row["decision"]), (worker_id, "complete"), row)
+            self.assertGreaterEqual(row["result_rollout_boundary_us"], 250_000, row)
+            self.assertGreaterEqual(row["result_rollout_us"], row["result_rollout_boundary_us"], row)
+            self.assertGreaterEqual(row["result_verification_us"], row["result_rollout_us"], row)
+
+    def _submit_callback_overrun(self, fixture, operation, limit):
+        status, raw, errors, failure = fixture.submit_with_callback_timings()
+        self.assertEqual((status, errors), (2, ""), failure)
+        report = json.loads(raw)
+        self.assertEqual((report["state"], report["accepted"]), ("CONTAINED", False), failure)
+        self.assertNotIn("manual_review_handoff", report, failure)
+        receipt = report["launch_result"]["pool_receipt"]
+        fault = receipt["first_protected_fault"]
+        self.assertEqual((fault["code"], fault["operation"], fault["certified_callback_max_ms"]),
+                         (f"callback-overrun:{operation}", operation, limit), failure)
+        self.assertGreater(fault["observed_callback_latency_ms"], limit, failure)
+        self.assertTrue(all(worker["host"]["cleanup_confirmed"]
+                            for worker in report["validation"]["worker_observations"].values()), failure)
+        self.assertFalse(list(fixture.login_state.glob("login-*.lock")), failure)
+        return receipt
 
     @unittest.skipUnless(hasattr(sys, "monitoring"), "Callback observation requires sys.monitoring")
     def test_signed_empty_check_overrun_reports_the_worker_and_accounting_custody(self):
