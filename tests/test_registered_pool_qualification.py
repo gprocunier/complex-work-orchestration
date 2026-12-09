@@ -999,6 +999,47 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
                 self.assertEqual((usage['state'], usage['tokens']['total'], usage['reason']),
                                  ('incomplete', 12, 'terminal-counter-unobserved'))
 
+    def test_archive_settlement_replaces_repeated_response_wire_bound_and_keeps_the_correction(self):
+        parent = self._prepare_workers(1, ('mid-request-abort',))
+        worker, = parent.workers.values()
+        worker.start_turn()
+        self._wait(lambda: worker._rollout.exists() and b'token_count' in worker._rollout.read_bytes())
+        notification = {'threadId': worker.thread_id, 'turnId': worker.turn_id, 'tokenUsage': {'total': {
+            'inputTokens': 40, 'cachedInputTokens': 0, 'outputTokens': 8, 'reasoningOutputTokens': 0, 'totalTokens': 48}}}
+        worker.observe_token_usage(notification)
+        worker._capture_usage()
+        self.assertEqual(worker.accounting_observation()['usage']['tokens']['total'], 48)
+
+        self._append_repeated_response(worker)
+        worker.interrupt()
+        self._wait(lambda: worker.wire.terminal == 'interrupted')
+        self.assertTrue(parent.cleanup(monotonic() + 2))
+        observation = parent._settlement(worker)
+        self.assertEqual(observation['archive_state'], 'archived')
+        expected = {'state': 'incomplete', 'reason': 'terminal-counter-unobserved',
+                    'tokens': {'input': 20, 'cached_input': 0, 'output': 4, 'reasoning': 0, 'total': 24}}
+        self.assertEqual(observation['usage'], expected)
+
+        worker.observe_token_usage(notification)
+        worker._capture_usage()
+        self.assertEqual(worker.accounting_observation()['usage'], expected)
+        worker._capture_usage(incomplete_reason='rollout-counter-unreadable')
+        self.assertEqual(worker.accounting_observation()['usage'], {**expected, 'reason': 'rollout-counter-unreadable'})
+
+    @staticmethod
+    def _append_repeated_response(worker):
+        first = {'input_tokens': 20, 'cached_input_tokens': 0, 'output_tokens': 4,
+                 'reasoning_output_tokens': 0, 'total_tokens': 24}
+        doubled = {key: value * 2 for key, value in first.items()}
+        with worker._rollout.open('a', encoding='utf-8') as stream:
+            for total in (first, doubled):
+                provider = {'thread_id': worker.thread_id, 'session_id': worker.thread_id, 'turn_id': worker.turn_id,
+                            'root_turn_id': worker.turn_id, 'response_id': 'same-response', 'usage': first,
+                            'turn_token_usage': total, 'thread_token_usage': total}
+                event = {'type': 'token_count', 'info': {'last_token_usage': first, 'total_token_usage': total}}
+                stream.write(json.dumps({'type': 'token_usage_record', 'payload': provider}) + '\n')
+                stream.write(json.dumps({'type': 'event_msg', 'payload': event}) + '\n')
+
     def test_transport_exit_retains_original_partial_rollout_and_exact_turn_wire_lower_bound(self):
         parent = self._prepare_workers(1, ('transport-exit-mid-request',))
         worker, = parent.workers.values()

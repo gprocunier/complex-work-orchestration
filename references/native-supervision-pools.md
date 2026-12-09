@@ -625,10 +625,10 @@ archived cumulative component for the original turn leaves usage incomplete.
 The report gives the reason and a verified cumulative lower bound when
 available. A provider usage record contributes to terminal verification or a
 lower bound only when it has canonical thread, session, turn, root turn and
-response identities. The host excludes provider cumulative totals starting
-with the first repeated response ID in the worker's turn. A reconstructed
-terminal counter requires a unique provider response. Independently verified
-wire counters and counters attached to the original terminal event still count.
+response identities. A repeated response ID leaves usage incomplete. The host
+uses counters from before the first repeat. Later rollout counters and live
+cumulative notifications can include the same usage twice, so they cannot raise
+the verified lower bound.
 `known_total_tokens` sums the verified counts and is a lower bound when any
 worker's usage is incomplete. It is `null` when no counter
 was observed. Ambiguous effects or incomplete cleanup retain the corresponding
