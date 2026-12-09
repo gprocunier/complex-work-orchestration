@@ -963,6 +963,7 @@ class WorkflowTests(unittest.TestCase):
     @read_only_evidence
     def test_r1_controller_cleanup_preserves_exact_primary_and_accounting(self):
         """Unlock/close faults retain the controller custody guard."""
+        self.case.settle_reply = True
         self.run_native(archive_schedule='settled')
         accounting = self.fixture.attempt(self.case)
         original_flock, original_close = W.fcntl.flock, W.os.close
