@@ -111,9 +111,12 @@ _FINDINGS_TRANSCRIPT_REFUSALS = {
 class _CompleteRolloutGrowth(PoolQualificationAdapterError):
     """The owned file grew beyond a complete, strictly parsed boundary."""
 
-    def __init__(self, boundary, source_identity_sha256):
+    def __init__(
+        self, boundary: Mapping[str, Any], records: list[dict[str, Any]], source_identity_sha256: str,
+    ) -> None:
         super().__init__("pool-qualification-adapter-rollout-drift")
         self.prefix = {key: boundary[key] for key in ("byte_offset", "boundary_sha256")}
+        self.records = records
         self.source_identity_sha256 = source_identity_sha256
 
 
@@ -144,7 +147,7 @@ def _capture_rollout(path, thread_id, *, baseline=None, allow_empty=False, obser
         if (observe_growth and stamp[:2] == after[:2] and stamp[2] < after[2]
                 and stamp[2] <= boundary["byte_offset"] <= after[2]):
             _require(source == session_source_identity(path, thread_id), "rollout-drift")
-            raise _CompleteRolloutGrowth(boundary, source)
+            raise _CompleteRolloutGrowth(boundary, records, source)
         same_stamp = stamp == after and boundary["byte_offset"] == after[2]
     _require(same_stamp and source == session_source_identity(path, thread_id),
              "rollout-drift")
@@ -162,7 +165,7 @@ class _PoolWorker:
         self.containment = self.wire = None
         self.thread_id = self.turn_id = None
         self._rollout = self._startup = self._startup_prefix = self._writer_prefix = None
-        self._calibration_prefix = None
+        self._calibration_prefix = self._calibration_recheck_prefix = None
         self._findings_prefix = None
         self._turn_ready = Event()
         self._result = self._archived = None
@@ -383,30 +386,42 @@ class _PoolWorker:
                  and meta[0].get("cwd") == str(self.worktree) and meta[0].get("history_mode") == "legacy",
                  "rollout-session-meta-binding")
 
-    def calibration_context_ready(self):
+    def calibration_context_ready(self) -> bool:
         self.require_effect()
         _require(self.parent.calibration_only and self.turn_id is not None, "original-calibration-turn-required")
-        prefix = self._calibration_prefix or self._startup_prefix
+        prefix = self._calibration_recheck_prefix or self._calibration_prefix or self._startup_prefix
         try:
-            boundary, rows = self._capture_active_rollout(baseline=prefix, allow_empty=True)
+            boundary, rows = self._capture_active_rollout(baseline=prefix, allow_empty=True, observe_growth=True)
+        except (NativeSessionPartialRecordError, _CompleteRolloutGrowth) as advance:
+            source = advance.source_identity_sha256
+            _require(prefix is None or source == prefix["source_identity_sha256"], "calibration-rollout-replaced")
+            _require(advance.prefix["byte_offset"] <= ROLLOUT_BYTES, "rollout-custody")
+            self._require_calibration_turn_open(advance.records if isinstance(advance, _CompleteRolloutGrowth) else ())
+            # Archive custody requires a fully verified session metadata record.
+            self._calibration_recheck_prefix = {**advance.prefix, "source_identity_sha256": source}
+            return False
         except NativeSessionBoundaryError as failure:
             if prefix is not None or os.path.lexists(self._rollout) or str(failure) != "trusted session file is missing":
                 raise
-            _require(self.wire.terminal is None, "calibration-worker-ended-before-interrupt")
+            self._require_calibration_turn_open()
             return False
         _require(prefix is None or boundary["source_identity_sha256"] == prefix["source_identity_sha256"],
                  "calibration-rollout-replaced")
         if rows:
             self._verify_session_meta(rows)
-        _require(self.wire.terminal is None and trusted_terminal_event(rows, turn_id=self.turn_id) is None,
-                 "calibration-worker-ended-before-interrupt")
+        self._require_calibration_turn_open(rows)
         self._calibration_prefix = boundary
+        self._calibration_recheck_prefix = None
         contexts = record_indices(rows, "turn_context")
         if not contexts:
             return False
         _require(len(contexts) == 1, "calibration-turn-context-not-singular")
         trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
         return True
+
+    def _require_calibration_turn_open(self, rows: Sequence[Mapping[str, Any]] = ()) -> None:
+        _require(self.wire.terminal is None and trusted_terminal_event(rows, turn_id=self.turn_id) is None,
+                 "calibration-worker-ended-before-interrupt")
 
     def _capture_pending_rollout(self, pending: _transport.PoolWriterRequest) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         prefix = self._findings_prefix or self._startup_prefix
