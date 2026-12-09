@@ -64,7 +64,7 @@ from cwo_core.native_session_boundary import (
 from cwo_core.native_tool_isolation import CONTAINED_FINDINGS_TOOLS
 from cwo_core.supervision.registered_host_roots import require_private_roots
 from cwo_core.supervision.registered_pool_rollout import (
-    ROLLOUT_BYTES, archive_stamp, choose_usage, cumulative_tokens, incomplete_usage, retain_retired_rollout, spool_identity,
+    ROLLOUT_BYTES, archive_stamp, assess_usage, cumulative_tokens, incomplete_usage, retain_retired_rollout, spool_identity,
 )
 from cwo_core.supervision.transport import app_server as _transport
 from cwo_core.native_pool_qualification_errors import PoolQualificationAdapterError, require_pool_qualification as _require
@@ -173,6 +173,7 @@ class _PoolWorker:
         self._spool_identity = None
         self._usage = incomplete_usage("turn-identity-unobserved")
         self._wire_tokens = None
+        self._wire_usage_disqualified = False
         self._model_selection = None
         self._start_ns = self._end_ns = None
         self._writer_done = False
@@ -678,10 +679,19 @@ class _PoolWorker:
 
     def _capture_usage(self, rows: Sequence[Mapping[str, Any]] = (), *, incomplete_reason: str | None = None) -> None:
         wire = self.wire
-        wire_turn = wire._wire_turn if self.turn_id is None and wire is not None else None
-        turn_id = self.turn_id or (wire_turn[1] if wire_turn is not None and wire_turn[0] == self.thread_id else None)
-        status = None if wire is None else wire.terminal
-        usage = choose_usage(rows, self.thread_id, turn_id, status, self._wire_tokens, incomplete_reason=incomplete_reason)
+        turn_id, status = self.turn_id, None
+        if wire is not None:
+            status = wire.terminal
+            if turn_id is None and (wire_turn := wire._wire_turn) is not None and wire_turn[0] == self.thread_id:
+                turn_id = wire_turn[1]
+        wire_counter = None if self._wire_usage_disqualified else self._wire_tokens
+        usage, repeated = assess_usage(rows, self.thread_id, turn_id, status, wire_counter,
+                                       incomplete_reason=incomplete_reason)
+        if repeated:
+            # Settlement can disqualify a bound already selected from the wire.
+            self._wire_usage_disqualified = True
+            self._usage = usage
+            return
         previously = self._usage["tokens"]
         observed = usage["tokens"]
         if previously is not None and (observed is None or previously["total"] >= observed["total"]):

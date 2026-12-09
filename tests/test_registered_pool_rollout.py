@@ -65,7 +65,7 @@ class RegisteredPoolRolloutTests(unittest.TestCase):
         doubled = _tokens(20, 8, 4)
         tripled = _tokens(30, 12, 6)
         wire_tokens = {"input": 11, "cached_input": 2, "output": 4, "reasoning": 0, "total": 15}
-        for response_id, wire, bound in (("first", wire_tokens, 15), ("first", None, 14), ("second", wire_tokens, 42)):
+        for response_id, wire, bound in (("first", wire_tokens, 14), ("first", None, 14), ("second", wire_tokens, 42)):
             with self.subTest(response_id=response_id, wire=wire):
                 rows = [_provider("first", usage, usage=usage), _provider(response_id, doubled, usage=usage),
                         _provider("third", tripled, usage=usage)]
@@ -73,7 +73,22 @@ class RegisteredPoolRolloutTests(unittest.TestCase):
                 self.assertEqual((observed["state"], observed["tokens"]["total"], observed["reason"]),
                                  ("incomplete", bound, "terminal-counter-unobserved"))
 
-    def test_repeated_response_preserves_the_earlier_provider_bound_and_direct_terminal(self):
+    def test_stock_repeated_response_drops_archived_and_wire_copies_of_the_increment(self):
+        first, doubled = _tokens(10, 4, 2), _tokens(20, 8, 4)
+        rows = [_event("task_started"), _provider("same-response", first, usage=first), _counter(first),
+                _provider("same-response", doubled, usage=first), _counter(doubled), _event("turn_aborted")]
+        wire_tokens = {"input": 20, "cached_input": 4, "output": 8, "reasoning": 0, "total": 28}
+        first_tokens = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 0, "total": 14}
+        for wire in (None, wire_tokens):
+            with self.subTest(wire=wire):
+                observed = choose_usage(rows, _THREAD, _TURN, "interrupted", wire)
+                self.assertEqual(observed, {"state": "incomplete", "tokens": first_tokens,
+                                            "reason": "terminal-counter-unobserved"})
+                partial = choose_usage(rows, _THREAD, _TURN, "interrupted", wire,
+                                       incomplete_reason="partial-rollout-tail")
+                self.assertEqual(partial, {**observed, "reason": "partial-rollout-tail"})
+
+    def test_repeated_response_preserves_the_earlier_provider_bound_through_direct_terminal(self):
         first = _tokens(10, 4, 2)
         doubled = _tokens(20, 8, 4)
         tripled = _tokens(30, 12, 6)
@@ -83,20 +98,24 @@ class RegisteredPoolRolloutTests(unittest.TestCase):
         self.assertEqual((observed["state"], observed["tokens"]["total"]), ("incomplete", 28))
         rows.append(_event("turn_aborted", info={"total_token_usage": _tokens(21, 9, 4)}))
         observed = choose_usage(rows, _THREAD, _TURN, "interrupted", None)
-        self.assertEqual((observed["state"], observed["tokens"]["total"]), ("complete", 30))
+        self.assertEqual((observed["state"], observed["tokens"]["total"]), ("incomplete", 28))
+        control = choose_usage([*rows[:2], rows[-1]], _THREAD, _TURN, "interrupted", None)
+        self.assertEqual((control["state"], control["tokens"]["total"]), ("complete", 30))
+        later_repeat = choose_usage([*rows[:2], rows[-1], rows[2]], _THREAD, _TURN, "interrupted", None)
+        self.assertEqual((later_repeat["state"], later_repeat["tokens"]["total"]), ("incomplete", 30))
 
     def test_repeated_response_cannot_corroborate_the_stock_terminal_counter(self):
         earlier = _tokens(8, 3, 1)
         cases = {
-            "repeated final response": ("incomplete", (_provider("final-response", earlier, usage=earlier),)),
-            "earlier repeated response": ("incomplete", (_provider("earlier", earlier, usage=earlier),) * 2),
-            "distinct response": ("complete", (_provider("earlier", earlier, usage=earlier),)),
-            "another turn": ("complete", (_provider("final-response", earlier, usage=earlier, turn_id=_FOREIGN_TURN),)),
+            "repeated final response": ("incomplete", 14, (_provider("final-response", earlier, usage=earlier),)),
+            "earlier repeated response": ("incomplete", 11, (_provider("earlier", earlier, usage=earlier),) * 2),
+            "distinct response": ("complete", 18, (_provider("earlier", earlier, usage=earlier),)),
+            "another turn": ("complete", 18, (_provider("final-response", earlier, usage=earlier, turn_id=_FOREIGN_TURN),)),
         }
-        for case, (state, earlier_rows) in cases.items():
+        for case, (state, total, earlier_rows) in cases.items():
             with self.subTest(case=case):
                 observed = choose_usage(_stock_archive(earlier_rows=earlier_rows), _THREAD, _TURN, "completed", None)
-                self.assertEqual((observed["state"], observed["tokens"]["total"]), (state, 18))
+                self.assertEqual((observed["state"], observed["tokens"]["total"]), (state, total))
 
         later_duplicate = _provider("final-response", _tokens(16, 6, 5), usage=_tokens(3, 1, 2))
         observed = choose_usage([*_stock_archive(), later_duplicate], _THREAD, _TURN, "completed", None)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve the verified worker token lower bound when a repeated provider response inflates archived and live counters.
 - Exclude provider cumulative usage at and after a repeated response ID from registered pool worker accounting.
 - Report pool worker usage as incomplete when an archived cumulative token component regresses.
 - Exclude provider usage records with ambiguous worker or response identities from token totals and lower bounds.

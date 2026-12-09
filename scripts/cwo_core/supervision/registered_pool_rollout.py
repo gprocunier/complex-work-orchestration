@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from itertools import pairwise
+from itertools import islice, pairwise
 import os
 from pathlib import Path
 import stat
@@ -53,7 +52,7 @@ def cumulative_tokens(value: object, *, wire: bool = False) -> dict[str, int] | 
     return counters
 
 
-def _observed_counters(rows: Sequence[Mapping[str, Any]], turn_id: str) -> Iterable[tuple[int, dict[str, int]]]:
+def _observed_counters(rows: Iterable[Mapping[str, Any]], turn_id: str) -> Iterable[tuple[int, dict[str, int]]]:
     started = False
     for index, row in enumerate(rows):
         payload = row.get("payload")
@@ -102,25 +101,24 @@ def _provider_usage_record(row: Mapping[str, Any], thread_id: str, turn_id: str)
 
 def _provider_evidence(
     rows: Sequence[Mapping[str, Any]], thread_id: str, turn_id: str,
-) -> tuple[list[dict[str, int]], dict[int, Mapping[str, Any]]]:
-    records = {index: record for index, row in enumerate(rows)
-               if (record := _provider_usage_record(row, thread_id, turn_id))}
-    counts = Counter(record["response_id"] for record in records.values())
+) -> tuple[list[dict[str, int]], dict[int, Mapping[str, Any]], int | None]:
     seen = set()
     totals = []
     terminal_records = {}
-    for index, record in records.items():
+    for index, row in enumerate(rows):
+        record = _provider_usage_record(row, thread_id, turn_id)
+        if not record:
+            continue
         response_id = record["response_id"]
         if response_id in seen:
             # Cumulative claims at and after the repeat can include double-counted usage.
-            break
+            return totals, terminal_records, index
         seen.add(response_id)
         _, total = _provider_counters(record)
         if total is not None:
             totals.append(total)
-        if counts[response_id] == 1:
-            terminal_records[index] = record
-    return totals, terminal_records
+        terminal_records[index] = record
+    return totals, terminal_records, None
 
 
 def _provider_counters(record: Mapping[str, Any]) -> tuple[dict[str, int] | None, dict[str, int] | None]:
@@ -161,20 +159,39 @@ def choose_usage(
     wire_counter: dict[str, int] | None, *, incomplete_reason: str | None = None,
 ) -> dict[str, Any]:
     """Bind exact or lower-bound usage to one original worker turn."""
+    usage, _ = assess_usage(rows, thread_id, turn_id, wire_status, wire_counter, incomplete_reason=incomplete_reason)
+    return usage
+
+
+def assess_usage(
+    rows: Sequence[Mapping[str, Any]], thread_id: str | None, turn_id: str | None, wire_status: str | None,
+    wire_counter: dict[str, int] | None, *, incomplete_reason: str | None = None,
+) -> tuple[dict[str, Any], bool]:
+    """Select usage and report whether a repeated response invalidates wire evidence."""
     if thread_id is None or turn_id is None:
-        return incomplete_usage("turn-identity-unobserved")
-    observed = list(_observed_counters(rows, turn_id))
-    provider_totals, providers = _provider_evidence(rows, thread_id, turn_id)
+        return incomplete_usage("turn-identity-unobserved"), False
+    provider_totals, providers, repeated_at = _provider_evidence(rows, thread_id, turn_id)
+    observed = list(_observed_counters(islice(rows, repeated_at), turn_id))
+    repeated = repeated_at is not None
+    # Wire updates copy the cumulative token event without a response ID or archive position.
+    lower_bound = _strongest_usage_bound(observed, provider_totals, None if repeated else wire_counter)
+    if lower_bound is None:
+        return incomplete_usage("cumulative-counter-unobserved"), repeated
+    if incomplete_reason is not None:
+        return incomplete_usage(incomplete_reason, lower_bound), repeated
+    usage = _assess_terminal_usage(rows, observed, provider_totals, providers, turn_id, wire_status, lower_bound,
+                                  repeated=repeated)
+    return usage, repeated
+
+
+def _strongest_usage_bound(
+    observed: Sequence[tuple[int, dict[str, int]]], provider_totals: Sequence[dict[str, int]],
+    wire_counter: dict[str, int] | None,
+) -> dict[str, int] | None:
     durable = max((counter for _, counter in reversed(observed)), key=lambda counter: counter["total"], default=None)
     provider_bound = max(provider_totals, key=lambda counter: counter["total"], default=None)
     bounds = (durable, provider_bound, wire_counter)
-    lower_bound = max((counter for counter in bounds if counter is not None),
-                      key=lambda counter: counter["total"], default=None)
-    if lower_bound is None:
-        return incomplete_usage("cumulative-counter-unobserved")
-    if incomplete_reason is not None:
-        return incomplete_usage(incomplete_reason, lower_bound)
-    return _assess_terminal_usage(rows, observed, provider_totals, providers, turn_id, wire_status, lower_bound)
+    return max((counter for counter in bounds if counter is not None), key=lambda counter: counter["total"], default=None)
 
 
 def _cumulative_counter_regressed(counters: Iterable[Mapping[str, int]]) -> bool:
@@ -187,7 +204,7 @@ def _cumulative_counter_regressed(counters: Iterable[Mapping[str, int]]) -> bool
 def _assess_terminal_usage(
     rows: Sequence[Mapping[str, Any]], observed: list[tuple[int, dict[str, int]]],
     provider_totals: Sequence[Mapping[str, int]], providers: Mapping[int, Mapping[str, Any]],
-    turn_id: str, wire_status: str | None, lower_bound: dict[str, int],
+    turn_id: str, wire_status: str | None, lower_bound: dict[str, int], *, repeated: bool,
 ) -> dict[str, Any]:
     try:
         terminal = trusted_terminal_event(rows, turn_id=turn_id)
@@ -195,7 +212,7 @@ def _assess_terminal_usage(
         return incomplete_usage("terminal-evidence-invalid", lower_bound)
     if _cumulative_counter_regressed(counter for _, counter in observed) or _cumulative_counter_regressed(provider_totals):
         return incomplete_usage("cumulative-counter-regressed", lower_bound)
-    if terminal is not None and wire_status in {None, terminal["status"]}:
+    if not repeated and terminal is not None and wire_status in {None, terminal["status"]}:
         terminal_index = terminal["record_index"]
         through_terminal = [(index, counter) for index, counter in observed if index <= terminal_index]
         if _has_terminal_counter(rows, through_terminal, terminal, providers, turn_id, lower_bound):
