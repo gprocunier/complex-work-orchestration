@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report pool worker usage as incomplete when an archived cumulative token component regresses.
 - Exclude provider usage records with ambiguous worker or response identities from token totals and lower bounds.
 - Revoke registered pool workers' provider connections before sending worker interrupt requests when a protected fault stops the cohort.
 - Revoke every registered pool worker's provider connection before archiving or reaping workers during hard containment.

@@ -1,0 +1,85 @@
+"""Archive accounting for ordinary registered workers."""
+
+from pathlib import Path
+import sys
+import unittest
+
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from cwo_core.supervision.registered_pool_rollout import choose_usage  # noqa: E402
+
+
+_THREAD = "worker-thread"
+_TURN = "worker-turn"
+_FOREIGN_TURN = "different-turn"
+
+
+def _tokens(input_tokens, output_tokens, cached_input=0):
+    return {"input_tokens": input_tokens, "cached_input_tokens": cached_input, "output_tokens": output_tokens,
+            "reasoning_output_tokens": 0, "total_tokens": input_tokens + output_tokens}
+
+
+def _event(kind, *, turn_id=_TURN, **payload):
+    return {"type": "event_msg", "payload": {"type": kind, "turn_id": turn_id, **payload}}
+
+
+def _counter(tokens, *, turn_id=_TURN):
+    return _event("token_count", turn_id=turn_id, info={"total_token_usage": tokens})
+
+
+def _provider(response_id, total, *, usage, turn_id=_TURN):
+    return {"type": "token_usage_record", "payload": {"thread_id": _THREAD, "session_id": _THREAD,
+            "turn_id": turn_id, "root_turn_id": turn_id, "response_id": response_id,
+            "usage": usage, "turn_token_usage": total, "thread_token_usage": total}}
+
+
+def _stock_archive(*, first_cached=1, first_input=8, earlier_rows=()):
+    final_answer = {"type": "response_item", "payload": {"type": "message", "role": "assistant",
+                    "phase": "final_answer", "content": [{"type": "output_text", "text": "Done"}],
+                    "internal_chat_message_metadata_passthrough": {"turn_id": _TURN}}}
+    final_usage = _tokens(3, 1, 2)
+    final_total = _tokens(13, 5, 3)
+    return [_event("task_started"), _counter(_tokens(first_input, 3, first_cached)), *earlier_rows,
+            _counter(_tokens(10, 4, 1)), final_answer, _provider("final-response", final_total, usage=final_usage),
+            _event("token_count", info={"last_token_usage": final_usage, "total_token_usage": final_total}),
+            _event("task_complete", last_agent_message="Done")]
+
+
+class RegisteredPoolRolloutTests(unittest.TestCase):
+    def test_archive_component_regression_cannot_recover_to_exact_usage(self):
+        usage = choose_usage(_stock_archive(first_cached=2), _THREAD, _TURN, "completed", None)
+        self.assertEqual((usage["state"], usage["tokens"]["total"], usage["reason"]),
+                         ("incomplete", 18, "cumulative-counter-regressed"))
+
+    def test_archive_total_regression_keeps_the_strongest_lower_bound(self):
+        wire_tokens = {"input": 14, "cached_input": 3, "output": 5, "reasoning": 0, "total": 19}
+        rows = _stock_archive(first_input=12)
+        usage = choose_usage(rows, _THREAD, _TURN, "completed", wire_tokens)
+        self.assertEqual(usage, {"state": "incomplete", "tokens": wire_tokens, "reason": "cumulative-counter-regressed"})
+        refused = choose_usage(rows, _THREAD, _TURN, "completed", wire_tokens, incomplete_reason="partial-rollout-tail")
+        self.assertEqual(refused, {**usage, "reason": "partial-rollout-tail"})
+
+    def test_original_provider_totals_cannot_regress_and_recover_to_exact_usage(self):
+        cases = {"component": _tokens(9, 4, 2), "total": _tokens(12, 4, 1)}
+        for kind, first_provider_total in cases.items():
+            with self.subTest(kind=kind):
+                rows = _stock_archive(earlier_rows=(
+                    _provider("earlier-response", first_provider_total, usage=_tokens(1, 1)),
+                    _provider("later-response", _tokens(10, 4, 1), usage=_tokens(1, 1)),
+                ))
+                usage = choose_usage(rows, _THREAD, _TURN, "completed", None)
+                self.assertEqual((usage["state"], usage["tokens"]["total"], usage["reason"]),
+                                 ("incomplete", 18, "cumulative-counter-regressed"))
+
+    def test_monotonic_original_counters_allow_exact_usage_with_different_turn_rows(self):
+        earlier = _tokens(8, 3, 1)
+        foreign = _tokens(30, 10, 6)
+        rows = _stock_archive(earlier_rows=(
+            _provider("earlier-response", earlier, usage=earlier),
+            _provider("foreign-response", foreign, usage=foreign, turn_id=_FOREIGN_TURN),
+            _counter(foreign, turn_id=_FOREIGN_TURN),
+            _provider("later-response", _tokens(10, 4, 1), usage=_tokens(2, 1)),
+        ))
+        usage = choose_usage(rows, _THREAD, _TURN, "completed", None)
+        self.assertEqual((usage["state"], usage["tokens"]["total"], usage["reason"]), ("complete", 18, None))
