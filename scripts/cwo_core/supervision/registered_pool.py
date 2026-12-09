@@ -169,6 +169,7 @@ class _PoolWorker:
         self._start_attempted = self._archive_attempted = self._resources_closed = self._archive_final = False
         self._close_lock = RLock()
         self._archive_reason = "archive-unconfirmed"
+        self._hard_stop_reason: str | None = None
         self._archive_stamp = self._archive_boundary = self._accounting_recorded = None
         self._spool_identity = None
         self._usage = incomplete_usage("turn-identity-unobserved")
@@ -812,7 +813,10 @@ class _PoolWorker:
         return settled["all_contained"] and settled["resources_closed"]
 
     def accounting_observation(self) -> dict[str, Any]:
-        return {"session_id": self.thread_id, "usage": deepcopy(self._usage),
+        usage = self._usage
+        if self._hard_stop_reason is not None and usage["state"] == "incomplete":
+            usage = incomplete_usage(self._hard_stop_reason, usage["tokens"])
+        return {"session_id": self.thread_id, "usage": deepcopy(usage),
                 "archive_state": "archived" if self._archived is not None else "unconfirmed",
                 "archive_reason": None if self._archived is not None else self._archive_reason}
 
@@ -1369,8 +1373,20 @@ class _PoolParent:
             row.update(session_id=thread_id, agent_id=thread_id)
         return request
 
-    def _hard_cleanup(self, cutoff: float) -> bool:
+    def _record_hard_stop_usage(self, *, deadline_expired: bool = False) -> None:
+        if self.limits is not None:
+            deadline_expired = (deadline_expired or self.limits._deadline_observed
+                                or self.limits._refusal == "run-deadline-expired"
+                                or monotonic() >= self.limits.deadline)
+        reason = "hard-deadline" if deadline_expired else "hard-stop"
+        for worker in self.workers.values():
+            if not worker._resources_closed and (worker.wire is None or worker.wire.terminal is None):
+                worker._hard_stop_reason = worker._hard_stop_reason or reason
+
+    def _hard_cleanup(self, cutoff: float, *, deadline_expired: bool = False) -> bool:
         failures: list[BaseException] = []
+        with _RetainHardStopFailure(failures, "Original pool hard-stop accounting failed"):
+            self._record_hard_stop_usage(deadline_expired=deadline_expired)
         if self.limits is not None:
             with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
                 self.limits._close()
@@ -1388,6 +1404,8 @@ class _PoolParent:
         self._protected_stop_started = True
         self.limits._latch_protected_stop()
         failures: list[BaseException] = []
+        with _RetainHardStopFailure(failures, "Original pool hard-stop accounting failed"):
+            self._record_hard_stop_usage()
         for child_id, revoke in revocations:
             with _RetainHardStopFailure(failures, f"Original pool worker {child_id} provider revocation failed"):
                 revoke()
@@ -1415,8 +1433,8 @@ class _PoolParent:
         return [{"worker_id": worker.child_id, "phase": phase, **worker.accounting_observation()}
                 for worker in self.workers.values() if worker._start_attempted]
 
-    def contain(self, _started, _reason, _context):
-        self.cleanup(monotonic() + 1, hard=True)
+    def contain(self, _started, reason: str, _context):
+        self._hard_cleanup(monotonic() + 1, deadline_expired=reason == "pool-qualification-run-deadline-expired")
         return {"all_contained": all(worker._resources_closed for worker in self.workers.values())}
 
     def validate(self, launched, _context):

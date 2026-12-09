@@ -664,6 +664,7 @@ class PoolQualificationRunLimits:
         self._allowance = allowance
         self._intent = intent
         self._deadline = deadline
+        self._deadline_observed = False
         self._journal = _new_effect_journal(
             allowance.root / (intent["reservation_id"] + ".qualification-effects.jsonl"), run.plan["transaction_id"])
         self._children = frozenset(child["child_id"] for child in run.plan["children"])
@@ -702,8 +703,11 @@ class PoolQualificationRunLimits:
 
     def _time_left(self) -> float:
         remaining = self._seconds_left()
-        _require(remaining > 0, "run-deadline-expired")
-        return remaining
+        if remaining > 0:
+            return remaining
+        # Containment can report this refusal without reading the signed clock again.
+        self._deadline_observed = True
+        raise _qualification_error("run-deadline-expired")
 
     def remaining(self) -> float:
         """Return the time left under the original deadline, or refuse operation."""

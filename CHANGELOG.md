@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Report hard stops and hard deadlines in incomplete pool worker usage while retaining verified token bounds.
 - Preserve the verified worker token lower bound when a repeated provider response inflates archived and live counters.
 - Exclude provider cumulative usage at and after a repeated response ID from registered pool worker accounting.
 - Report pool worker usage as incomplete when an archived cumulative token component regresses.

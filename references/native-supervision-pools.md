@@ -623,7 +623,10 @@ started worker by phase, including calibration and productive execution. Usage
 is complete when the host verifies a terminal counter. A decrease in any
 archived cumulative component for the original turn leaves usage incomplete.
 The report gives the reason and a verified cumulative lower bound when
-available. A provider usage record contributes to terminal verification or a
+available. For incomplete usage after forced containment, it reports
+`hard-deadline` when the signed or monotonic deadline expired and `hard-stop`
+for other hard stops. Verified terminal usage remains exact.
+A provider usage record contributes to terminal verification or a
 lower bound only when it has canonical thread, session, turn, root turn and
 response identities. A repeated response ID leaves usage incomplete. The host
 uses counters from before the first repeat. Later rollout counters and live
