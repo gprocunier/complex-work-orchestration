@@ -87,13 +87,10 @@ def _terminal_response_text(row: Mapping[str, Any], turn_id: str) -> str | None:
     return "".join(item["text"] for item in content)
 
 
-def _provider_usage_record(row: Mapping[str, Any], thread_id: str, turn_id: str) -> Mapping[str, Any]:
-    if row.get("type") != "token_usage_record" or not isinstance(payload := row.get("payload"), Mapping):
-        return {}
+def _provider_usage_record(payload: Mapping[str, Any], thread_id: str, turn_id: str) -> Mapping[str, Any]:
     if payload.keys() & {"threadId", "sessionId", "turnId", "rootTurnId", "responseId"}:
         return {}
-    if (payload.get("thread_id"), payload.get("session_id"), payload.get("turn_id"), payload.get("root_turn_id")) != (
-            thread_id, thread_id, turn_id, turn_id):
+    if (payload.get("session_id"), payload.get("root_turn_id")) != (thread_id, turn_id):
         return {}
     response_id = payload.get("response_id")
     return payload if isinstance(response_id, str) and response_id else {}
@@ -106,14 +103,18 @@ def _provider_evidence(
     totals = []
     terminal_records = {}
     for index, row in enumerate(rows):
-        record = _provider_usage_record(row, thread_id, turn_id)
+        if row.get("type") != "token_usage_record" or not isinstance(payload := row.get("payload"), Mapping):
+            continue
+        if (payload.get("thread_id"), payload.get("turn_id")) != (thread_id, turn_id):
+            continue
+        # A repeat can inflate cumulative claims even when its attribution is invalid.
+        if any(isinstance(value, str) and value in seen
+               for value in (payload.get("response_id"), payload.get("responseId"))):
+            return totals, terminal_records, index
+        record = _provider_usage_record(payload, thread_id, turn_id)
         if not record:
             continue
-        response_id = record["response_id"]
-        if response_id in seen:
-            # Cumulative claims at and after the repeat can include double-counted usage.
-            return totals, terminal_records, index
-        seen.add(response_id)
+        seen.add(record["response_id"])
         _, total = _provider_counters(record)
         if total is not None:
             totals.append(total)
