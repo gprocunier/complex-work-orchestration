@@ -865,6 +865,32 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
         self.assertEqual(parent.contain([], "run-deadline-expired", {}), {"all_contained": True})
         self.assertEqual(before_cleanup, [(b"",) * 4])
 
+    def test_hard_deadline_revokes_every_broker_before_waiting_for_effect_lock(self):
+        parent, brokers, before_cleanup = self._hard_stop_witness()
+        limits = parent.limits = object.__new__(PoolQualificationRunLimits)
+        limits._deadline, limits._condition, limits._refusal = monotonic() + 5, Condition(), None
+        limits._deadline_observed = limits._closed = False
+        for worker in parent.workers.values():
+            worker._hard_stop_reason = None
+        close_entered = Event()
+        close_state = []
+        close = limits._close
+
+        def record_close_order():
+            close_state.append((limits._closed, tuple(broker._connections.stopped.is_set() for broker in brokers)))
+            close_entered.set()
+            close()
+
+        with patch.object(limits, "_close", side_effect=record_close_order), ThreadPoolExecutor(max_workers=1) as pool:
+            with limits._condition:
+                containment = pool.submit(parent.contain, [], "pool-qualification-run-deadline-expired", {})
+                self.assertTrue(close_entered.wait(1))
+                self.assertEqual(close_state, [(True, (True, True))])
+                self.assertEqual(before_cleanup, [])
+            self.assertEqual(containment.result(timeout=1), {"all_contained": True})
+        self.assertEqual(before_cleanup, [(b"",) * 4])
+        self.assertEqual({worker._hard_stop_reason for worker in parent.workers.values()}, {"hard-deadline"})
+
     def test_hard_containment_keeps_revoking_and_cleaning_up_when_one_revoke_fails(self):
         for settlement_failure in (None, RuntimeError("inert settlement failure")):
             with self.subTest(settlement_failure=settlement_failure):

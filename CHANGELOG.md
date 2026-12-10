@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Revoke registered pool provider connections before waiting for the writer lock during hard containment.
 - Preserve verified worker usage before a repeated provider response that uses a matching thread or turn alias.
 - Report hard stops and hard deadlines in incomplete pool worker usage while retaining verified token bounds.
 - Preserve the verified worker token lower bound when a repeated provider response inflates archived and live counters.

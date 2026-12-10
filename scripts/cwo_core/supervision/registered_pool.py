@@ -1400,15 +1400,18 @@ class _PoolParent:
 
     def _hard_cleanup(self, cutoff: float, *, deadline_expired: bool = False) -> bool:
         failures: list[BaseException] = []
+        if self.limits is not None:
+            with _RetainHardStopFailure(failures, "Original pool effect authority latch failed"):
+                self.limits._latch_protected_stop()
         with _RetainHardStopFailure(failures, "Original pool hard-stop accounting failed"):
             self._record_hard_stop_usage(deadline_expired=deadline_expired)
-        if self.limits is not None:
-            with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
-                self.limits._close()
         for child_id, worker in self.workers.items():
             if worker.containment is not None:
                 with _RetainHardStopFailure(failures, f"Original pool worker {child_id} provider revocation failed"):
                     worker.containment.revoke_provider_network()
+        if self.limits is not None:
+            with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
+                self.limits._close()
         if not failures:
             return self.cleanup(cutoff)
         with _RetainHardStopFailure(failures, "Original pool worker settlement failed"):
