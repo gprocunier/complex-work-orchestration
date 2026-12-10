@@ -88,6 +88,25 @@ class RegisteredPoolRolloutTests(unittest.TestCase):
                                        incomplete_reason="partial-rollout-tail")
                 self.assertEqual(partial, {**observed, "reason": "partial-rollout-tail"})
 
+    def test_malformed_scoped_repeat_cannot_confirm_a_doubled_terminal_counter(self):
+        first, doubled = _tokens(10, 4, 2), _tokens(20, 8, 4)
+        wire = {"input": 20, "cached_input": 4, "output": 8, "reasoning": 0, "total": 28}
+        bound = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 0, "total": 14}
+        for alias in ("responseId", "turnId"):
+            with self.subTest(alias=alias):
+                replay = _provider("same-response", doubled, usage=first)
+                if alias == "responseId":
+                    replay["payload"][alias] = replay["payload"].pop("response_id")
+                else:
+                    replay["payload"][alias] = _FOREIGN_TURN
+                rows = [_provider("same-response", first, usage=first), replay,
+                        _event("turn_aborted", info={"total_token_usage": doubled})]
+                for reason in (None, "hard-stop"):
+                    with self.subTest(reason=reason):
+                        observed = choose_usage(rows, _THREAD, _TURN, "interrupted", wire, incomplete_reason=reason)
+                        self.assertEqual(observed, {"state": "incomplete", "tokens": bound,
+                                                    "reason": reason or "terminal-counter-unobserved"})
+
     def test_repeated_response_preserves_the_earlier_provider_bound_through_direct_terminal(self):
         first = _tokens(10, 4, 2)
         doubled = _tokens(20, 8, 4)

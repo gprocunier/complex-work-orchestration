@@ -634,7 +634,9 @@ for other hard stops. Verified terminal usage remains exact.
 A provider usage record contributes to terminal verification or a
 lower bound only when it has canonical thread, session, turn, root turn and
 response identities. A repeated response ID leaves usage incomplete. The host
-uses counters from before the first repeat. Later rollout counters and live
+uses counters from before the first repeat. An ambiguous record that could
+belong to the original turn and names a previously observed response also
+sets that cutoff. Later rollout counters and live
 cumulative notifications can include the same usage twice, so they cannot raise
 the verified lower bound.
 `known_total_tokens` sums the verified counts and is a lower bound when any

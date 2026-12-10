@@ -20,7 +20,7 @@ Beads tracking is mandatory for non-trivial work. In ordinary Codex sessions, ha
 ## Operating Defaults
 
 Registered N1 needs signed admission, provider disclosure consent and separate authentication.
-Approved two- or three-worker pools report refusals, archives and verified usage bounds.
+Approved pools report refusals, archives and usage bounds that exclude ambiguous repeats.
 Raw native and generic pools stay held. Preview stays offline. Verify host capability and model.
 Campaigns, live activation, standalone calibration, tool-surface capture and maintenance observation are retired.
 [Routes](references/native-live-route-holds.md) · Leads use host permissions. Controllers contain workers and hold

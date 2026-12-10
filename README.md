@@ -377,6 +377,8 @@ The pool report includes patch refusals, rollout archive status and token
 usage for each started worker. Provider usage records must identify the worker's
 original turn unambiguously. After a repeated response ID, the report keeps
 verified counters from before the repeat and marks the worker's usage incomplete.
+This also applies when a record could belong to the original turn and names an
+already observed response despite conflicting identity fields.
 If terminal usage is missing or an archived counter regresses, the report shows
 any verified lower bound and the reason usage is incomplete.
 If a hard stop or deadline interrupted the worker, the report includes that cause.
