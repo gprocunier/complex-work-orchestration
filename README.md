@@ -383,6 +383,17 @@ matching identity.
 If terminal usage is missing or an archived counter regresses, the report shows
 any verified lower bound and the reason usage is incomplete.
 If a hard stop or deadline interrupted the worker, the report includes that cause.
+The offline ordinary withdrawal preview runs a modified client against a
+synthetic provider. The client seals admission and reports terminal receipts.
+The controller gives admitted requests bounded grace and reports verified
+usage as drained. Queue a withdrawal with
+`cwo delegate-pool --pool-request PATH --withdraw-worker CHILD` and the
+original execute request. The scheduler
+keeps reading worker replies while the seal acknowledgement is pending. An
+already released writer settles before grace begins. Withdrawal before cohort
+writer release prevents writer effects and preserves an existing debit for
+reconciliation. The controller archives the selected worker, then contains the
+remaining cohort.
 When the host must contain the pool, it closes effect authority and revokes all
 worker provider connections before waiting for the writer lock, collecting
 archives or cleaning up individual workers.

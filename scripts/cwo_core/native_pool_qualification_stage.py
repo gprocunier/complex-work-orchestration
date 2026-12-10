@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Set, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -170,6 +170,9 @@ class QualificationCalibration:
     result: object | None = None
 
 
+_WithdrawalPoll = Callable[[frozenset[str]], str | None]
+
+
 def contained_selection_binding(
     selection: ContainedPoolSelection, plan: Mapping[str, Any], runtime: object,
 ) -> str:
@@ -214,6 +217,7 @@ class ContainedPoolAdmission:
         self._launch_inputs: tuple[object, ...] | None = None
         self._launch_artifacts_sha256: str | None = None
         self._dispatch_consumed = False
+        self._withdrawal_bound = False
         self._calibration = calibration
         self._protected_stop: Callable[[], None] | None = None
 
@@ -306,6 +310,58 @@ class ContainedPoolAdmission:
         _require_attestation(self._dispatch_consumed and stop is not None, "contained-protected-stop-unbound")
         assert stop is not None
         return stop
+
+    def prepare_ordinary_withdrawal(self) -> tuple[
+        Callable[[object, str], float], Callable[[object], AbstractContextManager[_WithdrawalPoll | None]],
+    ] | None:
+        """Retain the signed route's original parent on its synchronous control thread."""
+        approved = self._selection.ordinary
+        if approved.single_worker or any(child.findings_report for child in approved.children.values()):
+            return None
+        self._guard()
+        parent = getattr(self._selection.bind_limits, "__self__", None)
+        launch = getattr(self._selection.runtime, "bind_admitted_launch", None)
+        action = getattr(parent, "withdraw_worker", None)
+        _require_attestation(parent is not None and getattr(launch, "__self__", None) is parent and callable(action)
+                             and self._launch_inputs is not None and self._dispatch_consumed and not self._withdrawal_bound
+                             and _active_contained_tool_scope() is self._tool_scope,
+                             "contained-ordinary-withdrawal-binding-refused")
+        self._withdrawal_bound = True
+        contract = deepcopy(self._launch_inputs[2])
+        controller_thread = get_ident()
+
+        def require_control_scope() -> None:
+            _require_attestation(get_ident() == controller_thread and _active_contained_tool_scope() is self._tool_scope,
+                                 "contained-ordinary-withdrawal-scope-lost")
+
+        def withdraw(coordinator: object, child_id: str) -> float:
+            require_control_scope()
+            _require_attestation(getattr(coordinator, "contract", None) == contract, "contained-ordinary-withdrawal-contract-drift")
+            self._guard()
+            return action(coordinator, child_id)
+
+        @contextmanager
+        def open_receipts(coordinator: object) -> Iterator[_WithdrawalPoll | None]:
+            self._guard()
+            require_control_scope()
+            available = parent.bind_withdrawal_eligibility(coordinator)
+            if available is None:
+                yield None
+                return
+            from .native_pool_withdrawal_receipt import open_withdrawal_receipts
+
+            with open_withdrawal_receipts(self._journal_path.parent, pool_id=approved.pool_id,
+                    approval_sha256=approved.binding_sha256, transaction_id=self._plan["transaction_id"],
+                    pool_epoch=contract["pool_epoch"], contract_sha256=contract["contract_sha256"],
+                    child_ids=tuple(row["child_id"] for row in contract["children"])) as take:
+                def poll_receipts(active: frozenset[str]) -> str | None:
+                    eligible = available(active) if active else active
+                    child_id = take(eligible) if take is not None else None
+                    return child_id if monotonic() < self._cutoff else None
+
+                yield poll_receipts
+
+        return withdraw, open_receipts
 
     def run_calibration(self, plan: Mapping[str, Any], allocations: Sequence[Mapping[str, Any]],
                         context: Mapping[str, Any], require_release_horizon: Callable[[], None]) -> str:
@@ -685,6 +741,8 @@ class PoolQualificationRunLimits:
         self._dispatching: tuple[str, int] | None = None
         self._contained_admission: ContainedPoolAdmission | None = None
         self._provisional_arrivals: set[str] = set()
+        # Freeze cohort debits at selection. Only the exact callback wakes once its owner starts sealing.
+        self._provisional_withdrawal: tuple[tuple[str, int | str], bool] | None = None
         self._writer_releases: set[tuple[str, int | str]] = set()
 
     @property
@@ -886,22 +944,24 @@ class PoolQualificationRunLimits:
             finally:
                 self._condition.notify_all()
 
-    def charge_tool(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> None:
-        """Debit an admitted request and wait here before performing its effect."""
+    def charge_tool(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> bool:
+        """Resolve the original pending callback before allowing its effect."""
         with self._condition:
             _require(not self.calibration_only, "calibration-writer-held")
             self.remaining()
             key = self._writer_tool_key(child_id, thread_id, turn_id, request_id)
-            if self._contained_admission is not None:
-                self._wait_for_original_pending_cohort(child_id, thread_id, turn_id, request_id)
+            if self._contained_admission is not None and not self._wait_for_original_pending_cohort(
+                    child_id, thread_id, turn_id, request_id):
+                return False
             try:
                 debit = self._record_tool_debit(key, thread_id, turn_id)
-                self._wait_for_tool_overlap(child_id, debit)
+                proceed = self._wait_for_tool_overlap(key, debit)
             finally:
                 self._condition.notify_all()
             self.remaining()
+            return proceed
 
-    def _wait_for_original_pending_cohort(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> None:
+    def _wait_for_original_pending_cohort(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str) -> bool:
         try:
             self._contained_admission.require_proved_request(child_id, thread_id, turn_id, request_id)
         except DeferredAttestationError as failure:
@@ -912,13 +972,18 @@ class PoolQualificationRunLimits:
             self._refuse_effect("tool-overlap-required")
         self._provisional_arrivals.add(child_id)
         self._condition.notify_all()
-        if not self._condition.wait_for(self._provisional_cohort_ready, self.remaining()):
-            self._refuse_effect("contained-pending-cohort-deadline-expired")
+        return self._await_writer_barrier((child_id, request_id), self._provisional_cohort_ready,
+                                          "contained-pending-cohort-deadline-expired")
+
+    def _await_writer_barrier(self, key: tuple[str, int | str], ready: Callable[[], bool], refusal: str) -> bool:
+        withdrawal = key, True
+        if not self._condition.wait_for(lambda: ready() or self._provisional_withdrawal == withdrawal, self.remaining()):
+            self._refuse_effect(refusal)
         self.remaining()
+        return self._provisional_withdrawal != withdrawal
 
     def _provisional_cohort_ready(self) -> bool:
-        return (self._closed or self._record_failed
-                or (not self._unconfirmed_dispatch and self._provisional_arrivals == self._children))
+        return self._writer_barrier_ready(self._provisional_arrivals)
 
     def authorize_writer(self, child_id: str, thread_id: str, turn_id: str, request_id: int | str,
                          request_sha256: str, release: Callable[[], None]) -> None:
@@ -943,24 +1008,27 @@ class PoolQualificationRunLimits:
             release()
 
     def _tool_overlap_ready(self) -> bool:
-        return (self._closed or self._record_failed or self._tools_released
-                or (not self._unconfirmed_dispatch and self._overlap_debits.keys() == self._children))
+        return self._tools_released or self._writer_barrier_ready(self._overlap_debits.keys())
 
-    def _wait_for_tool_overlap(self, child_id: str, debit: str) -> None:
+    def _writer_barrier_ready(self, arrived: Set[str]) -> bool:
+        return (self._closed or self._record_failed or
+                (self._provisional_withdrawal is None and not self._unconfirmed_dispatch and arrived == self._children))
+
+    def _wait_for_tool_overlap(self, key: tuple[str, int | str], debit: str) -> bool:
         if self._tools_released:
-            return
-        self._overlap_debits.setdefault(child_id, []).append(debit)
+            return True
+        self._overlap_debits.setdefault(key[0], []).append(debit)
         # The coordinator advances send callbacks serially. Waiting there would
         # prevent the rest of the cohort from dispatching its turns.
         if self._dispatching is not None and self._dispatching[1] == get_ident():
             self._refuse_effect("tool-overlap-required")
-        if not self._condition.wait_for(self._tool_overlap_ready, self.remaining()):
-            self._refuse_effect("run-deadline-expired")
-        self.remaining()
+        if not self._await_writer_barrier(key, self._tool_overlap_ready, "run-deadline-expired"):
+            return False
         if not self._tools_released:
             self._append("tool-overlap-release", {"pending_debits": self._overlap_debits}, before_effect=True)
             self.remaining()
             self._tools_released = True
+        return True
 
     def _record_tool_debit(self, key: tuple[str, int | str], thread_id: str, turn_id: str,
                            **details: str) -> str:

@@ -415,6 +415,198 @@ def assert_state_lock_released(test: unittest.TestCase, temporary: str) -> None:
 
 
 class NativePoolCoordinatorTests(unittest.TestCase):
+    def test_unbound_coordinator_cannot_request_worker_withdrawal(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=1)
+            self.addCleanup(harness.coordinator._release_state_lock)
+            with self.assertRaisesRegex(NativePoolError, "ordinary-withdrawal-unbound"):
+                harness.coordinator.request_worker_withdrawal("child-0")
+            self.assertEqual(harness.adapters["child-0"].calls, [])
+
+    def test_expired_withdrawal_interrupts_only_its_child(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=2, decisions=[["continue", "complete"]] * 2,
+                                  dispositions_by_child={"child-0": ("accepted", "accepted"),
+                                                         "child-1": ("accepted", "accepted")})
+            coordinator = harness.coordinator
+            self.addCleanup(coordinator._release_state_lock)
+            for _ in range(20):
+                progress = coordinator.step()
+                if all(coordinator._progress[child]["phase"] == "waiting" for child in coordinator.child_ids):
+                    break
+                if progress["wait_required"]:
+                    harness.clock.sleep(seconds=progress["wait_seconds"])
+            else:
+                self.fail("Both original workers must be waiting for polling before withdrawal")
+
+            coordinator._register_ordinary_grace("child-0", harness.clock.monotonic_ns(),
+                                                 lambda: coordinator._interrupt_expired_withdrawal("child-0"))
+            receipt = coordinator.run()
+            self.assertEqual(receipt["pool_disposition"], "partial")
+            self.assertIsNone(receipt["first_protected_fault"])
+            self.assertFalse(receipt["accepting"])
+            withdrawn, peer = receipt["child_dispositions"]
+            self.assertEqual((withdrawn["runtime_disposition"], withdrawn["artifact_disposition"]),
+                             ("interrupted", "rejected"))
+            self.assertEqual((peer["runtime_disposition"], peer["artifact_disposition"]), ("completed", "accepted"))
+            self.assertEqual(harness.adapters["child-0"].calls.count("interrupt"), 1)
+            self.assertNotIn("interrupt", harness.adapters["child-1"].calls)
+
+    def test_expiring_grace_allows_another_pending_withdrawal_in_the_same_step(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=2, decisions=[["continue", "complete"]] * 2)
+            coordinator = harness.coordinator
+            self.addCleanup(coordinator._release_state_lock)
+            for _ in range(20):
+                progress = coordinator.step()
+                if all(coordinator._progress[child]["phase"] == "waiting" for child in coordinator.child_ids):
+                    break
+                if progress["wait_required"]:
+                    harness.clock.sleep(seconds=progress["wait_seconds"])
+            else:
+                self.fail("Both workers must be waiting before withdrawal")
+
+            expired, pending = coordinator.child_ids
+            events: list[tuple[str, str]] = []
+
+            def expire() -> bool:
+                events.append(("expire", expired))
+                return coordinator._interrupt_expired_withdrawal(expired)
+
+            def withdraw(_coordinator: NativePoolCoordinator, child_id: str) -> float:
+                events.append(("seal", child_id))
+                return harness.clock.monotonic_ns() / 1_000_000_000 + 5
+
+            coordinator._register_ordinary_grace(expired, harness.clock.monotonic_ns(), expire)
+            coordinator._ordinary_withdrawal = withdraw
+            poll_signal = mock.Mock(return_value=pending)
+            coordinator._ordinary_withdrawal_poll = poll_signal
+            coordinator.step()
+
+            poll_signal.assert_called_once_with(frozenset({pending}))
+            self.assertEqual(events, [("expire", expired), ("seal", pending)])
+            self.assertFalse(coordinator._protected_fault)
+
+    def test_ordinary_grace_shortens_wait_and_expires_before_next_step(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=1, decisions=[["continue", "complete"]])
+            coordinator = harness.coordinator
+            self.addCleanup(coordinator._release_state_lock)
+            calls: list[str] = []
+            cutoff = harness.clock.monotonic_ns() + 25_000_000
+            expiry = mock.Mock(side_effect=lambda: calls.append("expire") or True)
+
+            def wait_for_child(_now_ns) -> tuple[None, bool, float]:
+                calls.append("step")
+                return None, False, 1.0
+
+            coordinator.step()
+            coordinator._register_ordinary_grace("child-0", cutoff, expiry)
+            with mock.patch.object(coordinator, "_next_lifecycle_child", side_effect=wait_for_child):
+                self.assertEqual(coordinator.step()["wait_seconds"], .025)
+                expiry.assert_not_called()
+                harness.clock.advance_ms(25)
+                self.assertEqual(coordinator.step()["wait_seconds"], 1.0)
+                coordinator.step()
+            self.assertEqual(calls, ["step", "expire", "step", "step"])
+            expiry.assert_called_once()
+
+    def test_hard_interrupt_preempts_withdrawal_after_grace_timer_is_removed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=1, decisions=[["continue", "complete"]])
+            coordinator = harness.coordinator
+            self.addCleanup(coordinator._release_state_lock)
+            coordinator.step()
+            cutoff = harness.clock.monotonic_ns()
+            wire_completed_before_cutoff = mock.Mock(return_value=False)
+            preempt = mock.Mock()
+            coordinator._register_ordinary_grace("child-0", cutoff, wire_completed_before_cutoff, preempt=preempt)
+            coordinator.step()
+            wire_completed_before_cutoff.assert_called_once()
+            preempt.assert_not_called()
+            coordinator.request_interrupt(reason="operator-kill")
+            preempt.assert_called_once_with()
+            self.assertNotIn("interrupt", harness.adapters["child-0"].calls)
+
+    def test_control_request_published_during_withdrawal_poll_preempts_the_step(self) -> None:
+        for selected in ("child-0", None):
+            with self.subTest(selected=selected), tempfile.TemporaryDirectory() as temporary:
+                control_path = Path(temporary) / "pool-control.json"
+                harness = PoolHarness(temporary, cap=1, decisions=[["continue", "complete"]],
+                                      control_file=control_path)
+                coordinator = harness.coordinator
+                self.addCleanup(coordinator._release_state_lock)
+                for _ in range(20):
+                    progress = coordinator.step()
+                    if progress["wait_required"]:
+                        harness.clock.sleep(seconds=progress["wait_seconds"])
+                        break
+                else:
+                    self.fail("The original worker must be ready for its next check")
+                self.assertEqual(coordinator._progress["child-0"]["phase"], "waiting")
+                request = control_request(harness.contract, progress["state"])
+
+                def publish_control(active: frozenset[str]) -> str | None:
+                    if active:
+                        write_private_artifact(control_path, request)
+                        return selected
+                    return None
+
+                poll = mock.Mock(side_effect=publish_control)
+                withdraw = mock.Mock()
+                coordinator._ordinary_withdrawal_poll = poll
+                coordinator._ordinary_withdrawal = withdraw
+                before = list(harness.adapters["child-0"].calls)
+
+                interrupted = coordinator.step()
+
+                self.assertEqual(interrupted["decision"]["decision"], "interrupt")
+                self.assertEqual(interrupted["state"]["stop_scope"], "cohort")
+                self.assertEqual(poll.call_args_list, [mock.call(frozenset({"child-0"})), mock.call(frozenset())])
+                withdraw.assert_not_called()
+                self.assertEqual(harness.adapters["child-0"].calls, before)
+
+    def test_failed_child_close_keeps_its_original_hard_preemption(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=1, decisions=[["continue", "complete"]], fail=(0, "close"))
+            coordinator = harness.coordinator
+            self.addCleanup(coordinator._release_state_lock)
+            preempt = mock.Mock()
+            cutoff = harness.clock.monotonic_ns() + 10_000_000_000
+            coordinator._register_ordinary_grace("child-0", cutoff, mock.Mock(), preempt=preempt)
+            receipt = coordinator.run()
+            self.assertFalse(receipt["accepting"])
+            self.assertEqual(receipt["first_protected_fault"]["code"], "child-control-turn-failed")
+            self.assertIn("close", harness.adapters["child-0"].calls)
+            preempt.assert_called_once_with()
+
+    def test_contained_child_fault_revokes_only_its_original_grace(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = PoolHarness(temporary, cap=2)
+            coordinator = harness.coordinator
+            self.addCleanup(coordinator._release_state_lock)
+            cutoff = harness.clock.monotonic_ns() + 25_000_000
+            preempt, preempt_peer = mock.Mock(), mock.Mock()
+            expire, expire_peer = mock.Mock(), mock.Mock()
+            coordinator._register_ordinary_grace("child-0", cutoff, expire, preempt=preempt)
+            coordinator._register_ordinary_grace("child-1", cutoff, expire_peer, preempt=preempt_peer)
+            projection = {"audit_projection_sha256": "a" * 64}
+
+            def interrupt(_reason: str) -> dict:
+                preempt.assert_called_once_with()
+                return {}
+
+            with mock.patch.object(coordinator._turns["child-0"], "request_interrupt",
+                                   side_effect=interrupt):
+                coordinator._record_contained_fault("child-0", "child-protected-fault", projection)
+
+            preempt.assert_called_once_with()
+            preempt_peer.assert_not_called()
+            harness.clock.advance_ms(25)
+            coordinator._expire_ordinary_grace()
+            expire.assert_not_called()
+            expire_peer.assert_called_once_with()
+
     def test_legacy_public_execution_refuses_before_any_effect(self) -> None:
         contract, capability = pool_contract(cap=1)
         contract["owner"] = capture_owner_identity()
@@ -752,10 +944,12 @@ class NativePoolCoordinatorTests(unittest.TestCase):
                 failed_terminal_evidence
             )
             receipt = harness.coordinator.run()
-            state = harness.coordinator.progress()["state"]
+            progress = harness.coordinator.progress()
+            state, decision = progress["state"], progress["decision"]
 
             self.assertFalse(receipt["accepting"])
             self.assertEqual(receipt["pool_disposition"], "quarantined")
+            self.assertEqual((decision["decision"], decision["selected_child_id"]), ("control-lost", "child-0"))
             self.assertEqual(len(triggering_evidence), 1)
             self.assertEqual(
                 triggering_evidence[0]["recovery_evidence_sha256"],
@@ -1218,6 +1412,8 @@ class NativePoolCoordinatorTests(unittest.TestCase):
                 receipt = harness.coordinator.run()
 
             self.assertFalse(receipt["accepting"])
+            decision = harness.coordinator.progress()["decision"]
+            self.assertEqual((decision["decision"], decision["selected_child_id"]), ("control-lost", None))
             self.assertEqual(
                 [lease["lifecycle_state"] for lease in harness.registry.snapshot()],
                 ["release-pending", "released"],

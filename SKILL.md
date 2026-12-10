@@ -21,8 +21,9 @@ Beads tracking is mandatory for non-trivial work. In ordinary Codex sessions, ha
 
 Registered N1 needs signed admission, provider disclosure consent and separate authentication.
 Pools report refusals, archives and usage bounds.
-Hard stops revoke provider connections before acquiring writer locks.
-Raw native and generic pools stay held. Offline preview. Verify capability and model.
+Hard stops revoke provider connections first.
+Offline preview reports drained usage.
+Raw native and generic pools stay held. Verify capability and model.
 Campaigns, live activation, standalone calibration, tool-surface capture and maintenance observation are retired.
 [Routes](references/native-live-route-holds.md) · Leads use host permissions. Controllers contain workers and hold
 protected approvals and review evidence. [Threat model](references/security-threat-model.md#trust-on-the-supervisor-host)

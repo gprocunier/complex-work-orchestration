@@ -354,6 +354,22 @@ class RegisteredContainedPoolHost:
         require(type(approved) is ApprovedOrdinaryPool, "The exact approved ordinary pool is required.")
         self._approved = approved
 
+    def queue_worker_withdrawal(self, child_id: str, *, request: dict | None = None) -> Path:
+        """Queue one local decision against this already verified pool approval."""
+        from cwo_core.native_pool_withdrawal_receipt import publish_withdrawal
+        from cwo_core.supervision.registered_pool import ORDINARY_POOL_MODE
+
+        approved = self._approved
+        # A live worker may already have applied its approved write to the dispatch preimage.
+        if request is not None:
+            validate_structure(request)
+            require(request["mode"] == "execute", "Worker withdrawal requires the approved execute request.")
+            require(request["pool_id"] == approved.root.name and request["workers"] == list(approved.children),
+                    "The request must select the exact signed pool cohort in order.")
+        approved.require_current()
+        return publish_withdrawal(approved.root / ORDINARY_POOL_MODE / "control", pool_id=approved.pool_id,
+                                  approval_sha256=approved.binding_sha256, child_id=child_id)
+
     def run(self, request):
         structural = validate_structure(request)
         approved = self._approved

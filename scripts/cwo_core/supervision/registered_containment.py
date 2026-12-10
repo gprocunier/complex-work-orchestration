@@ -1,6 +1,7 @@
 """Retained process, namespace observation, and protocol gate shared by registered hosts."""
 from __future__ import annotations
 
+from collections.abc import Callable
 import errno
 import fcntl
 import hashlib
@@ -15,7 +16,7 @@ from time import monotonic
 from cwo_core import invocation_ledger, offline_admission_receipt, offline_validation_snapshot
 from cwo_core import ownership_producer as owned
 from cwo_core.native_pool_contracts import canonical_sha256 as canonical_sha256
-from cwo_core.process_identity import parse_proc_stat
+from cwo_core.process_identity import ProcAdapter, parse_proc_stat
 from . import registered_containment_observations as observations
 from . import registered_n1_qualification as qualification
 from . import registered_provider_network as provider_network
@@ -439,6 +440,33 @@ class RetainedNamespace:
         _need(value.pid == pid and value.ppid == registration.pid,
               "The namespace is not the original retained launcher's child.")
         return value.pid, value.ppid, value.start_ticks
+
+    def require_namespace_protocol_child(self, process: ProtocolPipeChild, require_image: Callable[[Path], None]) -> None:
+        """Check the exec image and retained protocol pipes of the app server."""
+        init = self._namespace_pid
+        self._check_namespace_handle(init, self.namespace_handle, self._namespace_birth)
+        proc = ProcAdapter()
+        # Bubblewrap retains a PID 1 reaper. Its sole child execs the app server.
+        children = proc.read_text(f'{init}/task/{init}/children').split()
+        _need(len(children) == 1, "The retained namespace has no unique request owner child.")
+        pid = int(children[0])
+        child = proc.proc_root / str(pid)
+        before = parse_proc_stat(proc.read_text(f'{pid}/stat'))
+        descriptor = proc.pidfd_open(pid)
+        try:
+            require_image(child / 'exe')
+            _need(all(os.path.samestat((child / 'fd' / str(fd)).stat(), os.fstat(stream.fileno()))
+                      for fd, stream in enumerate((process.stdin, process.stdout))),
+                  "The original request owner protocol pipes differ.")
+            after = parse_proc_stat(proc.read_text(f'{pid}/stat'))
+            _need(before.pid == after.pid == pid and before.ppid == after.ppid == init
+                  and before.start_ticks == after.start_ticks
+                  and proc.readlink(f'{pid}/ns/pid') == proc.readlink(f'{init}/ns/pid')
+                  and proc.pidfd_pid(descriptor) == pid and not proc.wait_exit(descriptor, 0),
+                  "The original request owner process differs.")
+            self._check_namespace_handle(init, self.namespace_handle, self._namespace_birth)
+        finally:
+            proc.close(descriptor)
 
     def _stop_namespace(self):
         _need(self.namespace_handle is not None, "No retained original namespace handle is available.")

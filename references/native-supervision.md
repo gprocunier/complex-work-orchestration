@@ -555,6 +555,17 @@ finish, but the pool remains partial and non-accepting. Leases remain blocking
 until valid terminal evidence exists; dead-owner cleanup does not infer a safe
 terminal.
 
+When the original client supports request sealing and terminal
+accounting, ordinary pool withdrawal closes the selected worker's authority to
+start new model requests or tool effects. The controller waits for any released
+writer to settle and for the original worker to acknowledge its reply.
+The host can then wait for admitted requests and record their usage within the
+worker's remaining approved time. If withdrawal happens before the cohort has
+released its overlapping writer debits, the host settles the selected worker
+and contains the remaining cohort with the writer gates closed. An existing
+debit stays pending for reconciliation. A hard deadline, explicit interrupt or
+containment fault stops affected workers immediately.
+
 See [Native Supervision Pools](native-supervision-pools.md) for topology,
 admission, scheduling, inspection, lease, and rollback details.
 

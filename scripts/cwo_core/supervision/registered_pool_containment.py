@@ -8,7 +8,7 @@ from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
@@ -68,6 +68,33 @@ _CALIBRATION_CLOSE_PHASES = (
 )
 _CALIBRATION_CLOSE_MAX_US = 3_600_000_000
 _CALIBRATION_CLOSE_TIMES = ContextVar('calibration_close_times', default=None)
+
+
+_REQUEST_OWNER_PINS = ContextVar[dict[str, tuple[str, str] | None] | None]('request_owner_pins', default=None)
+_REQUEST_OWNER_LOCK = Lock()
+
+
+@contextmanager
+def bind_verified_request_owner(
+    worker_id: str, executable: Path, digest: str, *additional: tuple[str, Path, str],
+) -> Iterator[None]:
+    """Bind independently verified executable pins for one launch per original worker."""
+    require(_REQUEST_OWNER_PINS.get() is None, 'The verified request owner selection is already active.')
+    pins: dict[str, tuple[str, str] | None] = {}
+    for child_id, path, sha in ((worker_id, executable, digest), *additional):
+        require(type(child_id) is str and _ID.fullmatch(child_id) is not None and child_id not in pins
+                and type(sha) is str and _SHA256.fullmatch(sha) is not None,
+                'The verified request owner selection differs.')
+        pins[child_id] = (str(canonical_host_path(path)), sha)
+    token = _REQUEST_OWNER_PINS.set(pins)
+    try:
+        yield
+    finally:
+        with _REQUEST_OWNER_LOCK:
+            pins.clear()
+        _REQUEST_OWNER_PINS.reset(token)
+
+
 _WRITTEN = 'fixed qualification file written\n'
 _WRITER = """import base64,json,os,sys
 flags=os.O_DIRECTORY|os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW
@@ -282,6 +309,27 @@ def _settle_lifetime(lifetime: n1.RetainedNamespace | None) -> None:
             _close_streams(lifetime.process)
 
 
+class WriterReleaseWithheld(ValueError):
+    """The checked original authorizer withheld its current physical release."""
+
+    def __init__(self, containment: PoolWorkerContainment, authorization: object,
+                 release: Callable[[], None]) -> None:
+        super().__init__('The ordinary stop withheld the original writer gate.')
+        self.containment = containment
+        self.authorization = authorization
+        self.release = release
+
+
+@dataclass(frozen=True, slots=True)
+class WriterRetiredBeforeRelease:
+    """The original unopened writer was reaped and its termination recorded."""
+
+    containment: PoolWorkerContainment
+    lifetime: _PoolLifetime
+    authorization: object
+    pending: PoolWriterRequest
+
+
 class _PoolLoginMount(qualification.ManagedLoginMount):
     """A direct pool-only login bind with leased, operation-local projections."""
 
@@ -447,11 +495,13 @@ class _PoolLifetime(n1.RetainedNamespace):
     readonly = False
 
     def __init__(self, worker: PoolWorkerContainment | SimpleNamespace, role: str, command: Sequence[str], *,
-                 startup_deadline: float | None = None):
+                 startup_deadline: float | None = None, request_owner_epoch: str | None = None):
         super().__init__(worker, role=role)
         self._selected_command = tuple(command)
         self._startup_deadline = startup_deadline
+        self.request_owner_epoch = request_owner_epoch
         self.gate_released = False
+        self._withheld_release: WriterReleaseWithheld | None = None
 
     def _terminate_monitor(self):
         with measure_calibration_close_phase('monitor_exit_reap_us'):
@@ -470,6 +520,41 @@ class _PoolLifetime(n1.RetainedNamespace):
 
     def _provider_network_selected(self):
         return self.role == 'appserver'
+
+    def _provider_network_mounts(self) -> list[str]:
+        arguments = super()._provider_network_mounts()
+        if self.request_owner_epoch is not None:
+            require(self.role == 'appserver' and type(self.provider_network) is n1.provider_network.ProviderBroker,
+                    'The verified request owner requires the original provider broker.')
+            binding = {'workerId': self.factory.operation_id, 'wireEpoch': self.request_owner_epoch}
+            arguments += ['--setenv', 'CODEX_MANAGED_REQUEST_OWNER', json.dumps(binding, separators=(',', ':'))]
+        return arguments
+
+    def require_launched_request_owner(self, process: n1.ProtocolPipeChild) -> n1.provider_network.ProviderBroker:
+        """Verify the original process, stdio and broker after initialize."""
+        require(self.role == 'appserver' and self.gate_released and self.process is process
+                and self.factory._appserver is self and self.request_owner_epoch is not None
+                and process.poll() is None, 'The verified request owner process is unavailable.')
+        self.require_namespace_protocol_child(process, self._require_request_owner_image)
+        broker = self.provider_network
+        require(type(broker) is n1.provider_network.ProviderBroker
+                and not any(hasattr(broker, name) for name in ('census', 'begin_seal', 'poll_seal')),
+                'The verified request owner requires the original unbound provider broker.')
+        return broker
+
+    def _require_request_owner_image(self, path: Path) -> None:
+        _, digest, identity = self.factory._executables[0]
+
+        def mark(info: os.stat_result) -> tuple[int, int, int, int]:
+            return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+        with path.open('rb') as image:
+            before = os.fstat(image.fileno())
+            require(mark(before) == identity and file_digest(image, 'sha256').hexdigest() == digest,
+                    'The original request owner executable differs.')
+            after = path.stat()
+            require(mark(after) == identity and before.st_ctime_ns == after.st_ctime_ns,
+                    'The original request owner executable changed during observation.')
 
     def _require_launch_command(self, command):
         self.factory.require_effect()
@@ -538,17 +623,38 @@ class _PoolLifetime(n1.RetainedNamespace):
     def _release_writer_gate(self, call, deadline):
         owner = get_ident()
         pending = True
+        attempted = False
 
         def release():
+            nonlocal attempted
             require(pending and owner == get_ident(), 'The original callback no longer owns its writer gate.')
+            attempted = True
             self.factory.require_writer(call, deadline)
             self._open_gate()
 
         try:
             call.authorize(release)
+        except WriterReleaseWithheld as failure:
+            if (not attempted and type(failure) is WriterReleaseWithheld and self.role == 'tool'
+                    and not self.gate_released and failure.containment is self.factory
+                    and failure.authorization is call.authorize and failure.release is release
+                    and self.factory._writer is self and self.factory._call is call):
+                self._withheld_release = failure
+            raise
         finally:
             pending = False
         require(self.gate_released, 'The original registered callback did not release its writer.')
+
+    def awaiting_writer_release(self) -> bool:
+        return (self.role == 'tool' and self.namespace_handle is not None and self.receipt is not None
+                and not self.gate_released and not self.contained and self.process is not None
+                and self.process.poll() is None)
+
+    def _confirmed_withheld_retirement(self, failure: WriterReleaseWithheld) -> bool:
+        if self._withheld_release is not failure or self.receipt is None or self.gate_released:
+            return False
+        observations, pending, failed, termination_error, contained, recorded, _ = self.observation_snapshot()
+        return bool(observations and not pending and not failed and not termination_error and contained and recorded)
 
 
 class _WriterCall:
@@ -837,12 +943,28 @@ class PoolWorkerContainment:
             try:
                 self._prepare_home()
                 command = [self.spec['executable'], 'app-server', '--stdio']
-                self._appserver = _PoolLifetime(self, 'appserver', command)
+                self._appserver = _PoolLifetime(self, 'appserver', command,
+                                                request_owner_epoch=self._request_owner_epoch())
                 return self._appserver.launch(command, self.home)
             except BaseException as error:
                 self._failed = True
                 self._close_preserving(error)
                 raise
+
+    def _request_owner_epoch(self) -> str | None:
+        pins = _REQUEST_OWNER_PINS.get()
+        if pins is None:
+            return None
+        with _REQUEST_OWNER_LOCK:
+            if self.operation_id not in pins:
+                return None
+            worker = self._authorize_effect.__self__
+            if worker.parent.calibration_only or worker.parent._ordinary.single_worker or worker.findings_mode:
+                return None
+            require(pins[self.operation_id] == self._executables[0][:2],
+                    'The verified request owner differs from the signed executable.')
+            pins[self.operation_id] = None
+        return secrets.token_hex(32)
 
     def thread_start_selectors(self):
         return config.thread_start_selectors(self.host.worker, self._selection,
@@ -953,6 +1075,7 @@ class PoolWorkerContainment:
             require(type(call_id) is str and _ID.fullmatch(call_id) is not None
                     and self._call is None and self._appserver is not None
                     and type(deadline) in (int, float), 'The original one-shot writer callback is required.')
+            appserver = self._appserver
             self._call = _WriterCall(call_id, authorize)
             try:
                 if self._new_output:
@@ -964,11 +1087,40 @@ class PoolWorkerContainment:
                 return self._run_writer(deadline, self._prepare_patch(
                     pending.params['arguments'], pending.request_sha256, deadline))
             except BaseException as error:
+                if type(error) is WriterReleaseWithheld:
+                    retired = self._retire_unreleased_writer(error, appserver, deadline)
+                    if retired is not None:
+                        return retired
                 self._failed = True
                 if isinstance(error, PoolPatchRefused):
                     self._close_preserving(error, lambda failure=error: authorize.retain_patch_refusal(failure), 'Patch refusal observation')
                 self._close_preserving(error)
                 raise
+
+    def _retire_unreleased_writer(self, error: WriterReleaseWithheld, appserver: _PoolLifetime,
+                                  deadline: float) -> WriterRetiredBeforeRelease | None:
+        writer, call = self._writer, self._call
+        if type(writer) is not _PoolLifetime or call is None:
+            return None
+        retired = None
+
+        def dispose_writer() -> None:
+            nonlocal retired
+            if writer.factory is not self or not writer._confirmed_withheld_retirement(error):
+                return
+            self._settle(writer)
+            if (writer is self._writer and call is self._call and error.authorization is call.authorize
+                    and self._original_appserver_available(appserver, deadline)):
+                writer._withheld_release = None
+                retired = WriterRetiredBeforeRelease(self, writer, call.authorize, call.authorize.pending)
+
+        self._close_preserving(error, dispose_writer, 'Unreleased writer cleanup')
+        return retired
+
+    def _original_appserver_available(self, appserver: _PoolLifetime, deadline: float) -> bool:
+        return (appserver is self._appserver and not self._closed and not self._failed
+                and appserver.gate_released and not appserver._ending and appserver.process is not None
+                and appserver.process.poll() is None and monotonic() < deadline)
 
     def _run_fresh_writer(self, pending: PoolWriterRequest, deadline: float) -> bytes:
         content = pending.params['arguments']['content']

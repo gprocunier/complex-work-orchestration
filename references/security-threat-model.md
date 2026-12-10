@@ -127,6 +127,12 @@ payload is opaque to the relay. Admission and packet screening govern which
 data is approved for disclosure. In hard pool containment the host revokes
 every worker's provider connection before waiting for the writer lock or starting
 per-worker cleanup.
+In the offline ordinary withdrawal preview, the original client seals admission
+while allowing admitted requests to settle. The controller verifies the seal
+and receipts on the original connection. A withdrawal before cohort writer
+release leaves every writer effect blocked. Only the
+original selected callback can receive the bound no-effect reply. An existing
+debit stays pending and cannot authorize a writer after that withdrawal.
 This network boundary applies to the registered processes. Desktop, external
 CLI and ordinary lead traffic use their own environment's network access.
 [Registered provider relay](../scripts/cwo_core/supervision/registered_provider_network.py).

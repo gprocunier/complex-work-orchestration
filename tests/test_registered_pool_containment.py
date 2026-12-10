@@ -149,6 +149,109 @@ class PoolConfigurationTests(unittest.TestCase):
                 config.require_named_deny_policy(worktree, changed)
 
 
+class WriterRetirementTests(unittest.TestCase):
+    def setUp(self):
+        self.worker = worker = object.__new__(containment.PoolWorkerContainment)
+        worker._lock, worker._call = RLock(), None
+        worker._closed = worker._failed = worker._new_output = False
+        worker._patch_preimage_sha256 = worker.findings_command_cap = None
+        worker._authorize_effect = worker.server = worker.home = None
+        worker.require_effect = Mock()
+        worker.close = Mock()
+        worker.record = Mock()
+        worker._writer_command = Mock(return_value=(['writer'], ''))
+        worker._appserver = containment._PoolLifetime(worker, 'appserver', ['app-server'])
+        worker._appserver.gate_released = True
+        worker._appserver.process = Mock()
+        worker._appserver.process.poll.return_value = None
+        self.authorize = Mock(pending=object())
+        self.authorize.side_effect = self._withhold
+        self.terminate = Mock(return_value={'outcome': 'terminated'})
+        self.denial = None
+        self.enterContext(patch.object(containment, '_require_original_writer'))
+        self.enterContext(patch.object(containment._PoolLifetime, 'launch', self._launch))
+
+    def _withhold(self, release):
+        self.denial = containment.WriterReleaseWithheld(self.worker, self.authorize, release)
+        raise self.denial
+
+    def _launch(self, command, _home, *, tool_call, deadline):
+        writer = self.worker._writer
+        self.assertEqual(command, ['writer'])
+        writer.receipt = object()
+        writer.process = Mock()
+        writer._terminate_monitor = self.terminate
+        writer._stop_namespace = Mock()
+        try:
+            writer._release_writer_gate(tool_call, deadline)
+        except containment.WriterReleaseWithheld as denial:
+            writer._cleanup_launch_failure(denial)
+            raise
+
+    def _run(self):
+        return self.worker.run_writer('call-1', authorize=self.authorize, deadline=time.monotonic() + 1)
+
+    def test_exact_unopened_writer_retires_without_closing_original_appserver(self):
+        retired = self._run()
+        self.assertIs(type(retired), containment.WriterRetiredBeforeRelease)
+        self.assertIs(retired.pending, self.authorize.pending)
+        self.assertIs(retired.authorization, self.authorize)
+        self.assertIs(retired.containment, self.worker)
+        writer = self.worker._writer
+        self.assertTrue(writer.contained and writer.termination_recorded)
+        self.assertFalse(writer.gate_released)
+        writer.process.stdin.close.assert_called_once()
+        self.worker.record.assert_called_once_with('tool-terminated', {'outcome': 'terminated'})
+        self.worker.close.assert_not_called()
+        self.assertFalse(self.worker._failed)
+        with self.assertRaisesRegex(config.PoolContainmentError, 'original one-shot writer'):
+            self._run()
+
+    def test_wrong_release_identity_keeps_whole_worker_failure(self):
+        self.authorize.side_effect = lambda _release: self._withhold(lambda: None)
+        with self.assertRaises(containment.WriterReleaseWithheld) as caught:
+            self._run()
+        self.assertIs(caught.exception, self.denial)
+        self.assertTrue(self.worker._failed)
+        self.worker.close.assert_called_once_with()
+
+    def test_gate_attempt_even_without_observed_release_keeps_whole_worker_failure(self):
+        def attempt_then_withhold(release):
+            with self.assertRaises(OSError):
+                release()
+            self._withhold(release)
+
+        self.authorize.side_effect = attempt_then_withhold
+        with (patch.object(containment._PoolLifetime, '_open_gate', side_effect=OSError('uncertain gate')),
+              self.assertRaises(containment.WriterReleaseWithheld) as caught):
+            self._run()
+        self.assertIs(caught.exception, self.denial)
+        self.assertTrue(self.worker._failed)
+        self.worker.close.assert_called_once_with()
+
+    def test_unconfirmed_writer_termination_keeps_whole_worker_failure(self):
+        self.terminate.side_effect = RuntimeError('uncertain termination')
+        with self.assertRaises(containment.WriterReleaseWithheld) as caught:
+            self._run()
+        self.assertIs(caught.exception, self.denial)
+        self.assertFalse(self.worker._writer.termination_recorded)
+        self.assertTrue(self.worker._failed)
+        self.worker.close.assert_called_once_with()
+
+    def test_stream_cleanup_failure_keeps_whole_worker_failure(self):
+        def fail_close_then_withhold(release):
+            self.worker._writer.process.stdin.close.side_effect = OSError('uncertain writer pipe disposal')
+            self._withhold(release)
+
+        self.authorize.side_effect = fail_close_then_withhold
+        with self.assertRaises(containment.WriterReleaseWithheld) as caught:
+            self._run()
+        self.assertIs(caught.exception, self.denial)
+        self.assertTrue(self.worker._writer.termination_recorded)
+        self.assertTrue(self.worker._failed)
+        self.worker.close.assert_called_once_with()
+
+
 class FindingsLifetimeTests(unittest.TestCase):
     def setUp(self):
         self.worker = worker = object.__new__(containment.PoolWorkerContainment)

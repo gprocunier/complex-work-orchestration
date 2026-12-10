@@ -12,7 +12,7 @@ as PATH; construction never falls back to the user's default Codex home.
 from __future__ import annotations
 
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import fcntl
@@ -89,6 +89,8 @@ from cwo_core.supervision.transport.private_io import (
 )
 
 if TYPE_CHECKING:
+    from .. import original_wire_receipts as original_receipts
+    from ..registered_request_census import RegisteredRequestCensus
     from .registered_tool_observations import QualifiedCall
 
 
@@ -120,6 +122,11 @@ _HOST_MODEL_CONTEXT_METHODS = frozenset({
 _QUALIFICATION_RPC = _IdentityCapabilityRegistry()
 _PRODUCTION_RPC = _IdentityCapabilityRegistry()
 _REGISTERED_EFFECT_RPCS = frozenset({"thread/start", "turn/start"})
+_CONTAINMENT_PROOF_DOMAIN = "app-server-same-process-containment"
+_CONTAINMENT_PROOF_FIELDS = {
+    "proof_type", "version", "kind", "thread_id_sha256", "turn_id_sha256",
+    "connection_epoch_sha256", "fresh_thread_proof_sha256", "terminal_evidence_sha256",
+}
 
 
 def _prepare_native_frame(payload, method):
@@ -1312,6 +1319,13 @@ class AppServer:
                 raise AppServerError(str(exc)) from exc
         return {allowlist_parameter: list(permitted_tools)}
 
+    def _clear_thread_proofs(self, thread_id: str, *, include_acceptance: bool = False) -> None:
+        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(thread_id, None)
+        if include_acceptance:
+            getattr(self, "_archive_acceptance_proofs", {}).pop(thread_id, None)
+            getattr(self, "_delete_acceptance_proofs", {}).pop(thread_id, None)
+        getattr(self, "_same_process_containment_proofs", {}).pop(thread_id, None)
+
     def start_thread(
         self,
         cwd: Path,
@@ -1383,22 +1397,7 @@ class AppServer:
             raise AppServerError("thread-start-response-invalid")
         thread_id = str(thread["id"])
         self.started_threads[thread_id] = None
-        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(
-            thread_id,
-            None,
-        )
-        getattr(self, "_archive_acceptance_proofs", {}).pop(
-            thread_id,
-            None,
-        )
-        getattr(self, "_delete_acceptance_proofs", {}).pop(
-            thread_id,
-            None,
-        )
-        getattr(self, "_same_process_containment_proofs", {}).pop(
-            thread_id,
-            None,
-        )
+        AppServer._clear_thread_proofs(self, thread_id, include_acceptance=True)
         turns = thread.get("turns")
         if not hasattr(self, "_known_thread_turn_ids"):
             self._known_thread_turn_ids = {}
@@ -1468,11 +1467,14 @@ class AppServer:
             {"threadId": thread_id, "includeTurns": True},
             timeout=timeout,
         )
+        return AppServer._observed_thread(self, thread_id, result), latency
+
+    def _observed_thread(self, thread_id: str, result: Mapping[str, Any]) -> dict[str, Any]:
         thread = result.get("thread")
         if not isinstance(thread, Mapping) or thread.get("id") != thread_id:
             raise AppServerError("thread-read-response-invalid")
         self._guard_thread_observation(thread_id, thread)
-        return dict(thread), latency
+        return dict(thread)
 
     def read_thread_once_with_guard(
         self,
@@ -1489,11 +1491,8 @@ class AppServer:
                 pre_dispatch_guard=pre_dispatch_guard,
             )
         )
-        thread = result.get("thread")
-        if not isinstance(thread, Mapping) or thread.get("id") != thread_id:
-            raise AppServerError("thread-read-response-invalid")
-        self._guard_thread_observation(thread_id, thread)
-        return dict(thread), latency, guarded, request_id, payload_sha256
+        thread = AppServer._observed_thread(self, thread_id, result)
+        return thread, latency, guarded, request_id, payload_sha256
 
     def _turn_dispatch_path(self, turn_intent_id: str) -> Path | None:
         ledger = self.allocation_ledger
@@ -1810,6 +1809,19 @@ class AppServer:
             except Exception:
                 return False
 
+        def retain_concurrent_dispatch(durable: Mapping[str, Any], precursor: Mapping[str, Any]) -> dict[str, Any] | None:
+            errors = validate_turn_dispatch_record(durable)
+            if errors:
+                raise AppServerError("turn-dispatch-cas-record-invalid:" + ";".join(errors))
+            if durable == dict(precursor):
+                return None
+            conflict = dict(durable)
+            if conflict["status"] == "failed-contained" and not exactly_verified_failed_contained(conflict):
+                conflict = evolve_turn_dispatch_record(conflict, status="failed-ambiguous")
+                return self._persist_turn_dispatch_record_locked(conflict)
+            self._turn_dispatch_records[thread_id] = conflict
+            return conflict
+
         def persist_exact_audited_success(
             precursor: Mapping[str, Any],
             *,
@@ -1834,23 +1846,7 @@ class AppServer:
                     )
                     if durable is None:
                         raise AppServerError("turn-dispatch-cas-record-missing")
-                    errors = validate_turn_dispatch_record(durable)
-                    if errors:
-                        raise AppServerError(
-                            "turn-dispatch-cas-record-invalid:" + ";".join(errors)
-                        )
-                    if durable != dict(precursor):
-                        conflict = dict(durable)
-                        if (
-                            conflict["status"] == "failed-contained"
-                            and not exactly_verified_failed_contained(conflict)
-                        ):
-                            conflict = evolve_turn_dispatch_record(
-                                conflict,
-                                status="failed-ambiguous",
-                            )
-                            return self._persist_turn_dispatch_record_locked(conflict)
-                        self._turn_dispatch_records[thread_id] = conflict
+                    if (conflict := retain_concurrent_dispatch(durable, precursor)) is not None:
                         return conflict
                     if ledger is None:
                         return dict(precursor)
@@ -1889,23 +1885,7 @@ class AppServer:
                     durable_after_audit = load_private_json(
                         path, "turn-dispatch-cas"
                     )
-                    errors = validate_turn_dispatch_record(durable_after_audit)
-                    if errors:
-                        raise AppServerError(
-                            "turn-dispatch-cas-record-invalid:" + ";".join(errors)
-                        )
-                    if durable_after_audit != dict(precursor):
-                        conflict = dict(durable_after_audit)
-                        if (
-                            conflict["status"] == "failed-contained"
-                            and not exactly_verified_failed_contained(conflict)
-                        ):
-                            conflict = evolve_turn_dispatch_record(
-                                conflict,
-                                status="failed-ambiguous",
-                            )
-                            return self._persist_turn_dispatch_record_locked(conflict)
-                        self._turn_dispatch_records[thread_id] = conflict
+                    if (conflict := retain_concurrent_dispatch(durable_after_audit, precursor)) is not None:
                         return conflict
                     return self._persist_turn_dispatch_record_locked(candidate)
                 finally:
@@ -2283,14 +2263,7 @@ class AppServer:
             self.require_zero_mcp_endpoints(thread_id)
             self._mcp_finalized_threads.discard(thread_id)
 
-        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(
-            thread_id,
-            None,
-        )
-        getattr(self, "_same_process_containment_proofs", {}).pop(
-            thread_id,
-            None,
-        )
+        AppServer._clear_thread_proofs(self, thread_id)
         with self._condition:
             if self.process.poll() is not None:
                 raise AppServerError(
@@ -2698,28 +2671,10 @@ class AppServer:
             is None
         ):
             raise AppServerError("terminal-archive-containment-proof-invalid")
-        proof = _seal_same_process_proof(
-            {
-                "proof_type": "app-server-same-process-containment",
-                "version": 1,
-                "kind": "terminal-turn-archived",
-                "thread_id_sha256": sha256_text(thread_id),
-                "turn_id_sha256": sha256_text(turn_id),
-                "connection_epoch_sha256": self.connection_epoch_sha256,
-                "fresh_thread_proof_sha256": None,
-                "archive_acceptance_sha256": archive_proof[
-                    "proof_sha256"
-                ],
-                "terminal_evidence_sha256": terminal_evidence_sha256,
-            },
-            domain="app-server-same-process-containment",
+        return AppServer._store_containment_proof(
+            self, thread_id, "terminal-turn-archived", archive_proof["proof_sha256"],
+            turn_sha256=sha256_text(turn_id), terminal_evidence_sha256=terminal_evidence_sha256,
         )
-        proofs = getattr(self, "_same_process_containment_proofs", None)
-        if proofs is None:
-            proofs = {}
-            self._same_process_containment_proofs = proofs
-        proofs[thread_id] = proof
-        return dict(proof)
 
     def record_never_turned_archive_containment(self, thread_id: str) -> dict[str, Any]:
         """Bind a fresh no-turn allocation to this connection's accepted archive."""
@@ -2733,13 +2688,11 @@ class AppServer:
         fresh_proof = self.fresh_never_turned_thread_proof(thread_id)
         if delete:
             acceptance_proof = self.delete_acceptance_proof(thread_id)
-            version, kind = 2, "never-turned-deleted"
-            acceptance_field = "delete_acceptance_sha256"
+            kind = "never-turned-deleted"
             error = "never-turned-delete-containment-proof-invalid"
         else:
             acceptance_proof = self.archive_acceptance_proof(thread_id)
-            version, kind = 1, "never-turned-archived"
-            acceptance_field = "archive_acceptance_sha256"
+            kind = "never-turned-archived"
             error = "never-turned-archive-containment-proof-invalid"
         dispatch_record = getattr(self, "_turn_dispatch_records", {}).get(thread_id)
         if (
@@ -2749,26 +2702,36 @@ class AppServer:
             or acceptance_proof is None
         ):
             raise AppServerError(error)
-        proof = _seal_same_process_proof(
-            {
-                "proof_type": "app-server-same-process-containment",
-                "version": version,
-                "kind": kind,
-                "thread_id_sha256": sha256_text(thread_id),
-                "turn_id_sha256": None,
-                "connection_epoch_sha256": self.connection_epoch_sha256,
-                "fresh_thread_proof_sha256": fresh_proof["proof_sha256"],
-                acceptance_field: acceptance_proof["proof_sha256"],
-                "terminal_evidence_sha256": None,
-            },
-            domain="app-server-same-process-containment",
+        proof = AppServer._store_containment_proof(
+            self, thread_id, kind, acceptance_proof["proof_sha256"],
+            fresh_thread_sha256=fresh_proof["proof_sha256"],
         )
+        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(thread_id, None)
+        return proof
+
+    def _store_containment_proof(
+        self, thread_id: str, kind: str, acceptance_sha256: str, *,
+        turn_sha256: str | None = None, fresh_thread_sha256: str | None = None,
+        terminal_evidence_sha256: str | None = None,
+    ) -> dict[str, Any]:
+        deleted = kind == "never-turned-deleted"
+        acceptance_field = "delete_acceptance_sha256" if deleted else "archive_acceptance_sha256"
+        proof = _seal_same_process_proof({
+            "proof_type": _CONTAINMENT_PROOF_DOMAIN,
+            "version": 2 if deleted else 1,
+            "kind": kind,
+            "thread_id_sha256": sha256_text(thread_id),
+            "turn_id_sha256": turn_sha256,
+            "connection_epoch_sha256": self.connection_epoch_sha256,
+            "fresh_thread_proof_sha256": fresh_thread_sha256,
+            acceptance_field: acceptance_sha256,
+            "terminal_evidence_sha256": terminal_evidence_sha256,
+        }, domain=_CONTAINMENT_PROOF_DOMAIN)
         proofs = getattr(self, "_same_process_containment_proofs", None)
         if proofs is None:
             proofs = {}
             self._same_process_containment_proofs = proofs
         proofs[thread_id] = proof
-        getattr(self, "_fresh_never_turned_thread_proofs", {}).pop(thread_id, None)
         return dict(proof)
 
     def same_process_containment_proof(
@@ -2780,106 +2743,39 @@ class AppServer:
             "_same_process_containment_proofs",
             {},
         ).get(thread_id)
-        if (
-            isinstance(raw_proof, Mapping)
-            and raw_proof.get("kind") == "never-turned-deleted"
-        ):
-            proof = _validated_same_process_proof(
-                raw_proof,
-                domain="app-server-same-process-containment",
-                expected_fields={
-                    "proof_type",
-                    "version",
-                    "kind",
-                    "thread_id_sha256",
-                    "turn_id_sha256",
-                    "connection_epoch_sha256",
-                    "fresh_thread_proof_sha256",
-                    "delete_acceptance_sha256",
-                    "terminal_evidence_sha256",
-                },
-            )
-            delete_proof = self.delete_acceptance_proof(thread_id)
-            if (
-                proof is None
-                or proof.get("proof_type")
-                != "app-server-same-process-containment"
-                or proof.get("version") != 2
-                or proof.get("thread_id_sha256")
-                != sha256_text(thread_id)
-                or proof.get("connection_epoch_sha256")
-                != self.connection_epoch_sha256
-                or delete_proof is None
-                or proof.get("delete_acceptance_sha256")
-                != delete_proof.get("proof_sha256")
-                or self.started_threads.get(thread_id) is not None
-                or proof.get("turn_id_sha256") is not None
-                or proof.get("terminal_evidence_sha256") is not None
-                or re.fullmatch(
-                    r"[0-9a-f]{64}",
-                    str(proof.get("fresh_thread_proof_sha256")),
-                )
-                is None
-            ):
-                return None
-            return proof
-        archive_proof = self.archive_acceptance_proof(thread_id)
+        deleted = isinstance(raw_proof, Mapping) and raw_proof.get("kind") == "never-turned-deleted"
+        acceptance_field = "delete_acceptance_sha256" if deleted else "archive_acceptance_sha256"
+        acceptance = self.delete_acceptance_proof(thread_id) if deleted else self.archive_acceptance_proof(thread_id)
         proof = _validated_same_process_proof(
-            raw_proof,
-            domain="app-server-same-process-containment",
-            expected_fields={
-                "proof_type",
-                "version",
-                "kind",
-                "thread_id_sha256",
-                "turn_id_sha256",
-                "connection_epoch_sha256",
-                "fresh_thread_proof_sha256",
-                "archive_acceptance_sha256",
-                "terminal_evidence_sha256",
-            },
+            raw_proof, domain=_CONTAINMENT_PROOF_DOMAIN,
+            expected_fields=_CONTAINMENT_PROOF_FIELDS | {acceptance_field},
         )
         if (
             proof is None
-            or proof.get("proof_type")
-            != "app-server-same-process-containment"
-            or proof.get("version") != 1
-            or proof.get("thread_id_sha256") != sha256_text(thread_id)
-            or proof.get("connection_epoch_sha256")
-            != self.connection_epoch_sha256
-            or archive_proof is None
-            or proof.get("archive_acceptance_sha256")
-            != archive_proof.get("proof_sha256")
-            or re.fullmatch(
-                r"[0-9a-f]{64}",
-                str(proof.get("archive_acceptance_sha256")),
-            )
-            is None
+            or proof["proof_type"] != _CONTAINMENT_PROOF_DOMAIN
+            or proof["version"] != (2 if deleted else 1)
+            or proof["thread_id_sha256"] != sha256_text(thread_id)
+            or proof["connection_epoch_sha256"] != self.connection_epoch_sha256
+            or acceptance is None
+            or proof[acceptance_field] != acceptance.get("proof_sha256")
+            or (not deleted and re.fullmatch(r"[0-9a-f]{64}", str(proof[acceptance_field])) is None)
         ):
             return None
-        if proof.get("kind") == "terminal-turn-archived":
-            turn_id = self.started_threads.get(thread_id)
+        turn_id = self.started_threads.get(thread_id)
+        if proof["kind"] == "terminal-turn-archived":
             if (
                 not isinstance(turn_id, str)
-                or proof.get("turn_id_sha256") != sha256_text(turn_id)
-                or proof.get("fresh_thread_proof_sha256") is not None
-                or re.fullmatch(
-                    r"[0-9a-f]{64}",
-                    str(proof.get("terminal_evidence_sha256")),
-                )
-                is None
+                or proof["turn_id_sha256"] != sha256_text(turn_id)
+                or proof["fresh_thread_proof_sha256"] is not None
+                or re.fullmatch(r"[0-9a-f]{64}", str(proof["terminal_evidence_sha256"])) is None
             ):
                 return None
-        elif proof.get("kind") == "never-turned-archived":
+        elif proof["kind"] in ("never-turned-archived", "never-turned-deleted"):
             if (
-                self.started_threads.get(thread_id) is not None
-                or proof.get("turn_id_sha256") is not None
-                or proof.get("terminal_evidence_sha256") is not None
-                or re.fullmatch(
-                    r"[0-9a-f]{64}",
-                    str(proof.get("fresh_thread_proof_sha256")),
-                )
-                is None
+                turn_id is not None
+                or proof["turn_id_sha256"] is not None
+                or proof["terminal_evidence_sha256"] is not None
+                or re.fullmatch(r"[0-9a-f]{64}", str(proof["fresh_thread_proof_sha256"])) is None
             ):
                 return None
         else:
@@ -3155,11 +3051,13 @@ def _registered_protocol() -> ModuleType:
 
 
 _POOL_CONTROL_RPCS = frozenset({"turn/interrupt", "thread/archive"})
+_REQUEST_ADMISSION_SEAL = "turn/requestAdmission/seal"
 _CALLBACK_REPLY_BYTES = 4096
 _FINDINGS_CALLBACK_REFUSAL = "Read-only command or poll refused."
 # A settled refusal has the exact expected debit and launch state.
 _FINDINGS_NON_EVIDENCE = {"command-budget": (False, False), "settled-output-limit": (True, True)}
 POOL_CALIBRATION_REFUSAL = b"The registered writer is closed during callback calibration."
+_ORDINARY_STOP_WRITER_REFUSAL = b"Writer refused after ordinary stop."
 _TRANSPORT_FAILURE_TYPES = {kind: kind.__name__ for kind in (
     AppServerError, DeferredAttestationError, NativePoolTransactionError, NativeSessionBoundaryError,
     PoolContainmentError, PoolPatchRefused, PoolQualificationAdapterError, TimeoutError,
@@ -3194,6 +3092,31 @@ class PoolWriterRequest:
         return json.loads(self.params_json)
 
 
+@dataclass(frozen=True, slots=True)
+class PoolWriterRefusal:
+    """The original worker's writer stopped before effect release."""
+
+    request: PoolWriterRequest
+    decision: object
+
+
+@dataclass(frozen=True, slots=True)
+class _OrdinaryWriterRefusal:
+    request: PoolWriterRequest
+    cutoff: float
+    original_pending: bool
+
+
+@dataclass(slots=True)
+class _OriginalAdmissionSeal:
+    request_scope: dict[str, int | str]
+    ingress: original_receipts.OriginalReceiptIngress
+    cutoff: float | None = None
+    request_id: int | None = None
+    outbound: tuple[bytes, tuple[Any, ...]] | None = None
+    acknowledged: bool = False
+
+
 class _ObservedInput(DeadlineProtocolInput):
     def fileno(self):
         return self.descriptor
@@ -3201,6 +3124,17 @@ class _ObservedInput(DeadlineProtocolInput):
 
 class _WorkerWire(RegisteredAppServer):
     """One original app-server connection with registered callbacks."""
+
+    _wire_writing = False
+    _ordinary_stop: object | None = None
+    _ordinary_refusal: _OrdinaryWriterRefusal | None = None
+    _ordinary_refusal_thread: threading.Thread | None = None
+    terminal_observed_at: float | None = None
+    ordinary_stop_wire_counter: dict[str, int] | None = None
+    _original_admission_epoch: str | None = None
+    _original_admission: _OriginalAdmissionSeal | None = None
+    _original_admission_census: RegisteredRequestCensus | None = None
+    _original_admission_owner: object | None = None
 
     def __init__(self, worker):
         from .. import registered_pool, registered_pool_containment
@@ -3241,10 +3175,35 @@ class _WorkerWire(RegisteredAppServer):
 
     def _prepare_rpc_state(self):
         super()._prepare_rpc_state()
+        if (epoch := getattr(self.lifetime, "request_owner_epoch", None)) is not None:
+            self.connection_epoch_sha256 = epoch
         _QUALIFICATION_RPC.register(self, (self.factory.require_effect, self._check_effect_rpc, self.factory.selection[2]))
+
+    def _initialize_protocol(self, home: Path, binding: Mapping[str, Any] | None) -> None:
+        super()._initialize_protocol(home, binding)
+        if (epoch := getattr(self.lifetime, "request_owner_epoch", None)) is not None:
+            self._bind_launched_request_owner(epoch)
+
+    def _bind_launched_request_owner(self, epoch: str) -> None:
+        from ..registered_request_census import RegisteredRequestCensus
+
+        self.factory.require_effect()
+        broker = self.lifetime.require_launched_request_owner(self.process)
+        census = RegisteredRequestCensus(hard_deadline=self.factory.limits.deadline)
+
+        def begin_seal(cutoff: float) -> None:
+            _require_pool_qualification(self._retains_original_census(census, broker)
+                                        and census.seal(cutoff) == cutoff, "original-admission-census-binding")
+            self.begin_request_admission_seal(cutoff)
+
+        self._bind_original_admission_epoch(epoch)
+        broker.census = census
+        broker.begin_seal = begin_seal
+        broker.poll_seal = self.poll_request_admission_seal
 
     def _check_effect_rpc(self, method, frame):
         self.factory.require_effect()
+        self.require_callback_effects()
         _require_pool_qualification(type(frame.get("id")) is int and method not in self._sent, "effect-rpc-replay")
         if method == "thread/start":
             self.factory.containment.require_thread_start(frame["params"])
@@ -3323,6 +3282,140 @@ class _WorkerWire(RegisteredAppServer):
             result, response_digest = self._replies[request_id]
             return copy.deepcopy(result), {"request_id": request_id, "request_sha256": request_digest,
                                       "response_sha256": response_digest}
+
+    def _bind_original_admission_epoch(self, epoch: str) -> None:
+        """Retain the trusted launcher's opt-in before the original thread/start."""
+        with self._condition:
+            _require_pool_qualification(self._original_admission_epoch is None and "thread/start" not in self._sent
+                                        and _registered_protocol().is_protocol_text(epoch)
+                                        and epoch == self.connection_epoch_sha256
+                                        and not self._findings_mode and not self.factory.parent.calibration_only,
+                                        "original-admission-launch-binding")
+            self._original_admission_epoch = epoch
+
+    def _has_original_admission_epoch(self) -> bool:
+        return self._original_admission_epoch is not None and self._original_admission_epoch == self.connection_epoch_sha256
+
+    def _bind_original_admission_root(self) -> None:
+        from .. import original_wire_receipts as original_receipts
+        thread_id, turn_id, turn_request_id = self._wire_turn
+        thread_request_id = self._sent["thread/start"][0]
+        thread = self._replies[thread_request_id][0].get("thread")
+        _require_pool_qualification(self._original_admission is None and self._original_admission_epoch == self.connection_epoch_sha256
+                                    and type(thread) is dict and thread.get("id") == thread_id,
+                                    "original-admission-root-binding")
+        scope = {"workerId": self.factory.child_id, "wireEpoch": self.connection_epoch_sha256,
+                 "threadId": thread_id, "rootTurnId": turn_id,
+                 "threadStartRequestId": thread_request_id, "turnStartRequestId": turn_request_id}
+        ingress = original_receipts.OriginalReceiptIngress(scope)
+        if (census := self._original_admission_census) is not None:
+            self._bind_original_admission_census(census, ingress)
+        self._original_admission = _OriginalAdmissionSeal(scope, ingress)
+
+    @property
+    def original_receipt_ingress(self) -> original_receipts.OriginalReceiptIngress | None:
+        admission = self._original_admission
+        return None if admission is None else admission.ingress
+
+    def _retains_original_census(self, census: RegisteredRequestCensus, owner: object) -> bool:
+        admission = self._original_admission
+        return (self._has_original_admission_epoch() and admission is not None
+                and owner is self._original_admission_owner is self.lifetime.provider_network
+                and self._original_admission_census is census and census._original_wire is admission.ingress
+                and self._wire_turn == (*admission.ingress.scope, admission.request_scope["turnStartRequestId"])
+                and self._sent.get("thread/start", (None,))[0] == admission.request_scope["threadStartRequestId"])
+
+    def _reserve_original_admission_census(self, census: RegisteredRequestCensus, owner: object) -> bool:
+        with self._condition:
+            if not self._has_original_admission_epoch():
+                return False
+            bound = self._original_admission_census
+            _require_pool_qualification(bound is None or (bound is census and owner is self._original_admission_owner),
+                                        "original-admission-census-binding")
+            ingress = self.original_receipt_ingress
+            _require_pool_qualification(census._original_wire is None or census._original_wire is ingress,
+                                        "original-admission-census-binding")
+            if ingress is not None:
+                self._bind_original_admission_census(census, ingress)
+            self._original_admission_census, self._original_admission_owner = census, owner
+            return True
+
+    @staticmethod
+    def _bind_original_admission_census(census: RegisteredRequestCensus, ingress: original_receipts.OriginalReceiptIngress) -> None:
+        census.bind_original_wire(ingress)
+        census.bind_original(*ingress.scope)
+
+    def _import_original_admission_receipts(self, admission: _OriginalAdmissionSeal) -> None:
+        if admission.acknowledged and (census := self._original_admission_census) is not None:
+            census.import_closed_roster()
+
+    def _has_original_admission_ack(self, cutoff: float) -> bool:
+        admission = self._original_admission
+        return admission is not None and admission.cutoff == cutoff and admission.acknowledged
+
+    def _original_seal_authorized(self, cutoff: float, *, recording: bool = False) -> bool:
+        stop = self.factory._ordinary_stop
+        return (self.transport_failure is None and not self._retiring.is_set() and stop is not None
+                and self._retains_original_census(stop.census, stop.owner)
+                and stop.wire is self and (stop.can_record_seal_cutoff if recording else stop.accepts_refusal)
+                and stop.decision.cutoff == cutoff <= self.factory.limits.deadline and (recording or time.monotonic() < cutoff))
+
+    def begin_request_admission_seal(self, cutoff: float) -> None:
+        """Retain the latched cutoff. Seal transmission requires unexpired grace."""
+        admission = self._original_admission
+        _require_pool_qualification(admission is not None and admission.cutoff is None
+                                    and self._original_seal_authorized(cutoff, recording=True), "original-admission-seal-binding")
+        admission.cutoff = cutoff
+
+    def poll_request_admission_seal(self) -> float | None:
+        """Attempt at most one nonblocking write or return the exact retained ACK."""
+        admission = self._original_admission
+        if admission is None or (cutoff := admission.cutoff) is None or not self._condition.acquire(blocking=False):
+            return None
+        try:
+            if self._original_seal_authorized(cutoff):
+                if admission.acknowledged:
+                    return cutoff
+                self._try_original_admission_write(admission, cutoff)
+        finally:
+            self._condition.release()
+        return None
+
+    def _try_original_admission_write(self, admission: _OriginalAdmissionSeal, cutoff: float) -> None:
+        if _REQUEST_ADMISSION_SEAL in self._sent or self._wire_writing:
+            return
+        writer = self.process.stdin
+        if not writer._lock.acquire(blocking=False):
+            return
+        try:
+            if admission.request_id is None:
+                self._request_id += 1
+                admission.ingress.expect_seal(self._request_id, deadline=cutoff)
+                admission.request_id = self._request_id
+                payload = {"id": self._request_id, "method": _REQUEST_ADMISSION_SEAL, "params": admission.request_scope}
+                admission.outbound = _prepare_native_frame(payload, _REQUEST_ADMISSION_SEAL)
+            assert admission.outbound is not None
+            frame, frame_proof = admission.outbound
+            fd = writer.descriptor
+            _require_pool_qualification(not os.get_blocking(fd) and len(frame) <= os.fpathconf(fd, "PC_PIPE_BUF"),
+                                        "original-admission-atomic-write")
+            writer.flush()
+            frame = self._checked_write_frame(frame_proof, frame, None, _REQUEST_ADMISSION_SEAL)
+            if not self._original_seal_authorized(cutoff):
+                return
+            # The operation only closes admission. Broker revocation never takes these locks.
+            try:
+                count = os.write(fd, frame)
+            except (BlockingIOError, InterruptedError):
+                return
+            except OSError:
+                self._write_fault("original-admission-write-failed")
+            if count != len(frame):
+                self._write_fault("original-admission-partial-write")
+            self._sent[_REQUEST_ADMISSION_SEAL] = admission.request_id, sha256_bytes(frame)
+            admission.ingress.seal_written(admission.request_id)
+        finally:
+            writer._lock.release()
 
     def _classify_ingress(self, message: object) -> object:
         """Apply generic limits with narrow projections for approved large values."""
@@ -3404,7 +3497,8 @@ class _WorkerWire(RegisteredAppServer):
                 self._ingress = self._classify_ingress(message), sha256_bytes(raw)
                 if type(self._ingress[0]) is protocol.Response:
                     with self._condition:
-                        self._observe_response(message, self._ingress[1])
+                        if self._observe_response(message, self._ingress[1]):
+                            continue
                 yield line
                 if self.transport_failure is not None:
                     return
@@ -3412,14 +3506,22 @@ class _WorkerWire(RegisteredAppServer):
         except Exception as failure:
             self._fail_transport(failure, source="protocol-read")
 
-    def _observe_response(self, message, digest):
+    def _observe_response(self, message: Mapping[str, Any], digest: str) -> bool:
         request_id = message["id"]
         _require_pool_qualification(type(request_id) is int and 0 < request_id <= self._request_id
                  and request_id not in self._response_ids, "response-binding")
         self._response_ids.add(request_id)
         observed = dict(self._sent.values())
-        if request_id > 1:
-            _require_pool_qualification(request_id in observed, "response-before-physical-write")
+        _require_pool_qualification(request_id in {1, *observed}, "response-before-physical-write")
+        if request_id == self._sent.get(_REQUEST_ADMISSION_SEAL, (None,))[0]:
+            admission = self._original_admission
+            _require_pool_qualification(admission is not None and request_id == admission.request_id,
+                                        "original-admission-response-binding")
+            admission.ingress.observe_ack(self._ingress[0])
+            admission.acknowledged = True
+            self._import_original_admission_receipts(admission)
+            self._condition.notify_all()
+            return True
         result = message.get("result")
         if request_id in observed and type(result) is dict:
             self._replies[request_id] = copy.deepcopy(result), digest
@@ -3429,13 +3531,22 @@ class _WorkerWire(RegisteredAppServer):
                      and turn.get("status") == "inProgress" and turn.get("items") == [] and self._wire_turn is None,
                      "turn-acknowledgement")
             self._wire_turn = self.thread_id, turn["id"], request_id
+            if self._original_admission_epoch is not None:
+                self._bind_original_admission_root()
+        return False
 
     def _receive_method(self, message):
         try:
             if "id" in message:
                 self._receive_request(message)
+            elif self._original_admission_epoch is not None and message["method"] == "turn/requestAdmission/terminalReceipts":
+                _require_pool_qualification(self._original_admission is not None, "original-admission-receipt-before-root")
+                self._original_admission.ingress.observe_notification(self._ingress[0])
             else:
                 self._observe_notification(message)
+                if message["method"] == "turn/completed" and (admission := self._original_admission) is not None:
+                    admission.ingress.observe_notification(self._ingress[0])
+                    self._import_original_admission_receipts(admission)
         except Exception as failure:
             self._fail_transport(failure, source="request-ingress")
 
@@ -3447,12 +3558,20 @@ class _WorkerWire(RegisteredAppServer):
             self.requests.receive(message)
             return
         pending = self._take_writer(message)
+        refusal = self._ordinary_refusal
+        if refusal is not None and refusal.request is not pending:
+            refusal = None
         name = "cwo-pool-findings-callback" if self._findings_mode else "cwo-pool-writer-callback"
-        thread = threading.Thread(target=self._run_callback, args=(pending,), daemon=True, name=name)
+        thread = threading.Thread(target=self._run_callback, args=(pending,),
+                                  kwargs={"refusal": refusal}, daemon=True,
+                                  name=name if refusal is None else "cwo-pool-writer-stop-refusal")
         if self._findings_mode:
             self._findings_threads.append(thread)
         thread.start()
-        self._callback_thread = thread
+        if refusal is None:
+            self._callback_thread = thread
+        else:
+            self._ordinary_refusal_thread = thread
 
     def _take_writer(self, message):
         from .registered_tool_observations import FINITE_TOOL_NAMESPACE, parse_finite_tool_request
@@ -3467,15 +3586,72 @@ class _WorkerWire(RegisteredAppServer):
         classified, digest = self._ingress
         _require_pool_qualification(request == classified, "callback-without-original-frame")
         identity = self._identity(params)
+        pending = PoolWriterRequest(request.request_id, request.params_json, digest)
         with self.requests.lock:
             item = self._items.get(identity, {})
             _require_pool_qualification(self._pending is None and self._turn_is_open(identity[:2])
-                     and item.get("type") == "dynamicToolCall" and item.get("status") == "inProgress"
-                     and item.get("namespace") == params["namespace"] and item.get("tool") == params["tool"]
-                     and item.get("arguments") == params["arguments"], "callback-without-original-item")
-            self._pending = PoolWriterRequest(request.request_id, request.params_json, digest)
-            self.qualified_tool_evidence.admit(request, params, request_sha256=digest if self._findings_mode else None)
-            return self._pending
+                                        and self._matches_writer_item(identity, item, params), "callback-without-original-item")
+            if self._ordinary_stop is None:
+                self._pending = pending
+            else:
+                cutoff = self._ordinary_stop_cutoff(identity[:2])
+                _require_pool_qualification(time.monotonic() < cutoff, "ordinary-stop-writer-refusal-expired")
+                self._bind_ordinary_writer_refusal(pending, cutoff)
+            self.qualified_tool_evidence.admit(request, params, request_sha256=digest)
+            return pending
+
+    def _matches_writer_item(self, identity: tuple[str, str, str], item: Mapping[str, Any], params: Mapping[str, Any]) -> bool:
+        return (identity == self._identity(params) and item.get("type") == "dynamicToolCall"
+                and item.get("status") == "inProgress"
+                and all(item.get(field) == params[field] for field in ("namespace", "tool", "arguments")))
+
+    def _bind_ordinary_writer_refusal(self, pending: PoolWriterRequest, cutoff: float, *,
+                                      original_pending: bool = False) -> _OrdinaryWriterRefusal:
+        expected = pending if original_pending else None
+        _require_pool_qualification(self._ordinary_refusal is None and not self._findings_mode and self._pending is expected,
+                                    "ordinary-stop-writer-refusal-already-bound")
+        self._ordinary_refusal = _OrdinaryWriterRefusal(pending, cutoff, original_pending)
+        return self._ordinary_refusal
+
+    def _record_retired_writer_refusal(self, pending: PoolWriterRequest,
+                                       result: PoolWriterRefusal) -> _OrdinaryWriterRefusal | None:
+        turn = self._identity(pending.params)[:2]
+        with self.requests.lock:
+            _require_pool_qualification(result.decision is not None and result.decision is self._ordinary_stop
+                                        and result.request is pending and self._pending is pending,
+                                        "ordinary-stop-retired-writer-binding")
+            cutoff = self._ordinary_stop_cutoff(turn)
+            if (not self.factory._ordinary_stop.accepts_refusal
+                    or time.monotonic() >= cutoff or not self._turn_is_open(turn)):
+                return None
+            self._require_writer_only_retirement(pending)
+            return self._bind_ordinary_writer_refusal(pending, cutoff, original_pending=True)
+
+    def _require_writer_only_retirement(self, pending: PoolWriterRequest) -> None:
+        worker = self.factory
+        containment, limits = worker.containment, worker.limits
+        writer, call = containment._writer, containment._call
+        key = worker.child_id, pending.request_id
+        provisional = (limits._provisional_withdrawal == (key, True) and not limits._tools_released
+                       and writer is None and call is None
+                       and (limits._tools.get(key) is False if limits._overlap_debits.get(key[0]) else key not in limits._tools))
+        retired = (writer is not None and writer.factory is containment
+                   and all((writer.gate_released is False, writer.contained is True, writer.termination_recorded is True))
+                   and call is not None and call.authorize.pending is pending and limits._tools.get(key) is False)
+        _require_pool_qualification(not worker._writer_done and worker._writer_authorization is None
+                                    and key not in limits._writer_releases and (provisional or retired),
+                                    "ordinary-stop-retired-writer-unverified")
+
+    def _ordinary_stop_cutoff(self, turn: tuple[str, str]) -> float:
+        controller = self.factory._ordinary_stop
+        _require_pool_qualification(controller is not None and controller.wire is self,
+                                    "ordinary-stop-writer-refusal-unavailable")
+        decision = controller.decision
+        _require_pool_qualification(decision is not None and self._ordinary_stop is decision
+                                    and decision.binding.wire_epoch == self.connection_epoch_sha256
+                                    and turn == decision.binding.turn,
+                                    "ordinary-stop-writer-refusal-binding")
+        return decision.cutoff
 
     @staticmethod
     def _identity(params):
@@ -3486,10 +3662,14 @@ class _WorkerWire(RegisteredAppServer):
                 and not self.requests.refusal_only and self.qualified_tool_evidence._completion_turn_open(turn))
 
     def _require_pending(self, pending):
+        self.require_callback_effects()
         identity = self._identity(pending.params)
         _require_pool_qualification(self._pending is pending and self._turn_is_open(identity[:2])
                  and identity not in self.requests.completed_items and self.process.poll() is None,
                  "callback-no-longer-pending")
+
+    def require_callback_effects(self) -> None:
+        _require_pool_qualification(self._ordinary_stop is None, "ordinary-stop-effects-closed")
 
     def _calibration_reply_revoked(self, pending):
         identity = self._identity(pending.params)
@@ -3659,19 +3839,32 @@ class _WorkerWire(RegisteredAppServer):
             self.qualified_tool_evidence.observe_turn_terminal(params)
             self.terminal = turn.get("status")
             _require_pool_qualification(self.terminal in {"completed", "interrupted", "failed"}, "terminal-status")
+            self.terminal_observed_at = time.monotonic()
+            if self._ordinary_stop is not None:
+                self.ordinary_stop_wire_counter = self.factory._latest_wire_tokens
 
     def _decision(self, method, params):
         return "decline"
 
-    def _run_callback(self, pending):
+    def _run_callback(self, pending, *, refusal: _OrdinaryWriterRefusal | None = None):
         try:
-            calibrating = self.factory.parent.calibration_only
-            if self._findings_mode and not calibrating:
-                self._run_findings_callback(pending)
-                return
-            result = self.factory.refuse_calibration_write() if calibrating else self.factory.write(pending)
-            self._commit_callback_reply(pending, result, success=not calibrating)
+            if refusal is None:
+                calibrating = self.factory.parent.calibration_only
+                if self._findings_mode and not calibrating:
+                    self._run_findings_callback(pending)
+                    return
+                result = self.factory.refuse_calibration_write() if calibrating else self.factory.write(pending)
+                if type(result) is not PoolWriterRefusal:
+                    self._commit_callback_reply(pending, result, success=not calibrating)
+                    return
+                refusal = self._record_retired_writer_refusal(pending, result)
+            if refusal is not None:
+                self._commit_callback_reply(pending, _ORDINARY_STOP_WRITER_REFUSAL, success=False, refusal=refusal)
         except Exception as failure:
+            if (refusal is not None and self.factory.parent._protected_stop_started
+                    and type(failure) in (NativePoolTransactionError, PoolQualificationAdapterError)
+                    and str(failure) in ("pool-qualification-run-effects-closed", "pool-qualification-adapter-run-effects-closed")):
+                return
             self._fail_transport(failure, source="findings-callback" if self._findings_mode else "writer-callback")
 
     def _run_findings_callback(self, pending: PoolWriterRequest) -> None:
@@ -3727,7 +3920,8 @@ class _WorkerWire(RegisteredAppServer):
                 return original.reply()
         result = self.factory.containment.run_findings_command(pending)
         output = result.reply()
-        if len(self._callback_reply_frame(pending, output, True)) > _CALLBACK_REPLY_BYTES:
+        response = self._callback_response(pending, output, True)
+        if len(self._callback_reply_frame(response)) > _CALLBACK_REPLY_BYTES:
             raise findings.FindingsCommandRefused("Read-only command result exceeds the original reply frame.")
         with self.requests.lock:
             self._require_pending(pending)
@@ -3785,43 +3979,55 @@ class _WorkerWire(RegisteredAppServer):
                                         "findings-command-release-authority")
             open_gate()
 
-    def _callback_reply_frame(self, pending: PoolWriterRequest, output: bytes, success: bool) -> bytes:
-        return (json.dumps(self._callback_response(pending, output, success), ensure_ascii=not self._findings_mode,
-                           separators=(",", ":")) + "\n").encode()
+    def _callback_reply_frame(self, response: Mapping[str, Any]) -> bytes:
+        return (json.dumps(response, ensure_ascii=not self._findings_mode, separators=(",", ":")) + "\n").encode()
 
     @staticmethod
     def _callback_response(pending: PoolWriterRequest, output: bytes, success: bool) -> dict[str, Any]:
         return {"id": pending.request_id, "result": {
             "contentItems": [{"type": "inputText", "text": output.decode("utf-8")}], "success": success}}
 
-    def _commit_callback_reply(self, pending, output, *, success):
+    def _commit_callback_reply(self, pending, output, *, success, refusal: _OrdinaryWriterRefusal | None = None):
         response = self._callback_response(pending, output, success)
-        frame = self._callback_reply_frame(pending, output, success)
+        frame = self._callback_reply_frame(response)
         _require_pool_qualification(len(frame) <= _CALLBACK_REPLY_BYTES, "callback-reply-byte-limit")
         request = {"id": pending.request_id, "params": pending.params}
         writer = self.process.stdin
-        while self.factory.remaining() > 0:
+        while ((refusal is None or self.factory._ordinary_stop.accepts_refusal and time.monotonic() < refusal.cutoff)
+               and self.factory.remaining() > 0):
             self.factory.require_effect()
             with self._condition:
                 if not getattr(self, "_wire_writing", False) and writer._lock.acquire(blocking=False):
                     try:
-                        if self._try_reply(writer, frame, request, response, pending):
+                        if self._try_reply(writer, frame, request, response, pending, refusal=refusal):
                             return
                     finally:
                         writer._lock.release()
-                self._condition.wait(min(.01, self.factory.remaining()))
+                delay = min(.01, self.factory.remaining())
+                if refusal is not None:
+                    delay = min(delay, max(0, refusal.cutoff - time.monotonic()))
+                self._condition.wait(delay)
 
-    def _try_reply(self, writer, frame, request, response, pending):
+    def _try_reply(self, writer, frame, request, response, pending, *, refusal: _OrdinaryWriterRefusal | None = None):
         with self.requests.lock:
-            # The exact writer-held calibration callback loses the right to reply when
-            # the original controller interrupts. No reply or effect was attempted.
-            if self._calibration_reply_revoked(pending):
+            if refusal is None:
+                # The exact writer-held calibration callback loses the right to reply when interrupted.
+                if self._calibration_reply_revoked(pending):
+                    return True
+                self._require_pending(pending)
+            elif not self._ordinary_refusal_current(refusal, pending, response):
                 return True
-            self._require_pending(pending)
             writer.flush()
             evidence = self.qualified_tool_evidence
-            call = evidence.begin_reply(request, response, self.factory.limits.deadline)
+            deadline = self.factory.limits.deadline if refusal is None else refusal.cutoff
+            call = evidence.begin_reply(request, response, deadline)
             try:
+                # Admit one refusal attempt without holding the stop fence across pipe I/O.
+                with nullcontext() if refusal is None else self._transport_failure_lock:
+                    if refusal is not None and (self._retiring.is_set() or not self.factory._ordinary_stop.accepts_refusal
+                                                or self.transport_failure is not None or time.monotonic() >= deadline):
+                        evidence.cancel_reply(call)
+                        return True
                 _require_pool_qualification(os.write(writer.descriptor, frame) == len(frame), "non-atomic-callback-reply")
             except (BlockingIOError, InterruptedError):
                 evidence.cancel_reply(call)
@@ -3833,6 +4039,23 @@ class _WorkerWire(RegisteredAppServer):
             if self._findings_mode:
                 call.reply_sha256 = sha256_bytes(frame)
             return True
+
+    def _ordinary_refusal_current(self, refusal: _OrdinaryWriterRefusal, pending: PoolWriterRequest,
+                                  response: Mapping[str, Any]) -> bool:
+        identity = self._identity(pending.params)
+        cutoff = self._ordinary_stop_cutoff(identity[:2])
+        expected = pending if refusal.original_pending else None
+        _require_pool_qualification(refusal is self._ordinary_refusal and refusal.request is pending
+                                    and self._pending is expected and cutoff == refusal.cutoff
+                                    and response == self._callback_response(pending, _ORDINARY_STOP_WRITER_REFUSAL, False),
+                                    "ordinary-stop-writer-refusal-binding")
+        if time.monotonic() >= cutoff or not self._turn_is_open(identity[:2]) or self.lifetime._ending:
+            return False
+        call = self.qualified_tool_evidence.calls.get(identity)
+        _require_pool_qualification(call is not None and call.request_sha256 == pending.request_sha256
+                                    and identity not in self.requests.completed_items and self.process.poll() is None,
+                                    "ordinary-stop-writer-refusal-not-pending")
+        return True
 
     def _fail_transport(self, failure, *, source="registered-reply"):
         with self._condition:
@@ -3896,6 +4119,8 @@ class _WorkerWire(RegisteredAppServer):
             threads.extend(self._findings_threads)
         elif self._callback_thread is not None:
             threads.append(self._callback_thread)
+        if self._ordinary_refusal_thread is not None:
+            threads.append(self._ordinary_refusal_thread)
         for thread in threads:
             if thread is not threading.current_thread():
                 thread.join(max(0, cutoff - time.monotonic()))

@@ -23,6 +23,7 @@
       "cwo_core.supervision.registered_n1:_production_guard_owner:ControllerConfiguration=other:cwo_core.supervision.registered_n1_workflow.ControllerConfiguration",
       "cwo_core.supervision.registered_n1:_production_guard_owner:PRODUCTION_EXECUTION_GUARD=other:cwo_core.supervision.registered_n1_workflow.RegisteredN1Workflow._require_production_execution",
       "cwo_core.supervision.registered_n1:_production_guard_owner:RegisteredN1Workflow=other:cwo_core.supervision.registered_n1_workflow.RegisteredN1Workflow",
+      "cwo_core.supervision.registered_pool:_PoolParent._ordinary_stop_controller:NativePoolCoordinator=other:cwo_core.native_pool.NativePoolCoordinator",
       "cwo_core.supervision.registered_pool:_PoolParent._validate_capability:ConnectedPoolCallbackCapability=other:cwo_core.supervision.registered_pool_qualification_capability.ConnectedPoolCallbackCapability",
       "cwo_core.supervision.registered_pool:_PoolParent._validate_capability:QUALIFICATION_ADAPTER_VERSION=other:builtins.str",
       "cwo_core.supervision.registered_pool:_PoolParent._validate_capability:QUALIFICATION_SURFACE=other:builtins.str",
@@ -35,6 +36,7 @@
       "cwo_core.supervision.registered_pool:_PoolParent.bind_limits:is_claimed_contained_pool_admission=other:cwo_core.native_pool_qualification_stage.is_claimed_contained_pool_admission",
       "cwo_core.supervision.registered_pool:_PoolWorker._attest_startup:verify_deferred_startup=other:cwo_core.native_pool_deferred_attestation.verify_deferred_startup",
       "cwo_core.supervision.registered_pool:_PoolWorker._attest_turn:attest_deferred_turn=other:cwo_core.native_pool_deferred_attestation.attest_deferred_turn",
+      "cwo_core.supervision.registered_pool:_PoolWorker._authorize_writer:WriterReleaseWithheld=other:cwo_core.supervision.registered_pool_containment.WriterReleaseWithheld",
       "cwo_core.supervision.registered_pool:_PoolWorker._findings_options:PinnedTool=other:cwo_core.supervision.registered_findings_commands.PinnedTool",
       "cwo_core.supervision.registered_pool:_PoolWorker._findings_options:load=other:cwo_core.accepted_tool_library.load",
       "cwo_core.supervision.registered_pool:_PoolWorker._findings_options:release_if_current=other:cwo_core.accepted_tool_library.release_if_current",
@@ -42,6 +44,7 @@
       "cwo_core.supervision.registered_pool:_PoolWorker._findings_result:verify_tool_receipt=other:cwo_core.supervision.registered_findings_commands.verify_tool_receipt",
       "cwo_core.supervision.registered_pool:_PoolWorker._reap_after_archive:measure_calibration_close_phase=other:cwo_core.supervision.registered_pool_containment.measure_calibration_close_phase",
       "cwo_core.supervision.registered_pool:_PoolWorker.start:PoolWorkerContainment=other:cwo_core.supervision.registered_pool_containment.PoolWorkerContainment",
+      "cwo_core.supervision.registered_pool:_PoolWorker.write:WriterRetiredBeforeRelease=other:cwo_core.supervision.registered_pool_containment.WriterRetiredBeforeRelease",
       "cwo_core.supervision.registered_pool:original_calibration_parent:CallbackCalibrationError=other:cwo_core.supervision.registered_pool_qualification_capability.CallbackCalibrationError",
       "cwo_core.supervision.registered_pool_approval:require_ordinary_runtime_source:callback_implementation_sha256=other:cwo_core.supervision.registered_pool_qualification_capability.callback_implementation_sha256",
       "cwo_core.supervision.registered_pool_qualification_capability:ConnectedCallbackCalibration._receipt:QUALIFICATION_ADAPTER_VERSION=other:builtins.str",
@@ -63,6 +66,8 @@
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:CoherentServerRequests=other:cwo_core.supervision.transport.registered_requests._CoherentServerRequests",
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:RegisteredFiniteInput=other:cwo_core.supervision.registered_finite_input.RegisteredFiniteInput",
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:finite_calls=other:builtins.module",
+      "cwo_core.supervision.transport.app_server:_WorkerWire._bind_launched_request_owner:RegisteredRequestCensus=other:cwo_core.supervision.registered_request_census.RegisteredRequestCensus",
+      "cwo_core.supervision.transport.app_server:_WorkerWire._bind_original_admission_root:original_receipts=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:n1=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_RegisteredServer._check_qualification_turn:TIER=other:builtins.str",
       "cwo_core.supervision.transport.app_server:_RegisteredServer._observe_qualified_tool_item:FINITE_TOOL_NAMESPACE=other:builtins.str",
@@ -85,6 +90,15 @@
       "cwo_core.supervision.transport.app_server:_WorkerWire.take_transport_failure_observation:FiniteToolError=other:registered_finite_tool_calls.FiniteToolError",
       "cwo_core.supervision.transport.app_server:_registered_protocol:protocol=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_require_registered_n1:registered_containment=other:builtins.module",
+      "registered_contained_pool_host:RegisteredContainedPoolHost.queue_worker_withdrawal:ORDINARY_POOL_MODE=other:builtins.str",
+      "registered_contained_pool_host:RegisteredContainedPoolHost.queue_worker_withdrawal:publish_withdrawal=other:cwo_core.native_pool_withdrawal_receipt.publish_withdrawal",
+      "registered_contained_pool_host:RegisteredContainedPoolHost.run:build_registered_contained_pool_packet=other:registered_pool_ordinary_runtime.build_registered_contained_pool_packet",
+      "registered_contained_pool_host:RegisteredContainedPoolHost.run:handoff_findings=other:registered_findings_review.handoff_findings",
+      "registered_contained_pool_host:RegisteredContainedPoolHost.run:require_ordinary_runtime_source=other:cwo_core.supervision.registered_pool_approval.require_ordinary_runtime_source",
+      "registered_contained_pool_host:RegisteredContainedPoolHost.run:retain_tool_build=other:registered_pool_ordinary_runtime.retain_tool_build",
+      "registered_contained_pool_host:RegisteredContainedPoolHost.run:run_registered_contained_pool=other:registered_pool_ordinary_runtime.run_registered_contained_pool",
+      "registered_contained_pool_host:_follow_up_guard:require_current_dispatch_review=other:registered_findings_review.require_current_dispatch_review",
+      "registered_contained_pool_host:_follow_up_guard:require_current_findings_follow_up=other:registered_contained_pool_preparation.require_current_findings_follow_up",
       "registered_pool_qualification:build_pool_qualification_runtime:require_ordinary_custody=other:cwo_core.supervision.registered_pool_approval.require_ordinary_custody"
     ],
     "consumers": [
@@ -99,7 +113,12 @@
       "cwo_core.supervision.registered_pool_approval",
       "cwo_core.supervision.registered_pool_qualification_capability",
       "cwo_core.supervision.transport.app_server",
+      "registered_contained_pool_host",
       "registered_pool_qualification"
     ]
+  },
+  "turn_helper_source_sha256": {
+    "turn_from_thread": "67cbf63780dc9e42275a541295ebfa7a2078e755796d39d9a1b836085f370573",
+    "turn_items": "31876101d8d58e12889513eb357e1433b1c8a98ae3a8991198cea07b49a6123b"
   }
 }

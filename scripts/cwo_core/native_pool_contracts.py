@@ -713,6 +713,11 @@ def classify_pool_relative_path(path: PurePosixPath, spelling: str) -> tuple[str
     return ("noncanonical" if normalized != spelling else None), normalized
 
 
+def pool_paths_overlap(left: PurePosixPath, right: PurePosixPath) -> bool:
+    left_parts, right_parts = left.parts, right.parts
+    return left_parts == right_parts[:len(left_parts)] or right_parts == left_parts[:len(right_parts)]
+
+
 def _validate_relative_paths(
     value: Any, prefix: str, *, allow_empty: bool, errors: list[str]
 ) -> list[str]:
@@ -734,13 +739,9 @@ def _validate_relative_paths(
     if len(paths) != len(set(paths)):
         errors.append(f"duplicate-{prefix}")
     for index, left in enumerate(paths):
-        left_parts = PurePosixPath(left).parts
+        left_path = PurePosixPath(left)
         for right in paths[index + 1 :]:
-            right_parts = PurePosixPath(right).parts
-            if (
-                left_parts == right_parts[: len(left_parts)]
-                or right_parts == left_parts[: len(right_parts)]
-            ):
+            if pool_paths_overlap(left_path, PurePosixPath(right)):
                 errors.append(f"overlapping-{prefix}:{left}:{right}")
     return paths
 
@@ -879,20 +880,11 @@ def _read_first_protected_fault(
     return fault
 
 
-def _identity_key(value: Any) -> str:
+def pool_workspace_identity_key(value: object) -> str:
+    """Project just the stable workspace location used for lease collisions."""
     if not isinstance(value, Mapping):
         return ""
-    return canonical_sha256(
-        {
-            field: value.get(field)
-            for field in (
-                "canonical_path_sha256",
-                "git_common_dir_sha256",
-                "device",
-                "inode",
-            )
-        }
-    )
+    return canonical_sha256(_field_values(value, ("canonical_path_sha256", "git_common_dir_sha256", "device", "inode")))
 
 
 def _field_values(record: Mapping[str, Any], fields: Iterable[str]) -> dict[str, Any]:
@@ -1206,11 +1198,8 @@ def validate_pool_contract(
             if isolation == "mutable-isolated":
                 for write_path in write_paths:
                     write_parts = PurePosixPath(write_path).parts
-                    if not any(
-                        PurePosixPath(target).parts
-                        == write_parts[: len(PurePosixPath(target).parts)]
-                        for target in target_paths
-                    ):
+                    target_parts = (PurePosixPath(target).parts for target in target_paths)
+                    if not any(parts == write_parts[:len(parts)] for parts in target_parts):
                         errors.append(
                             f"child[{index}]-declared-write-outside-integration-target:{write_path}"
                         )
@@ -1226,7 +1215,7 @@ def validate_pool_contract(
             if child.get("isolation_class") == "mutable-isolated"
         ]
         mutable_worktrees = [
-            _identity_key(child.get("worktree_identity")) for child in mutable
+            pool_workspace_identity_key(child.get("worktree_identity")) for child in mutable
         ]
         if len(mutable_worktrees) != len(set(mutable_worktrees)):
             errors.append("duplicate-mutable-worktree-identity")
@@ -1235,15 +1224,11 @@ def validate_pool_contract(
             for path in child.get("integration_target_paths", []):
                 targets.append((str(child.get("child_id")), path))
         for index, (left_child, left) in enumerate(targets):
-            left_parts = PurePosixPath(left).parts
+            left_path = PurePosixPath(left)
             for right_child, right in targets[index + 1 :]:
                 if left_child == right_child:
                     continue
-                right_parts = PurePosixPath(right).parts
-                if (
-                    left_parts == right_parts[: len(left_parts)]
-                    or right_parts == left_parts[: len(right_parts)]
-                ):
+                if pool_paths_overlap(left_path, PurePosixPath(right)):
                     errors.append(
                         f"cross-child-target-overlap:{left_child}:{left}:{right_child}:{right}"
                     )
@@ -1324,16 +1309,16 @@ def validate_pool_contract(
         )
         if not isinstance(topology.get("shared_read_only_worktree"), bool):
             errors.append("invalid-shared-read-only-worktree")
-        integration_key = _identity_key(topology.get("integration_root_identity"))
+        integration_key = pool_workspace_identity_key(topology.get("integration_root_identity"))
         for index, child in enumerate(normalized_children):
             if (
                 integration_key
-                and _identity_key(child.get("worktree_identity")) == integration_key
+                and pool_workspace_identity_key(child.get("worktree_identity")) == integration_key
             ):
                 errors.append(f"child[{index}]-worktree-aliases-integration-root")
         shared = topology.get("shared_read_only_worktree")
         child_worktree_keys = [
-            _identity_key(child.get("worktree_identity"))
+            pool_workspace_identity_key(child.get("worktree_identity"))
             for child in normalized_children
         ]
         if shared is True:
@@ -1539,6 +1524,16 @@ def _matches_recovery_projection(
     return not any(projection.get(field) != value for field, value in expected.items())
 
 
+def _validate_recovery_projection(
+    projection: Any, disposition: Any, prefix: str, errors: list[str],
+) -> None:
+    if disposition == "failed-contained":
+        issues = validate_fixed_cohort_consumption_projection(projection)
+        errors.extend(f"{prefix}-recovery:{issue}" for issue in issues)
+    elif projection is not None:
+        errors.append(f"{prefix}-recovery-projection-forbidden")
+
+
 def _child_field_values(children: Iterable[Any], field: str) -> list[Any]:
     return [child.get(field) for child in children if isinstance(child, Mapping)]
 
@@ -1559,7 +1554,8 @@ def validate_pool_state(
         errors.append("invalid-contract-sha256")
     if not _is_int(state.get("state_sequence")):
         errors.append("invalid-state-sequence")
-    if state.get("status") not in POOL_STATUSES:
+    status = state.get("status")
+    if status not in POOL_STATUSES:
         errors.append("invalid-pool-status")
     _validate_owner(state.get("owner"), "owner", errors)
     if not _is_int(state.get("coordinator_epoch")):
@@ -1610,19 +1606,7 @@ def validate_pool_state(
             runtime_disposition = child.get("runtime_disposition")
             if not isinstance(runtime_disposition, str) or runtime_disposition not in RUNTIME_DISPOSITIONS:
                 errors.append(f"invalid-child[{index}]-runtime-disposition")
-            recovery_projection = child.get("recovery_projection")
-            if runtime_disposition == "failed-contained":
-                projection_errors = validate_fixed_cohort_consumption_projection(
-                    recovery_projection
-                )
-                errors.extend(
-                    f"child[{index}]-recovery:" + item
-                    for item in projection_errors
-                )
-            elif recovery_projection is not None:
-                errors.append(
-                    f"child[{index}]-recovery-projection-forbidden"
-                )
+            _validate_recovery_projection(child.get("recovery_projection"), runtime_disposition, f"child[{index}]", errors)
             for field in ("last_deadline_ns", "next_deadline_ns"):
                 if child.get(field) is not None and not _is_int(child.get(field)):
                     errors.append(f"invalid-child[{index}]-{field.replace('_', '-')}")
@@ -1693,14 +1677,10 @@ def validate_pool_state(
         state.get("scope_authority"),
         errors,
     )
-    if state.get("status") == "control-failed" and not reasons:
+    if status == "control-failed" and not reasons:
         errors.append("control-failed-requires-reason")
-    if state.get("status") == "completed" and terminal_ids != known_child_ids:
-        errors.append("completed-requires-terminal-cohort")
-    if state.get("status") == "closed" and terminal_ids != known_child_ids:
-        errors.append("closed-requires-terminal-cohort")
-    if state.get("status") == "control-failed" and terminal_ids != known_child_ids:
-        errors.append("control-failed-requires-terminal-cohort")
+    if status in ("completed", "closed", "control-failed") and terminal_ids != known_child_ids:
+        errors.append(f"{status}-requires-terminal-cohort")
     if contract is not None:
         fields = (*_POOL_BINDING_FIELDS, "owner")
         _validate_matching_fields(state, contract, fields, "state", errors)
@@ -1800,12 +1780,8 @@ def validate_pool_decision(
         child_ids = _child_field_values(contract.get("children", []), "child_id")
         if selected is not None and selected not in child_ids:
             errors.append("selected-child-unknown")
-        if isinstance(deadlines, list):
-            deadline_ids = [
-                item.get("child_id") for item in deadlines if isinstance(item, Mapping)
-            ]
-            if deadline_ids != child_ids:
-                errors.append("deadline-child-order-mismatch")
+        if isinstance(deadlines, list) and _child_field_values(deadlines, "child_id") != child_ids:
+            errors.append("deadline-child-order-mismatch")
     if state is not None:
         fields = ("state_sha256", ("decision_sequence", "state_sequence", "sequence"), "aggregate_usage")
         _validate_matching_fields(decision, state, fields, "decision", errors)
@@ -2088,12 +2064,7 @@ def _read_receipt_mutation_evidence(
         if not _is_sha256(mutation.get("evidence_sha256")):
             errors.append("invalid-mutation-evidence-sha256")
         else:
-            expected_mutation_hash = canonical_sha256(
-                {
-                    field: mutation.get(field)
-                    for field in _RECEIPT_MUTATION_CLEAN_FIELDS
-                }
-            )
+            expected_mutation_hash = canonical_sha256(_field_values(mutation, _RECEIPT_MUTATION_CLEAN_FIELDS))
             if mutation.get("evidence_sha256") != expected_mutation_hash:
                 errors.append("mutation-evidence-sha256-mismatch")
     return mutation
@@ -2160,6 +2131,17 @@ def _receipt_record_at(records: Any, index: int) -> Mapping[str, Any] | None:
     if isinstance(records, list) and index < len(records) and isinstance(records[index], Mapping):
         return records[index]
     return None
+
+
+def child_disposition_accepted(disposition: object) -> bool:
+    return (isinstance(disposition, Mapping) and disposition.get("runtime_disposition") == "completed"
+            and disposition.get("session_disposition") in {"accepted", "accepted-with-warning"}
+            and disposition.get("artifact_disposition") == "accepted")
+
+
+def implementation_bead_close_allowed(disposition: Mapping[str, Any], control_receipt: object) -> bool:
+    return (child_disposition_accepted(disposition) and isinstance(control_receipt, Mapping)
+            and control_receipt.get("terminal_state") == "completed" and control_receipt.get("errors") == [])
 
 
 def validate_pool_receipt(
@@ -2261,21 +2243,9 @@ def validate_pool_receipt(
                     f"child-disposition[{index}]-failed-runtime-must-be-rejected"
                 )
             if admitted_v2:
-                recovery_projection = entry.get("recovery_projection")
-                if runtime_disposition == "failed-contained":
-                    projection_errors = (
-                        validate_fixed_cohort_consumption_projection(
-                            recovery_projection
-                        )
-                    )
-                    errors.extend(
-                        f"child-disposition[{index}]-recovery:" + item
-                        for item in projection_errors
-                    )
-                elif recovery_projection is not None:
-                    errors.append(
-                        f"child-disposition[{index}]-recovery-projection-forbidden"
-                    )
+                _validate_recovery_projection(
+                    entry.get("recovery_projection"), runtime_disposition, f"child-disposition[{index}]", errors,
+                )
                 _validate_admitted_receipt_child_fields(
                     entry, f"child-disposition[{index}]", errors
                 )
@@ -2370,10 +2340,7 @@ def validate_pool_receipt(
                 errors.extend(
                     "receipt-v2-contract:" + item for item in contract_errors
                 )
-                if receipt.get("reservation_sha256") != admission_reservation.get(
-                    "reservation_sha256"
-                ):
-                    errors.append("receipt-reservation-sha256-mismatch")
+                _validate_matching_fields(receipt, admission_reservation, ("reservation_sha256",), "receipt", errors)
             if dispatch_receipt is None:
                 errors.append("receipt-v2-dispatch-receipt-required")
             else:
@@ -2386,14 +2353,9 @@ def validate_pool_receipt(
                 errors.extend(
                     "receipt-v2-dispatch:" + item for item in dispatch_errors
                 )
-                if receipt.get("dispatch_sha256") != dispatch_receipt.get(
-                    "dispatch_sha256"
-                ):
-                    errors.append("receipt-dispatch-sha256-mismatch")
-                if dispatch_receipt.get("pool_contract_sha256") != contract.get(
-                    "contract_sha256"
-                ):
-                    errors.append("receipt-dispatch-contract-mismatch")
+                _validate_matching_fields(receipt, dispatch_receipt, ("dispatch_sha256",), "receipt", errors)
+                dispatch_fields = (("pool_contract_sha256", "contract_sha256", "contract"),)
+                _validate_matching_fields(dispatch_receipt, contract, dispatch_fields, "receipt-dispatch", errors)
             if isinstance(child_receipts, list):
                 for index, child in enumerate(contract.get("children", [])):
                     entry = _receipt_record_at(child_receipts, index)
@@ -2428,18 +2390,8 @@ def validate_pool_receipt(
                         errors.append(f"{prefix}-recovery-projection-contract-mismatch")
                     child_receipt = _receipt_record_at(child_receipts, index)
                     control_receipt = child_receipt.get("control_receipt") if child_receipt is not None else None
-                    implementation_close = entry.get(
-                        "implementation_bead_close_authorized"
-                    )
-                    expected_close = (
-                        entry.get("runtime_disposition") == "completed"
-                        and entry.get("session_disposition")
-                        in {"accepted", "accepted-with-warning"}
-                        and entry.get("artifact_disposition") == "accepted"
-                        and isinstance(control_receipt, Mapping)
-                        and control_receipt.get("terminal_state") == "completed"
-                        and control_receipt.get("errors") == []
-                    )
+                    implementation_close = entry.get("implementation_bead_close_authorized")
+                    expected_close = implementation_bead_close_allowed(entry, control_receipt)
                     if implementation_close is not expected_close:
                         errors.append(
                             f"child-disposition[{index}]-implementation-close-mismatch"
@@ -2586,14 +2538,7 @@ def validate_pool_receipt(
             for item in lease_evidence
         ):
             errors.append("accepting-requires-released-leases")
-        if isinstance(dispositions, list) and any(
-            not isinstance(item, Mapping)
-            or item.get("runtime_disposition") != "completed"
-            or item.get("session_disposition")
-            not in {"accepted", "accepted-with-warning"}
-            or item.get("artifact_disposition") != "accepted"
-            for item in dispositions
-        ):
+        if isinstance(dispositions, list) and not all(map(child_disposition_accepted, dispositions)):
             errors.append("accepting-requires-accepted-children")
     elif receipt.get("pool_disposition") == "accepted":
         errors.append("accepted-disposition-requires-accepting-receipt")

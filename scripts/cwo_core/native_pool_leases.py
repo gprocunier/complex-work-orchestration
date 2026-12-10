@@ -16,7 +16,9 @@ from .native_pool_contracts import (
     LEASE_TYPE,
     PoolCapacityLimits,
     VERSION,
-    canonical_sha256,
+    artifact_sha256,
+    pool_paths_overlap,
+    pool_workspace_identity_key,
     seal_artifact,
     validate_lease,
     validate_pool_contract,
@@ -142,41 +144,23 @@ def owner_identity_is_live(owner: Mapping[str, Any]) -> bool:
 def _identity_key(value: Any) -> str:
     if not isinstance(value, Mapping):
         raise PoolLeaseError("lease-identity-invalid")
-    return canonical_sha256(
-        {
-            field: value.get(field)
-            for field in (
-                "canonical_path_sha256",
-                "git_common_dir_sha256",
-                "device",
-                "inode",
-            )
-        }
-    )
+    return pool_workspace_identity_key(value)
 
 
 def _paths_overlap(first: list[str], second: list[str]) -> bool:
     for left in first:
-        left_parts = PurePosixPath(left).parts
-        for right in second:
-            right_parts = PurePosixPath(right).parts
-            if left_parts == right_parts[: len(left_parts)] or right_parts == left_parts[: len(right_parts)]:
-                return True
+        left_path = PurePosixPath(left)
+        if any(pool_paths_overlap(left_path, PurePosixPath(right)) for right in second):
+            return True
     return False
 
 
-def _registry_hash(value: Mapping[str, Any]) -> str:
-    return canonical_sha256({key: item for key, item in value.items() if key != "registry_sha256"})
-
-
 def _seal_registry(leases: list[Mapping[str, Any]]) -> dict[str, Any]:
-    value: dict[str, Any] = {
+    return seal_artifact({
         "registry_type": REGISTRY_TYPE,
         "version": REGISTRY_VERSION,
         "leases": [dict(lease) for lease in leases],
-    }
-    value["registry_sha256"] = canonical_sha256(value)
-    return value
+    }, "registry_sha256")
 
 
 def decode_lease_registry(value: Any) -> list[dict[str, Any]]:
@@ -185,7 +169,7 @@ def decode_lease_registry(value: Any) -> list[dict[str, Any]]:
         raise PoolLeaseError("lease-registry-fields-invalid")
     if value.get("registry_type") != REGISTRY_TYPE or value.get("version") != REGISTRY_VERSION:
         raise PoolLeaseError("lease-registry-header-invalid")
-    if value.get("registry_sha256") != _registry_hash(value):
+    if value.get("registry_sha256") != artifact_sha256(value, "registry_sha256"):
         raise PoolLeaseError("lease-registry-sha256-mismatch")
     leases = value.get("leases")
     if not isinstance(leases, list):
@@ -250,6 +234,18 @@ class PoolLeaseRegistry:
 
     def _write_unlocked(self, leases: list[Mapping[str, Any]]) -> None:
         write_private_artifact(self.path, _seal_registry(leases))
+
+    def _write_with_rollback_unlocked(self, leases: list[Mapping[str, Any]], previous: bytes | None) -> None:
+        try:
+            self._write_unlocked(leases)
+        except (OSError, ValueError) as error:
+            try:
+                self._restore_bytes_unlocked(previous)
+            except (OSError, ValueError) as rollback_error:
+                raise PoolLeaseError("lease-registry-rollback-failed") from rollback_error
+            if isinstance(error, PoolLeaseError):
+                raise
+            raise PoolLeaseError("lease-registry-write-failed") from error
 
     def _restore_bytes_unlocked(self, previous: bytes | None) -> None:
         """Restore the exact pre-transaction registry after a failed write."""
@@ -340,6 +336,12 @@ class PoolLeaseRegistry:
     def acquire(self, contract: Mapping[str, Any], child_id: str) -> dict[str, Any]:
         return self.acquire_many(contract, [child_id])[0]
 
+    @staticmethod
+    def _require_pool_contract(contract: Mapping[str, Any], capacity_limits: PoolCapacityLimits | None) -> None:
+        errors = validate_pool_contract(contract, capacity_limits=capacity_limits)
+        if errors:
+            raise PoolLeaseError("pool-contract-invalid:" + ";".join(errors))
+
     def acquire_many(
         self,
         contract: Mapping[str, Any],
@@ -349,9 +351,7 @@ class PoolLeaseRegistry:
     ) -> list[dict[str, Any]]:
         """Acquire a complete lease set with one all-or-none registry write."""
 
-        errors = validate_pool_contract(contract, capacity_limits=capacity_limits)
-        if errors:
-            raise PoolLeaseError("pool-contract-invalid:" + ";".join(errors))
+        self._require_pool_contract(contract, capacity_limits)
         requested = (
             [str(child["child_id"]) for child in contract["children"]]
             if child_ids is None
@@ -454,16 +454,7 @@ class PoolLeaseRegistry:
                         )
                 staged.append(lease)
             previous = self.path.read_bytes() if self.path.exists() else None
-            try:
-                self._write_unlocked(staged)
-            except (PoolLeaseError, OSError, ValueError) as error:
-                try:
-                    self._restore_bytes_unlocked(previous)
-                except (OSError, ValueError) as rollback_error:
-                    raise PoolLeaseError("lease-registry-rollback-failed") from rollback_error
-                if isinstance(error, PoolLeaseError):
-                    raise
-                raise PoolLeaseError("lease-registry-write-failed") from error
+            self._write_with_rollback_unlocked(staged, previous)
         return requested_leases
 
     def release_uncommitted_many(
@@ -475,13 +466,7 @@ class PoolLeaseRegistry:
     ) -> None:
         """Remove the exact pre-dispatch lease set before authority is committed."""
 
-        contract_errors = validate_pool_contract(
-            contract, capacity_limits=capacity_limits
-        )
-        if contract_errors:
-            raise PoolLeaseError(
-                "pool-contract-invalid:" + ";".join(contract_errors)
-            )
+        self._require_pool_contract(contract, capacity_limits)
         expected_child_ids = [
             str(child["child_id"]) for child in contract["children"]
         ]
@@ -511,18 +496,7 @@ class PoolLeaseRegistry:
                 for lease in staged
                 if str(lease["lease_id"]) not in supplied_by_id
             ]
-            try:
-                self._write_unlocked(retained)
-            except (PoolLeaseError, OSError, ValueError) as error:
-                try:
-                    self._restore_bytes_unlocked(previous)
-                except (OSError, ValueError) as rollback_error:
-                    raise PoolLeaseError(
-                        "lease-registry-rollback-failed"
-                    ) from rollback_error
-                if isinstance(error, PoolLeaseError):
-                    raise
-                raise PoolLeaseError("lease-registry-write-failed") from error
+            self._write_with_rollback_unlocked(retained, previous)
 
     def _transition(
         self,
