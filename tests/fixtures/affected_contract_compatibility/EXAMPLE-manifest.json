@@ -676,7 +676,7 @@
     "scripts/cwo_core/supervision/registered_pool_configuration.py": "08c9a6894aac84fc16efa93048a3169534fb863b35f74ed5b560dac859f0fb38",
     "scripts/cwo_core/supervision/registered_pool_containment.py": "1f1fe1e0ea796a59841f523f4705afa9f31c52f771857fc61bc5d60e15a6267d",
     "scripts/cwo_core/supervision/registered_pool_qualification_capability.py": "47f9477185d1026d536266677c7d05508adbf16ca3c40b0eefd65be36c70ec34",
-    "scripts/cwo_core/supervision/registered_pool_rollout.py": "1adf57384b351453a89acaf6c7b90270215f6cd7aed1a00ac6f49a8041b0a5f0",
+    "scripts/cwo_core/supervision/registered_pool_rollout.py": "473047a3f793e0a4cbf375964c3f9c182a85b3558f772882bd729410074fd3de",
     "scripts/cwo_core/supervision/registered_provider_network.py": "f54f6be30c03669be97df6ebcdb64023e9594687bed75a0dd43141fc4505120a",
     "scripts/cwo_core/supervision/registered_review.py": "babada1e74bb21c974551513f917b379ae2fc741e652b11b14e58623c535dfc1",
     "scripts/cwo_core/supervision/registered_schema_probe.py": "c8ea34f9c21f165050bf998b745249851bce80b5265f0b5db05bc42b0db370e3",
