@@ -1303,9 +1303,14 @@ def finish_answer(marker):""")
                 if hard_first and not partial_debit and parent.workers["worker-1"].wire.terminal != "completed":
                     return progress
                 control = coordinator.control_file.parent
-                if (pre_overlap or pending_ack == "writer") and not (control / _EPISODE_FILE).is_file():
-                    # This peer can update usage in the same step that starts its turn.
-                    return progress
+                if pre_overlap or pending_ack == "writer":
+                    # The scheduler publishes eligibility before advancing the turn.
+                    try:
+                        eligible = json.loads((control / _EPISODE_FILE).read_bytes())["eligible"]
+                    except FileNotFoundError:
+                        return progress
+                    if worker.child_id not in eligible:
+                        return progress
                 self.assertEqual(worker._wire_tokens["total"], 21)
                 self.assertIsNone(worker.wire.terminal)
                 owner = worker.wire.lifetime.provider_network
