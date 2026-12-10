@@ -1257,9 +1257,28 @@ def finish_answer(marker):""")
                                     worker.wire._identity(worker.wire._pending.params)].reply_sent)
                                 self.assertIsNone(worker._archived)
                                 self._release_signed_ack(worker, acknowledgement)
-                        if not acknowledgement.is_set():
-                            self.assertLess(monotonic_ns(), observation["witness_deadline"],
-                                            "withdrawal remained queued at the original cohort writer gate")
+                        if (not acknowledgement.is_set()
+                                and (observed_at := monotonic_ns()) >= observation["witness_deadline"]):
+                            wire = worker.wire
+                            refusal = wire._ordinary_refusal
+                            call = (wire.qualified_tool_evidence.calls.get(wire._identity(refusal.request.params))
+                                    if refusal is not None else None)
+                            phases = {
+                                "withdrawal_latched": stop is not None and stop.latched,
+                                "seal_started": bool(observation["owner"].seals),
+                                "seal_sent": "turn/requestAdmission/seal" in wire._sent,
+                                "writer_refusal_armed": refusal is not None,
+                                "writer_refusal_sent": call is not None and call.reply_sent,
+                                "peer_released": "peer_released" in observation,
+                                "peer_arrived": peer.child_id in worker.limits._provisional_arrivals,
+                                "peer_rechecked": observation.get("peer_rechecked", False),
+                                "selected_terminal": wire.terminal,
+                                "protected_stop_started": parent._protected_stop_started,
+                                "effect_authority_closed": worker.limits._closed,
+                                "withdrawal_revocation_reason": stop._revocation_reason if stop is not None else None,
+                            }
+                            self.assertLess(observed_at, observation["witness_deadline"],
+                                            f"withdrawal remained queued at the original cohort writer gate: {phases}")
                     elif pending_ack and stop is not None and stop.wire._ordinary_stop is not None:
                         self._observe_signed_pending_ack(coordinator, progress, parent.workers["worker-1"],
                                                         observation, acknowledgement, pending_ack)
