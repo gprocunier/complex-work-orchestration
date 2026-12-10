@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
+import errno
 from hashlib import sha256
 import json
 import os
@@ -14,6 +15,7 @@ import sys
 import tempfile
 from threading import Barrier, Condition, Event, Lock
 from time import monotonic, sleep
+from traceback import walk_tb
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -226,6 +228,14 @@ _REPOSITORY_REASON_PREFIXES = {
     "repository-io": ("[Errno ",),
     "repository-malformed-data": ("malformed data (",),
 }
+_PREFLIGHT_IO_PHASES = {
+    "_preflight": "check-repository-layout",
+    "_resolve_dirs": "resolve-git-directories",
+    "_direct_entries": "list-git-directory",
+    "_regular_or_absent": "read-metadata",
+    "_read_pinned": "read-pinned-metadata",
+    "_check_tree": "scan-metadata-tree",
+}
 
 
 def _fixture_repository_reason(reason):
@@ -255,11 +265,22 @@ def _fixture_baseline_note(baseline, scratch_parent):
             f"fingerprint_errors={fingerprint_errors}")
 
 
+def _fixture_preflight_io_note(error):
+    phase = "unknown"
+    for frame, _ in walk_tb(error.__traceback__):
+        if frame.f_globals is vars(workspace_capture):
+            phase = _PREFLIGHT_IO_PHASES.get(frame.f_code.co_name, phase)
+    symbol = errno.errorcode.get(error.errno, "unknown")
+    return f"Fixture repository preflight io_errno={symbol} io_phase={phase}"
+
+
 def _fixture_workspace_snapshot(path, allowed_paths, private_scratch):
     baseline = {}
     scratch_path = None
+    preflight_io_note = None
     capture_baseline = pool_workspace.capture_workspace_baseline
     setup_snapshot = workspace_capture._Snapshot.setup
+    preflight = workspace_capture.WorktreeCapture._preflight
 
     def observe_baseline(*args, **kwargs):
         nonlocal baseline
@@ -271,9 +292,18 @@ def _fixture_workspace_snapshot(path, allowed_paths, private_scratch):
         scratch_path = snapshot.root
         return setup_snapshot(snapshot, check_time)
 
+    def observe_preflight(capture):
+        nonlocal preflight_io_note
+        try:
+            return preflight(capture)
+        except OSError as error:
+            preflight_io_note = _fixture_preflight_io_note(error)
+            raise
+
     try:
         with (patch.object(pool_workspace, "capture_workspace_baseline", observe_baseline),
-              patch.object(workspace_capture._Snapshot, "setup", observe_scratch)):
+              patch.object(workspace_capture._Snapshot, "setup", observe_scratch),
+              patch.object(workspace_capture.WorktreeCapture, "_preflight", observe_preflight)):
             return pool_workspace.capture_workspace_snapshot(path, allowed_paths=allowed_paths)
     except pool_workspace.PoolWorkspaceError as error:
         if error.args == ("workspace-baseline-incomplete",):
@@ -281,6 +311,8 @@ def _fixture_workspace_snapshot(path, allowed_paths, private_scratch):
             if scratch_path is not None:
                 scratch_parent = "fixture-private" if Path(scratch_path).parent == private_scratch else "other-or-fallback"
             error.add_note(_fixture_baseline_note(baseline, scratch_parent))
+            if preflight_io_note is not None and baseline.get("error_kind") == "repository-unqualified":
+                error.add_note(preflight_io_note)
         raise
 
 
@@ -331,6 +363,27 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             "Fixture workspace baseline error_kind=repository-unqualified "
             "incomplete_reasons=['repository-config-syntax'] scratch_parent=not-observed "
             "tracked_paths_complete=False fingerprint_errors=0"
+        ])
+
+    def test_fixture_reports_repository_preflight_io_without_disclosing_details(self):
+        original_open = os.open
+
+        def open_with_metadata_failure(path, flags, *args, **kwargs):
+            if path == "HEAD" and flags & os.O_PATH and kwargs.get("dir_fd") is not None:
+                raise OSError(errno.EIO, "private fixture message", "/fixture/private/metadata")
+            return original_open(path, flags, *args, **kwargs)
+
+        with (_fixture_root() as root,
+              patch.object(os, "open", open_with_metadata_failure),
+              self.assertRaises(pool_workspace.PoolWorkspaceError) as refused):
+            _fixture(root, 1)
+
+        self.assertEqual(refused.exception.args, ("workspace-baseline-incomplete",))
+        self.assertEqual(refused.exception.__notes__, [
+            "Fixture workspace baseline error_kind=repository-unqualified "
+            "incomplete_reasons=['repository-io'] scratch_parent=not-observed "
+            "tracked_paths_complete=False fingerprint_errors=0",
+            "Fixture repository preflight io_errno=EIO io_phase=read-pinned-metadata",
         ])
 
     def test_fixture_baseline_note_bounds_repository_reasons_and_keeps_scratch_diagnostics(self):
