@@ -1674,11 +1674,11 @@ class _OrdinaryStopController:
         self._cancel_grace_timer()
 
     def fence(self, reason: str) -> None:
-        with self.wire._transport_failure_lock:
-            reason = self._revocation_reason = self._revocation_reason or reason
-        if reason == "grace-expired" and self.latched and (decision := self.decision) is not None:
-            self.census.seal(decision.cutoff)
-        self.census.preempt(reason)
+        with self.wire._transport_failure_lock, self.census._changed:
+            reason = self._revocation_reason = self._revocation_reason or self.census._stop_reason or reason
+            if reason == "grace-expired" and self.latched and (decision := self.decision) is not None:
+                self.census.seal(decision.cutoff)
+            self.census.preempt(reason)
 
 
 class _PoolParent:

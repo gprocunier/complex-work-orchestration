@@ -652,7 +652,8 @@ The grace period defaults to 3 seconds. To configure it, set
 reserves time for cleanup within the approved deadline. Hard deadlines,
 explicit interrupts and containment faults preempt the grace period. At grace
 expiry the controller revokes the selected worker's provider connection even
-while a peer callback is still running.
+while a peer callback is still running. When a hard stop and grace expiry
+overlap, the withdrawal report keeps the first recorded stop reason.
 
 In the pool result, `ordinary_pool_accounting.worker_token_usage` lists each
 started worker by phase, including calibration and productive execution. Usage

@@ -2171,22 +2171,68 @@ class PatchCallbackTests(unittest.TestCase):
                 decision = controller.decide(grace_seconds=5)
                 with patch.object(adapter._runtime, "Timer"):
                     controller.apply(decision, worker, owner)
-                preempt = owner.census.preempt
-                interleaved = False
+                first_fence, second_attempt = Event(), Event()
+                preempt, lock = owner.census.preempt, worker.wire._transport_failure_lock
 
-                def preempt_after_competing_fence(reason):
-                    nonlocal interleaved
-                    if not interleaved:
-                        interleaved = True
-                        controller.fence(second)
+                def wait_for_competitor(reason):
+                    if not first_fence.is_set():
+                        self.assertFalse(worker.wire._original_seal_authorized(decision.cutoff))
+                        self.assertEqual(worker.wire._original_seal_authorized(decision.cutoff, recording=True),
+                                         first == "grace-expired")
+                        first_fence.set()
+                        self.assertTrue(second_attempt.wait(1))
                     preempt(reason)
 
-                with patch.object(owner.census, "preempt", side_effect=preempt_after_competing_fence):
-                    controller.fence(first)
-                self.assertTrue(interleaved)
+                def enter_fence():
+                    if first_fence.is_set():
+                        second_attempt.set()
+                    return lock.__enter__()
+
+                with (patch.object(owner.census, "preempt", side_effect=wait_for_competitor),
+                      patch.object(worker.wire, "_transport_failure_lock", autospec=True) as fence,
+                      ThreadPoolExecutor(max_workers=2) as pool):
+                    fence.__enter__.side_effect = enter_fence
+                    fence.__exit__.side_effect = lock.__exit__
+                    first_result = pool.submit(controller.fence, first)
+                    self.assertTrue(first_fence.wait(1))
+                    second_result = pool.submit(controller.fence, second)
+                    first_result.result(timeout=1)
+                    second_result.result(timeout=1)
+                self.assertEqual(controller._revocation_reason, first)
                 self.assertEqual(owner.census.readiness(), first)
                 self.assertEqual(owner.census.sealed_cutoff, decision.cutoff)
                 self.assertIs(worker.wire._ordinary_stop, decision)
+
+    def test_stops_share_first_reason_when_census_observes_grace_expiry(self):
+        for expiry_first in (True, False):
+            with self.subTest(expiry_first=expiry_first):
+                controller, worker, owner, request = self._ordinary_stop_fixture()
+                self._acknowledge_stop_writer(worker, request)
+                lock = worker.wire._transport_failure_lock
+
+                @contextmanager
+                def elapse_after_wire_fence():
+                    with lock:
+                        yield
+                    clock.return_value = decision.cutoff
+                    owner.census.readiness()
+
+                with (patch.object(adapter._runtime, "Timer"),
+                      patch.object(adapter._runtime, "monotonic", return_value=monotonic()) as clock,
+                      patch.object(owner.census, "_clock", side_effect=clock)):
+                    decision = controller.decide(grace_seconds=5)
+                    controller.apply(decision, worker, owner)
+                    if expiry_first:
+                        clock.return_value = decision.cutoff
+                        self.assertEqual(owner.census.readiness(), "grace-expired")
+                    with patch.object(worker.wire, "_transport_failure_lock", elapse_after_wire_fence()):
+                        controller.preempt(reason="hard-stop")
+                    worker._capture_drained_usage()
+                expected = "grace-expired" if expiry_first else "hard-stop"
+                self.assertEqual(worker.accounting_observation()["usage"]["reason"], expected)
+                self.assertEqual(owner.census.readiness(), expected)
+                self.assertEqual(controller._revocation_reason, expected)
+                owner.revoke.assert_called_once_with()
 
     def test_seal_frame_validation_preserves_cutoff_and_integrity(self):
         for boundary in ("current", "expired", "expired-with-frame-drift"):
