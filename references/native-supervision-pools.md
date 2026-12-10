@@ -617,8 +617,9 @@ each started worker's rollout during settlement, including on failure or abort.
 The pool cannot report success without a verified archive for each started
 worker. Missing archive evidence is reported with the affected worker.
 When the host must contain the transaction, it closes the run's effect
-authority and revokes each worker's provider connection before beginning
-per-worker archive and cleanup. When a protected fault stops the cohort,
+authority and revokes each worker's provider connection before acquiring the
+effect lock to wake waiting callbacks. Per-worker archive and cleanup follow.
+When a protected fault stops the cohort,
 this revocation happens before the first worker interrupt request. The host
 attempts every worker's revocation and records any failure with the original
 protected fault.

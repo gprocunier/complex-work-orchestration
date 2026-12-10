@@ -383,8 +383,9 @@ matching identity.
 If terminal usage is missing or an archived counter regresses, the report shows
 any verified lower bound and the reason usage is incomplete.
 If a hard stop or deadline interrupted the worker, the report includes that cause.
-When the host must contain the pool, it revokes all worker provider
-connections before collecting archives and cleaning up individual workers.
+When the host must contain the pool, it closes effect authority and revokes all
+worker provider connections before waiting for the writer lock, collecting
+archives or cleaning up individual workers.
 When a protected fault stops the cohort, it also revokes those connections
 before sending the first worker interrupt request.
 Each worker uses a separate configured login. A three-worker qualification can
