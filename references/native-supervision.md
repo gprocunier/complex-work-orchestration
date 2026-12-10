@@ -555,16 +555,20 @@ finish, but the pool remains partial and non-accepting. Leases remain blocking
 until valid terminal evidence exists; dead-owner cleanup does not infer a safe
 terminal.
 
-When the original client supports request sealing and terminal
-accounting, ordinary pool withdrawal closes the selected worker's authority to
-start new model requests or tool effects. The controller waits for any released
-writer to settle and for the original worker to acknowledge its reply.
-The host can then wait for admitted requests and record their usage within the
-worker's remaining approved time. If withdrawal happens before the cohort has
-released its overlapping writer debits, the host settles the selected worker
-and contains the remaining cohort with the writer gates closed. An existing
-debit stays pending for reconciliation. A hard deadline, explicit interrupt or
-containment fault stops affected workers immediately.
+In the offline ordinary withdrawal preview, a trusted embedding caller binds
+a modified client that supports request sealing and terminal accounting. The
+ordinary published CLI launches without this binding. Withdrawal closes the
+selected worker's authority to start new model requests or tool effects. The
+controller waits for any released writer to settle and for the original
+worker to acknowledge its reply before grace begins. The host can then wait
+for admitted requests and record their usage within the worker's remaining
+approved time.
+If withdrawal removes the selected callback before the cohort passes the
+writer overlap gate, the host settles and archives the selected worker, then
+contains the remaining cohort with the writer gates closed. Any debit on the
+removed callback stays pending for reconciliation. Once the cohort has passed
+the overlap gate, peers can finish under their original debits. A hard
+deadline, explicit interrupt or containment fault preempts grace.
 
 See [Native Supervision Pools](native-supervision-pools.md) for topology,
 admission, scheduling, inspection, lease, and rollback details.

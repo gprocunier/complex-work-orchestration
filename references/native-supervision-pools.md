@@ -624,28 +624,37 @@ this revocation happens before the first worker interrupt request. The host
 attempts every worker's revocation and records any failure with the original
 protected fault.
 
-The offline ordinary withdrawal preview uses a modified client that seals
-request admission and publishes terminal receipts. The controller binds the
-receipt reader to the original launch epoch and root turn. The production
-CONNECT broker operates at the connection level.
-From the original project, run `cwo delegate-pool --pool-request PATH
---withdraw-worker CHILD` with the existing execute request to queue a
-withdrawal for an eligible child. The receipt records submission to the
-original controller. The pool result records the child's final accounting.
+The offline ordinary withdrawal preview runs a modified client against a
+synthetic provider. The client seals request admission and publishes terminal
+receipts. The trusted embedding caller must bind the modified client's
+executable path and digest for the original worker launch. The controller
+checks that pin against the signed executable and binds the receipt reader
+to the original launch epoch and root turn. The ordinary published CLI
+launches without this binding, so the controller cannot advertise a withdrawal
+episode. The production CONNECT broker operates at the connection level.
+
+For an eligible preview worker, `cwo delegate-pool --pool-request PATH
+--withdraw-worker CHILD` queues withdrawal from the original project using the
+existing execute request. The receipt records submission to the original
+controller. The pool result records the child's final accounting.
 The controller checks the selected worker again before beginning the admission
 seal. The grace period includes the time spent waiting for the original
 request owner to acknowledge the seal. During that wait, the host keeps reading
-the original worker's terminal observations, and other workers continue. A
-writer that has already passed its release gate finishes and the original
-worker acknowledges its reply before grace begins. Once grace begins, the
-original worker can receive a bound refusal for a writer that has yet to pass
-the gate. If the selected writer is still at the initial cohort proof gate,
+the original worker's terminal observations. A writer that has already passed
+its release gate finishes, and the original worker acknowledges its reply
+before grace begins. Once grace begins, the original worker can receive a
+bound refusal for a writer that has yet to pass the gate.
+
+If the selected writer is still at the initial cohort proof gate,
 its original callback can receive the refusal without a tool debit. If the
 callback already has a debit and is waiting at the overlap gate, the refusal
-leaves that original debit pending for reconciliation. The signed cohort
-cannot write after either withdrawal. The controller settles and archives
-the selected worker, then contains any remaining workers. Once the cohort has
-passed the overlap gate, other workers can finish under their original debits.
+leaves that original debit pending for reconciliation. In both cases,
+withdrawal removes the selected callback before the cohort passes the writer
+overlap gate. Writer effects stay blocked. The controller settles and archives
+the selected worker, then contains the remaining cohort. Once the cohort has
+passed the overlap gate, peers can finish under their original debits when
+the selected worker is withdrawn.
+
 The grace period defaults to 3 seconds. To configure it, set
 `ordinary_stop_grace_seconds` to a number from 0.001 through 30 in the private
 `pool-stop.json` under the configured host-state directory. The controller
