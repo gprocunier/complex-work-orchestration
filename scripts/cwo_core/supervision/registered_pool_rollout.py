@@ -90,7 +90,8 @@ def _terminal_response_text(row: Mapping[str, Any], turn_id: str) -> str | None:
 def _provider_usage_record(payload: Mapping[str, Any], thread_id: str, turn_id: str) -> Mapping[str, Any]:
     if payload.keys() & {"threadId", "sessionId", "turnId", "rootTurnId", "responseId"}:
         return {}
-    if (payload.get("session_id"), payload.get("root_turn_id")) != (thread_id, turn_id):
+    scope = (payload.get("thread_id"), payload.get("session_id"), payload.get("turn_id"), payload.get("root_turn_id"))
+    if scope != (thread_id, thread_id, turn_id, turn_id):
         return {}
     response_id = payload.get("response_id")
     return payload if isinstance(response_id, str) and response_id else {}
@@ -105,9 +106,10 @@ def _provider_evidence(
     for index, row in enumerate(rows):
         if row.get("type") != "token_usage_record" or not isinstance(payload := row.get("payload"), Mapping):
             continue
-        if (payload.get("thread_id"), payload.get("turn_id")) != (thread_id, turn_id):
-            continue
         # A repeat can inflate cumulative claims even when its attribution is invalid.
+        if (thread_id not in (payload.get("thread_id"), payload.get("threadId"))
+                or turn_id not in (payload.get("turn_id"), payload.get("turnId"))):
+            continue
         if any(isinstance(value, str) and value in seen
                for value in (payload.get("response_id"), payload.get("responseId"))):
             return totals, terminal_records, index

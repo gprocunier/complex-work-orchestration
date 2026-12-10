@@ -7,7 +7,7 @@ import unittest
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from cwo_core.supervision.registered_pool_rollout import choose_usage  # noqa: E402
+from cwo_core.supervision.registered_pool_rollout import assess_usage, choose_usage  # noqa: E402
 
 
 _THREAD = "worker-thread"
@@ -106,6 +106,55 @@ class RegisteredPoolRolloutTests(unittest.TestCase):
                         observed = choose_usage(rows, _THREAD, _TURN, "interrupted", wire, incomplete_reason=reason)
                         self.assertEqual(observed, {"state": "incomplete", "tokens": bound,
                                                     "reason": reason or "terminal-counter-unobserved"})
+
+    def test_replaced_scope_alias_on_repeat_preserves_only_verified_usage(self):
+        first, doubled = _tokens(10, 4, 2), _tokens(20, 8, 4)
+        bound = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 0, "total": 14}
+        wire = {"input": 20, "cached_input": 4, "output": 8, "reasoning": 0, "total": 28}
+        thread_alias = ("thread_id", "threadId")
+        turn_alias = ("turn_id", "turnId")
+        response_alias = ("response_id", "responseId")
+        for aliases in ((turn_alias,), (thread_alias,), (thread_alias, turn_alias, response_alias)):
+            with self.subTest(aliases=aliases):
+                replay = _provider("same-response", doubled, usage=first)
+                for canonical, alias in aliases:
+                    replay["payload"][alias] = replay["payload"].pop(canonical)
+                rows = [_event("task_started"), _provider("same-response", first, usage=first), _counter(first),
+                        replay, _counter(doubled), _event("turn_aborted", info={"total_token_usage": doubled})]
+                for wire_counter in (None, wire):
+                    for reason in (None, "hard-stop"):
+                        with self.subTest(wire=wire_counter, reason=reason):
+                            observed, repeated = assess_usage(rows, _THREAD, _TURN, "interrupted", wire_counter,
+                                                              incomplete_reason=reason)
+                            expected = {"state": "incomplete", "tokens": bound,
+                                        "reason": reason or "terminal-counter-unobserved"}
+                            self.assertEqual((observed, repeated), (expected, True))
+
+    def test_ambiguous_record_cannot_supply_usage_or_establish_response_identity(self):
+        first, doubled = _tokens(10, 4, 2), _tokens(20, 8, 4)
+        bound = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 0, "total": 14}
+        ambiguous = _provider("same-response", doubled, usage=first)
+        ambiguous["payload"]["turnId"] = ambiguous["payload"].pop("turn_id")
+        for rows in ([ambiguous], [ambiguous, _provider("same-response", first, usage=first)]):
+            with self.subTest(canonical_record=len(rows) == 2):
+                observed, repeated = assess_usage(rows, _THREAD, _TURN, "interrupted", None)
+                self.assertFalse(repeated)
+                self.assertEqual(observed["tokens"], bound if len(rows) == 2 else None)
+
+    def test_foreign_scope_alias_on_repeat_preserves_exact_usage(self):
+        first, doubled = _tokens(10, 4, 2), _tokens(20, 8, 4)
+        bound = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 0, "total": 14}
+        for canonical, alias, foreign in (("thread_id", "threadId", "different-thread"),
+                                          ("turn_id", "turnId", _FOREIGN_TURN)):
+            with self.subTest(alias=alias):
+                replay = _provider("same-response", doubled, usage=first)
+                del replay["payload"][canonical]
+                replay["payload"][alias] = foreign
+                rows = [_provider("same-response", first, usage=first), replay,
+                        _event("turn_aborted", info={"total_token_usage": first})]
+                observed, repeated = assess_usage(rows, _THREAD, _TURN, "interrupted", None)
+                self.assertFalse(repeated)
+                self.assertEqual(observed, {"state": "complete", "tokens": bound, "reason": None})
 
     def test_repeated_response_preserves_the_earlier_provider_bound_through_direct_terminal(self):
         first = _tokens(10, 4, 2)
