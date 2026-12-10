@@ -683,7 +683,7 @@
     "scripts/cwo_core/supervision/registered_pool_qualification_capability.py": "47f9477185d1026d536266677c7d05508adbf16ca3c40b0eefd65be36c70ec34",
     "scripts/cwo_core/supervision/registered_pool_rollout.py": "4f1f0b995671bfa280f9883f28d8f205d9d1ef2131632284cb4d6bf50ccc58d7",
     "scripts/cwo_core/supervision/registered_provider_network.py": "f54f6be30c03669be97df6ebcdb64023e9594687bed75a0dd43141fc4505120a",
-    "scripts/cwo_core/supervision/registered_request_census.py": "159e31d85e9994b5558efb4f5f46a31d3671fa07e0bcb56253647c4bd1a59d2c",
+    "scripts/cwo_core/supervision/registered_request_census.py": "9ff0b4045adb97b18f366d76e053b5b8d157dbf6f2ec468cecf5916dc77b563a",
     "scripts/cwo_core/supervision/registered_review.py": "babada1e74bb21c974551513f917b379ae2fc741e652b11b14e58623c535dfc1",
     "scripts/cwo_core/supervision/registered_schema_probe.py": "c8ea34f9c21f165050bf998b745249851bce80b5265f0b5db05bc42b0db370e3",
     "scripts/cwo_core/supervision/registered_worker_login_config.py": "ec7338648c7b8ae6616425da9010fbdee47138a68617aca4023d5b4acd797a4d",

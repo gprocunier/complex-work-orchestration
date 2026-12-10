@@ -211,9 +211,7 @@ class RegisteredRequestCensus:
             return "response-counter-conflict"
         if roster.capacity_refused or roster.cutoff > self._max_requests:
             return "admission-capacity-exceeded"
-        if any(receipt.status == "pending" for receipt in roster.attempts):
-            return "original-request-pending"
-        return None if self._responses else "request-census-empty"
+        return "original-request-pending" if any(receipt.status == "pending" for receipt in roster.attempts) else None
 
     def _phase_locked(self) -> str | None:
         if (reason := self._stop_reason or self._fault) is not None:
@@ -268,6 +266,8 @@ class RegisteredRequestCensus:
                     wire_status, wire_observed_at = wire_ingress.terminal or (None, None)
             wire = cumulative_tokens(wire_counter, normalized=True)
             baseline = choose_usage(rows, thread_id, turn_id, wire_status, wire)
+            if reason is None and not responses and (wire is None or any(wire.values()) or baseline["state"] != "complete"):
+                reason = "request-census-empty"
             if reason is None:
                 reason = self._verify(rows, scope, responses, wire, wire_status, wire_observed_at, baseline)
             return self._settle_responses(rows, scope, responses, reason, baseline["tokens"])
@@ -314,7 +314,7 @@ class RegisteredRequestCensus:
             return "wire-counter-unconfirmed"
         if self._deadline is not None and wire_observed_at >= self._deadline:
             return self._expiry_reason()
-        if self._latest_completion is None or self._latest_completion > wire_observed_at:
+        if responses and (self._latest_completion is None or self._latest_completion > wire_observed_at):
             return "provider-completion-after-wire-terminal"
         if baseline["tokens"] != total or baseline["reason"] == "cumulative-counter-regressed":
             return "retained-counter-mismatch"

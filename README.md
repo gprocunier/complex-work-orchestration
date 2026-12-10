@@ -386,7 +386,9 @@ If a hard stop or deadline interrupted the worker, the report includes that caus
 The offline ordinary withdrawal preview runs a modified client against a
 synthetic provider. The client seals admission and reports terminal receipts.
 The controller gives admitted requests bounded grace and reports verified
-usage as drained. Queue a withdrawal with
+usage as drained. When the closed request roster shows no generation, a zero
+total requires matching zero counters from the original client and archive.
+Queue a withdrawal with
 `cwo delegate-pool --pool-request PATH --withdraw-worker CHILD` and the
 original execute request. The scheduler
 keeps reading worker replies while the seal acknowledgement is pending. An

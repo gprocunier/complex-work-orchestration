@@ -3008,6 +3008,33 @@ class PatchCallbackTests(unittest.TestCase):
             "state": "incomplete", "tokens": tokens, "reason": "hard-deadline",
         })
 
+    def test_grace_timer_preserves_a_settled_zero_usage_roster(self):
+        controller, worker, owner, request = self._ordinary_stop_fixture()
+        self._acknowledge_stop_writer(worker, request)
+        decision = controller.decide(grace_seconds=2)
+        zero = {"input": 0, "cached_input": 0, "output": 0, "reasoning": 0, "total": 0}
+        archived_zero = {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0,
+                         "reasoning_output_tokens": 0, "total_tokens": 0}
+        rows = [{"type": "event_msg", "payload": {"type": "task_failed", "turn_id": "turn",
+                                                     "info": {"total_token_usage": archived_zero}}}]
+
+        with patch.object(adapter._runtime, "Timer") as timer:
+            self._apply_ordinary_stop(controller, decision)
+            self._observe_original_receipts(worker.wire)
+            self._observe_wire_usage(worker.wire, zero)
+            self._observe_original_terminal(worker.wire)
+            with patch.object(adapter._runtime, "monotonic", return_value=decision.cutoff):
+                expire = timer.call_args.args[1]
+                expire(*timer.call_args.kwargs["args"])
+                owner.revoke.assert_not_called()
+                self.assertFalse(controller.expire())
+                worker._archived, worker._drain_archive_rows = {"method": "thread/archive"}, rows
+                worker._capture_drained_usage()
+
+        self.assertEqual(worker.accounting_observation()["usage"], {
+            "state": "drained", "tokens": zero, "reason": None,
+        })
+
     def test_ordinary_drain_requires_latest_scoped_wire_counter_at_terminal(self):
         tokens = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 1, "total": 14}
         durable = {"input_tokens": 10, "cached_input_tokens": 2, "output_tokens": 4,

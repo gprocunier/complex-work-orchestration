@@ -174,10 +174,45 @@ class RegisteredRequestCensusTests(unittest.TestCase):
 
     def test_no_generation_only_census_cannot_prove_zero_usage(self) -> None:
         self.assertTrue(self.close_roster(self.owner, {"sequence": 1, "status": "non-generating-warmup"}))
-        self.assertIsNotNone(self.owner.readiness())
-        self.assertEqual(self.owner.wait_until_ready(), "request-census-empty")
+        self.assertIsNone(self.owner.wait_until_ready())
         self.assertEqual(self.settle([TERMINAL], wire_counter=None),
                          {"state": "incomplete", "tokens": None, "reason": "request-census-empty"})
+
+    def test_closed_non_generating_roster_accepts_explicit_zero_usage(self) -> None:
+        zero = dict.fromkeys(FIRST, 0)
+        terminal = {"type": "event_msg", "payload": dict(
+            TERMINAL["payload"], info={"total_token_usage": durable(zero)},
+        )}
+        for statuses in ((), ("proven-unsent",), ("non-generating-warmup",)):
+            with self.subTest(statuses=statuses):
+                owner = self.make_owner()
+                attempts = [{"sequence": sequence, "status": status} for sequence, status in enumerate(statuses, 1)]
+                self.assertTrue(self.close_roster(owner, *attempts))
+                self.assertEqual(self.settle([terminal], owner=owner, wire_counter=zero),
+                                 {"state": "drained", "tokens": zero, "reason": None})
+
+    def test_zero_usage_requires_corroboration_from_the_original_turn(self) -> None:
+        zero = dict.fromkeys(FIRST, 0)
+        terminal = {"type": "event_msg", "payload": dict(
+            TERMINAL["payload"], info={"total_token_usage": durable(zero)},
+        )}
+        cases = (
+            ("missing wire counter", [terminal], None, 5, TURN, "request-census-empty"),
+            ("missing archive counter", [TERMINAL], zero, 5, TURN, "request-census-empty"),
+            ("nonzero wire counter", [terminal], FIRST, 5, TURN, "request-census-empty"),
+            ("unexpected response", [usage_row("unexpected", zero, zero), terminal], zero, 5, TURN,
+             "response-census-mismatch"),
+            ("different turn", [terminal], zero, 5, "other-turn", "original-turn-unconfirmed"),
+            ("hard deadline", [terminal], zero, 20, TURN, "hard-deadline"),
+        )
+        for name, rows, wire, when, turn, reason in cases:
+            with self.subTest(name=name):
+                self.now = 4
+                owner = self.make_owner()
+                self.assertTrue(self.close_roster(owner))
+                self.now = when
+                result = self.settle(rows, owner=owner, wire_counter=wire, turn_id=turn)
+                self.assertEqual((result["state"], result["reason"]), ("incomplete", reason))
 
     def test_no_generation_receipt_cannot_follow_wire_terminal_within_cutoff(self) -> None:
         self.owner.seal(8)
@@ -579,7 +614,7 @@ class RegisteredRequestCensusTests(unittest.TestCase):
 
     def test_empty_census_is_incomplete_without_waiting_for_grace(self) -> None:
         self.assertTrue(self.close_roster(self.owner))
-        self.assertEqual(self.owner.wait_until_ready(), "request-census-empty")
+        self.assertIsNone(self.owner.wait_until_ready())
         self.assertEqual(self.settle([]), {"state": "incomplete", "tokens": FIRST, "reason": "request-census-empty"})
 
     def test_hard_preemption_wakes_waiter_with_original_cutoff(self) -> None:

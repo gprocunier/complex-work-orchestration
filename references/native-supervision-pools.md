@@ -662,9 +662,12 @@ has three states.
 | State | Evidence |
 | --- | --- |
 | `complete` | The host verified a terminal counter during normal settlement. |
-| `drained` | The host sealed admission and verified that every admitted request completed within grace, with counters matching the original archived rollout. |
+| `drained` | The host sealed admission and verified the terminal status of every admitted attempt within grace, with counters matching the original archived rollout. |
 | `incomplete` | Terminal usage is unconfirmed. The report includes the reason and a verified cumulative lower bound when available. |
 
+When the closed roster shows no generation, the host requires an explicit
+zero counter from both the original client and the terminal archive. A
+missing counter leaves usage incomplete.
 A decrease in any archived cumulative component for the original turn leaves
 usage incomplete. A fault on the original worker connection also leaves a
 withdrawn worker's usage incomplete even after the host reads its receipts.

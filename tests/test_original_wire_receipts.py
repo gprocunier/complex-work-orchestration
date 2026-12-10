@@ -209,7 +209,7 @@ class OriginalWireReceiptTests(unittest.TestCase):
         ingress.observe_notification(chunk(0, []))
         ingress.observe_notification(terminal())
         self.assertTrue(census.import_closed_roster())
-        self.assertIsNotNone(census.readiness())
+        self.assertIsNone(census.readiness())
         self.assertEqual(self.settle(census, [TERMINAL]),
                          {"state": "incomplete", "tokens": None, "reason": "request-census-empty"})
 
