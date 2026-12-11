@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.57.0 - 2026-12-11
+
 - Use `gpt-6.3-astra` for bundled second-opinion critic routing and keep `gpt-6.2-astra` as the previous Astra model. Saved Astra choices carry forward.
 - Revoke every registered pool worker's provider connection on a hard stop before waiting for the writer lock, interrupting workers or cleaning up.
 - Report worker usage as incomplete if a hard stop, deadline or inconsistent provider record prevents verification of an exact total. Retain a verified token lower bound when available, based on unambiguous records before any repeated response.
