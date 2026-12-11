@@ -614,7 +614,7 @@ its mechanism and limit. [Understand these limits](https://gprocunier.github.io/
 - **Operator continuation packet:** the handoff block every closeout includes,
   from `templates/operator-handoff-packet.md`.
 - **Model roles** include Sol for leadership, adjudication and coding escalation,
-  Astra for second opinions, Luna for tool calls and parsing, and
+  Astra (`gpt-6.3-astra` by default) for second opinions, Luna for tool calls and parsing, and
   Terra for code writing and interface, visual and computer-use work.
   Spark appears in historical records.
 

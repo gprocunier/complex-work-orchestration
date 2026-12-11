@@ -3,7 +3,7 @@
   "qualification": "luna",
   "roles": {
     "sol": {"current": "gpt-6.2-sol", "previous": "gpt-6.1-sol", "selection": "explicit", "reviewer_rank": 1, "reasoning_effort": "high", "escalation_reasoning_effort": "xhigh", "worker_reasoning_effort": "medium", "worker_escalation_reasoning_effort": "high", "service_tier": "default", "purpose": "Architecture, adjudication and recorded coding escalation"},
-    "astra": {"current": "gpt-6.2-astra", "previous": "gpt-6-astra", "selection": "explicit", "reviewer_rank": 2, "purpose": "Second-opinion critic on request or escalation"},
+    "astra": {"current": "gpt-6.3-astra", "previous": "gpt-6.2-astra", "selection": "explicit", "reviewer_rank": 2, "purpose": "Second-opinion critic on request or escalation"},
     "luna": {"current": "gpt-6-luna", "previous": "gpt-5.6-luna", "selection": "explicit", "reasoning_effort": "high", "purpose": "Read-only investigation for the architect through tool calls, command output parsing and structured extraction"},
     "terra": {"current": "gpt-6.1-terra", "previous": "gpt-5.6-terra", "selection": "explicit", "reasoning_effort": "medium", "escalation_reasoning_effort": "high", "purpose": "All code writing and patch or whole-file output; interface, visual and computer-use work"}
   },

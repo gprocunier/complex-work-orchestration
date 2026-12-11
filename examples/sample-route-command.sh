@@ -3,6 +3,11 @@ set -euo pipefail
 
 python3 scripts/route_work.py \
   --json \
+  --detail \
+  "Get a second opinion on this architecture decision."
+
+python3 scripts/route_work.py \
+  --json \
   --external-ok \
   --share-boundary redacted-packet \
   --requested-role security \
