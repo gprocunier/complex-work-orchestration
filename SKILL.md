@@ -15,22 +15,21 @@ metadata:
 - independent investigations can run in parallel
 - release, lab, production, publication, or security risk needs architect judgment
 
-Beads tracking is mandatory for non-trivial work. In ordinary Codex sessions, handle narrow fixes in-thread with one Bead.
+Track non-trivial work in Beads. Handle narrow Codex fixes in-thread with one Bead.
 
 ## Operating Defaults
 
-Registered N1 needs signed admission, provider disclosure consent and separate authentication.
-Pools report refusals, archives and usage bounds.
-Hard stops revoke provider connections before acquiring writer locks.
-Ordinary pool withdrawal gives the current turn bounded grace. Interrupted
-requests on published Codex retain verified usage bounds.
+Registered N1 requires signed admission, disclosure consent and separate authentication.
+Pools report refusals, archives and usage.
+Hard stops revoke provider connections before writer locks.
+Ordinary withdrawal grants bounded turn grace. Interrupted requests retain verified usage bounds.
 Raw native and generic pools stay held. Verify capability and model.
 Campaigns, live activation, standalone calibration, tool-surface capture and maintenance observation are retired.
-[Routes](references/native-live-route-holds.md) · Leads use host permissions. Controllers contain workers and hold
-protected approvals and review evidence. [Threat model](references/security-threat-model.md#trust-on-the-supervisor-host)
+[Routes](references/native-live-route-holds.md) · Leads use host permissions. Controllers contain workers and hold protected approvals and review evidence.
+[Threat model](references/security-threat-model.md#trust-on-the-supervisor-host)
 
 - The opt-in architect profile loads `prompts/cwo-architect.md` in a fresh session. See `references/cwo-system-prompt.md`.
-- Default to `no-outside-sharing`; ask only when an outside lane adds material value.
+- Default to `no-outside-sharing`. Ask when outside work adds value.
 - Prefer review-only workers before implementation unless write ownership is disjoint.
 - For local model calls, require `--local-ok`, an explicitly configured endpoint
   and original workload admission. Review and adjudicate the captured advisory
