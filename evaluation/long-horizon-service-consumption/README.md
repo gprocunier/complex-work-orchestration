@@ -43,4 +43,14 @@ substrate provides offline evidence adjudication, synthetic checks, and helpers
 for native approval, cgroup custody, snapshot transfer, and working-time
 accounting. The evaluator holds the protocol-specific release and grading
 inputs. End-to-end qualification and scored results are pending.
-[Redesign status](../../references/evaluation-evidence.md#lh-01-redesign)
+[Redesign status](../../references/evaluation-evidence.md#long-horizon-service-consumption-redesign)
+
+The trusted evaluator adapter supplies `controller.substrate.SubstrateConfig`
+to `restore_golden` and `Scope`. Set the absolute path to the installed restore
+wrapper, the approved base image name prefix, and the evaluator-owned cgroup
+unit name prefix from evaluator configuration. Each prefix uses lowercase
+ASCII letters and digits in hyphen-separated segments, ending in a hyphen.
+The restore helper accepts positive numbered revisions in the configured image
+namespace. The wrapper must verify the base bytes and new backing image before
+boot and fail on a mismatch. Scope custody requires a canonical cgroup v2 path
+with a configured unit name ending in `.scope` or `.slice`.

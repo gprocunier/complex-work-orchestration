@@ -6,6 +6,7 @@ from hashlib import sha256
 from io import BytesIO
 import os
 from pathlib import Path
+from subprocess import DEVNULL
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -23,7 +24,15 @@ from controller.approval import ApprovalEvidenceError, Foreground, Turn, actuate
 from controller.identity import digest_json
 from controller.journal import Journal
 from controller.reflink import RejectedEntry, snapshot_reflink
-from controller.substrate import Pause, Transfer, stream_snapshot, working_duration
+from controller.substrate import (
+    Pause,
+    Scope,
+    SubstrateConfig,
+    Transfer,
+    restore_golden,
+    stream_snapshot,
+    working_duration,
+)
 
 
 def phase_one(events):
@@ -351,6 +360,75 @@ class ForegroundTests(unittest.TestCase):
 
 
 class SubstrateTests(unittest.TestCase):
+    config = SubstrateConfig(
+        restore_wrapper=Path("/usr/local/sbin/restore-fixture"),
+        golden_name_prefix="fixture-base-",
+        scope_name_prefix="fixture-run-",
+    )
+
+    def test_substrate_config_requires_absolute_wrapper_and_literal_prefixes(self):
+        with self.assertRaisesRegex(ValueError, "absolute"):
+            replace(self.config, restore_wrapper=Path("restore-fixture"))
+        for field in ("golden_name_prefix", "scope_name_prefix"):
+            for prefix in ("", "fixture", "Fixture-", "fixture.*-", "../fixture-"):
+                with self.subTest(field=field, prefix=prefix):
+                    with self.assertRaisesRegex(ValueError, "prefix"):
+                        replace(self.config, **{field: prefix})
+
+    def test_restore_checks_configured_image_namespace_and_positive_revision(self):
+        with patch("controller.substrate.subprocess.run") as run:
+            for name in (
+                "other-base-12",
+                "fixture-base-0",
+                "fixture-base-01",
+                "fixture-base-1/2",
+                "fixture-base-12\n",
+            ):
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(ValueError, "configured namespace"):
+                        restore_golden(self.config, name)
+            run.assert_not_called()
+            restore_golden(self.config, "fixture-base-12")
+            run.assert_called_once_with(
+                (
+                    "sudo",
+                    "-n",
+                    str(self.config.restore_wrapper),
+                    "restore",
+                    "fixture-base-12",
+                ),
+                stdin=DEVNULL,
+                check=True,
+                timeout=150,
+            )
+
+    def test_scope_checks_configured_namespace_and_canonical_cgroup_v2(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            scope_root = base / "fixture-run-attempt-1.scope"
+            slice_root = base / "fixture-run-attempt-1.slice"
+            scope_root.mkdir()
+            slice_root.mkdir()
+            alias = base / "fixture-run-alias.scope"
+            alias.symlink_to(scope_root, target_is_directory=True)
+            with patch("controller.substrate._filesystem", return_value=0) as filesystem:
+                for invalid in (
+                    base / "other-run-attempt-1.scope",
+                    base / "fixture-run-.scope",
+                    base / "fixture-run-attempt-1.service",
+                    alias,
+                ):
+                    with self.subTest(invalid=invalid.name):
+                        with self.assertRaisesRegex(ValueError, "canonical unit"):
+                            Scope(invalid, self.config)
+                filesystem.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "cgroup v2"):
+                    Scope(scope_root, self.config)
+                filesystem.return_value = 0x63677270
+                for root in (scope_root, slice_root):
+                    with self.subTest(root=root.name), Scope(root, self.config) as scope:
+                        self.assertEqual(scope.path, root)
+
     def test_stream_verified_before_publish_and_capture_has_no_aggregate_limit(self):
         data = b"sample" * 100
         manifest = Transfer(len(data), sha256(data).hexdigest())

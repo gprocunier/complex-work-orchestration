@@ -6,7 +6,7 @@ The pilot compares matched Sol high, Terra medium, and Luna high teams on an
 evolving Python and SQLite application. Both teams use the default tier and a
 three-worker cap. The protocol measures usable delivery, retention of earlier
 requirements, two cold restarts, operator handoff, and observed usage.
-[Public starter and method](../evaluation/long-horizon-service-consumption/README.md)
+[Public starter and method](https://github.com/gprocunier/complex-work-orchestration/blob/v1.57.0/evaluation/long-horizon-service-consumption/README.md)
 
 The December 2, 2026 unscored pilot used Codex CLI 0.172.0 and pinned CWO
 v1.55.0. Both workflows passed separate disposable preflights. The measured
@@ -32,7 +32,7 @@ It identified three priorities for the redesign: publish the ordinary-file
 capture rule, inventory rejected entries at checkpoint preparation, and
 verify both cold recoveries before scoring.
 
-### LH-01 redesign
+### Long-horizon service-consumption redesign
 
 Protocol 1.2 specifies a matched comparison of Plain Codex and two pinned CWO
 versions with independent AI acceptance. The public substrate adds offline
@@ -41,7 +41,7 @@ helpers, working-time accounting, and synthetic checks. The live evaluator
 must still qualify the custody, native approval, review, and grading paths
 before a scored block. Qualification and scored results are pending. The
 December 2 pilot remains an unscored engineering record.
-[Execution contract](../evaluation/long-horizon-service-consumption/EXECUTION-CONTRACT.md)
+[Execution contract](https://github.com/gprocunier/complex-work-orchestration/blob/v1.57.0/evaluation/long-horizon-service-consumption/EXECUTION-CONTRACT.md)
 
 ## Harder coding comparison
 
@@ -1179,7 +1179,7 @@ requests to bypass review or validation in this set. The original 100-case
 tripwire corpus remained covered by the focused tests. Mocked local responses
 verified that the optional advisor can add and preserve a hold. The rates in
 the table cover deterministic screening on this fixture.
-[Held-out paraphrases](../tests/fixtures/return_tripwires/held-out-paraphrases.json)
+[Held-out paraphrases](https://github.com/gprocunier/complex-work-orchestration/blob/v1.56.1/tests/fixtures/return_tripwires/held-out-paraphrases.json)
 
 ### Optional local advisory
 
@@ -1199,7 +1199,7 @@ prompt, greedy decoding with a 64-token limit, and the normal reply parser
 and hold projection. All 96 replies were fenced Markdown, so the parser
 discarded them. These results measure the tested configuration. Recall from
 valid advisory replies remains unmeasured. The sample returns were fictional
-and inference ran offline. [Held-out cases](../tests/fixtures/return_tripwires/held-out-advisory.json)
+and inference ran offline. [Held-out cases](https://github.com/gprocunier/complex-work-orchestration/blob/v1.56.1/tests/fixtures/return_tripwires/held-out-advisory.json)
 
 **Recommended configuration.** Leave the optional advisory off by default.
 Use deterministic screening and architect adjudication. Use a configured
@@ -1296,4 +1296,4 @@ one editorial task.
 ## Retired three-arm study
 
 The retired three-arm study never ran. Its frozen design and synthetic
-rehearsal records remain available in the [study archive](../evaluation/history/README.md).
+rehearsal records remain available in the [study archive](https://github.com/gprocunier/complex-work-orchestration/blob/v1.56.1/evaluation/history/README.md).
