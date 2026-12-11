@@ -168,7 +168,7 @@ provider metadata, redaction, validation, audit and [sizing](references/run-read
 [Screen packets and returns](references/external-contracting.md#return-screening), normalize returns and get architect adjudication.
 Choose [Gemini effort](references/external-contracting.md#gemini-critic-variants) before packet preparation.
 Choose [second opinions](references/model-roles-and-second-opinions.md#choose-a-second-opinion-panel)
-by consequence. Astra adds depth. Approve outside providers before sending.
+by consequence. Astra defaults to `gpt-6.3-astra`. Approve outside providers first.
 
 ```bash
 python3 scripts/build_contractor_packet.py --bead <id> --executor <executor> --share-boundary redacted-packet --opt-in-record="$APPROVAL_REF" --format json --output contractor-packet.json

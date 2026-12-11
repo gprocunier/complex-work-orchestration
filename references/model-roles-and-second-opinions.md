@@ -110,6 +110,9 @@ consequence of the decision.
 | Release-blocking decision or disputed high-severity finding | Astra, Neon, Opus and ChatGPT Pro. Run one second pass with a named job. |
 
 Astra is available on escalation or when the user asks for a second opinion.
+The bundled role uses `gpt-6.3-astra` and records `gpt-6.2-astra` as the previous
+model. [Saved Astra choices](native-supervision.md#choose-models-for-roles)
+continue to apply.
 Use `route_work.py --json --detail` to see the proposed panel, its triggers, the
 outside providers that need approval and any named second pass. For an
 eligible Astra selection, use `dispatch_work.py --second-opinion-critic astra`
@@ -120,7 +123,7 @@ Sol, Astra and ChatGPT Pro are in the OpenAI family. Astra and Pro add depth
 within that family. Opus and Neon add Anthropic and Google review. A qualified
 Neon return enters primary synthesis under the same evidence and adjudication
 rules as qualified Anthropic and OpenAI returns.
-[Neon and Astra comparison](https://artificialanalysis.ai/models/comparisons/gemini-4-neon-vs-gpt-6-2-astra)
+[Historical Neon and GPT-6.2 Astra comparison](https://artificialanalysis.ai/models/comparisons/gemini-4-neon-vs-gpt-6-2-astra)
 
 Name each outside provider in the approval before sending any material.
 Use the same revision, requirements and acceptance criteria for all reviewers.
