@@ -15,7 +15,7 @@ metadata:
 - independent investigations can run in parallel
 - release, lab, production, publication, or security risk needs architect judgment
 
-Track non-trivial work in Beads. Handle narrow Codex fixes in-thread with one Bead.
+Beads tracking is mandatory for non-trivial work. Handle narrow fixes in-thread with one Bead.
 
 ## Operating Defaults
 
