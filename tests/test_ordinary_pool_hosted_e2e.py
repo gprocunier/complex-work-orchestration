@@ -1085,6 +1085,10 @@ def finish_answer(marker):""")
     def _signed_withdrawal_ready(coordinator, worker, mode, observation):
         if worker._wire_tokens is None:
             return False
+        peer = worker.parent.workers["worker-1"]
+        require_peer_terminal = mode not in ("pre-overlap", "partial-debit")
+        if require_peer_terminal and peer.wire.terminal != "completed":
+            return False
         if mode == "writer":
             ready = observation["writer_waiting"].is_set()
         elif mode == "partial-debit":
@@ -1092,15 +1096,16 @@ def finish_answer(marker):""")
         elif mode == "pre-overlap":
             ready = worker.child_id in worker.limits._provisional_arrivals
         else:
-            peer = worker.parent.workers["worker-1"]
-            ready = worker._writer_done and peer.wire.terminal == "completed"
+            ready = worker._writer_done
         if not ready:
             return False
         try:
             episode = json.loads((coordinator.control_file.parent / _EPISODE_FILE).read_bytes())
         except FileNotFoundError:
             return False
-        return worker.child_id in episode["eligible"]
+        # The file reflects the last scheduler poll, which can precede the peer's terminal notification.
+        eligible = episode["eligible"]
+        return worker.child_id in eligible and (not require_peer_terminal or peer.child_id not in eligible)
 
     def _publish_signed_withdrawal(self, coordinator, selection_host, child_id, overlap):
         with self.assertRaisesRegex(DeferredAttestationError, "contained-ordinary-withdrawal-scope-lost"):
@@ -1110,6 +1115,8 @@ def finish_answer(marker):""")
     def _record_signed_withdrawal(self, coordinator, progress, worker, mode, observation, submitter, path):
         self.assertIsNone(worker.wire.terminal)
         self.assertEqual(worker._wire_tokens["total"], 21)
+        if mode == "writer":
+            self.assertTrue(worker.containment._writer.awaiting_writer_release())
         receipt = json.loads(path.read_bytes())
         episode = receipt["episode"]
         self.assertEqual(episode["transaction_id"], worker.parent.plan["transaction_id"])
@@ -1189,10 +1196,11 @@ def finish_answer(marker):""")
         stack.callback(resume.set)
 
     def _queue_signed_withdrawal(self, selection_host, child_id, *, check_peer_unavailable):
-        unavailable_children = ("worker-1", "unsigned-worker") if check_peer_unavailable else ("unsigned-worker",)
-        for unavailable in unavailable_children:
-            with self.assertRaisesRegex(ValueError, "ordinary-withdrawal-child-"):
-                selection_host.queue_worker_withdrawal(unavailable)
+        with self.assertRaisesRegex(ValueError, "ordinary-withdrawal-child-mismatch"):
+            selection_host.queue_worker_withdrawal("unsigned-worker")
+        if check_peer_unavailable:
+            with self.assertRaisesRegex(ValueError, "ordinary-withdrawal-child-unavailable"):
+                selection_host.queue_worker_withdrawal("worker-1")
         path = selection_host.queue_worker_withdrawal(child_id)
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         with self.assertRaisesRegex(ValueError, "ordinary-withdrawal-approval-mismatch"):
