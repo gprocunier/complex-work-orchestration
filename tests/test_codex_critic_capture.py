@@ -165,7 +165,7 @@ class CodexCriticCaptureTests(unittest.TestCase):
 
     def test_cli_prepares_and_captures_exact_astra_critic(self):
         task = "Get a second opinion on this architecture decision."
-        model = resolve_model("astra")
+        model = "gpt-6.3-astra"
         workload = self.root / "astra-workload.json"
         workload.write_text(json.dumps(planned_critic(task, model=model, effort="high",
                                                       executor=ASTRA_CRITIC_EXECUTOR)), encoding="utf-8")

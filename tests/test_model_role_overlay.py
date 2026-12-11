@@ -199,12 +199,13 @@ class ModelRoleOverlayTests(unittest.TestCase):
         self.assertEqual((row["model"], row["verification_status"]), ("gpt-10-terra", "unavailable"))
 
     def test_catalog_checks_the_selected_pin_and_effort(self):
-        update_role("astra", {"selection": "latest-in-family", "pin": "gpt-10-astra", "effort": "xhigh"})
-        options = catalog("gpt-10-astra", "gpt-11-astra", efforts=("high",))
+        update_role("astra", {"selection": "latest-in-family", "pin": "gpt-6.2-astra", "effort": "xhigh"})
+        options = catalog("gpt-6.2-astra", "gpt-6.3-astra", efforts=("high",))
         with self.assertRaisesRegex(ModelRoleOverlayError, "astra.*field 'effort'.*'xhigh'"):
             model_identities.resolve_model("astra", catalog=options)
-        self.assertEqual(model_identities.resolve_model("astra", catalog=catalog("gpt-10-astra", "gpt-11-astra")),
-                         "gpt-10-astra")
+        options = catalog("gpt-6.2-astra", "gpt-6.3-astra", efforts=("high", "xhigh"))
+        self.assertEqual(model_identities.resolve_model("astra", catalog=options), "gpt-6.2-astra")
+        self.assertEqual(model_identities.role_effort("astra"), "xhigh")
 
     def test_worker_escalation_retains_the_reason_and_advertised_effort_requirements(self):
         update_role("terra", {"model": "gpt-10-terra"})

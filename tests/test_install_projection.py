@@ -172,12 +172,16 @@ class ProjectionDocumentTests(unittest.TestCase):
 
     def test_checker_manifest_includes_security_policy_and_projection(self) -> None:
         manifest = checker.build_manifest(ROOT)
-        paths = {item["path"] for item in manifest["files"]}
+        files = {item["path"]: item["sha256"] for item in manifest["files"]}
         for path in ("SECURITY.md", "LICENSE", "VERSION", "SKILL.md", "AGENTS.md", "agents/openai.yaml", PROJECTION):
             with self.subTest(path=path):
-                self.assertIn(path, paths)
-        self.assertFalse(any(path.startswith(("tests/", "tools/")) or "__pycache__" in path for path in paths))
+                self.assertIn(path, files)
+        self.assertFalse(any(path.startswith(("tests/", "tools/")) or "__pycache__" in path for path in files))
         self.assertEqual(manifest["projection"]["path"], PROJECTION)
+        model_roles = checker.read_model_roles_bytes(ROOT)
+        self.assertEqual(files["policy/model-roles.yaml"], hashlib.sha256(model_roles).hexdigest())
+        astra = json.loads(model_roles)["roles"]["astra"]
+        self.assertEqual((astra["current"], astra["previous"]), ("gpt-6.3-astra", "gpt-6.2-astra"))
 
     def test_malformed_projection_is_refused(self) -> None:
         base = [("SKILL.md", "file"), ("SECURITY.md", "file"), ("scripts", "directory"), ("policy", "directory")]
