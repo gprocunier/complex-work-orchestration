@@ -1695,7 +1695,6 @@ def _route_row(row: _JsonValue, columns: list[str], *, compact: bool) -> _Record
 def _route_layout(value: _Record, *, compact: bool) -> _Record:
     if "route_columns" not in value:
         need("contract_row_encoding" not in value, "contract rows require declared route columns")
-        need("manual_decision_columns" not in value, "manual decision rows require declared route columns")
         return value
     columns = value["route_columns"]
     need(type(columns) is list and 1 <= len(columns) <= 32
@@ -1709,16 +1708,6 @@ def _route_layout(value: _Record, *, compact: bool) -> _Record:
              "contract row encoding refused")
         result["contracts"] = {
             key: _route_row(row, columns, compact=compact) for key, row in cast(_Record, contracts).items()
-        }
-    if "manual_decision_columns" in value:
-        decision_columns = value["manual_decision_columns"]
-        decisions = value.get("manual_decisions")
-        need(decision_columns == ["conclusion", "evidence_contracts", "explicit_constructor_sites",
-                                  "external_trust_limit", "later_consumer_bytes", "reason",
-                                  "review_evidence", "selected_resources", "source"]
-             and type(decisions) is dict, "manual decision columns refused")
-        result["manual_decisions"] = {
-            key: _route_row(row, decision_columns, compact=compact) for key, row in cast(_Record, decisions).items()
         }
     need(compact or len(encoded(result)) <= MAX_FILE, "decoded inventory string budget exceeded by route columns")
     return result

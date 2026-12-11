@@ -274,7 +274,6 @@
     "supervision.registered_pool_containment",
     "supervision.registered_pool_qualification_capability",
     "supervision.registered_pool_rollout",
-    "supervision.registered_request_census",
     "supervision.transport",
     "supervision.transport.app_server",
     "supervision.transport.private_io",
@@ -286,15 +285,6 @@
   "supervision.registered_pool_rollout": [
     "native_pool_qualification_errors",
     "native_session_boundary"
-  ],
-  "supervision.original_wire_receipts": [
-    "protocol_frames",
-    "supervision.registered_pool_rollout"
-  ],
-  "supervision.registered_request_census": [
-    "native_session_boundary",
-    "supervision.original_wire_receipts",
-    "supervision.registered_pool_rollout"
   ],
   "supervision.registered_n1_qualification": [
     "codex_protocol_capabilities",
@@ -1206,8 +1196,7 @@
     "native_tool_isolation",
     "native_worker_contracts",
     "supervision.transport.app_server",
-    "supervision.transport.errors",
-    "supervision.turn_observations"
+    "supervision.transport.errors"
   ],
   "supervision.turn_observations": [],
   "supervision.registered_host_roots": [
@@ -1265,7 +1254,6 @@
     "prepared_outbound",
     "protocol_frames",
     "supervision",
-    "supervision.original_wire_receipts",
     "supervision.registered_containment",
     "supervision.registered_findings_commands",
     "supervision.registered_finite_input",
@@ -1274,7 +1262,6 @@
     "supervision.registered_n1_qualification",
     "supervision.registered_pool",
     "supervision.registered_pool_containment",
-    "supervision.registered_request_census",
     "supervision.transport.errors",
     "supervision.transport.private_io",
     "supervision.transport.protocol_pipes",

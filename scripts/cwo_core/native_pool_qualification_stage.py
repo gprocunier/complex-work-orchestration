@@ -741,7 +741,7 @@ class PoolQualificationRunLimits:
         self._dispatching: tuple[str, int] | None = None
         self._contained_admission: ContainedPoolAdmission | None = None
         self._provisional_arrivals: set[str] = set()
-        # Freeze cohort debits at selection. Only the exact callback wakes once its owner starts sealing.
+        # Freeze cohort debits at selection. Only the withdrawn callback wakes after grace starts.
         self._provisional_withdrawal: tuple[tuple[str, int | str], bool] | None = None
         self._writer_releases: set[tuple[str, int | str]] = set()
 

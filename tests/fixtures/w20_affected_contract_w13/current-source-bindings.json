@@ -66,8 +66,6 @@
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:CoherentServerRequests=other:cwo_core.supervision.transport.registered_requests._CoherentServerRequests",
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:RegisteredFiniteInput=other:cwo_core.supervision.registered_finite_input.RegisteredFiniteInput",
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:finite_calls=other:builtins.module",
-      "cwo_core.supervision.transport.app_server:_WorkerWire._bind_launched_request_owner:RegisteredRequestCensus=other:cwo_core.supervision.registered_request_census.RegisteredRequestCensus",
-      "cwo_core.supervision.transport.app_server:_WorkerWire._bind_original_admission_root:original_receipts=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_RegisteredServer.__init__:n1=other:builtins.module",
       "cwo_core.supervision.transport.app_server:_RegisteredServer._check_qualification_turn:TIER=other:builtins.str",
       "cwo_core.supervision.transport.app_server:_RegisteredServer._observe_qualified_tool_item:FINITE_TOOL_NAMESPACE=other:builtins.str",
@@ -116,9 +114,5 @@
       "registered_contained_pool_host",
       "registered_pool_qualification"
     ]
-  },
-  "turn_helper_source_sha256": {
-    "turn_from_thread": "67cbf63780dc9e42275a541295ebfa7a2078e755796d39d9a1b836085f370573",
-    "turn_items": "31876101d8d58e12889513eb357e1433b1c8a98ae3a8991198cea07b49a6123b"
   }
 }

@@ -89,8 +89,6 @@ from cwo_core.supervision.transport.private_io import (
 )
 
 if TYPE_CHECKING:
-    from .. import original_wire_receipts as original_receipts
-    from ..registered_request_census import RegisteredRequestCensus
     from .registered_tool_observations import QualifiedCall
 
 
@@ -3051,7 +3049,6 @@ def _registered_protocol() -> ModuleType:
 
 
 _POOL_CONTROL_RPCS = frozenset({"turn/interrupt", "thread/archive"})
-_REQUEST_ADMISSION_SEAL = "turn/requestAdmission/seal"
 _CALLBACK_REPLY_BYTES = 4096
 _FINDINGS_CALLBACK_REFUSAL = "Read-only command or poll refused."
 # A settled refusal has the exact expected debit and launch state.
@@ -3107,16 +3104,6 @@ class _OrdinaryWriterRefusal:
     original_pending: bool
 
 
-@dataclass(slots=True)
-class _OriginalAdmissionSeal:
-    request_scope: dict[str, int | str]
-    ingress: original_receipts.OriginalReceiptIngress
-    cutoff: float | None = None
-    request_id: int | None = None
-    outbound: tuple[bytes, tuple[Any, ...]] | None = None
-    acknowledged: bool = False
-
-
 class _ObservedInput(DeadlineProtocolInput):
     def fileno(self):
         return self.descriptor
@@ -3131,10 +3118,6 @@ class _WorkerWire(RegisteredAppServer):
     _ordinary_refusal_thread: threading.Thread | None = None
     terminal_observed_at: float | None = None
     ordinary_stop_wire_counter: dict[str, int] | None = None
-    _original_admission_epoch: str | None = None
-    _original_admission: _OriginalAdmissionSeal | None = None
-    _original_admission_census: RegisteredRequestCensus | None = None
-    _original_admission_owner: object | None = None
 
     def __init__(self, worker):
         from .. import registered_pool, registered_pool_containment
@@ -3175,31 +3158,7 @@ class _WorkerWire(RegisteredAppServer):
 
     def _prepare_rpc_state(self):
         super()._prepare_rpc_state()
-        if (epoch := getattr(self.lifetime, "request_owner_epoch", None)) is not None:
-            self.connection_epoch_sha256 = epoch
         _QUALIFICATION_RPC.register(self, (self.factory.require_effect, self._check_effect_rpc, self.factory.selection[2]))
-
-    def _initialize_protocol(self, home: Path, binding: Mapping[str, Any] | None) -> None:
-        super()._initialize_protocol(home, binding)
-        if (epoch := getattr(self.lifetime, "request_owner_epoch", None)) is not None:
-            self._bind_launched_request_owner(epoch)
-
-    def _bind_launched_request_owner(self, epoch: str) -> None:
-        from ..registered_request_census import RegisteredRequestCensus
-
-        self.factory.require_effect()
-        broker = self.lifetime.require_launched_request_owner(self.process)
-        census = RegisteredRequestCensus(hard_deadline=self.factory.limits.deadline)
-
-        def begin_seal(cutoff: float) -> None:
-            _require_pool_qualification(self._retains_original_census(census, broker)
-                                        and census.seal(cutoff) == cutoff, "original-admission-census-binding")
-            self.begin_request_admission_seal(cutoff)
-
-        self._bind_original_admission_epoch(epoch)
-        broker.census = census
-        broker.begin_seal = begin_seal
-        broker.poll_seal = self.poll_request_admission_seal
 
     def _check_effect_rpc(self, method, frame):
         self.factory.require_effect()
@@ -3283,140 +3242,6 @@ class _WorkerWire(RegisteredAppServer):
             return copy.deepcopy(result), {"request_id": request_id, "request_sha256": request_digest,
                                       "response_sha256": response_digest}
 
-    def _bind_original_admission_epoch(self, epoch: str) -> None:
-        """Retain the trusted launcher's opt-in before the original thread/start."""
-        with self._condition:
-            _require_pool_qualification(self._original_admission_epoch is None and "thread/start" not in self._sent
-                                        and _registered_protocol().is_protocol_text(epoch)
-                                        and epoch == self.connection_epoch_sha256
-                                        and not self._findings_mode and not self.factory.parent.calibration_only,
-                                        "original-admission-launch-binding")
-            self._original_admission_epoch = epoch
-
-    def _has_original_admission_epoch(self) -> bool:
-        return self._original_admission_epoch is not None and self._original_admission_epoch == self.connection_epoch_sha256
-
-    def _bind_original_admission_root(self) -> None:
-        from .. import original_wire_receipts as original_receipts
-        thread_id, turn_id, turn_request_id = self._wire_turn
-        thread_request_id = self._sent["thread/start"][0]
-        thread = self._replies[thread_request_id][0].get("thread")
-        _require_pool_qualification(self._original_admission is None and self._original_admission_epoch == self.connection_epoch_sha256
-                                    and type(thread) is dict and thread.get("id") == thread_id,
-                                    "original-admission-root-binding")
-        scope = {"workerId": self.factory.child_id, "wireEpoch": self.connection_epoch_sha256,
-                 "threadId": thread_id, "rootTurnId": turn_id,
-                 "threadStartRequestId": thread_request_id, "turnStartRequestId": turn_request_id}
-        ingress = original_receipts.OriginalReceiptIngress(scope)
-        if (census := self._original_admission_census) is not None:
-            self._bind_original_admission_census(census, ingress)
-        self._original_admission = _OriginalAdmissionSeal(scope, ingress)
-
-    @property
-    def original_receipt_ingress(self) -> original_receipts.OriginalReceiptIngress | None:
-        admission = self._original_admission
-        return None if admission is None else admission.ingress
-
-    def _retains_original_census(self, census: RegisteredRequestCensus, owner: object) -> bool:
-        admission = self._original_admission
-        return (self._has_original_admission_epoch() and admission is not None
-                and owner is self._original_admission_owner is self.lifetime.provider_network
-                and self._original_admission_census is census and census._original_wire is admission.ingress
-                and self._wire_turn == (*admission.ingress.scope, admission.request_scope["turnStartRequestId"])
-                and self._sent.get("thread/start", (None,))[0] == admission.request_scope["threadStartRequestId"])
-
-    def _reserve_original_admission_census(self, census: RegisteredRequestCensus, owner: object) -> bool:
-        with self._condition:
-            if not self._has_original_admission_epoch():
-                return False
-            bound = self._original_admission_census
-            _require_pool_qualification(bound is None or (bound is census and owner is self._original_admission_owner),
-                                        "original-admission-census-binding")
-            ingress = self.original_receipt_ingress
-            _require_pool_qualification(census._original_wire is None or census._original_wire is ingress,
-                                        "original-admission-census-binding")
-            if ingress is not None:
-                self._bind_original_admission_census(census, ingress)
-            self._original_admission_census, self._original_admission_owner = census, owner
-            return True
-
-    @staticmethod
-    def _bind_original_admission_census(census: RegisteredRequestCensus, ingress: original_receipts.OriginalReceiptIngress) -> None:
-        census.bind_original_wire(ingress)
-        census.bind_original(*ingress.scope)
-
-    def _import_original_admission_receipts(self, admission: _OriginalAdmissionSeal) -> None:
-        if admission.acknowledged and (census := self._original_admission_census) is not None:
-            census.import_closed_roster()
-
-    def _has_original_admission_ack(self, cutoff: float) -> bool:
-        admission = self._original_admission
-        return admission is not None and admission.cutoff == cutoff and admission.acknowledged
-
-    def _original_seal_authorized(self, cutoff: float, *, recording: bool = False) -> bool:
-        stop = self.factory._ordinary_stop
-        return (self.transport_failure is None and not self._retiring.is_set() and stop is not None
-                and self._retains_original_census(stop.census, stop.owner)
-                and stop.wire is self and (stop.can_record_seal_cutoff if recording else stop.accepts_refusal)
-                and stop.decision.cutoff == cutoff <= self.factory.limits.deadline and (recording or time.monotonic() < cutoff))
-
-    def begin_request_admission_seal(self, cutoff: float) -> None:
-        """Retain the latched cutoff. Seal transmission requires unexpired grace."""
-        admission = self._original_admission
-        _require_pool_qualification(admission is not None and admission.cutoff is None
-                                    and self._original_seal_authorized(cutoff, recording=True), "original-admission-seal-binding")
-        admission.cutoff = cutoff
-
-    def poll_request_admission_seal(self) -> float | None:
-        """Attempt at most one nonblocking write or return the exact retained ACK."""
-        admission = self._original_admission
-        if admission is None or (cutoff := admission.cutoff) is None or not self._condition.acquire(blocking=False):
-            return None
-        try:
-            if self._original_seal_authorized(cutoff):
-                if admission.acknowledged:
-                    return cutoff
-                self._try_original_admission_write(admission, cutoff)
-        finally:
-            self._condition.release()
-        return None
-
-    def _try_original_admission_write(self, admission: _OriginalAdmissionSeal, cutoff: float) -> None:
-        if _REQUEST_ADMISSION_SEAL in self._sent or self._wire_writing:
-            return
-        writer = self.process.stdin
-        if not writer._lock.acquire(blocking=False):
-            return
-        try:
-            if admission.request_id is None:
-                self._request_id += 1
-                admission.ingress.expect_seal(self._request_id, deadline=cutoff)
-                admission.request_id = self._request_id
-                payload = {"id": self._request_id, "method": _REQUEST_ADMISSION_SEAL, "params": admission.request_scope}
-                admission.outbound = _prepare_native_frame(payload, _REQUEST_ADMISSION_SEAL)
-            assert admission.outbound is not None
-            frame, frame_proof = admission.outbound
-            fd = writer.descriptor
-            _require_pool_qualification(not os.get_blocking(fd) and len(frame) <= os.fpathconf(fd, "PC_PIPE_BUF"),
-                                        "original-admission-atomic-write")
-            writer.flush()
-            frame = self._checked_write_frame(frame_proof, frame, None, _REQUEST_ADMISSION_SEAL)
-            if not self._original_seal_authorized(cutoff):
-                return
-            # The operation only closes admission. Broker revocation never takes these locks.
-            try:
-                count = os.write(fd, frame)
-            except (BlockingIOError, InterruptedError):
-                return
-            except OSError:
-                self._write_fault("original-admission-write-failed")
-            if count != len(frame):
-                self._write_fault("original-admission-partial-write")
-            self._sent[_REQUEST_ADMISSION_SEAL] = admission.request_id, sha256_bytes(frame)
-            admission.ingress.seal_written(admission.request_id)
-        finally:
-            writer._lock.release()
-
     def _classify_ingress(self, message: object) -> object:
         """Apply generic limits with narrow projections for approved large values."""
         from .registered_tool_observations import finite_tool_json_bytes
@@ -3497,8 +3322,7 @@ class _WorkerWire(RegisteredAppServer):
                 self._ingress = self._classify_ingress(message), sha256_bytes(raw)
                 if type(self._ingress[0]) is protocol.Response:
                     with self._condition:
-                        if self._observe_response(message, self._ingress[1]):
-                            continue
+                        self._observe_response(message, self._ingress[1])
                 yield line
                 if self.transport_failure is not None:
                     return
@@ -3506,22 +3330,13 @@ class _WorkerWire(RegisteredAppServer):
         except Exception as failure:
             self._fail_transport(failure, source="protocol-read")
 
-    def _observe_response(self, message: Mapping[str, Any], digest: str) -> bool:
+    def _observe_response(self, message: Mapping[str, Any], digest: str) -> None:
         request_id = message["id"]
         _require_pool_qualification(type(request_id) is int and 0 < request_id <= self._request_id
                  and request_id not in self._response_ids, "response-binding")
         self._response_ids.add(request_id)
         observed = dict(self._sent.values())
         _require_pool_qualification(request_id in {1, *observed}, "response-before-physical-write")
-        if request_id == self._sent.get(_REQUEST_ADMISSION_SEAL, (None,))[0]:
-            admission = self._original_admission
-            _require_pool_qualification(admission is not None and request_id == admission.request_id,
-                                        "original-admission-response-binding")
-            admission.ingress.observe_ack(self._ingress[0])
-            admission.acknowledged = True
-            self._import_original_admission_receipts(admission)
-            self._condition.notify_all()
-            return True
         result = message.get("result")
         if request_id in observed and type(result) is dict:
             self._replies[request_id] = copy.deepcopy(result), digest
@@ -3531,22 +3346,13 @@ class _WorkerWire(RegisteredAppServer):
                      and turn.get("status") == "inProgress" and turn.get("items") == [] and self._wire_turn is None,
                      "turn-acknowledgement")
             self._wire_turn = self.thread_id, turn["id"], request_id
-            if self._original_admission_epoch is not None:
-                self._bind_original_admission_root()
-        return False
 
     def _receive_method(self, message):
         try:
             if "id" in message:
                 self._receive_request(message)
-            elif self._original_admission_epoch is not None and message["method"] == "turn/requestAdmission/terminalReceipts":
-                _require_pool_qualification(self._original_admission is not None, "original-admission-receipt-before-root")
-                self._original_admission.ingress.observe_notification(self._ingress[0])
             else:
                 self._observe_notification(message)
-                if message["method"] == "turn/completed" and (admission := self._original_admission) is not None:
-                    admission.ingress.observe_notification(self._ingress[0])
-                    self._import_original_admission_receipts(admission)
         except Exception as failure:
             self._fail_transport(failure, source="request-ingress")
 
@@ -3837,11 +3643,12 @@ class _WorkerWire(RegisteredAppServer):
             _require_pool_qualification(self._wire_turn is not None and identity == self._wire_turn[:2] and self.terminal is None,
                      "terminal-binding")
             self.qualified_tool_evidence.observe_turn_terminal(params)
-            self.terminal = turn.get("status")
-            _require_pool_qualification(self.terminal in {"completed", "interrupted", "failed"}, "terminal-status")
-            self.terminal_observed_at = time.monotonic()
+            status = turn.get("status")
+            _require_pool_qualification(status in {"completed", "interrupted", "failed"}, "terminal-status")
             if self._ordinary_stop is not None:
                 self.ordinary_stop_wire_counter = self.factory._latest_wire_tokens
+            self.terminal_observed_at = time.monotonic()
+            self.terminal = status
 
     def _decision(self, method, params):
         return "decline"

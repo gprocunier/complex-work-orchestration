@@ -73,12 +73,6 @@ witness bodies; they do not infer call edges or replace any source identity.
 The `route-columns-v1` contract encoding uses the same positional fields as
 route rows. The checker expands each template before applying route overrides.
 
-An inventory can declare `manual_decision_columns` to store each manual
-decision as a positional row. The checker expands the row before reviewing the
-decision and accepts older inventories that store decisions with named fields.
-Decision identifiers and route references use the same validation in both
-layouts.
-
 The inventory is authored decision data. Every route has an explicit manual
 conclusion and limits. Neither its presence nor a matching source hash approves
 that conclusion. Constructors, virtual calls, callbacks, context entry, dynamic

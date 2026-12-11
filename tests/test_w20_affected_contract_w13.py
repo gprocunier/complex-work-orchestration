@@ -1040,21 +1040,32 @@ class ConsumerCompatibilityTests(unittest.TestCase):
                         if consumer_name == "run_native_pool_activation_preview" and name in RETIRED_PREVIEW_IMPORTS:
                             self.assertFalse(hasattr(consumer, name))
                             continue
-                        self.assertIs(getattr(consumer, name), getattr(source, name))
+                        # The baseline inventory stays historical. The pure helper
+                        # retains its owning module without rewriting the facade.
+                        current = source
+                        if (consumer_name, source_name, name) == (
+                            "cwo_core.maintenance_native_runtime",
+                            "run_native_pool_live_canaries", "turn_items",
+                        ):
+                            current = importlib.import_module("cwo_core.supervision.turn_observations")
+                        self.assertIs(getattr(consumer, name), getattr(current, name))
 
     def test_current_turn_owner_preserves_frozen_helper_implementations(self) -> None:
         owner = importlib.import_module("cwo_core.supervision.turn_observations")
         runtime = importlib.import_module("cwo_core.maintenance_native_runtime")
         self.assertIs(runtime.turn_items, owner.turn_items)
-        # Source pins come from the historical session_evidence definitions.
-        pins = _current_relocation_bindings()["turn_helper_source_sha256"]
+        self.assertIsNot(runtime.turn_items, LIVE.turn_items)
         for name in ("turn_from_thread", "turn_items"):
             with self.subTest(helper=name):
+                old = getattr(LIVE, name)
                 current = getattr(owner, name)
-                self.assertIs(current, getattr(LIVE, name))
-                self.assertIs(current, getattr(EVIDENCE, name))
+                self.assertIs(old, getattr(EVIDENCE, name))
+                self.assertEqual(old.__module__, "cwo_core.supervision.session_evidence")
                 self.assertEqual(current.__module__, "cwo_core.supervision.turn_observations")
-                self.assertEqual(_source_sha256(current), pins[name])
+                self.assertEqual(
+                    ast.dump(ast.parse(inspect.getsource(old))),
+                    ast.dump(ast.parse(inspect.getsource(current))),
+                )
 
     def test_lazy_imports_resolve_to_the_same_objects(self) -> None:
         # Each function-level import statement in every lazy consumer of the moved

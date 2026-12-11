@@ -384,23 +384,13 @@ If terminal usage is missing or an archived counter regresses, the report shows
 any verified lower bound and the reason usage is incomplete.
 If a hard stop or deadline interrupted the worker, the report includes that cause.
 
-The offline ordinary withdrawal preview runs a modified client against a
-synthetic provider. The trusted embedding caller must bind the modified
-client's executable pin at launch. The ordinary published CLI launches without
-this binding, so the controller cannot advertise an ordinary withdrawal.
-The modified client seals admission and reports terminal receipts. The
-controller gives admitted requests bounded grace and reports verified usage as
-drained. When the closed request roster shows no generation, a zero total
-requires matching zero counters from the original client and archive.
-For an eligible preview worker, `cwo delegate-pool --pool-request PATH
---withdraw-worker CHILD` queues withdrawal using the original execute request.
-The scheduler keeps reading replies while the seal acknowledgement is pending.
-An already released writer settles before grace begins.
-If withdrawal removes the selected callback before the cohort passes the
-writer overlap gate, writer effects stay blocked and any existing debit on
-that callback stays pending for reconciliation. The controller archives the
-selected worker, then contains the remaining cohort. Once the cohort has
-passed the overlap gate, peers can finish under their original debits.
+An eligible worker in a running pool can be withdrawn with
+`cwo delegate-pool --pool-request PATH --withdraw-worker CHILD`. The
+controller gives the current turn bounded grace to settle and archives the
+worker before cleanup. Hard stops take precedence. On published Codex
+0.172.0 and 0.174.0, a stop that interrupts a model request reports the
+verified retained lower bound when available. An exact total requires
+closed turn and archive evidence.
 [Contained pool execution](references/native-supervision-pools.md#contained-pool-execution)
 
 When the host must contain the pool, it closes effect authority and revokes all

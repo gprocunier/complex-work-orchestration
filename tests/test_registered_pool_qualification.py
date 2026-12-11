@@ -16,7 +16,7 @@ import tempfile
 from threading import Barrier, Condition, Event, Lock
 from time import monotonic, sleep
 from traceback import walk_tb
-from types import MethodType, SimpleNamespace
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -904,7 +904,6 @@ class RegisteredPoolQualificationTests(unittest.TestCase):
             containment._appserver = lifetime
             worker = Mock(child_id=child_id, containment=containment, wire=None, _resources_closed=False,
                           _ordinary_stop=None, _active_ordinary_stop=None)
-            worker._request_census.return_value = None
             parent.workers[child_id] = worker
         first, second = parent.workers.values()
         before_cleanup = []
@@ -1641,14 +1640,14 @@ class PatchCallbackTests(unittest.TestCase):
         next(lines)
         return wire, request, frames[1]
 
-    def _ordinary_stop_fixture(self, *, defer_wire=False):
+    def _ordinary_stop_fixture(self):
         wire, request, _ = self._callback_wire({}, current={}, patch_mode=False)
         worker = wire.factory
         parent = object.__new__(adapter._PoolParent)
         parent.authority, parent.plan = {"mode": "ordinary"}, {"transaction_id": "transaction"}
         parent._ordinary_stop_grace_seconds = None
         parent.receipt, parent.workers = {"reservation_sha256": "reservation"}, {worker.child_id: worker}
-        parent.limits = SimpleNamespace(deadline=monotonic() + 10, remaining=lambda: 10, _seconds_left=lambda: 10, _turns={"worker": "turn"},
+        parent.limits = SimpleNamespace(deadline=monotonic() + 10, remaining=lambda: 10, _seconds_left=lambda: 10, _time_left=lambda: 10, _turns={"worker": "turn"},
                                         _tools={("worker", 71): True}, _writer_releases={("worker", 71)},
                                         _tools_released=True, _deadline_observed=False, _refusal=None,
                                         _provisional_withdrawal=None, _provisional_arrivals=set(), _condition=Condition())
@@ -1659,8 +1658,6 @@ class PatchCallbackTests(unittest.TestCase):
         wire.terminal, wire.marker = None, None
         pending = wire._take_writer(request)
         owner = Mock()
-        owner.census = adapter._runtime.RegisteredRequestCensus(hard_deadline=parent.limits.deadline)
-        owner.roster_size = 0
         wire.lifetime = SimpleNamespace(_ending=False, process=wire.process, provider_network=owner)
         authorization = adapter._PoolWriterAuthorization(worker, pending, object())
         worker.containment = SimpleNamespace(_appserver=wire.lifetime, _call=SimpleNamespace(authorize=authorization))
@@ -1676,79 +1673,18 @@ class PatchCallbackTests(unittest.TestCase):
         coordinator.pool_callbacks = {"read_child_evidence": parent._child_evidence}
         coordinator._admission_reservation = parent.receipt.copy()
         coordinator.progress = Mock(return_value={"status": "draining", "state": {"active_children": [worker.child_id]}})
-        if defer_wire:
-            return coordinator, worker, owner, request
-
-        destination = self._bind_writer_reply_pipe(wire)
-        os.set_blocking(wire.process.stdin.descriptor, False)
-        wire._sent, wire._replies, wire._response_ids = {}, {}, set()
-        wire._wire_turn, wire._request_id = None, 3
-        wire._bind_original_admission_epoch(wire.connection_epoch_sha256)
-        self.assertIsNotNone(parent.bind_withdrawal_eligibility(coordinator))
-        callback_ingress = wire._ingress
-        wire._sent.update({"thread/start": (2, "thread-frame"), "turn/start": (3, "turn-frame")})
-        self._observe_original_frame(wire, {"id": 2, "result": {"thread": {"id": "thread"}}})
-        self._observe_original_frame(wire, {"id": 3, "result": {"turn": {"id": "turn", "status": "inProgress", "items": []}}})
-        wire._ingress = callback_ingress
-
-        def begin_seal(cutoff):
-            owner.census.seal(cutoff)
-            wire.begin_request_admission_seal(cutoff)
-
-        def poll_seal():
-            acknowledged = wire.poll_request_admission_seal()
-            if acknowledged is not None:
-                return acknowledged
-            payload = json.loads(os.read(destination, 4096))
-            self.assertEqual(payload["method"], "turn/requestAdmission/seal")
-            self._observe_original_ack(wire, owner.roster_size)
-            return wire.poll_request_admission_seal()
-
-        owner.begin_seal.side_effect = begin_seal
-        owner.poll_seal.side_effect = poll_seal
-        return parent._ordinary_stop_controller(coordinator, worker, owner), worker, owner, request
+        controller = parent._ordinary_stop_controller(coordinator, worker, owner)
+        self.addCleanup(controller._cancel_grace_timer)
+        return controller, worker, owner, request
 
     @staticmethod
-    def _observe_original_frame(wire, message):
-        raw = (json.dumps(message) + "\n").encode()
-        message = adapter._transport._registered_protocol().decode_protocol_frame(raw)
-        with wire._condition:
-            classified = wire._classify_ingress(message)
-            wire._ingress = classified, sha256(raw).hexdigest()
-            if "method" in message:
-                wire._receive_method(message)
-            else:
-                wire._observe_response(message, wire._ingress[1])
-
-    @staticmethod
-    def _original_receipt_metadata(wire, size):
-        admission = wire._original_admission
-        return {**admission.request_scope, "sealRequestId": admission.request_id,
-                "cutoff": size, "capacityRefused": False, "hardStop": None}
-
-    def _observe_original_ack(self, wire, size):
-        metadata = self._original_receipt_metadata(wire, size)
-        self._observe_original_frame(wire, {"id": metadata["sealRequestId"], "result": metadata})
-
-    def _observe_original_receipts(self, wire, *completed, size=None):
-        metadata = self._original_receipt_metadata(wire, len(completed) if size is None else size)
-        attempts = [{"sequence": sequence, "status": "completed", "responseId": response_id, "usage": usage}
-                    for sequence, (response_id, usage) in enumerate(completed, 1)]
-        self._observe_original_frame(wire, {"method": "turn/requestAdmission/terminalReceipts",
-            "params": {**metadata, "firstSequence": 1, "lastChunk": len(attempts) == metadata["cutoff"],
-                       "attempts": attempts}})
-
-    def _observe_original_terminal(self, wire, *, status="failed"):
-        self._observe_original_frame(wire, {"method": "turn/completed", "params": {
-            "threadId": "thread", "turnId": "turn", "turn": {"id": "turn", "status": status},
+    def _observe_original_terminal(wire, *, status="completed"):
+        wire._observe_notification({"method": "turn/completed", "params": {
+            "threadId": "thread", "turn": {"id": "turn", "status": status},
         }})
 
     def _apply_ordinary_stop(self, controller, decision):
-        cutoff = controller.apply(decision, controller.worker, controller.owner)
-        acknowledgement = controller.poll_acknowledgement()
-        self.assertEqual(acknowledgement, cutoff)
-        self.assertTrue(controller.commit_acknowledgement(acknowledgement))
-        return cutoff
+        return controller.apply(decision, controller.worker, controller.owner)
 
     @staticmethod
     def _send_stop_writer_reply(worker, request, *, committed=True):
@@ -1812,9 +1748,7 @@ class PatchCallbackTests(unittest.TestCase):
                 worker.containment.host_records = HostRecordStore.for_tests(state_root)
                 self._acknowledge_stop_writer(worker, request)
                 now = monotonic()
-                # This test checks grace configuration while exercising the original seal.
-                with (patch.object(owner.census, "_clock", return_value=now),
-                      patch.object(adapter._runtime, "monotonic", return_value=now),
+                with (patch.object(adapter._runtime, "monotonic", return_value=now),
                       patch.object(adapter._transport.time, "monotonic", return_value=now)):
                     cutoff = worker.parent.withdraw_worker(controller.coordinator, worker.child_id)
                     self.assertEqual(cutoff, min(now + grace, worker.limits.deadline - .25))
@@ -1825,14 +1759,14 @@ class PatchCallbackTests(unittest.TestCase):
                     self.assertEqual(
                         worker.parent.withdraw_worker(controller.coordinator, worker.child_id), cutoff,
                     )
-                owner.begin_seal.assert_called_once_with(cutoff)
+
 
     def test_ordinary_stop_requires_exact_settled_writer_and_retains_observation(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
         wire = worker.wire
         with self.assertRaisesRegex(OrdinaryWithdrawalUnavailable, "original-writer-busy"):
             controller.decide(grace_seconds=2)
-        owner.begin_seal.assert_not_called()
+
         self._acknowledge_stop_writer(worker, request)
         with patch.object(worker.containment._writer, "gate_released", False):
             with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-writer-unsettled"):
@@ -1844,19 +1778,15 @@ class PatchCallbackTests(unittest.TestCase):
         self.assertIs(controller.decide(grace_seconds=1), decision)
         with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-decision-required"):
             controller.apply(replace(decision), worker, owner)
-        with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-request-owner-required"):
+        with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-provider-owner-required"):
             controller.apply(decision, worker, Mock())
         with patch.dict(controller.coordinator.contract, {"pool_epoch": "different"}):
             with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "binding-drift"):
                 controller.apply(decision, worker, owner)
-        with patch.object(owner, "census", adapter._runtime.RegisteredRequestCensus(hard_deadline=worker.limits.deadline)):
-            with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "binding-drift"):
-                controller.apply(decision, worker, owner)
-        owner.begin_seal.assert_not_called()
+
         self.assertEqual(self._apply_ordinary_stop(controller, decision), decision.cutoff)
         self.assertEqual(controller.apply(decision, worker, owner), decision.cutoff)
-        owner.begin_seal.assert_called_once_with(decision.cutoff)
-        self.assertEqual(owner.census.sealed_cutoff, decision.cutoff)
+
         owner.revoke.assert_not_called()
         with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "effects-closed"):
             worker.start_turn()
@@ -1874,24 +1804,6 @@ class PatchCallbackTests(unittest.TestCase):
         self._observe_wire_usage(wire, dict(tokens, output=20, total=50))
         self.assertEqual((wire.marker, wire.terminal, wire.ordinary_stop_wire_counter), ("same turn", "completed", tokens))
         self.assertLessEqual(wire.terminal_observed_at, monotonic())
-
-    def test_ordinary_stop_preserves_protected_refusal_for_wrong_owner_or_malformed_capability(self):
-        controller, worker, _, _ = self._ordinary_stop_fixture()
-        worker._ordinary_stop = None
-        malformed = SimpleNamespace(revoke=Mock())
-        with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-request-owner-required") as error:
-            worker.parent._ordinary_stop_controller(controller.coordinator, worker, malformed)
-        self.assertNotIsInstance(error.exception, OrdinaryWithdrawalUnavailable)
-        for capability, reason in (({"begin_seal": None}, "owner"),
-                                   ({"begin_seal": Mock(), "poll_seal": None}, "owner"),
-                                   ({"begin_seal": Mock(), "poll_seal": Mock(), "census": None}, "census")):
-            with self.subTest(capability=capability):
-                malformed = SimpleNamespace(revoke=Mock(), **capability)
-                with (patch.object(worker.wire.lifetime, "provider_network", malformed),
-                      self.assertRaisesRegex(adapter.PoolQualificationAdapterError, f"original-request-{reason}-required") as error):
-                    worker.parent._ordinary_stop_controller(controller.coordinator, worker, malformed)
-                self.assertNotIsInstance(error.exception, OrdinaryWithdrawalUnavailable)
-                malformed.revoke.assert_not_called()
 
     def test_ordinary_stop_treats_an_original_released_writer_as_busy(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
@@ -1921,7 +1833,7 @@ class PatchCallbackTests(unittest.TestCase):
         self.assertTrue(all(progress["phase"] == "waiting" for progress in coordinator._progress.values()))
         self.assertEqual(coordinator._ordinary_grace, {})
         self.assertIsNone(controller.decision)
-        owner.begin_seal.assert_not_called()
+
         owner.revoke.assert_not_called()
 
         for invalid_state, reason in (
@@ -1970,24 +1882,23 @@ class PatchCallbackTests(unittest.TestCase):
                 coordinator._poll_ordinary_withdrawal()
                 self.assertIn(child_id, coordinator._deferred_ordinary_withdrawals)
                 self.assertIsNone(controller.decision)
-                owner.begin_seal.assert_not_called()
+
                 owner.revoke.assert_not_called()
 
                 worker._writer_done = worker.limits._tools[key] = True
                 response = self._send_stop_writer_reply(worker, request)
                 coordinator._poll_ordinary_withdrawal()
                 self.assertEqual(coordinator._ordinary_withdrawal.call_count, 1)
-                owner.begin_seal.assert_not_called()
+
 
                 self._observe_stop_writer_completion(worker, request, response)
                 coordinator._poll_ordinary_withdrawal()
                 coordinator._poll_ordinary_withdrawal()
                 self.assertEqual(coordinator._ordinary_withdrawal.call_count, 2)
                 self.assertEqual(coordinator._deferred_ordinary_withdrawals, {})
-                self.assertFalse(controller.applied)
-                controller.commit_acknowledgement(controller.poll_acknowledgement())
-                self.assertTrue(controller.applied)
-                owner.begin_seal.assert_called_once_with(controller.decision.cutoff)
+
+                self.assertTrue(controller.latched)
+
                 owner.revoke.assert_not_called()
 
     def test_ordinary_stop_refuses_contradictory_retired_writer_reply(self):
@@ -2007,7 +1918,7 @@ class PatchCallbackTests(unittest.TestCase):
                 with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-writer-unsettled") as failure:
                     controller.decide()
                 self.assertNotIsInstance(failure.exception, OrdinaryWithdrawalUnavailable)
-                owner.begin_seal.assert_not_called()
+
 
     @staticmethod
     def _reset_stop_writer_effect(worker):
@@ -2033,7 +1944,7 @@ class PatchCallbackTests(unittest.TestCase):
         coordinator._poll_ordinary_withdrawal()
         self.assertIn(child_id, coordinator._deferred_ordinary_withdrawals)
         self.assertIsNone(controller.decision)
-        owner.begin_seal.assert_not_called()
+
 
         worker.limits._tools[key] = False
         coordinator._poll_ordinary_withdrawal()
@@ -2045,18 +1956,18 @@ class PatchCallbackTests(unittest.TestCase):
         containment._writer = writer
         coordinator._poll_ordinary_withdrawal()
         self.assertEqual(coordinator._ordinary_withdrawal.call_count, 1)
-        owner.begin_seal.assert_not_called()
+
 
         writer.awaiting_writer_release = lambda: True
         coordinator._poll_ordinary_withdrawal()
         coordinator._poll_ordinary_withdrawal()
         self.assertEqual(coordinator._ordinary_withdrawal.call_count, 2)
-        self.assertFalse(controller.applied)
-        owner.begin_seal.assert_called_once_with(controller.decision.cutoff)
+
+
         with worker.wire.requests.lock:
             self.assertTrue(controller.withholds_writer(worker.wire._pending))
-        controller.commit_acknowledgement(controller.poll_acknowledgement())
-        self.assertTrue(controller.applied)
+
+        self.assertTrue(controller.latched)
         self.assertFalse(writer.gate_released)
         owner.revoke.assert_not_called()
 
@@ -2078,7 +1989,7 @@ class PatchCallbackTests(unittest.TestCase):
             writer.gate_released = True
             with self.assertRaisesRegex(OrdinaryWithdrawalUnavailable, "original-writer-busy"):
                 controller.apply(original, worker, owner)
-        owner.begin_seal.assert_not_called()
+
         self.assertIsNone(controller.decision)
         self.assertIsNone(worker.wire._ordinary_stop)
 
@@ -2092,7 +2003,7 @@ class PatchCallbackTests(unittest.TestCase):
             self.assertEqual(renewed.cutoff, now + 3)
             self.assertEqual(self._apply_ordinary_stop(controller, renewed), renewed.cutoff)
             self.assertEqual(controller.apply(renewed, worker, owner), renewed.cutoff)
-        owner.begin_seal.assert_called_once_with(renewed.cutoff)
+
         owner.revoke.assert_not_called()
 
     def test_expired_tentative_withdrawal_leaves_the_scheduler_runnable(self):
@@ -2124,7 +2035,7 @@ class PatchCallbackTests(unittest.TestCase):
             tentative = controller.decide(grace_seconds=grace)
             if not expire_during_registration:
                 clock.return_value = tentative.cutoff
-            with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-request-owner-required"):
+            with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-provider-owner-required"):
                 controller.apply(tentative, worker, Mock())
             self.assertIs(controller.decision, tentative)
 
@@ -2140,11 +2051,10 @@ class PatchCallbackTests(unittest.TestCase):
             self.assertIsNone(poll(active))
             self.assertIsNone(controller.decision)
             self.assertIsNone(worker.wire._ordinary_stop)
-            self.assertIsNone(worker.wire._original_admission.cutoff)
-            self.assertIsNone(owner.census.sealed_cutoff)
+
             self.assertEqual(coordinator._ordinary_grace, {})
             self.assertEqual(coordinator._ordinary_preemptions, {})
-            owner.begin_seal.assert_not_called()
+
             owner.revoke.assert_not_called()
             timer.assert_not_called()
 
@@ -2154,190 +2064,10 @@ class PatchCallbackTests(unittest.TestCase):
             self.assertIsNot(renewed, tentative)
             self.assertEqual(renewed.cutoff, tentative.cutoff + grace)
             self.assertTrue(controller.latched)
-            owner.begin_seal.assert_called_once_with(renewed.cutoff)
+
             clock.return_value = renewed.cutoff
-            with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "ordinary-stop-grace-expired") as failure:
-                controller.apply(renewed, worker, owner)
-            self.assertNotIsInstance(failure.exception, OrdinaryWithdrawalUnavailable)
+            self.assertEqual(controller.apply(renewed, worker, owner), renewed.cutoff)
             self.assertIs(controller.decision, renewed)
-
-    def test_grace_elapsing_after_latch_settles_only_the_selected_worker(self):
-        for boundary in ("cutoff", "timer", "retiring-wire", "hard-stop"):
-            with self.subTest(boundary=boundary):
-                self._check_grace_elapsing_after_latch(boundary)
-
-    def _check_grace_elapsing_after_latch(self, boundary):
-        controller, worker, owner, request = self._ordinary_stop_fixture()
-        self._acknowledge_stop_writer(worker, request)
-        coordinator, child_id = controller.coordinator, worker.child_id
-        coordinator._protected_fault = False
-        coordinator._state = {"status": "running", "active_children": [child_id]}
-        coordinator._progress = {child_id: {"phase": "waiting"}}
-        coordinator._ordinary_withdrawal_poll = Mock(side_effect=[child_id, None])
-        coordinator._ordinary_withdrawal = worker.parent.withdraw_worker
-        coordinator._interrupt_expired_withdrawal = Mock(side_effect=lambda _: owner.revoke.assert_called_once_with())
-        worker.parent._ordinary_stop_grace_seconds = .001
-
-        def elapse(cutoff):
-            self.assertTrue(controller.latched)
-            clock.return_value = cutoff
-            if boundary == "timer":
-                clock.return_value += .001
-                controller._revoke_at_cutoff(cutoff)
-                self.assertEqual(owner.census.sealed_cutoff, cutoff)
-            elif boundary == "retiring-wire":
-                worker.wire._retiring.set()
-            elif boundary == "hard-stop":
-                controller.preempt()
-
-        with (patch.object(adapter._runtime, "monotonic", return_value=monotonic()) as clock,
-              patch.object(adapter._transport.time, "monotonic", side_effect=clock),
-              patch.object(owner.census, "_clock", side_effect=clock),
-              patch.object(controller, "_arm_grace_timer", side_effect=elapse)):
-            if boundary in {"retiring-wire", "hard-stop"}:
-                with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-admission-seal-binding"):
-                    coordinator._poll_ordinary_withdrawal()
-                self.assertEqual(owner.census.readiness(), "hard-stop")
-                coordinator._interrupt_expired_withdrawal.assert_not_called()
-                return
-
-            self.assertFalse(coordinator._poll_ordinary_withdrawal())
-            decision = controller.decision
-            self.assertIs(worker.wire._ordinary_stop, decision)
-            self.assertEqual(owner.census.sealed_cutoff, decision.cutoff)
-            self.assertEqual(worker.wire._original_admission.cutoff, decision.cutoff)
-            self.assertIsNone(worker.wire.poll_request_admission_seal())
-            self.assertNotIn(adapter._transport._REQUEST_ADMISSION_SEAL, worker.wire._sent)
-            self.assertIn(child_id, coordinator._ordinary_grace)
-            self.assertFalse(coordinator._deferred_ordinary_withdrawals)
-            coordinator.pool_callbacks["monotonic_ns"] = lambda: int(clock.return_value * 1_000_000_000) + 1
-            coordinator._expire_ordinary_grace()
-            self.assertEqual(owner.census.readiness(), "grace-expired")
-            self.assertIs(controller.decision, decision)
-            coordinator._interrupt_expired_withdrawal.assert_called_once_with(child_id)
-
-    def test_interleaved_stop_fences_record_the_first_reason_in_the_census(self):
-        for first, second in (("hard-stop", "grace-expired"), ("grace-expired", "hard-stop")):
-            with self.subTest(first=first):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self._acknowledge_stop_writer(worker, request)
-                decision = controller.decide(grace_seconds=5)
-                with patch.object(adapter._runtime, "Timer"):
-                    controller.apply(decision, worker, owner)
-                first_fence, second_attempt = Event(), Event()
-                preempt, lock = owner.census.preempt, worker.wire._transport_failure_lock
-
-                def wait_for_competitor(reason):
-                    if not first_fence.is_set():
-                        self.assertFalse(worker.wire._original_seal_authorized(decision.cutoff))
-                        self.assertEqual(worker.wire._original_seal_authorized(decision.cutoff, recording=True),
-                                         first == "grace-expired")
-                        first_fence.set()
-                        self.assertTrue(second_attempt.wait(1))
-                    preempt(reason)
-
-                def enter_fence():
-                    if first_fence.is_set():
-                        second_attempt.set()
-                    return lock.__enter__()
-
-                with (patch.object(owner.census, "preempt", side_effect=wait_for_competitor),
-                      patch.object(worker.wire, "_transport_failure_lock", autospec=True) as fence,
-                      ThreadPoolExecutor(max_workers=2) as pool):
-                    fence.__enter__.side_effect = enter_fence
-                    fence.__exit__.side_effect = lock.__exit__
-                    first_result = pool.submit(controller.fence, first)
-                    self.assertTrue(first_fence.wait(1))
-                    second_result = pool.submit(controller.fence, second)
-                    first_result.result(timeout=1)
-                    second_result.result(timeout=1)
-                self.assertEqual(controller._revocation_reason, first)
-                self.assertEqual(owner.census.readiness(), first)
-                self.assertEqual(owner.census.sealed_cutoff, decision.cutoff)
-                self.assertIs(worker.wire._ordinary_stop, decision)
-
-    def test_stops_share_first_reason_when_census_observes_grace_expiry(self):
-        for expiry_first in (True, False):
-            with self.subTest(expiry_first=expiry_first):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self._acknowledge_stop_writer(worker, request)
-                lock = worker.wire._transport_failure_lock
-
-                @contextmanager
-                def elapse_after_wire_fence():
-                    with lock:
-                        yield
-                    clock.return_value = decision.cutoff
-                    owner.census.readiness()
-
-                with (patch.object(adapter._runtime, "Timer"),
-                      patch.object(adapter._runtime, "monotonic", return_value=monotonic()) as clock,
-                      patch.object(owner.census, "_clock", side_effect=clock)):
-                    decision = controller.decide(grace_seconds=5)
-                    controller.apply(decision, worker, owner)
-                    if expiry_first:
-                        clock.return_value = decision.cutoff
-                        self.assertEqual(owner.census.readiness(), "grace-expired")
-                    with patch.object(worker.wire, "_transport_failure_lock", elapse_after_wire_fence()):
-                        controller.preempt(reason="hard-stop")
-                    worker._capture_drained_usage()
-                expected = "grace-expired" if expiry_first else "hard-stop"
-                self.assertEqual(worker.accounting_observation()["usage"]["reason"], expected)
-                self.assertEqual(owner.census.readiness(), expected)
-                self.assertEqual(controller._revocation_reason, expected)
-                owner.revoke.assert_called_once_with()
-
-    def test_seal_frame_validation_preserves_cutoff_and_integrity(self):
-        for boundary in ("current", "expired", "expired-with-frame-drift"):
-            with self.subTest(boundary=boundary):
-                self._check_seal_frame_cutoff(boundary)
-
-    def _check_seal_frame_cutoff(self, boundary):
-        controller, worker, owner, request = self._ordinary_stop_fixture()
-        self._acknowledge_stop_writer(worker, request)
-        coordinator, wire = controller.coordinator, worker.wire
-        coordinator._protected_fault = False
-        coordinator._interrupt_expired_withdrawal = Mock(side_effect=lambda _: owner.revoke.assert_called_once_with())
-        owner.poll_seal.side_effect = wire.poll_request_admission_seal
-        check_frame = wire._checked_write_frame
-        seal = adapter._transport._REQUEST_ADMISSION_SEAL
-
-        def check_at_boundary(binding, frame, deadline, method):
-            self.assertEqual(method, seal)
-            if boundary != "current":
-                clock.return_value = decision.cutoff
-            if boundary == "expired-with-frame-drift":
-                frame += b" "
-            return check_frame(binding, frame, deadline, method)
-
-        with (patch.object(adapter._runtime, "monotonic", return_value=monotonic()) as clock,
-              patch.object(adapter._transport.time, "monotonic", side_effect=clock),
-              patch.object(adapter._runtime, "Timer"),
-              patch.object(wire, "_checked_write_frame", side_effect=check_at_boundary)):
-            decision = controller.decide(grace_seconds=5)
-            controller.apply(decision, worker, owner)
-            coordinator.pool_callbacks["monotonic_ns"] = lambda: int(clock.return_value * 1_000_000_000) + 1
-
-            if boundary == "expired-with-frame-drift":
-                with self.assertRaisesRegex(adapter._transport.OutboundRefused, "prepared frame differs"):
-                    coordinator._poll_ordinary_acknowledgements()
-                owner.revoke.assert_called_once_with()
-                self.assertEqual(owner.census.readiness(), "hard-stop")
-                coordinator._interrupt_expired_withdrawal.assert_not_called()
-                self.assertNotIn(seal, wire._sent)
-                return
-
-            self.assertFalse(coordinator._poll_ordinary_acknowledgements())
-            self.assertIsNone(wire.transport_failure)
-            self.assertIs(controller.decision, decision)
-            if boundary == "current":
-                self.assertIn(seal, wire._sent)
-                owner.revoke.assert_not_called()
-                coordinator._interrupt_expired_withdrawal.assert_not_called()
-            else:
-                self.assertNotIn(seal, wire._sent)
-                self.assertEqual(owner.census.readiness(), "grace-expired")
-                coordinator._interrupt_expired_withdrawal.assert_called_once_with(worker.child_id)
 
     def test_ordinary_stop_refuses_contradictory_preparation(self):
         for contradiction in ("foreign-request", "foreign-debit", "foreign-writer"):
@@ -2355,7 +2085,7 @@ class PatchCallbackTests(unittest.TestCase):
                 with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-writer-unsettled") as failure:
                     controller.decide()
                 self.assertNotIsInstance(failure.exception, OrdinaryWithdrawalUnavailable)
-                owner.begin_seal.assert_not_called()
+
 
     def test_ordinary_stop_revalidates_queued_writer_after_hard_control_check(self):
         controller, worker, owner, _ = self._ordinary_stop_fixture()
@@ -2375,189 +2105,7 @@ class PatchCallbackTests(unittest.TestCase):
         self.assertEqual(coordinator._ordinary_withdrawal.call_count, 1)
         with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-writer-unsettled"):
             coordinator._poll_ordinary_withdrawal()
-        owner.begin_seal.assert_not_called()
 
-    def test_ordinary_stop_revokes_on_request_fence_failure(self):
-        for phase in ("begin", "poll", "commit"):
-            with self.subTest(phase=phase):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self._acknowledge_stop_writer(worker, request)
-                decision = controller.decide(grace_seconds=2)
-                error = RuntimeError("request fence failed")
-                if phase == "begin":
-                    owner.begin_seal.side_effect = error
-                elif phase == "poll":
-                    owner.poll_seal.side_effect = error
-                else:
-                    owner.poll_seal.side_effect = lambda: decision.cutoff + 1
-                with self.assertRaisesRegex((RuntimeError, adapter.PoolQualificationAdapterError),
-                                            "request fence failed|request-cutoff-drift"):
-                    controller.apply(decision, worker, owner)
-                    controller.commit_acknowledgement(controller.poll_acknowledgement())
-                self.assertFalse(controller.applied)
-                self.assertIs(worker.wire._ordinary_stop, decision)
-                owner.revoke.assert_called_once_with()
-                with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "effects-closed"):
-                    controller.apply(decision, worker, owner)
-                owner.begin_seal.assert_called_once_with(decision.cutoff)
-
-    def test_failed_provisional_ack_revokes_cohort_before_waiting_for_effect_lock(self):
-        controller, worker, owner, _ = self._ordinary_stop_fixture()
-        parent, limits = worker.parent, worker.limits
-        self._reset_stop_writer_effect(worker)
-        limits._provisional_arrivals.add(worker.child_id)
-        limits._provisional_cohort_ready = lambda: False
-        limits._closed = False
-        limits._latch_protected_stop = MethodType(PoolQualificationRunLimits._latch_protected_stop, limits)
-        limits._close_locked = MethodType(PoolQualificationRunLimits._close_locked, limits)
-        decision = controller.decide(grace_seconds=5)
-        controller.apply(decision, worker, owner)
-        self.assertTrue(worker._withdrew_provisional_writer())
-        failure = OrdinaryWithdrawalUnavailable("inert owner acknowledgement failure")
-        owner.poll_seal.side_effect = failure
-        peers = [Mock(child_id=child_id, wire=None, _resources_closed=False, _hard_stop_reason=None,
-                      _active_ordinary_stop=None) for child_id in ("peer-1", "peer-2")]
-        parent.workers.update((peer.child_id, peer) for peer in peers)
-        close_entered = Event()
-        close_state = []
-
-        def close_authority():
-            revocations = tuple(peer.containment.revoke_provider_network.call_count for peer in peers)
-            close_state.append((limits._closed, owner.revoke.call_count, revocations))
-            close_entered.set()
-            PoolQualificationRunLimits._close(limits)
-
-        def settle_workers(_cutoff):
-            for member in parent.workers.values():
-                member._resources_closed = True
-            return True
-
-        def poll_then_contain():
-            try:
-                controller.coordinator._poll_ordinary_acknowledgements()
-            except adapter.PoolQualificationAdapterError as error:
-                parent.runtime().contain(tuple(parent.workers), str(error), {})
-                raise
-
-        limits._close = close_authority
-        with patch.object(parent, "cleanup", side_effect=settle_workers), ThreadPoolExecutor(max_workers=1) as pool:
-            with limits._condition:
-                hard_stop = pool.submit(poll_then_contain)
-                self.assertTrue(close_entered.wait(1))
-                self.assertEqual(close_state, [(True, 1, (1, 1))])
-            with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "ordinary-stop-owner-seal-failed") as raised:
-                hard_stop.result(timeout=1)
-        self.assertIs(raised.exception.__cause__, failure)
-        self.assertTrue(all(member._resources_closed for member in parent.workers.values()))
-
-    def test_ordinary_stop_revokes_when_owner_reports_an_unsealed_cutoff(self):
-        controller, worker, owner, request = self._ordinary_stop_fixture()
-        self._acknowledge_stop_writer(worker, request)
-        decision = controller.decide(grace_seconds=2)
-        owner.begin_seal.side_effect = None
-        owner.begin_seal.return_value = None
-        owner.poll_seal.side_effect = lambda: decision.cutoff
-
-        self.assertEqual(controller.apply(decision, worker, owner), decision.cutoff)
-        with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "request-census-cutoff-drift"):
-            controller.commit_acknowledgement(controller.poll_acknowledgement())
-
-        owner.begin_seal.assert_called_once_with(decision.cutoff)
-        owner.revoke.assert_called_once_with()
-        self.assertIsNone(worker.wire._original_admission.cutoff)
-        self.assertEqual(controller.coordinator._ordinary_grace, {})
-        self.assertFalse(controller.applied)
-
-    def test_ordinary_stop_rejects_owner_acknowledgement_without_original_wire_ack(self):
-        controller, worker, owner, request = self._ordinary_stop_fixture()
-        self._acknowledge_stop_writer(worker, request)
-        decision = controller.decide()
-        owner.poll_seal.side_effect = lambda: decision.cutoff
-        controller.apply(decision, worker, owner)
-        self.assertEqual(owner.census.sealed_cutoff, decision.cutoff)
-        with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-admission-ack-required"):
-            controller.commit_acknowledgement(controller.poll_acknowledgement())
-        self.assertFalse(controller.applied)
-        owner.revoke.assert_called_once_with()
-
-    def test_ordinary_stop_ack_does_not_block_preceding_original_terminal(self):
-        controller, worker, owner, request = self._ordinary_stop_fixture()
-        self._acknowledge_stop_writer(worker, request)
-        wire = worker.wire
-        decision = controller.decide(grace_seconds=5)
-        seal_started, read_terminal, acknowledgement = Event(), Event(), Event()
-        tokens = {"input": 30, "cached_input": 0, "output": 3, "reasoning": 0, "total": 33}
-        self._observe_wire_usage(wire, tokens)
-
-        def begin_seal(cutoff):
-            owner.census.seal(cutoff)
-            wire.begin_request_admission_seal(cutoff)
-            seal_started.set()
-
-        def read_original_stream():
-            self.assertTrue(seal_started.wait(1))
-            self.assertIs(wire._ordinary_stop, decision)
-            self.assertTrue(read_terminal.wait(1))
-            self._observe_original_receipts(wire, ("first", tokens))
-            self._observe_original_terminal(wire, status="completed")
-            self._observe_original_ack(wire, 1)
-            acknowledgement.set()
-
-        owner.begin_seal.side_effect = begin_seal
-        owner.poll_seal.side_effect = wire.poll_request_admission_seal
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            reader = pool.submit(read_original_stream)
-            self.assertEqual(controller.apply(decision, worker, owner), decision.cutoff)
-            self.assertIsNone(controller.poll_acknowledgement())
-            self.assertFalse(controller.applied)
-            read_terminal.set()
-            reader.result(timeout=1)
-        self.assertTrue(acknowledgement.is_set())
-        first_terminal = wire.terminal_observed_at
-        self.assertLess(first_terminal, decision.cutoff)
-        self._observe_wire_usage(wire, dict(tokens, output=20, total=50))
-        controller.commit_acknowledgement(controller.poll_acknowledgement())
-        self.assertTrue(controller.applied)
-        self.assertEqual(wire.ordinary_stop_wire_counter, tokens)
-        self.assertEqual(wire.terminal_observed_at, first_terminal)
-        self.assertIn(worker.child_id, controller.coordinator._ordinary_grace)
-        owner.revoke.assert_not_called()
-
-    def test_ordinary_stop_defers_contended_commit_and_enforces_the_original_cutoff(self):
-        for expires in (False, True):
-            with self.subTest(expires=expires):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self._acknowledge_stop_writer(worker, request)
-                coordinator = controller.coordinator
-                coordinator._protected_fault = False
-                decision = controller.decide(grace_seconds=2)
-                now = decision.cutoff - 1
-                coordinator.pool_callbacks["monotonic_ns"] = lambda: int(now * 1_000_000_000) + 1
-                interrupt = coordinator._interrupt_expired_withdrawal = Mock(
-                    side_effect=lambda _: owner.revoke.assert_called_once_with(),
-                )
-                with (patch.object(adapter._runtime, "monotonic", lambda: now),
-                      patch.object(coordinator, "_interrupt_for_control_request", return_value=False),
-                      ThreadPoolExecutor(max_workers=1) as pool):
-                    self.assertEqual(controller.apply(decision, worker, owner), decision.cutoff)
-                    with worker.wire.requests.lock:
-                        first_poll = pool.submit(coordinator._poll_ordinary_acknowledgements)
-                        self.assertFalse(first_poll.result(timeout=1))
-                        self.assertFalse(controller.applied)
-                        self.assertIn(worker.child_id, coordinator._ordinary_grace)
-                        if expires:
-                            now = decision.cutoff
-                            expiry = pool.submit(coordinator._poll_ordinary_acknowledgements)
-                            self.assertFalse(expiry.result(timeout=1))
-                            self.assertNotIn(worker.child_id, coordinator._ordinary_grace)
-                            self.assertEqual(owner.census.readiness(), "grace-expired")
-                            interrupt.assert_called_once_with(worker.child_id)
-                    self.assertFalse(coordinator._poll_ordinary_acknowledgements())
-                owner.poll_seal.assert_called_once_with()
-                self.assertIs(controller.applied, not expires)
-                if not expires:
-                    owner.revoke.assert_not_called()
-                    interrupt.assert_not_called()
 
     def test_ordinary_stop_refuses_to_begin_after_an_original_terminal(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
@@ -2570,11 +2118,11 @@ class PatchCallbackTests(unittest.TestCase):
             controller.apply(decision, worker, owner)
         self.assertIsNone(worker.wire._ordinary_stop)
         self.assertEqual(controller.coordinator._ordinary_grace, {})
-        owner.begin_seal.assert_not_called()
-        owner.poll_seal.assert_not_called()
+
+
         owner.revoke.assert_not_called()
 
-    def _stopped_wire_with_late_writer(self, *, item_before_stop=False, pending_ack=False):
+    def _stopped_wire_with_late_writer(self, *, item_before_stop=False):
         controller, worker, owner, request = self._ordinary_stop_fixture()
         wire = worker.wire
         item = wire._items["thread", "turn", "call"]
@@ -2590,12 +2138,7 @@ class PatchCallbackTests(unittest.TestCase):
         wire.qualified_tool_evidence.calls.clear()
         wire._request_ids = set()
         decision = controller.decide(grace_seconds=2)
-        if pending_ack:
-            owner.poll_seal.side_effect = lambda: None
-            self.assertEqual(controller.apply(decision, worker, owner), decision.cutoff)
-            self.assertIsNone(controller.poll_acknowledgement())
-        else:
-            self.assertEqual(self._apply_ordinary_stop(controller, decision), decision.cutoff)
+        self.assertEqual(self._apply_ordinary_stop(controller, decision), decision.cutoff)
         if not item_before_stop:
             wire._observe_notification(notice)
         wire._ingress = request_ingress
@@ -2635,23 +2178,6 @@ class PatchCallbackTests(unittest.TestCase):
         wire._observe_notification({"method": "turn/completed", "params": {**scope, "turn": {"id": "turn", "status": "completed"}}})
         self.assertEqual((wire.marker, wire.terminal, wire.transport_failure), ("same turn", "completed", None))
 
-    def test_ordinary_stop_refuses_original_writer_while_owner_acknowledgement_is_pending(self):
-        worker, request, reader = self._stopped_wire_with_late_writer(pending_ack=True)
-        wire, controller = worker.wire, worker._ordinary_stop
-        self.assertFalse(controller.applied)
-        wire._receive_request(request)
-        wire._ordinary_refusal_thread.join(1)
-        self.assertFalse(wire._ordinary_refusal_thread.is_alive())
-        self.assertEqual(json.loads(os.read(reader, 4096)), {"id": 71, "result": {
-            "contentItems": [{"type": "inputText", "text": "Writer refused after ordinary stop."}], "success": False,
-        }})
-        self.assertIsNone(wire._pending)
-        self.assertIsNone(worker.containment._writer)
-        self.assertEqual(worker.limits._tools, {})
-        self.assertEqual(worker.limits._writer_releases, set())
-        worker.write.assert_not_called()
-        self.assertFalse(controller.applied)
-
     def test_ordinary_stop_refuses_exact_writer_request_after_its_item_started(self):
         worker, request, reader = self._stopped_wire_with_late_writer(item_before_stop=True)
         wire = worker.wire
@@ -2676,12 +2202,12 @@ class PatchCallbackTests(unittest.TestCase):
         with self.assertRaisesRegex(adapter.PoolQualificationAdapterError, "original-writer-unsettled") as failure:
             controller.decide()
         self.assertNotIsInstance(failure.exception, OrdinaryWithdrawalUnavailable)
-        owner.begin_seal.assert_not_called()
+
 
     def test_pending_writer_refusal_loses_to_protected_control_during_effect_check(self):
         for reason in ("run-effects-closed", "binding-drift"):
             with self.subTest(reason=reason):
-                worker, request, reader = self._stopped_wire_with_late_writer(pending_ack=True)
+                worker, request, reader = self._stopped_wire_with_late_writer()
                 wire = worker.wire
 
                 def require_effect():
@@ -2765,7 +2291,7 @@ class PatchCallbackTests(unittest.TestCase):
                 pending = wire._pending
                 cutoff = monotonic() + (2 if failure != "expired" else -1)
                 decision = adapter._OrdinaryStopDecision(controller.binding, cutoff)
-                controller.applied, controller.decision, wire._ordinary_stop = True, decision, decision
+                controller.decision = wire._ordinary_stop = decision
                 worker._writer_done = False
                 worker.containment._writer.gate_released = failure == "released"
                 worker.limits._tools[(worker.child_id, pending.request_id)] = False
@@ -2809,12 +2335,12 @@ class PatchCallbackTests(unittest.TestCase):
                 ready = coordinator._deferred_ordinary_withdrawals[worker.child_id]
                 self.assertFalse(pool.submit(ready).result(timeout=1))
                 self.assertFalse(controller.latched)
-                owner.begin_seal.assert_not_called()
+
 
         self.assertFalse(coordinator._poll_ordinary_withdrawal())
         self.assertTrue(controller.latched)
         self.assertNotIn(worker.child_id, coordinator._deferred_ordinary_withdrawals)
-        owner.begin_seal.assert_called_once_with(controller.decision.cutoff)
+
 
     def test_ordinary_withdrawal_apply_defers_while_peer_holds_effect_condition(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
@@ -2829,102 +2355,18 @@ class PatchCallbackTests(unittest.TestCase):
                 self.assertFalse(pool.submit(busy.exception.ready).result(timeout=1))
                 self.assertIsNone(controller.decision)
                 self.assertFalse(controller.latched)
-                owner.begin_seal.assert_not_called()
+
 
         self.assertTrue(busy.exception.ready())
         fresh = controller.decide(grace_seconds=2)
         self.assertIsNot(fresh, tentative)
         self.assertTrue(controller.apply(fresh, worker, owner))
-        owner.begin_seal.assert_called_once_with(fresh.cutoff)
 
-    def test_provisional_writer_notification_waits_without_stalling_seal_dispatch(self):
-        controller, worker, owner, request = self._ordinary_stop_fixture()
-        self.addCleanup(controller.preempt)
-        self._reset_stop_writer_effect(worker)
-        limits, wire = worker.limits, worker.wire
-        coordinator = controller.coordinator
-        coordinator._protected_fault = False
-        coordinator._monotonic_ns = lambda: int(monotonic() * 1_000_000_000)
-        key = worker.child_id, request["id"]
-        limits._provisional_arrivals.add(worker.child_id)
-        limits._provisional_cohort_ready = lambda: False
-        decision = controller.decide(grace_seconds=5)
-        sealing, peer_holds_condition = Event(), Event()
-        begin_seal = owner.begin_seal.side_effect
-
-        def begin_while_peer_arrives(cutoff):
-            begin_seal(cutoff)
-            sealing.set()
-            self.assertTrue(peer_holds_condition.wait(2))
-
-        owner.begin_seal.side_effect = begin_while_peer_arrives
-        owner.poll_seal.side_effect = wire.poll_request_admission_seal
-        with ThreadPoolExecutor(max_workers=1) as scheduler:
-            applying = scheduler.submit(controller.apply, decision, worker, owner)
-            self.assertTrue(sealing.wait(2))
-            with limits._condition:
-                peer_holds_condition.set()
-                self.assertEqual(applying.result(timeout=1), decision.cutoff)
-                self.assertEqual(limits._provisional_withdrawal, (key, False))
-
-            with wire.process.stdin._lock:
-                self.assertFalse(coordinator._poll_ordinary_acknowledgements())
-                self.assertNotIn("turn/requestAdmission/seal", wire._sent)
-                self.assertEqual(limits._provisional_withdrawal, (key, False))
-
-            with limits._condition:
-                self.assertFalse(scheduler.submit(coordinator._poll_ordinary_acknowledgements).result(timeout=1))
-                self.assertIn("turn/requestAdmission/seal", wire._sent)
-                self._observe_original_ack(wire, 0)
-                self.assertFalse(scheduler.submit(coordinator._poll_ordinary_acknowledgements).result(timeout=1))
-                self.assertEqual(limits._provisional_withdrawal, (key, False))
-
-        self.assertFalse(controller.applied)
-        self.assertFalse(coordinator._poll_ordinary_acknowledgements())
-        self.assertEqual(limits._provisional_withdrawal, (key, True))
-        self.assertTrue(controller.applied)
-        self.assertEqual(limits._tools, {})
-        owner.begin_seal.assert_called_once_with(decision.cutoff)
-        owner.revoke.assert_not_called()
-
-    def test_dispatched_seal_does_not_wake_provisional_writer_after_stop(self):
-        for reason in ("hard-stop", "grace-expired"):
-            with self.subTest(reason=reason):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self.addCleanup(controller.preempt)
-                self._reset_stop_writer_effect(worker)
-                limits, wire, coordinator = worker.limits, worker.wire, controller.coordinator
-                key = worker.child_id, request["id"]
-                limits._provisional_arrivals.add(worker.child_id)
-                limits._provisional_cohort_ready = lambda: False
-                decision = controller.decide(grace_seconds=5)
-                controller.apply(decision, worker, owner)
-                owner.poll_seal.side_effect = wire.poll_request_admission_seal
-                coordinator._protected_fault = False
-                coordinator._monotonic_ns = lambda: int(decision.cutoff * 1_000_000_000) + 1
-                coordinator._interrupt_expired_withdrawal = Mock()
-
-                def take_hard_control():
-                    self.assertIn("turn/requestAdmission/seal", wire._sent)
-                    coordinator._preempt_ordinary_withdrawals()
-                    return True
-
-                hard_stop = reason == "hard-stop"
-                with (
-                    patch.object(coordinator, "_interrupt_for_control_request", return_value=False,
-                                 side_effect=take_hard_control if hard_stop else None),
-                    patch.object(adapter._runtime, "monotonic", return_value=decision.cutoff),
-                ):
-                    self.assertEqual(coordinator._poll_ordinary_acknowledgements(), hard_stop)
-                self.assertEqual(limits._provisional_withdrawal, (key, False))
-                self.assertIn("turn/requestAdmission/seal", wire._sent)
-                self.assertFalse(controller.applied)
-                owner.revoke.assert_called_once_with()
 
     def test_ordinary_stop_expiry_revokes_before_interrupt_once(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
         self._acknowledge_stop_writer(worker, request)
-        owner.roster_size = 1
+
         decision = controller.decide(grace_seconds=2)
         self._apply_ordinary_stop(controller, decision)
         interrupt = Mock(side_effect=lambda _: owner.revoke.assert_called_once())
@@ -2934,7 +2376,7 @@ class PatchCallbackTests(unittest.TestCase):
         revoked = Event()
 
         def revoke():
-            self.assertEqual(owner.census.readiness(), "grace-expired")
+            self.assertEqual(controller._revocation_reason, "grace-expired")
             revoked.set()
 
         owner.revoke.side_effect = revoke
@@ -2988,14 +2430,14 @@ class PatchCallbackTests(unittest.TestCase):
         for controller, worker, owner, request in (
                 (first, first_worker, first_owner, first_request), (peer, peer_worker, peer_owner, peer_request)):
             self._acknowledge_stop_writer(worker, request)
-            owner.roster_size = 1
+
             self._apply_ordinary_stop(controller, controller.decide())
         coordinator = first.coordinator
         coordinator._ordinary_preemptions["peer"] = peer.preempt
         peer_revoked = Event()
 
         def revoke_peer():
-            self.assertEqual(peer_owner.census.readiness(), "hard-stop")
+            self.assertEqual(peer._revocation_reason, "hard-stop")
             peer_revoked.set()
 
         peer_owner.revoke.side_effect = revoke_peer
@@ -3004,14 +2446,14 @@ class PatchCallbackTests(unittest.TestCase):
                 preemption = pool.submit(coordinator._preempt_ordinary_withdrawals)
                 self.assertTrue(peer_revoked.wait(1), "Wire request locks delayed sibling provider revocation")
                 preemption.result(timeout=1)
-        for owner in (first_owner, peer_owner):
+        for controller, owner in ((first, first_owner), (peer, peer_owner)):
             owner.revoke.assert_called_once_with()
-            self.assertEqual(owner.census.readiness(), "hard-stop")
+            self.assertEqual(controller._revocation_reason, "hard-stop")
 
     def test_hard_preemption_revokes_a_wire_terminal_before_archive_settlement(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
         self._acknowledge_stop_writer(worker, request)
-        owner.roster_size = 1
+
         self._apply_ordinary_stop(controller, controller.decide())
         self._observe_original_terminal(worker.wire, status="completed")
         self.assertEqual(worker.wire.terminal, "completed")
@@ -3019,16 +2461,16 @@ class PatchCallbackTests(unittest.TestCase):
         preempt = controller.coordinator._ordinary_preemptions[worker.child_id]
         preempt()
         preempt()
-        self.assertEqual(owner.census.wait_until_ready(), "hard-stop")
+        self.assertEqual(controller._revocation_reason, "hard-stop")
         self.assertIn(("thread", "turn"), worker.wire.requests.terminals)
         owner.revoke.assert_called_once_with()
         worker._capture_drained_usage()
         self.assertEqual(worker.accounting_observation()["usage"]["reason"], "hard-stop")
 
-    def test_signed_deadline_preempts_applied_census_before_original_provider(self):
+    def test_signed_deadline_fences_usage_before_provider_revocation(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
         self._acknowledge_stop_writer(worker, request)
-        owner.roster_size = 1
+
         self._apply_ordinary_stop(controller, controller.decide())
         tokens = {"input": 18, "cached_input": 0, "output": 3, "reasoning": 0, "total": 21}
         self._observe_wire_usage(worker.wire, tokens)
@@ -3045,7 +2487,7 @@ class PatchCallbackTests(unittest.TestCase):
 
         def revoke():
             self.assertTrue(limits._closed)
-            self.assertEqual(owner.census.readiness(), "hard-deadline")
+            self.assertEqual(controller._revocation_reason, "hard-deadline")
 
         owner.revoke.side_effect = revoke
         with (patch.object(stage, "monotonic", return_value=deadline - 1),
@@ -3061,294 +2503,216 @@ class PatchCallbackTests(unittest.TestCase):
             "state": "incomplete", "tokens": tokens, "reason": "hard-deadline",
         })
 
-    def test_grace_timer_preserves_a_settled_zero_usage_roster(self):
+    def test_ordinary_withdrawal_releases_a_provisional_writer_only_to_refuse(self):
         controller, worker, owner, request = self._ordinary_stop_fixture()
-        self._acknowledge_stop_writer(worker, request)
-        decision = controller.decide(grace_seconds=2)
-        zero = {"input": 0, "cached_input": 0, "output": 0, "reasoning": 0, "total": 0}
-        archived_zero = {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0,
-                         "reasoning_output_tokens": 0, "total_tokens": 0}
-        rows = [{"type": "event_msg", "payload": {"type": "task_failed", "turn_id": "turn",
-                                                     "info": {"total_token_usage": archived_zero}}}]
+        self._reset_stop_writer_effect(worker)
+        limits = worker.limits
+        limits._provisional_arrivals.add(worker.child_id)
+        limits._provisional_cohort_ready = lambda: False
+        decision = controller.decide()
 
-        with patch.object(adapter._runtime, "Timer") as timer:
+        with patch.object(limits._condition, "notify_all") as notify:
             self._apply_ordinary_stop(controller, decision)
-            self._observe_original_receipts(worker.wire)
-            self._observe_wire_usage(worker.wire, zero)
-            self._observe_original_terminal(worker.wire)
-            with patch.object(adapter._runtime, "monotonic", return_value=decision.cutoff):
-                expire = timer.call_args.args[1]
-                expire(*timer.call_args.kwargs["args"])
-                owner.revoke.assert_not_called()
-                self.assertFalse(controller.expire())
-                worker._archived, worker._drain_archive_rows = {"method": "thread/archive"}, rows
-                worker._capture_drained_usage()
+            self._apply_ordinary_stop(controller, decision)
 
-        self.assertEqual(worker.accounting_observation()["usage"], {
-            "state": "drained", "tokens": zero, "reason": None,
-        })
+        self.assertEqual(limits._provisional_withdrawal, ((worker.child_id, request["id"]), True))
+        self.assertFalse(limits._tools_released)
+        self.assertEqual(limits._writer_releases, set())
+        notify.assert_called_once_with()
+        owner.revoke.assert_not_called()
 
-    def test_ordinary_drain_requires_latest_scoped_wire_counter_at_terminal(self):
+    @staticmethod
+    def _stock_usage_rows(durable, terminal):
+        counter = {"type": "event_msg", "payload": {"type": "token_count",
+                   "info": {"total_token_usage": durable, "last_token_usage": durable}}}
+        provider = {"type": "token_usage_record", "payload": {"thread_id": "thread", "session_id": "thread",
+                    "turn_id": "turn", "root_turn_id": "turn", "response_id": "final-response", "usage": durable,
+                    "turn_token_usage": durable, "thread_token_usage": durable}}
+        answer = {"type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer",
+                  "content": [{"type": "output_text", "text": "answer"}],
+                  "internal_chat_message_metadata_passthrough": {"turn_id": "turn"}}}
+        started = {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn"}}
+        return [started, answer, provider, counter, terminal]
+
+    def test_ordinary_drain_requires_natural_completion_and_closed_stock_usage(self):
         tokens = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 1, "total": 14}
-        durable = {"input_tokens": 10, "cached_input_tokens": 2, "output_tokens": 4,
-                   "reasoning_output_tokens": 1, "total_tokens": 14}
-        rows = [{"type": "token_usage_record", "payload": {"thread_id": "thread", "session_id": "thread",
-                 "turn_id": "turn", "root_turn_id": "turn", "response_id": "first", "usage": durable,
-                 "turn_token_usage": durable, "thread_token_usage": durable}},
-                {"type": "event_msg", "payload": {"type": "task_failed", "turn_id": "turn"}}]
         cases = (
-            ("matching", tokens, "drained", None),
-            ("regressed", dict(tokens, output=3, total=13), "incomplete", "wire-counter-unconfirmed"),
-            ("malformed", dict(tokens, total=True), "incomplete", "wire-counter-unconfirmed"),
+            ("stock", "completed", tokens, True, "drained", None),
+            ("open", "completed", tokens, True, "incomplete", "terminal-counter-unobserved"),
+            ("terminal info", "completed", tokens, True, "incomplete", "terminal-counter-unobserved"),
+            ("zero terminal info", "completed", dict.fromkeys(tokens, 0), True, "incomplete", "terminal-counter-unobserved"),
+            ("terminal info", "interrupted", tokens, True, "incomplete", "terminal-counter-unobserved"),
+            ("stock", "completed", None, True, "incomplete", "wire-counter-unconfirmed"),
+            ("stock", "completed", dict(tokens, total=True), True, "incomplete", "wire-counter-unconfirmed"),
+            ("stock", "completed", dict(tokens, reasoning=0), True, "incomplete", "drain-counter-regressed"),
+            ("stock", "completed", tokens, False, "incomplete", "drain-archive-unconfirmed"),
         )
-        for name, latest, state, reason in cases:
-            with self.subTest(name=name):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self._acknowledge_stop_writer(worker, request)
-                owner.roster_size = 1
-                wire = worker.wire
-                self._observe_wire_usage(wire, tokens)
-                self._apply_ordinary_stop(controller, controller.decide())
-                self._observe_original_receipts(wire, ("first", tokens))
-                self._observe_wire_usage(wire, latest)
-                foreign = dict(tokens, output=40, total=50)
-                self._observe_wire_usage(wire, foreign, thread_id="other")
-                self._observe_wire_usage(wire, foreign, turn_id="other")
-                self._observe_original_terminal(wire)
-                self.assertEqual(worker._wire_tokens, tokens)
-                self._observe_wire_usage(wire, dict(tokens, total=True) if reason is None else tokens)
-                worker._capture_usage(rows)
-                worker._archived, worker._drain_archive_rows = {"method": "thread/archive"}, rows
-                worker._capture_drained_usage()
-                self.assertEqual(worker.accounting_observation()["usage"], {
-                    "state": state, "tokens": tokens, "reason": reason,
-                })
+        for evidence, status, latest, archive_verified, state, reason in cases:
+            with self.subTest(evidence=evidence, status=status, latest=latest, archive_verified=archive_verified):
+                bound = dict.fromkeys(tokens, 0) if evidence == "zero terminal info" else tokens
+                self._check_stock_usage_settlement(evidence, status, bound, latest, archive_verified, state, reason)
 
-    def test_withdrawal_settlement_keeps_only_pre_repeat_usage_after_wire_and_archive_copy(self):
+    def _check_stock_usage_settlement(self, evidence, status, bound, latest, archive_verified, state, reason):
         controller, worker, owner, request = self._ordinary_stop_fixture()
         self._acknowledge_stop_writer(worker, request)
-        owner.roster_size = 1
-        self._apply_ordinary_stop(controller, controller.decide())
-        first = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 1, "total": 14}
-        inflated = {key: 2 * value for key, value in first.items()}
-        self._observe_original_receipts(worker.wire, ("first", first))
-        self._observe_wire_usage(worker.wire, inflated)
-        worker._capture_usage()
-        self.assertEqual(worker.accounting_observation()["usage"]["tokens"], inflated)
-
-        rows = []
-        original_usage = {"input_tokens": 10, "cached_input_tokens": 2, "output_tokens": 4,
-                          "reasoning_output_tokens": 1, "total_tokens": 14}
-        for total in (original_usage, {key: 2 * value for key, value in original_usage.items()}):
-            provider = {"thread_id": "thread", "session_id": "thread", "turn_id": "turn", "root_turn_id": "turn",
-                        "response_id": "first", "usage": original_usage, "turn_token_usage": total,
-                        "thread_token_usage": total}
-            rows.append({"type": "token_usage_record", "payload": provider})
-            rows.append({"type": "event_msg", "payload": {"type": "token_count", "turn_id": "turn",
-                         "info": {"total_token_usage": total, "last_token_usage": original_usage}}})
-        rows.append({"type": "event_msg", "payload": {"type": "task_failed", "turn_id": "turn"}})
-        self._observe_original_terminal(worker.wire)
-        worker._capture_usage(rows)
-        worker._archived, worker._drain_archive_rows = {"method": "thread/archive"}, rows
-        worker._capture_drained_usage()
-        worker._capture_usage()
-        self.assertEqual(worker.accounting_observation()["usage"], {
-            "state": "incomplete", "tokens": first, "reason": "response-census-mismatch",
-        })
-
-    def test_ordinary_drain_requires_monotonic_scoped_wire_components(self):
-        first = {"input": 8, "cached_input": 2, "output": 3, "reasoning": 1, "total": 11}
-        regressed = {"input": 10, "cached_input": 1, "output": 4, "reasoning": 2, "total": 14}
-        healthy = dict(regressed, cached_input=2)
-        final = {"input": 12, "cached_input": 3, "output": 6, "reasoning": 3, "total": 18}
-        higher = dict(final, input=13, total=19)
-        durable = {"input_tokens": 12, "cached_input_tokens": 3, "output_tokens": 6,
-                   "reasoning_output_tokens": 3, "total_tokens": 18}
-        rows = [{"type": "token_usage_record", "payload": {"thread_id": "thread", "session_id": "thread",
-                 "turn_id": "turn", "root_turn_id": "turn", "response_id": "first", "usage": durable,
-                 "turn_token_usage": durable, "thread_token_usage": durable}},
-                {"type": "event_msg", "payload": {"type": "task_failed", "turn_id": "turn"}}]
-        cases = (
-            ("monotonic", healthy, final, final, "drained", None),
-            ("post-terminal regression", healthy, first, final, "drained", None),
-            ("recovered component", regressed, final, final, "incomplete", "drain-counter-regressed"),
-            ("stronger lower bound", regressed, higher, higher, "incomplete", "drain-counter-regressed"),
-        )
-        for name, middle, after_terminal, bound, state, reason in cases:
-            with self.subTest(name=name):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self._acknowledge_stop_writer(worker, request)
-                decision = controller.decide(grace_seconds=2)
-                now = decision.cutoff - 1
-                wire = worker.wire
-                with (patch.object(owner.census, "_clock", return_value=now),
-                      patch.object(adapter._runtime, "monotonic", return_value=now),
-                      patch.object(adapter._transport.time, "monotonic", return_value=now)):
-                    owner.roster_size = 1
-                    self._observe_wire_usage(wire, first)
-                    self._observe_wire_usage(wire, regressed, thread_id="other")
-                    self._observe_wire_usage(wire, regressed, turn_id="other")
-                    self._observe_wire_usage(wire, middle)
-                    self._apply_ordinary_stop(controller, decision)
-                    self._observe_original_receipts(wire, ("first", final))
-                    self._observe_wire_usage(wire, final)
-                    self._observe_original_terminal(wire)
-                    self._observe_wire_usage(wire, after_terminal)
-                    self.assertEqual(wire.ordinary_stop_wire_counter, final)
-                    worker._capture_usage(rows)
-                    worker._archived, worker._drain_archive_rows = {"method": "thread/archive"}, rows
-                    worker._capture_drained_usage()
-                self.assertEqual(worker.accounting_observation()["usage"], {
-                    "state": state, "tokens": bound, "reason": reason,
-                })
-
-    def test_control_check_defers_early_wire_terminal_until_original_roster_is_acknowledged(self):
-        controller, worker, owner, request = self._ordinary_stop_fixture()
-        self._acknowledge_stop_writer(worker, request)
-        decision = controller.decide(grace_seconds=2)
-        now = decision.cutoff - 1
-        first_tokens = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 1, "total": 14}
-        last_tokens = {"input": 5, "cached_input": 0, "output": 4, "reasoning": 1, "total": 9}
-        total = {key: value + last_tokens[key] for key, value in first_tokens.items()}
-        control = adapter._runtime._WorkerControl(worker, {})
-        result = {"task_completed": False, "terminal": {"status": "failed"}}
+        decision = controller.decide()
+        self._apply_ordinary_stop(controller, decision)
         wire = worker.wire
-        owner.poll_seal.side_effect = wire.poll_request_admission_seal
-        with (patch.object(owner.census, "_clock", lambda: now),
-              patch.object(adapter._runtime, "monotonic", lambda: now),
-              patch.object(adapter._transport.time, "monotonic", lambda: now),
-              patch.object(worker, "_verify_result", return_value=result) as verify):
-            controller.apply(decision, worker, owner)
-            self.assertIsNone(controller.poll_acknowledgement())
-            self._observe_original_receipts(wire, ("first", first_tokens), ("last", last_tokens))
-            self._observe_wire_usage(wire, first_tokens)
-            self._observe_original_terminal(wire)
-            for _ in range(2):
-                self.assertEqual(control.check(), {"decision": "continue"})
-            verify.assert_not_called()
-            self.assertIsNone(worker._end_ns)
-            owner.revoke.assert_not_called()
+        if latest is not None:
+            self._observe_wire_usage(wire, bound)
+            self._observe_wire_usage(wire, latest)
+        self._observe_wire_usage(wire, dict(bound, output=40, total=50), turn_id="another-turn")
+        self.assertTrue(controller.awaiting_terminal())
+        self._observe_original_terminal(wire, status=status)
+        self.assertFalse(controller.awaiting_terminal())
 
-            now += .5
-            self._observe_original_ack(wire, 2)
-            self.assertTrue(controller.commit_acknowledgement(controller.poll_acknowledgement()))
-            for _ in range(2):
-                self.assertEqual(control.check(), {"decision": "interrupt"})
-            verify.assert_called_once_with("failed")
-            self.assertEqual(worker.wire.ordinary_stop_wire_counter, first_tokens)
-            names = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens")
-            first_usage, last_usage, cumulative = (dict(zip(names, tokens.values(), strict=True))
-                                                    for tokens in (first_tokens, last_tokens, total))
-            scope = {"thread_id": "thread", "session_id": "thread", "turn_id": "turn", "root_turn_id": "turn"}
-            worker._archived = {"method": "thread/archive"}
-            worker._drain_archive_rows = [
-                {"type": "token_usage_record", "payload": {**scope, "response_id": "first", "usage": first_usage,
-                 "turn_token_usage": first_usage, "thread_token_usage": first_usage}},
-                {"type": "event_msg", "payload": {"type": "task_failed", "turn_id": "turn"}},
-                {"type": "token_usage_record", "payload": {**scope, "response_id": "last", "usage": last_usage,
-                 "turn_token_usage": cumulative, "thread_token_usage": cumulative}},
-            ]
-            worker._capture_drained_usage()
-            self.assertEqual(worker.accounting_observation()["usage"], {
-                "state": "incomplete", "tokens": total, "reason": "archive-response-after-terminal",
-            })
+        kind = "task_complete" if status == "completed" else "turn_aborted"
+        terminal = {"type": "event_msg", "payload": {"type": kind, "turn_id": "turn", "last_agent_message": "answer"}}
+        durable = {"input_tokens": bound["input"], "cached_input_tokens": bound["cached_input"],
+                   "output_tokens": bound["output"], "reasoning_output_tokens": bound["reasoning"],
+                   "total_tokens": bound["total"]}
+        info = {"total_token_usage": durable}
+        if evidence == "stock":
+            rows = self._stock_usage_rows(durable, terminal)
+        elif evidence == "open":
+            rows = [{"type": "event_msg", "payload": {
+                "type": "token_count", "turn_id": "turn", "info": info,
+            }}, terminal]
+        else:
+            terminal["payload"]["info"] = info
+            rows = [terminal]
+            legacy = rollout_accounting.choose_usage(rows, "thread", "turn", status, bound)
+            self.assertEqual(legacy, {"state": "complete", "tokens": bound, "reason": None})
+        worker._capture_usage(rows, stock_terminal_only=True)
+        worker._archived = {"method": "thread/archive"} if archive_verified else None
+        worker._drain_archive_verified = archive_verified
+        worker._capture_drained_usage()
+        self.assertEqual(worker.accounting_observation()["usage"], {
+            "state": state, "tokens": bound, "reason": reason,
+        })
+        owner.revoke.assert_not_called()
 
-    def test_ordinary_stop_expiry_checks_admitted_requests_after_early_wire_terminal(self):
+    def test_stock_archive_requires_current_signed_time_before_promoting_exact_usage(self):
+        controller, worker, owner, request = self._ordinary_stop_fixture()
+        self._acknowledge_stop_writer(worker, request)
+        decision = controller.decide()
+        self._apply_ordinary_stop(controller, decision)
         tokens = {"input": 10, "cached_input": 2, "output": 4, "reasoning": 1, "total": 14}
         durable = {"input_tokens": 10, "cached_input_tokens": 2, "output_tokens": 4,
                    "reasoning_output_tokens": 1, "total_tokens": 14}
-        rows = [{"type": "token_usage_record", "payload": {"thread_id": "thread", "session_id": "thread",
-                 "turn_id": "turn", "root_turn_id": "turn", "response_id": "first", "usage": durable,
-                 "turn_token_usage": durable, "thread_token_usage": durable}},
-                {"type": "event_msg", "payload": {"type": "task_failed", "turn_id": "turn"}}]
-        for outstanding in (False, True):
-            with self.subTest(outstanding=outstanding):
-                controller, worker, owner, request = self._ordinary_stop_fixture()
-                self._acknowledge_stop_writer(worker, request)
-                decision = controller.decide(grace_seconds=2)
-                now = decision.cutoff - 1
-                with (patch.object(owner.census, "_clock", lambda: now),
-                      patch.object(adapter._runtime, "monotonic", lambda: now)):
-                    owner.roster_size = 2 if outstanding else 1
-                    self._apply_ordinary_stop(controller, decision)
-                    self._observe_original_receipts(worker.wire, ("first", tokens), size=owner.roster_size)
-                    self._observe_wire_usage(worker.wire, tokens)
-                    with patch.object(adapter._transport.time, "monotonic", return_value=now + 0.5):
-                        self._observe_original_terminal(worker.wire)
-                    interrupt = Mock(side_effect=lambda _: owner.revoke.assert_called_once())
-                    controller.coordinator._interrupt_expired_withdrawal = interrupt
-                    control = adapter._runtime._WorkerControl(worker, {})
-                    now = decision.cutoff
-                    result = {"task_completed": False, "terminal": {"status": "failed"}}
-                    with patch.object(worker, "_verify_result", return_value=result):
-                        if outstanding:
-                            self.assertEqual(control.check(), {"decision": "continue"})
-                            self.assertEqual(control.close(), {"close_wait_required": True})
-                        self.assertIs(controller.expire(), outstanding)
-                        self.assertIs(controller.expire(), outstanding)
-                        self.assertEqual(control.check(), {"decision": "interrupt"})
-                    if outstanding:
-                        owner.revoke.assert_called_once_with()
-                        interrupt.assert_called_once_with(worker.child_id)
-                    else:
-                        owner.revoke.assert_not_called()
-                        interrupt.assert_not_called()
-                    worker._archived, worker._drain_archive_rows = {"method": "thread/archive"}, rows
-                    worker._capture_drained_usage()
-                    self.assertEqual(worker.accounting_observation()["usage"], {
-                        "state": "incomplete" if outstanding else "drained", "tokens": tokens,
-                        "reason": "grace-expired" if outstanding else None,
-                    })
+        self._observe_wire_usage(worker.wire, tokens)
+        self._observe_original_terminal(worker.wire)
+        terminal = {"type": "event_msg", "payload": {
+            "type": "task_complete", "turn_id": "turn", "last_agent_message": "answer",
+        }}
+        worker._capture_usage(self._stock_usage_rows(durable, terminal), stock_terminal_only=True)
+        worker._archived = {"method": "thread/archive"}
+        worker._drain_archive_verified = True
+        self.assertIsNone(worker._drained_usage_reason(controller))
+        clock = Mock(return_value=100.0)
+        deadline = worker.limits.deadline
+        limits = worker.parent.limits = object.__new__(PoolQualificationRunLimits)
+        limits._deadline_observed, limits._refusal, limits._deadline = False, None, deadline
+        limits._allowance = SimpleNamespace(accounting=SimpleNamespace(
+            expires_at=100.0, ledger=SimpleNamespace(current_time=clock),
+        ))
+        before_grace = decision.cutoff - .1
+        with (patch.object(stage, "monotonic", return_value=before_grace),
+              patch.object(adapter._runtime, "monotonic", return_value=before_grace)):
+            worker._capture_drained_usage()
+        clock.assert_called_once_with()
+        self.assertTrue(limits._deadline_observed)
+        self.assertEqual(worker.accounting_observation()["usage"], {
+            "state": "incomplete", "tokens": tokens, "reason": "hard-deadline",
+        })
+        owner.revoke.assert_not_called()
 
-    def test_synchronous_close_waits_before_archive_and_honors_earlier_cutoff(self):
-        for reaches_cutoff in (False, True):
-            with self.subTest(reaches_cutoff=reaches_cutoff):
+    def test_grace_cutoff_uses_already_observed_signed_deadline(self):
+        for observed, refusal in ((True, None), (False, "run-deadline-expired")):
+            with self.subTest(observed=observed, refusal=refusal):
                 controller, worker, owner, request = self._ordinary_stop_fixture()
                 self._acknowledge_stop_writer(worker, request)
-                decision = controller.decide(grace_seconds=2)
+                decision = controller.decide()
+                self._apply_ordinary_stop(controller, decision)
+                worker.limits._deadline_observed, worker.limits._refusal = observed, refusal
+                signed_time = worker.limits._time_left = Mock()
+                interrupt = controller.coordinator._interrupt_expired_withdrawal = Mock()
+                with patch.object(adapter._runtime, "monotonic", return_value=decision.cutoff):
+                    self.assertLess(decision.cutoff, worker.limits.deadline)
+                    self.assertTrue(controller.expire())
+                signed_time.assert_not_called()
+                owner.revoke.assert_called_once_with()
+                interrupt.assert_called_once_with(worker.child_id)
+                self.assertEqual(controller._revocation_reason, "hard-deadline")
+
+    def test_grace_revocation_wins_over_terminal_whose_status_arrives_after_cutoff(self):
+        controller, worker, owner, request = self._ordinary_stop_fixture()
+        self._acknowledge_stop_writer(worker, request)
+        decision = controller.decide()
+        self._apply_ordinary_stop(controller, decision)
+        wire = worker.wire
+        wire.terminal_observed_at = decision.cutoff - .1
+        interrupt = controller.coordinator._interrupt_expired_withdrawal = Mock()
+
+        with patch.object(adapter._runtime, "monotonic", return_value=decision.cutoff):
+            controller._revoke_at_cutoff(decision.cutoff)
+            wire.terminal = "completed"
+            self.assertTrue(controller.expire())
+
+        self.assertFalse(controller.completed_in_grace)
+        self.assertEqual(controller._revocation_reason, "grace-expired")
+        owner.revoke.assert_called_once_with()
+        interrupt.assert_called_once_with(worker.child_id)
+
+    def test_grace_timer_distinguishes_stock_completion_before_cutoff(self):
+        for complete_before_cutoff in (True, False):
+            with self.subTest(complete_before_cutoff=complete_before_cutoff):
+                controller, worker, owner, request = self._ordinary_stop_fixture()
+                self._acknowledge_stop_writer(worker, request)
+                decision = controller.decide()
+                self._apply_ordinary_stop(controller, decision)
+                wire = worker.wire
+                timestamp = decision.cutoff - .1 if complete_before_cutoff else decision.cutoff
+                with patch.object(adapter._transport.time, "monotonic", return_value=timestamp):
+                    self._observe_original_terminal(wire)
+                with patch.object(adapter._runtime, "monotonic", return_value=decision.cutoff):
+                    controller._revoke_at_cutoff(decision.cutoff)
+                self.assertEqual(controller.completed_in_grace, complete_before_cutoff)
+                self.assertEqual(controller._revocation_reason, None if complete_before_cutoff else "grace-expired")
+                self.assertEqual(owner.revoke.call_count, int(not complete_before_cutoff))
+
+    def test_synchronous_close_waits_for_original_terminal_or_earlier_cutoff(self):
+        for terminal_arrives in (True, False):
+            with self.subTest(terminal_arrives=terminal_arrives):
+                controller, worker, owner, request = self._ordinary_stop_fixture()
+                self._acknowledge_stop_writer(worker, request)
+                decision = controller.decide()
+                self._apply_ordinary_stop(controller, decision)
                 now = decision.cutoff - 1
                 close_cutoff = now + .5
-                result = {"task_completed": False, "terminal": {"status": "failed"}}
-                owner.roster_size = 1
-                self._apply_ordinary_stop(controller, decision)
-                if reaches_cutoff:
-                    with patch.object(adapter._transport.time, "monotonic", return_value=now):
-                        self._observe_original_terminal(worker.wire)
 
-                def provider_progress(*, timeout):
+                def provider_progress(delay):
                     nonlocal now
-                    self.assertEqual(timeout, .5)
-                    self.assertIsNone(worker.poll())
+                    self.assertGreater(delay, 0)
                     archive.assert_not_called()
                     reap.assert_not_called()
-                    if reaches_cutoff:
+                    if terminal_arrives:
+                        with patch.object(adapter._transport.time, "monotonic", return_value=now):
+                            self._observe_original_terminal(worker.wire)
+                    else:
                         now = close_cutoff
-                    else:
-                        tokens = dict.fromkeys(("input", "cached_input", "output", "reasoning", "total"), 0)
-                        self._observe_original_receipts(worker.wire, ("settled", tokens))
-                        self._observe_original_terminal(worker.wire)
 
-                def reap_wire(cutoff):
-                    self.assertEqual(cutoff, close_cutoff)
-                    if reaches_cutoff:
-                        owner.revoke.assert_called_once_with()
-                        archive.assert_not_called()
-                        self.assertEqual(owner.census.readiness(), "hard-stop")
-                    else:
-                        archive.assert_called_once_with()
-                        owner.revoke.assert_not_called()
-                    return True
-
-                with (patch.object(owner.census, "_clock", lambda: now),
-                      patch.object(adapter._runtime, "monotonic", lambda: now),
-                      patch.object(owner.census._changed, "wait", side_effect=provider_progress) as wait,
-                      patch.object(worker, "_verify_result", return_value=result),
-                      patch.object(worker, "archive", side_effect=lambda: self.assertIs(worker.poll(), result)) as archive,
-                      patch.object(worker, "_close_wire", side_effect=reap_wire) as reap):
+                with (patch.object(adapter._runtime, "monotonic", lambda: now),
+                      patch.object(adapter._runtime, "sleep", side_effect=provider_progress) as wait,
+                      patch.object(worker, "archive") as archive,
+                      patch.object(worker, "_close_wire", return_value=True) as reap):
                     self.assertTrue(worker.close(close_cutoff))
                     self.assertTrue(worker.close(close_cutoff))
-                    wait.assert_called_once_with(timeout=.5)
-                    reap.assert_called_once_with(close_cutoff)
+                wait.assert_called_once()
+                reap.assert_called_once_with(close_cutoff)
+                self.assertEqual(archive.call_count, int(terminal_arrives))
+                self.assertEqual(owner.revoke.call_count, int(not terminal_arrives))
+                self.assertEqual(controller._revocation_reason, None if terminal_arrives else "hard-stop")
 
     def test_patch_callback_freezes_utf8_limited_diff_and_original_frame_hash(self):
         diff = "é" * (config.MAX_WORKER_DIFF_BYTES // 2)

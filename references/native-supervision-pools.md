@@ -624,79 +624,63 @@ this revocation happens before the first worker interrupt request. The host
 attempts every worker's revocation and records any failure with the original
 protected fault.
 
-The offline ordinary withdrawal preview runs a modified client against a
-synthetic provider. The client seals request admission and publishes terminal
-receipts. The trusted embedding caller must bind the modified client's
-executable path and digest for the original worker launch. The controller
-checks that pin against the signed executable and binds the receipt reader
-to the original launch epoch and root turn. The ordinary published CLI
-launches without this binding, so the controller cannot advertise a withdrawal
-episode. The production CONNECT broker operates at the connection level.
+For an eligible worker, `cwo delegate-pool --pool-request PATH
+--withdraw-worker CHILD` queues ordinary withdrawal from the original project
+using the running pool's execute request. The receipt records submission to
+the original controller. The pool result records the worker's final
+accounting. The controller gives the current turn time to settle on the
+original connection. Published Codex can start another request in that turn
+during grace.
 
-For an eligible preview worker, `cwo delegate-pool --pool-request PATH
---withdraw-worker CHILD` queues withdrawal from the original project using the
-existing execute request. The receipt records submission to the original
-controller. The pool result records the child's final accounting.
-The controller checks the selected worker again before beginning the admission
-seal. The grace period includes the time spent waiting for the original
-request owner to acknowledge the seal. During that wait, the host keeps reading
-the original worker's terminal observations. A writer that has already passed
-its release gate finishes, and the original worker acknowledges its reply
-before grace begins. Once grace begins, the original worker can receive a
-bound refusal for a writer that has yet to pass the gate.
-
-If the selected writer is still at the initial cohort proof gate,
-its original callback can receive the refusal without a tool debit. If the
-callback already has a debit and is waiting at the overlap gate, the refusal
-leaves that original debit pending for reconciliation. In both cases,
-withdrawal removes the selected callback before the cohort passes the writer
-overlap gate. Writer effects stay blocked. The controller settles and archives
-the selected worker, then contains the remaining cohort. Once the cohort has
-passed the overlap gate, peers can finish under their original debits when
-the selected worker is withdrawn.
+If the selected writer is still at the initial cohort proof gate, its
+callback can receive a refusal without a tool debit. A debited callback
+waiting at the overlap gate can receive the refusal with its debit pending
+for reconciliation. In either case, writer effects stay blocked before
+overlap. The controller settles and archives the selected worker, then
+contains the remaining cohort. Once the cohort has passed the overlap gate,
+peers can finish under their original debits. A writer already released
+settles and the worker acknowledges its reply before grace begins.
 
 The grace period defaults to 3 seconds. To configure it, set
-`ordinary_stop_grace_seconds` to a number from 0.001 through 30 in the private
-`pool-stop.json` under the configured host-state directory. The controller
-reserves time for cleanup within the approved deadline. Hard deadlines,
-explicit interrupts and containment faults preempt the grace period. At grace
+`ordinary_stop_grace_seconds` to a number from 0.001 through 30 in the
+private `pool-stop.json` under the configured host-state directory. The
+controller reserves time for cleanup within the approved deadline. Hard
+deadlines, explicit interrupts and containment faults preempt grace. At
 expiry the controller revokes the selected worker's provider connection even
-while a peer callback is still running. When a hard stop and grace expiry
-overlap, the withdrawal report keeps the first recorded stop reason.
+while a peer callback is still running.
 
 In the pool result, `ordinary_pool_accounting.worker_token_usage` lists each
-started worker by phase, including calibration and productive execution. Usage
-has three states.
+started worker by phase, including calibration and productive execution.
 
 | State | Evidence |
 | --- | --- |
 | `complete` | The host verified a terminal counter during normal settlement. |
-| `drained` | The host sealed admission and verified the terminal status of every admitted attempt within grace, with counters matching the original archived rollout. |
+| `drained` | The original turn settled within grace and the host verified its terminal usage in the archive. |
 | `incomplete` | Terminal usage is unconfirmed. The report includes the reason and a verified cumulative lower bound when available. |
 
-When the closed roster shows no generation, the host requires an explicit
-zero counter from both the original client and the terminal archive. A
-missing counter leaves usage incomplete.
-A decrease in any archived cumulative component for the original turn leaves
-usage incomplete. A fault on the original worker connection also leaves a
-withdrawn worker's usage incomplete even after the host reads its receipts.
-For incomplete usage after forced containment, the report
-gives `hard-deadline` when the signed or monotonic deadline expired and
-`hard-stop` for other hard stops. Verified terminal usage remains exact.
-A provider usage record contributes to terminal verification or a lower bound
-only when it has canonical thread, session, turn, root turn and response
-identities. A repeated response ID leaves usage incomplete. The host uses
-cumulative counters from before the first repeat. An ambiguous record that could
-belong to the original turn and names a previously observed response also
-sets that cutoff. For repeat detection, `threadId` and `turnId` can supply
-matching thread and turn identities. Later rollout counters and live cumulative
-notifications can include the same usage twice. A provider receipt can still
-support a lower bound when a unique original-turn archive record confirms its
-per-response usage.
+**Published-client limitation.** Codex 0.172.0 and 0.174.0 provide stock turn
+and usage observations. If a stop interrupts a model request, the report
+retains a verified lower bound when available. An exact total requires a
+closed original turn with verified terminal accounting. For incomplete usage
+after forced containment, the report gives `hard-deadline` when the signed or
+monotonic deadline expired and `hard-stop` for other hard stops.
+
+A provider usage record contributes to terminal verification or a lower
+bound only when it has canonical thread, session, turn, root turn and response
+identities. Decreases in archived cumulative components leave usage
+incomplete. A repeated response ID leaves usage incomplete, and the host uses
+counters from before the first repeat. An ambiguous record that could belong
+to the original turn and names a previously observed response also sets
+that cutoff. For repeat detection, `threadId` and `turnId` can supply matching
+thread and turn identities. Later rollout counters and live cumulative
+notifications can include the same usage twice, so they cannot raise the
+verified lower bound.
+
 `known_total_tokens` sums the verified counts and is a lower bound when any
 worker's usage is incomplete. It is `null` when no counter was observed.
 Ambiguous effects or incomplete cleanup retain the corresponding allowance
-charge for reconciliation. Delivery still requires its own review and acceptance.
+charge for reconciliation. Delivery still requires its own review and
+acceptance.
 
 When execution raises after a worker starts, the host records available usage
 in `worker-token-usage.json` in the pool evidence directory. Find the folder

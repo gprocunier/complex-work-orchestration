@@ -432,7 +432,7 @@ class NativePoolCoordinator:
         if not owner_identity_is_live(self.contract["owner"]):
             raise NativePoolError("pool-owner-identity-not-live")
         self.pool_callbacks = dict(pool_callbacks)
-        self._ordinary_grace: dict[str, tuple[int, Callable[[], bool], tuple[Callable[[], float | None], Callable[[float | None], bool]] | None]] = {}
+        self._ordinary_grace: dict[str, tuple[int, Callable[[], bool]]] = {}
         self._ordinary_preemptions: dict[str, Callable[[], None]] = {}
         self._ordinary_withdrawal: Callable[[NativePoolCoordinator, str], float] | None = None
         self._ordinary_withdrawal_scope: Callable[[], AbstractContextManager[Callable[[frozenset[str]], str | None] | None]] = nullcontext
@@ -2045,7 +2045,7 @@ class NativePoolCoordinator:
             self._record_interrupt(self.child_ids[0])
             return self.progress()
 
-        if self._poll_ordinary_acknowledgements() or self._poll_ordinary_withdrawal():
+        if self._poll_ordinary_withdrawal():
             return self.progress()
         selected, poll, wait_for = self._next_lifecycle_child(self._monotonic_ns())
         if selected is not None:
@@ -2068,7 +2068,7 @@ class NativePoolCoordinator:
         return self.progress()
 
     def request_worker_withdrawal(self, child_id: str) -> float:
-        """Begin sealing an original worker's requests and return the accepted cutoff."""
+        """Begin draining an original worker and return the accepted cutoff."""
         withdraw = self._require_ordinary_withdrawal()
         self._verify_state_watermark()
         if self._runtime_capability_errors():
@@ -2119,12 +2119,11 @@ class NativePoolCoordinator:
 
     def _register_ordinary_grace(
         self, child_id: str, deadline_ns: int, expire: Callable[[], bool], *, preempt: Callable[[], None] | None = None,
-        acknowledgement: tuple[Callable[[], float | None], Callable[[float | None], bool]] | None = None,
     ) -> None:
         """Keep the original controller's deadline in the scheduler's wait bound."""
         if child_id not in self.child_ids or child_id in self._ordinary_grace:
             raise NativePoolError("ordinary-grace-child-unavailable")
-        self._ordinary_grace[child_id] = (deadline_ns, expire, acknowledgement)
+        self._ordinary_grace[child_id] = (deadline_ns, expire)
         if preempt is not None:
             self._ordinary_preemptions[child_id] = preempt
 
@@ -2146,27 +2145,11 @@ class NativePoolCoordinator:
         if not self._ordinary_grace:
             return
         now_ns = self._monotonic_ns()
-        for child_id, (deadline_ns, expire, _) in tuple(self._ordinary_grace.items()):
+        for child_id, (deadline_ns, expire) in tuple(self._ordinary_grace.items()):
             if now_ns >= deadline_ns:
                 del self._ordinary_grace[child_id]
                 if not self._protected_fault:
                     expire()
-
-    def _poll_ordinary_acknowledgements(self) -> bool:
-        for child_id in tuple(self._ordinary_grace):
-            entry = self._ordinary_grace.get(child_id)
-            if entry is None or entry[2] is None:
-                continue
-            deadline_ns, expire, (probe, commit) = entry
-            cutoff = probe()
-            if self._interrupt_for_control_request():
-                return True
-            self._expire_ordinary_grace()
-            if self._ordinary_grace.get(child_id) is entry:
-                committed = commit(cutoff)
-                if cutoff is not None and self._ordinary_grace.get(child_id) is entry:
-                    self._ordinary_grace[child_id] = (deadline_ns, expire, None if committed else (lambda cutoff=cutoff: cutoff, commit))
-        return False
 
     def _interrupt_expired_withdrawal(self, child_id: str) -> bool:
         if self._protected_fault or self._progress[child_id]["status"] == "terminal":
@@ -2184,7 +2167,7 @@ class NativePoolCoordinator:
         if progress["wait_required"] and not self._timing_frozen:
             self._wait_started_ns = self._monotonic_ns()
             if self._ordinary_grace:
-                first_cutoff = min(deadline for deadline, _, _ in self._ordinary_grace.values())
+                first_cutoff = min(deadline for deadline, _ in self._ordinary_grace.values())
                 progress["wait_seconds"] = min(progress["wait_seconds"], wait_seconds(self._wait_started_ns, first_cutoff))
         return progress
 

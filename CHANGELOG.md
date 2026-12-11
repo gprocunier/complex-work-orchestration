@@ -9,7 +9,7 @@
 - Preserve the verified worker token lower bound when an ambiguous archive record repeats an original provider response.
 - Exclude provider cumulative usage at and after a repeated response ID from registered pool worker accounting.
 - Report pool worker usage as incomplete when an archived cumulative token component regresses.
-- Give admitted requests bounded grace in the offline pool withdrawal preview with a modified client and report verified drained usage.
+- Give eligible pool withdrawals bounded grace on published Codex 0.172.0 and 0.174.0. A mid-request stop retains the verified token lower bound, and exact usage requires closed turn and archive evidence.
 - Exclude provider usage records with ambiguous worker or response identities from token totals and lower bounds.
 - Revoke registered pool workers' provider connections before sending worker interrupt requests when a protected fault stops the cohort.
 - Revoke every registered pool worker's provider connection before archiving or reaping workers during hard containment.

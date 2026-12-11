@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from itertools import islice, pairwise
 import os
 from pathlib import Path
 import stat
-from typing import Any, TypeGuard
+from typing import Any
 
 from cwo_core.native_pool_qualification_errors import require_pool_qualification as require
 from cwo_core.native_session_boundary import (
@@ -20,7 +20,6 @@ from cwo_core.native_session_boundary import (
 )
 
 ROLLOUT_BYTES = 8_388_608
-_MAX_USAGE_ID_LENGTH = 256
 _COUNTERS = {
     "input": ("input_tokens", "inputTokens"),
     "cached_input": ("cached_input_tokens", "cachedInputTokens"),
@@ -28,7 +27,6 @@ _COUNTERS = {
     "reasoning": ("reasoning_output_tokens", "reasoningOutputTokens"),
     "total": ("total_tokens", "totalTokens"),
 }
-TOKEN_COMPONENTS = tuple(_COUNTERS)
 
 
 def incomplete_usage(reason: str, tokens: dict[str, int] | None = None) -> dict[str, Any]:
@@ -42,10 +40,10 @@ def worker_token_summary(workers: list[dict[str, Any]]) -> dict[str, Any]:
             "workers": workers}
 
 
-def cumulative_tokens(value: object, *, wire: bool = False, normalized: bool = False) -> dict[str, int] | None:
+def cumulative_tokens(value: object, *, wire: bool = False) -> dict[str, int] | None:
     if not isinstance(value, Mapping):
         return None
-    counters = {key: value.get(key if normalized else names[wire]) for key, names in _COUNTERS.items()}
+    counters = {key: value.get(names[wire]) for key, names in _COUNTERS.items()}
     if any(type(count) is not int or count < 0 for count in counters.values()):
         return None
     if (counters["cached_input"] > counters["input"] or counters["reasoning"] > counters["output"]
@@ -54,10 +52,7 @@ def cumulative_tokens(value: object, *, wire: bool = False, normalized: bool = F
     return counters
 
 
-def observed_counters(
-    rows: Iterable[Mapping[str, Any]], turn_id: str, *, include_ambiguous: bool = False,
-) -> Iterable[tuple[int | None, dict[str, int] | None]]:
-    """Yield scoped claims. An ambiguous original-turn token event has no usable index."""
+def _observed_counters(rows: Iterable[Mapping[str, Any]], turn_id: str) -> Iterable[tuple[int, dict[str, int]]]:
     started = False
     for index, row in enumerate(rows):
         payload = row.get("payload")
@@ -66,16 +61,15 @@ def observed_counters(
         kind, observed_turn = payload.get("type"), payload.get("turn_id")
         if kind == "task_started":
             started = observed_turn == turn_id
-        if kind not in ("token_count", "task_complete", "turn_aborted", "task_failed"):
+        if not isinstance(kind, str) or kind not in {"token_count", "task_complete", "turn_aborted", "task_failed"}:
+            continue
+        if "turnId" in payload or not (observed_turn == turn_id or started and "turn_id" not in payload):
             continue
         info = payload.get("info")
-        if info is None:
-            continue
-        if "turnId" in payload:
-            if include_ambiguous and kind == "token_count" and turn_id in (observed_turn, payload["turnId"]):
-                yield None, None
-        elif payload.get("turn_id", turn_id if started else None) == turn_id:
-            yield index, cumulative_tokens(info.get("total_token_usage") if isinstance(info, Mapping) else None)
+        if isinstance(info, Mapping):
+            counter = cumulative_tokens(info.get("total_token_usage"))
+            if counter is not None:
+                yield index, counter
 
 
 def _terminal_response_text(row: Mapping[str, Any], turn_id: str) -> str | None:
@@ -93,24 +87,14 @@ def _terminal_response_text(row: Mapping[str, Any], turn_id: str) -> str | None:
     return "".join(item["text"] for item in content)
 
 
-def valid_usage_identifier(value: object) -> TypeGuard[str]:
-    return type(value) is str and 0 < len(value) <= _MAX_USAGE_ID_LENGTH
-
-
-def provider_usage_identity(record: Mapping[str, Any]) -> tuple[str, str, str] | None:
-    """Return the canonical thread, turn and response identities of a provider record."""
-    thread, turn, response = record.get("thread_id"), record.get("turn_id"), record.get("response_id")
-    if (not valid_usage_identifier(thread) or not valid_usage_identifier(turn) or not valid_usage_identifier(response)
-            or record.get("session_id") != thread or record.get("root_turn_id") != turn
-            or record.keys() & {"threadId", "sessionId", "turnId", "rootTurnId", "responseId"}):
-        return None
-    return thread, turn, response
-
-
-def archived_responses(rows: Sequence[Mapping[str, Any]]) -> Iterator[tuple[int, Mapping[str, Any]]]:
-    for index, row in enumerate(rows):
-        if row.get("type") == "token_usage_record":
-            yield index, record if isinstance(record := row.get("payload"), Mapping) else {}
+def _provider_usage_record(payload: Mapping[str, Any], thread_id: str, turn_id: str) -> Mapping[str, Any]:
+    if payload.keys() & {"threadId", "sessionId", "turnId", "rootTurnId", "responseId"}:
+        return {}
+    scope = (payload.get("thread_id"), payload.get("session_id"), payload.get("turn_id"), payload.get("root_turn_id"))
+    if scope != (thread_id, thread_id, turn_id, turn_id):
+        return {}
+    response_id = payload.get("response_id")
+    return payload if isinstance(response_id, str) and response_id else {}
 
 
 def _provider_evidence(
@@ -119,18 +103,20 @@ def _provider_evidence(
     seen = set()
     totals = []
     terminal_records = {}
-    for index, record in archived_responses(rows):
+    for index, row in enumerate(rows):
+        if row.get("type") != "token_usage_record" or not isinstance(payload := row.get("payload"), Mapping):
+            continue
         # A repeat can inflate cumulative claims even when its attribution is invalid.
-        if (thread_id not in (record.get("thread_id"), record.get("threadId"))
-                or turn_id not in (record.get("turn_id"), record.get("turnId"))):
+        if (thread_id not in (payload.get("thread_id"), payload.get("threadId"))
+                or turn_id not in (payload.get("turn_id"), payload.get("turnId"))):
             continue
-        if any(valid_usage_identifier(value) and value in seen
-               for value in (record.get("response_id"), record.get("responseId"))):
+        if any(isinstance(value, str) and value in seen
+               for value in (payload.get("response_id"), payload.get("responseId"))):
             return totals, terminal_records, index
-        identity = provider_usage_identity(record)
-        if identity is None:
+        record = _provider_usage_record(payload, thread_id, turn_id)
+        if not record:
             continue
-        seen.add(identity[2])
+        seen.add(record["response_id"])
         _, total = _provider_counters(record)
         if total is not None:
             totals.append(total)
@@ -155,6 +141,22 @@ def _matching_provider_totals(record: Mapping[str, Any], info: Mapping[str, Any]
     return all(value == last[key] + (0 if previous is None else previous[key]) for key, value in counter.items())
 
 
+def _stock_terminal_counter(
+    rows: Sequence[Mapping[str, Any]], index: int, terminal_index: int,
+    providers: Mapping[int, Mapping[str, Any]], turn_id: str,
+    counter: dict[str, int], previous: dict[str, int] | None,
+) -> bool:
+    if index < 2 or index != terminal_index - 1:
+        return False
+    answer = _terminal_response_text(rows[index - 2], turn_id)
+    if not answer or answer != rows[terminal_index]["payload"].get("last_agent_message"):
+        return False
+    record = providers.get(index - 1)
+    count = rows[index].get("payload")
+    info = count.get("info") if isinstance(count, Mapping) and count.get("type") == "token_count" else None
+    return record is not None and isinstance(info, Mapping) and _matching_provider_totals(record, info, counter, previous)
+
+
 def choose_usage(
     rows: Sequence[Mapping[str, Any]], thread_id: str | None, turn_id: str | None, wire_status: str | None,
     wire_counter: dict[str, int] | None, *, incomplete_reason: str | None = None,
@@ -166,29 +168,32 @@ def choose_usage(
 
 def assess_usage(
     rows: Sequence[Mapping[str, Any]], thread_id: str | None, turn_id: str | None, wire_status: str | None,
-    wire_counter: dict[str, int] | None, *, incomplete_reason: str | None = None,
+    wire_counter: dict[str, int] | None, *, incomplete_reason: str | None = None, stock_terminal_only: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     """Select usage and report whether a repeated response invalidates wire evidence."""
     if thread_id is None or turn_id is None:
         return incomplete_usage("turn-identity-unobserved"), False
     provider_totals, providers, repeated_at = _provider_evidence(rows, thread_id, turn_id)
-    observed = [(index, counter) for index, counter in observed_counters(islice(rows, repeated_at), turn_id)
-                if index is not None and counter is not None]
+    observed = list(_observed_counters(islice(rows, repeated_at), turn_id))
     repeated = repeated_at is not None
     # Wire updates copy the cumulative token event without a response ID or archive position.
-    durable = max((counter for _, counter in reversed(observed)), key=lambda counter: counter["total"], default=None)
-    provider_bound = max(provider_totals, key=lambda counter: counter["total"], default=None)
-    lower_bound = strongest_usage_bound(durable, provider_bound, None if repeated else wire_counter)
+    lower_bound = _strongest_usage_bound(observed, provider_totals, None if repeated else wire_counter)
     if lower_bound is None:
         return incomplete_usage("cumulative-counter-unobserved"), repeated
     if incomplete_reason is not None:
         return incomplete_usage(incomplete_reason, lower_bound), repeated
     usage = _assess_terminal_usage(rows, observed, provider_totals, providers, turn_id, wire_status, lower_bound,
-                                  repeated=repeated)
+                                  repeated=repeated, stock_terminal_only=stock_terminal_only)
     return usage, repeated
 
 
-def strongest_usage_bound(*bounds: dict[str, int] | None) -> dict[str, int] | None:
+def _strongest_usage_bound(
+    observed: Sequence[tuple[int, dict[str, int]]], provider_totals: Sequence[dict[str, int]],
+    wire_counter: dict[str, int] | None,
+) -> dict[str, int] | None:
+    durable = max((counter for _, counter in reversed(observed)), key=lambda counter: counter["total"], default=None)
+    provider_bound = max(provider_totals, key=lambda counter: counter["total"], default=None)
+    bounds = (durable, provider_bound, wire_counter)
     return max((counter for counter in bounds if counter is not None), key=lambda counter: counter["total"], default=None)
 
 
@@ -202,7 +207,7 @@ def _cumulative_counter_regressed(counters: Iterable[Mapping[str, int]]) -> bool
 def _assess_terminal_usage(
     rows: Sequence[Mapping[str, Any]], observed: list[tuple[int, dict[str, int]]],
     provider_totals: Sequence[Mapping[str, int]], providers: Mapping[int, Mapping[str, Any]],
-    turn_id: str, wire_status: str | None, lower_bound: dict[str, int], *, repeated: bool,
+    turn_id: str, wire_status: str | None, lower_bound: dict[str, int], *, repeated: bool, stock_terminal_only: bool,
 ) -> dict[str, Any]:
     try:
         terminal = trusted_terminal_event(rows, turn_id=turn_id)
@@ -211,8 +216,9 @@ def _assess_terminal_usage(
     if _cumulative_counter_regressed(counter for _, counter in observed) or _cumulative_counter_regressed(provider_totals):
         return incomplete_usage("cumulative-counter-regressed", lower_bound)
     if not repeated and terminal is not None and wire_status in {None, terminal["status"]}:
-        terminal_index = terminal["record_index"]
-        through_terminal = [(index, counter) for index, counter in observed if index <= terminal_index]
+        # Stock terminal events do not provide their own cumulative usage.
+        counter_end = terminal["record_index"] + (0 if stock_terminal_only else 1)
+        through_terminal = [(index, counter) for index, counter in observed if index < counter_end]
         if _has_terminal_counter(rows, through_terminal, terminal, providers, turn_id, lower_bound):
             return {"state": "complete", "tokens": lower_bound, "reason": None}
     return incomplete_usage("terminal-counter-unobserved", lower_bound)
@@ -230,16 +236,9 @@ def _has_terminal_counter(
         return False
     if index == terminal_index:
         return True
-    if terminal["status"] != "completed" or index < 2 or index != terminal_index - 1:
-        return False
-    answer = _terminal_response_text(rows[index - 2], turn_id)
-    if not answer or answer != rows[terminal_index]["payload"].get("last_agent_message"):
-        return False
-    record = providers.get(index - 1)
-    count = rows[index].get("payload")
-    info = count.get("info") if isinstance(count, Mapping) and count.get("type") == "token_count" else None
     previous = observed[-2][1] if len(observed) > 1 else None
-    return record is not None and isinstance(info, Mapping) and _matching_provider_totals(record, info, counter, previous)
+    return terminal["status"] == "completed" and _stock_terminal_counter(
+        rows, index, terminal_index, providers, turn_id, counter, previous)
 
 
 def _owned_rollout(source: LocatedSession) -> os.stat_result:

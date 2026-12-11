@@ -127,14 +127,13 @@ payload is opaque to the relay. Admission and packet screening govern which
 data is approved for disclosure. In hard pool containment the host revokes
 every worker's provider connection before waiting for the writer lock or starting
 per-worker cleanup.
-In the offline ordinary withdrawal preview, a trusted embedding caller binds
-the modified client executable. The original client seals admission while
-allowing admitted requests to settle. The controller verifies the seal
-and receipts on the original connection. Withdrawal of the selected callback
-before the writer overlap gate opens leaves every writer effect blocked. Only
-that callback can receive the bound no-effect reply. Any debit on that
-callback stays pending for reconciliation. After the overlap gate opens,
-peers can finish under their original debits.
+During ordinary pool withdrawal the original connection stays open briefly so
+the current turn can settle. The published client owns request dispatch for
+that turn and can start another request during grace. Withdrawal of the
+selected callback before writer overlap leaves every writer effect blocked.
+A debit on that callback stays pending for reconciliation. After overlap,
+peers can finish under their original debits. Hard containment still revokes
+provider connections immediately.
 This network boundary applies to the registered processes. Desktop, external
 CLI and ordinary lead traffic use their own environment's network access.
 [Registered provider relay](../scripts/cwo_core/supervision/registered_provider_network.py).
