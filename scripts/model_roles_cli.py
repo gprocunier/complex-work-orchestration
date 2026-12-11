@@ -16,7 +16,6 @@ from cwo_core.model_role_overlay import OverlaySnapshot, TUNABLE_ROLES, overlay_
 from cwo_core.paths import REPO_ROOT
 from cwo_core.policy import effective_model_roles, model_role_rows
 from model_catalog_startup import query_cli_model_catalog
-from model_roles_migration import apply_migration, plan_migration
 
 
 def _print_rows(rows: list[dict[str, Any]]) -> None:
@@ -93,6 +92,8 @@ def _reset_role(role: str) -> None:
 
 
 def _migrate(args: argparse.Namespace) -> None:
+    from model_roles_migration import apply_migration, plan_migration
+
     target = args.installed_dir.expanduser().resolve() if args.installed_dir else REPO_ROOT
     migration = plan_migration(target, args.stock_file)
     if migration is None:

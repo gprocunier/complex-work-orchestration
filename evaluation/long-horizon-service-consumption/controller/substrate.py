@@ -20,18 +20,39 @@ _CGROUP2 = 0x63677270
 _DRAIN_SECONDS = 5.0
 _KILL_SECONDS = 5.0
 _CHUNK_BYTES = 1024 * 1024
-_SCOPE_NAME = re.compile(r"lh01-[a-z0-9-]+\.(?:scope|slice)$")
-_GOLDEN_NAME = re.compile(r"lh01-base-[1-9][0-9]*$")
+_NAME_PREFIX = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*-")
 
 
-def restore_golden(wrapper: Path, name: str) -> None:
-    """Run the established restore command and require its byte check."""
-    if not wrapper.is_absolute() or not _GOLDEN_NAME.fullmatch(name):
-        raise ValueError("restore requires the configured wrapper and approved name")
-    # The installed restore verifies both the digest and the new backing image
-    # before boot. Its separate check command can exit zero for a backing mismatch.
+@dataclass(frozen=True)
+class SubstrateConfig:
+    """Names and restore command supplied by the trusted evaluator adapter."""
+
+    restore_wrapper: Path
+    golden_name_prefix: str
+    scope_name_prefix: str
+
+    def __post_init__(self) -> None:
+        if not self.restore_wrapper.is_absolute():
+            raise ValueError("restore wrapper must be absolute")
+        if not all(
+            _NAME_PREFIX.fullmatch(prefix)
+            for prefix in (self.golden_name_prefix, self.scope_name_prefix)
+        ):
+            raise ValueError(
+                "substrate name prefixes must use lowercase alphanumeric segments "
+                "and end in a hyphen"
+            )
+
+
+def restore_golden(config: SubstrateConfig, name: str) -> None:
+    """Run a restore that verifies base bytes and the backing image before boot."""
+    prefix = re.escape(config.golden_name_prefix)
+    if not re.fullmatch(rf"{prefix}[1-9][0-9]*", name):
+        raise ValueError(
+            "restore requires a numbered image in the configured namespace"
+        )
     subprocess.run(
-        ("sudo", "-n", str(wrapper), "restore", name),
+        ("sudo", "-n", str(config.restore_wrapper), "restore", name),
         stdin=subprocess.DEVNULL,
         check=True,
         timeout=150,
@@ -48,9 +69,15 @@ def _filesystem(path: Path) -> int:
 class Scope:
     """Retain an open descriptor to the evaluator-created cgroup instance."""
 
-    def __init__(self, root: Path) -> None:
-        if not _SCOPE_NAME.fullmatch(root.name) or root.resolve(strict=True) != root:
-            raise ValueError("cgroup is not a canonical LH-01 scope")
+    def __init__(self, root: Path, config: SubstrateConfig) -> None:
+        prefix = re.escape(config.scope_name_prefix)
+        if (
+            not re.fullmatch(rf"{prefix}[a-z0-9-]+\.(?:scope|slice)", root.name)
+            or root.resolve(strict=True) != root
+        ):
+            raise ValueError(
+                "cgroup must be a canonical unit in the configured namespace"
+            )
         if _filesystem(root) != _CGROUP2:
             raise ValueError("expected a cgroup v2 mount")
         self.path = root

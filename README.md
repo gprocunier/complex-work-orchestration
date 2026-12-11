@@ -287,11 +287,11 @@ cells, plain Sol cleared 10 and CWO cleared 9. The comparison records frozen
 checks, blind review, supplemental catches, approval time and known usage.
 [Harder coding comparison](references/evaluation-evidence.md#harder-coding-comparison)
 
-The long-horizon comparison uses a shared Python and SQLite starter to track
-delivery, recovery after fresh starts, and operator handoff. The LH-01 redesign
-adds an execution contract and offline evidence checks. Qualification and
-scored results are pending.
-[Public starter](evaluation/long-horizon-service-consumption/README.md) · [Evaluation record](references/evaluation-evidence.md#long-horizon-service-consumption-comparison)
+The Long-horizon service-consumption redesign uses a shared Python and SQLite
+starter to track delivery, recovery after fresh starts, and operator handoff.
+The study adds an execution contract and offline evidence checks. Qualification
+and scored results are pending.
+[Public starter](https://github.com/gprocunier/complex-work-orchestration/blob/v1.57.0/evaluation/long-horizon-service-consumption/README.md) · [Evaluation record](references/evaluation-evidence.md#long-horizon-service-consumption-redesign)
 
 In nine room-booking runs, every sealed candidate passed the public and hidden
 checks. The three CWO leads held acceptance after ordinary pool readiness

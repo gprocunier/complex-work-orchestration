@@ -117,6 +117,32 @@ def action():
 observe(action)
 '''
 
+MODEL_SETUP_PROBE = r'''
+def action():
+    script = root / "scripts/cwo.py"
+    sys.argv = [str(script), "models", "setup"]
+    output, errors = io.StringIO(), io.StringIO()
+    with (
+        contextlib.redirect_stdout(output),
+        contextlib.redirect_stderr(errors),
+        patch.object(sys.stdin, "isatty", return_value=True),
+        patch("builtins.input", return_value="2") as prompt,
+    ):
+        try:
+            runpy.run_path(str(script), run_name="__main__")
+        except SystemExit as exc:
+            assert exc.code == 0, (exc.code, errors.getvalue())
+        else:
+            raise AssertionError("Interactive model setup did not exit through the CLI")
+    assert "Choose models" in prompt.call_args.args[0], prompt.call_args
+    assert "models set sol MODEL" in output.getvalue(), output.getvalue()
+    assert not errors.getvalue(), errors.getvalue()
+    loaded = {"model_roles_migration", "check_installed_skill"} & sys.modules.keys()
+    assert not loaded, sorted(loaded)
+    return "interactive model setup"
+observe(action)
+'''
+
 RESOURCE_PROBE = r'''
 def action():
     import check_installed_skill as checker
@@ -143,6 +169,7 @@ class InstalledDependencyClosureTests(unittest.TestCase):
         self.expected = module_inventory(fixture.ROOT)
         self.env = {**os.environ, "HOME": str(self.install.tmp / "home"),
                     "CODEX_HOME": str(self.install.tmp / "home" / ".codex"),
+                    "XDG_CONFIG_HOME": str(self.install.tmp / "home" / ".config"),
                     "CODEX_SKILLS_DIR": str(self.install.skills),
                     "PYTHONDONTWRITEBYTECODE": "1"}
         for key in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP"):
@@ -205,6 +232,7 @@ class InstalledDependencyClosureTests(unittest.TestCase):
         for script in ("check_installed_skill.py", "coach_prompt.py", "route_work.py"):
             with self.subTest(help=script):
                 self.successful_probe(HELP_PROBE, script)
+        self.successful_probe(MODEL_SETUP_PROBE)
         help_result = subprocess.run(
             ["bash", str(self.install.target / "scripts/install.sh"), "--help"],
             cwd=self.install.tmp, env=self.env, capture_output=True, text=True, check=False, timeout=30,

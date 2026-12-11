@@ -3,37 +3,18 @@
 ## Unreleased
 
 - Use `gpt-6.3-astra` for bundled second-opinion critic routing and keep `gpt-6.2-astra` as the previous Astra model. Saved Astra choices carry forward.
-- Revoke registered pool provider connections before waiting for the writer lock during hard containment.
-- Preserve verified worker usage before a repeated provider response that uses a matching thread or turn alias.
-- Report hard stops and hard deadlines in incomplete pool worker usage while retaining verified token bounds.
-- Preserve the verified worker token lower bound when a repeated provider response inflates archived and live counters.
-- Preserve the verified worker token lower bound when an ambiguous archive record repeats an original provider response.
-- Exclude provider cumulative usage at and after a repeated response ID from registered pool worker accounting.
-- Report pool worker usage as incomplete when an archived cumulative token component regresses.
+- Revoke every registered pool worker's provider connection on a hard stop before waiting for the writer lock, interrupting workers or cleaning up.
+- Report worker usage as incomplete if a hard stop, deadline or inconsistent provider record prevents verification of an exact total. Retain a verified token lower bound when available, based on unambiguous records before any repeated response.
 - Give eligible pool withdrawals bounded grace on published Codex 0.172.0 and 0.174.0. A mid-request stop retains the verified token lower bound, and exact usage requires closed turn and archive evidence.
-- Exclude provider usage records with ambiguous worker or response identities from token totals and lower bounds.
-- Revoke registered pool workers' provider connections before sending worker interrupt requests when a protected fault stops the cohort.
-- Revoke every registered pool worker's provider connection before archiving or reaping workers during hard containment.
 - Archive started pool worker rollouts on settlement and report terminal or incomplete token usage for each worker.
 - Save model and effort choices across upgrades with user-owned role configuration and `cwo models`.
-- Define the long-horizon evaluation contract and add offline checks for native approval, custody evidence and failure disposition.
+- Load the legacy policy checker only for `cwo models migrate`, which carries over edits to an older bundled policy.
+- Publish the starter and unscored pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison), along with the redesign's execution contract and offline controller.
 - Show the exact `chmod` command when a dedicated worker login lock has mode `0644` after stock Codex sign-in.
-- Confirm a naturally exiting findings command on its original process handle when the executable link disappears during cleanup.
-- Confirm exit and reap when a verified findings child becomes a zombie during cleanup.
-- Confirm a naturally exiting findings monitor when its working-directory and executable links disappear during identity verification.
-- Add a public starter, offline controller and pilot record for the [long-horizon service consumption comparison](references/evaluation-evidence.md#long-horizon-service-consumption-comparison).
+- Reliably confirm exit and reap commands and monitors during read-only findings cleanup.
 - Carry optional foreground decline reasons for single and pooled native approvals to the lead and protected host audit.
-- Accept the stock Codex CLI 0.174.0 result format hint on registered pool tool callbacks.
-- Accept existing `contentItems` tool replies in the offline contract check for the Codex CLI 0.174.0 experimental schema.
-- Keep signed pool callback attestation open for append-only rollout growth within the existing deadline.
-- Recheck append-only rollout growth in the normal signed pool calibration poll before interrupting workers.
-
-### Tests
-
-- Report productive check callback timings by worker when a signed pool fixture fails.
-- Show bounded monitor diagnostics when the read-only findings overflow fixture cannot confirm cleanup.
-- Wait for the registered reply before completing the delegated-delivery test fixture.
-- Report the factory and route action thread stacks when a registered finite-tool terminal publication test has no outcome at its deadline.
+- Accept stock Codex CLI 0.174.0 tool callback and reply formats in registered pools.
+- Let signed pool callbacks and calibration finish within their deadlines while rollout logs are still growing.
 
 ## 1.56.1 - 2026-12-02
 

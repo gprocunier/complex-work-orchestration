@@ -1,6 +1,6 @@
-# LH-01 protocol 1.2 execution contract
+# Long-horizon service-consumption execution contract, protocol 1.2
 
-Review this contract before qualification. Freeze its digest, the substrate revision, the schedule, score manifest, arm inventory and release controls before a measured block. The score manifest remains evaluator-controlled. Its public identity is a digest. The three-arm comparison is **Plain versus CWO with AI acceptance**.
+Review this contract before qualification. Freeze its digest, the substrate revision and evaluator configuration, the schedule, score manifest, arm inventory and release controls before a measured block. The score manifest remains evaluator-controlled. Its public identity is a digest. The three-arm comparison is **Plain versus CWO with AI acceptance**.
 
 ## Evidence and states
 
@@ -59,7 +59,7 @@ Reserve a common **15-minute** cooldown after each arm, measured from the last p
 | Rung | Exit rule |
 | --- | --- |
 | 0 | Deterministic adjudicator traces and historical evidence mapped to this contract. Check delay, loss, duplication, reordering, cutoff and lost acknowledgement. Every seeded integrity violation stops and each harmless variant continues. Historical outcomes are re-verified and excluded from qualification wins. |
-| 1 | Three clean no-model runs on LH-01. Verify base bytes, cgroup v2 mount and kill, no escape, atomic snapshot and thaw under churn, final-size and above-final-size bounded capture, cutoff, and clock. |
+| 1 | Three clean no-model runs on the configured qualification guest. Verify base bytes, cgroup v2 mount and kill, no escape, atomic snapshot and thaw under churn, final-size and above-final-size bounded capture, cutoff, and clock. |
 | 2A | Approval, denial, discovery, faithful preapproval refusal, one cohort, pool retirement, reviewer reject and rework, and defective review packet. One clean and one fault-injected pass per CWO pin. Champion goes first. |
 | 2B | Phase cutoff before and after work, late settlement, freeze and seal, cold restart and first recovery action, final-size capture and blind walkthrough on disposable data. One clean and one fault-injected pass per arm where applicable. |
 | 5 | One actual phase per arm and calibration of the independent oracle. Execute every frozen oracle and walkthrough assertion. Known-good and known-defective controls must meet their frozen verdicts. |

@@ -88,9 +88,10 @@ Never wait in a sleep loop for approval.
 ### Choose models for roles
 
 The bundled policy supplies the default selection and the previous Codex models.
-Choose defaults at setup or configure Sol, Astra, Luna, Terra and the Claude
-reviewer. Run `python3 scripts/cwo.py models` from the installed skill directory.
-The table uses `cwo models` as shorthand for that invocation.
+First-time setup lets you keep the defaults or choose models for Sol, Astra,
+Luna, Terra and the Claude reviewer. Use `cwo models migrate` to carry over
+edits from an older bundled policy. The table uses `cwo models` as shorthand
+for `python3 scripts/cwo.py models` run from the installed skill directory.
 
 | Command | What it does |
 | --- | --- |
