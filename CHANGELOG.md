@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Guide operators to request a fresh signed pool approval when a Beads restore changes the storage identity at the original path.
 - Use `gpt-6.3-astra` for bundled second-opinion critic routing and keep `gpt-6.2-astra` as the previous Astra model. Saved Astra choices carry forward.
 - Revoke registered pool provider connections before waiting for the writer lock during hard containment.
 - Preserve verified worker usage before a repeated provider response that uses a matching thread or turn alias.

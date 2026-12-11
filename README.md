@@ -403,7 +403,9 @@ use the existing dedicated logins as a complete roster. The host accounts for
 execution and any concurrency calibration against the approved allowance. The
 calibration polls recheck append-only rollout growth before interrupting workers.
 Renew worker and pool approvals after an upgrade changes their installed source
-bindings. The private pool calibration receipt breaks down lease release when
+bindings. If a Beads restore replaces the signed pool's storage identity,
+[confirm the restored database and request a new pool approval](references/native-supervision-pools.md#recover-a-pool-after-a-beads-restore).
+The private pool calibration receipt breaks down lease release when
 close exceeds its certified limit. [Pool calibration](references/native-supervision-pools.md#start-an-approved-cohort)
 
 The native app-server integration supports Codex CLI 0.163.0 and later releases

@@ -8,6 +8,7 @@ from io import StringIO
 import json
 from pathlib import Path
 import shlex
+from shutil import copyfile
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -777,6 +778,109 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
             self.assertEqual(fixture.database.commands.claim_order, [])
             self.assertFalse(fixture.login_state.exists())
             self.assertFalse((retained / "ledger").exists())
+
+    def test_copy_and_rename_restore_requires_fresh_signed_pool_approval(self):
+        with hosted._pool_test_directory() as directory, ExitStack() as stack:
+            stack.enter_context(patch.object(hosted, "_LAUNCHER", Path("/usr/bin/true")))
+            fixture = hosted._HostedPoolFixture(directory, 2, stack)
+            original = fixture.request_path
+            original_approval = fixture.approval.read_bytes()
+            storage = fixture.database.storage
+            storage.write_bytes(b"original database snapshot")
+            replacement = storage.with_suffix(".restore")
+            copyfile(storage, replacement)
+            self.assertNotEqual(storage.stat().st_ino, replacement.stat().st_ino)
+            replacement.replace(storage)
+
+            status, raw, errors = fixture.submit("--validate-only")
+            self.assertEqual((status, raw), (2, ""), errors)
+            self.assertIn("Beads storage identity does not match.", errors)
+            self.assertIn("If you restored this project's Beads database", errors)
+            self.assertIn("cwo-delegation.authorize_pool", errors)
+
+            pool_root = original.parent.parent
+            existing = set(pool_root.iterdir())
+            decision = self._foreground_pool_decision(fixture, {"action": "accept", "content": {"approve": True}})
+            self.assertFalse(decision["isError"], decision)
+            retained, = set(pool_root.iterdir()) - existing
+            replacement_request = retained / contained.REQUEST_FILE
+            self.assertIn(str(replacement_request), decision["content"][0]["text"])
+            replacement_database = json.loads((retained / contained.APPROVAL_FILE).read_bytes())["manifest"]["database"]
+            self.assertEqual(replacement_database, contained.database_coordinates(fixture.project))
+            self.assertNotEqual(replacement_database["sha256"], fixture.scope["database"]["sha256"])
+            with patch.object(fixture, "request_path", replacement_request):
+                status, raw, errors = fixture.submit("--validate-only")
+            self.assertEqual((status, errors), (0, ""), errors)
+            self.assertTrue(json.loads(raw)["authority_validated"])
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, raw), (2, ""), errors)
+            self.assertIn("cwo-delegation.authorize_pool", errors)
+            self.assertEqual(fixture.approval.read_bytes(), original_approval)
+            foreign = storage.with_suffix(".foreign")
+            foreign.write_bytes(b"different project database")
+            foreign.replace(storage)
+            with patch.object(fixture, "request_path", replacement_request):
+                status, raw, errors = fixture.submit()
+            self.assertEqual((status, raw), (2, ""), errors)
+            self.assertIn("Beads storage identity does not match.", errors)
+            for root in (original.parent, retained):
+                self.assertFalse((root / "execution-intent.json").exists())
+            self.assertEqual(fixture.database.commands.claim_order, [])
+            fixture.schema_probe.assert_not_called()
+
+    def test_in_place_restore_preserves_pool_binding_and_replay_refusal(self):
+        with hosted._pool_test_directory() as directory, ExitStack() as stack:
+            stack.enter_context(patch.object(hosted, "_LAUNCHER", Path("/usr/bin/true")))
+            fixture = hosted._HostedPoolFixture(directory, 2, stack)
+            approved = contained.open_approved_pool(fixture.project, fixture.request["pool_id"])._approved
+            storage = fixture.database.storage
+            backup = storage.with_suffix(".backup")
+            storage.write_bytes(b"original database snapshot")
+            copyfile(storage, backup)
+            storage.write_bytes(b"newer database state")
+            bead_ids = sorted(child.bead_id for child in approved.children.values())
+            with PrivateDirectory.open(approved.root) as root:
+                registered_pool_approval.record_execution_intent(approved, root, bead_ids)
+            intent = approved.root / "execution-intent.json"
+            recorded = intent.read_bytes()
+
+            copyfile(backup, storage)
+            self.assertEqual(contained.database_coordinates(fixture.project), fixture.scope["database"])
+            status, raw, errors = fixture.submit("--validate-only")
+            self.assertEqual((status, errors), (0, ""), errors)
+            self.assertTrue(json.loads(raw)["authority_validated"])
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, raw), (2, ""), errors)
+            self.assertIn("The original pool approval was already used.", errors)
+            self.assertEqual(intent.read_bytes(), recorded)
+            self.assertEqual(fixture.database.commands.claim_order, [])
+            fixture.schema_probe.assert_not_called()
+
+    def test_foreign_database_copy_and_other_project_keep_generic_pool_refusal(self):
+        with hosted._pool_test_directory() as directory, ExitStack() as stack:
+            stack.enter_context(patch.object(hosted, "_LAUNCHER", Path("/usr/bin/true")))
+            fixture = hosted._HostedPoolFixture(directory, 2, stack)
+            foreign_database = fixture.database.storage.with_suffix(".foreign")
+            copyfile(fixture.database.storage, foreign_database)
+            foreign_project = fixture.root / "other-project"
+            foreign_project.mkdir(mode=0o700)
+            refusal = (2, "", "delegate-pool: The signed pool belongs to another project or Beads database.\n")
+            with patch.object(fixture.database, "storage", foreign_database):
+                self.assertEqual(fixture.submit("--validate-only"), refusal)
+            with (patch.object(fixture, "project", foreign_project),
+                  patch.object(fixture.database, "project", foreign_project)):
+                fixture._git("init", "--quiet")
+                self.assertEqual(fixture.submit("--validate-only"), refusal)
+            envelope = json.loads(fixture.approval.read_bytes())
+            coordinates = fixture.scope["database"]
+            for malformed in (None, coordinates | {"sha256": "invalid"}, coordinates | {"extra": True}):
+                with self.subTest(database=malformed):
+                    envelope["manifest"]["database"] = malformed
+                    fixture.approval.write_bytes(contained.encode(envelope))
+                    self.assertEqual(fixture.submit("--validate-only"), refusal)
+            self.assertEqual(fixture.database.commands.claim_order, [])
+            self.assertFalse((fixture.request_path.parent / "execution-intent.json").exists())
+            fixture.schema_probe.assert_not_called()
 
     def test_fixed_cohorts_keep_one_decision_each_on_the_same_foreground_connection(self):
         with hosted._pool_test_directory() as directory, ExitStack() as stack:
