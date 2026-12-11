@@ -1,5 +1,6 @@
 """Exercise signed ordinary pools with inert app servers and actual host custody."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, chdir, contextmanager, redirect_stderr, redirect_stdout
 from hashlib import sha256
 from io import StringIO
@@ -9,7 +10,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-from threading import Barrier, Condition, Event
+from threading import Barrier, Condition, Event, get_ident
 from time import monotonic_ns, sleep
 import tomllib
 from types import BuiltinFunctionType, MethodType
@@ -30,15 +31,16 @@ import registered_pool_qualification as adapter
 import registered_pool_qualification_capability as callbacks
 import registered_worker_login_config as login_config
 from cwo_core import beads, host_records, native_live_availability as availability, requirement_baseline as baseline
-from cwo_core import native_pool
 from cwo_core import native_pool_qualification_stage as stage
-from cwo_core import native_pool_transaction, native_session_boundary
+from cwo_core import native_pool, native_pool_transaction, native_session_boundary
 from cwo_core.invocation_ledger import InvocationLedger
 from cwo_core.native_pool_qualification_patch import MAX_POOL_PATCH_SOURCE_BYTES
 from cwo_core.native_pool_contracts import canonical_sha256, write_private_artifact
+from cwo_core.native_pool_deferred_attestation import DeferredAttestationError
 from cwo_core.native_pool_transaction import NativePoolTransactionError
+from cwo_core.native_pool_withdrawal_receipt import _EPISODE_FILE, publish_withdrawal
 from cwo_core.policy import load_policy
-from cwo_core.private_artifact import PrivateArtifactError
+from cwo_core.private_artifact import PrivateArtifactError, PrivateDirectory
 from cwo_core.supervision import registered_pool, registered_pool_approval
 from cwo_core.supervision.registered_provider_network import ProviderBroker
 from cwo_core.worker_patch import MAX_WORKER_PATCH_BYTES
@@ -817,6 +819,8 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
                     model_selection["overlay_sha256"] = sha256(data).hexdigest()
                 stack.enter_context(patch.object(runtime, "_calibrate",
                     side_effect=AssertionError("single patch dispatched a calibration session")))
+                stack.enter_context(patch.object(adapter._PoolParent, "bind_withdrawal_eligibility",
+                    side_effect=AssertionError("single patch opened an ordinary withdrawal episode")))
                 fixture = _HostedPoolFixture(scratch, 1, stack, patch_slots=(1,), patch_output_mode=output_mode,
                                              sparse_admission=True)
                 child, = fixture.scope["children"]
@@ -952,6 +956,293 @@ class HostedOrdinaryPoolTests(unittest.TestCase):
             fixture = _HostedPoolFixture(scratch, 2, stack)
             self._assert_settled(fixture, 2, self._submit_settling_cohort(fixture))
             fixture.schema_probe.assert_called_once()
+
+    def test_signed_stock_withdrawal_drains_and_keeps_closed_usage(self):
+        self._exercise_signed_withdrawal("completed")
+
+    def test_signed_stock_withdrawal_retains_lower_bound_without_terminal_counter(self):
+        self._exercise_signed_withdrawal("open-counter")
+
+    def test_signed_stock_withdrawal_expires_during_open_response(self):
+        self._exercise_signed_withdrawal("grace-expired")
+
+    def test_signed_hard_control_preempts_stock_withdrawal_before_and_during_grace(self):
+        for mode in ("hard-first", "hard-stop", "stale"):
+            with self.subTest(mode=mode):
+                self._exercise_signed_withdrawal(mode)
+
+    def test_signed_stock_withdrawal_refuses_the_original_writer_before_release(self):
+        self._exercise_signed_withdrawal("writer")
+
+    def test_signed_stock_withdrawal_preserves_writer_cohort_interlocks(self):
+        for mode in ("pre-overlap", "partial-debit"):
+            with self.subTest(mode=mode):
+                self._exercise_signed_withdrawal(mode)
+
+    @staticmethod
+    def _withdrawal_peer():
+        peer = _PEER.replace("def finish_answer(marker):", """\
+def wait_for_withdrawal():
+    release = home / 'sessions' / 'fixture-withdrawal-release'
+    cutoff = time.monotonic() + 5
+    while not release.exists() and time.monotonic() < cutoff:
+        time.sleep(.005)
+    assert release.exists()
+
+def withdrawal_lower_bound():
+    add_counter(20, 1)
+    wire_counter(thread_scope, 21)
+
+def finish_stock_withdrawal():
+    total, last = counter(31, 2), counter(11, 1)
+    append([
+        {'type': 'response_item', 'payload': {'type': 'message', 'role': 'assistant', 'phase': 'final_answer',
+            'content': [{'type': 'output_text', 'text': marker}],
+            'internal_chat_message_metadata_passthrough': {'turn_id': turn}}},
+        {'type': 'token_usage_record', 'payload': {'thread_id': thread, 'session_id': thread,
+            'turn_id': turn, 'root_turn_id': turn, 'response_id': 'withdrawal-response', 'usage': last,
+            'turn_token_usage': total, 'thread_token_usage': total}},
+        {'type': 'event_msg', 'payload': {'type': 'token_count', 'info': {'last_token_usage': last, 'total_token_usage': total}}},
+    ])
+    wire_usage = {'inputTokens': 31, 'cachedInputTokens': 0, 'outputTokens': 2, 'reasoningOutputTokens': 0, 'totalTokens': 33}
+    notify('thread/tokenUsage/updated', thread_scope | {'tokenUsage': {'total': wire_usage,
+        'last': dict(wire_usage, inputTokens=11, outputTokens=1, totalTokens=12)}})
+    finish_answer(marker)
+
+def finish_answer(marker):""")
+        peer = peer.replace("        notify('item/started', dict(thread_scope, item=tool))", """\
+        if behavior == 'withdraw-before-writer':
+            withdrawal_lower_bound()
+        if behavior in ('pre-overlap-peer', 'partial-debit-peer'):
+            add_counter(7, 1)
+            wire_counter(thread_scope, 8)
+        if behavior == 'pre-overlap-peer':
+            wait_for_withdrawal()
+        notify('item/started', dict(thread_scope, item=tool))""")
+        peer = peer.replace("        if result['success'] is False:", """\
+        if behavior == 'withdraw-before-writer':
+            assert result == {'success': False, 'contentItems': [{'type': 'inputText', 'text':
+                'Writer refused after ordinary stop.'}]}
+            notify('item/completed', dict(thread_scope, item=dict(tool, status='failed') | result))
+            wait_for_withdrawal()
+            finish_stock_withdrawal()
+            continue
+        if result['success'] is False:""")
+        return peer.replace("        if behavior == 'interrupt-after-writer':", """\
+        if behavior in ('held-response', 'closed-response', 'open-counter'):
+            withdrawal_lower_bound()
+            if behavior != 'held-response':
+                wait_for_withdrawal()
+                if behavior == 'closed-response':
+                    finish_stock_withdrawal()
+                else:
+                    finish_answer(marker)
+            continue
+        if behavior == 'interrupt-after-writer':""")
+
+    def _exercise_signed_withdrawal(self, mode):
+        with _pool_test_directory() as scratch, ExitStack() as stack:
+            stack.enter_context(patch(f"{__name__}._PEER", self._withdrawal_peer()))
+            overlap = mode in {"pre-overlap", "partial-debit"}
+            peer_behavior = f"{mode}-peer" if overlap else "stock-terminal-counters"
+            target_behavior = {"completed": "closed-response", "open-counter": "open-counter"}.get(mode, "held-response")
+            if overlap or mode == "writer":
+                target_behavior = "withdraw-before-writer"
+            fixture = _HostedPoolFixture(scratch, 2, stack,
+                productive_behaviors={1: peer_behavior, 2: target_behavior})
+            selection_host = producer.open_approved_pool(fixture.project, fixture.request["pool_id"])
+            grace = 0.5 if mode == "grace-expired" else 3.0
+            stack.enter_context(patch.object(registered_pool, "_read_ordinary_stop_grace", return_value=grace))
+            publisher = stack.enter_context(ThreadPoolExecutor(max_workers=1))
+            observation = {}
+            if mode == "writer":
+                self._hold_signed_writer(stack, observation)
+            elif mode == "partial-debit":
+                self._hold_signed_peer_debit(stack, observation)
+            original_step = native_pool.NativePoolCoordinator.step
+
+            def observe_step(coordinator):
+                progress = original_step(coordinator)
+                parent = coordinator.pool_callbacks["read_child_evidence"].__self__
+                worker = parent.workers["worker-2"]
+                if "worker" in observation:
+                    self._advance_stock_withdrawal(coordinator, progress, worker, mode, observation)
+                elif self._signed_withdrawal_ready(coordinator, worker, mode, observation):
+                    child_id = worker.child_id
+                    submitter, path = publisher.submit(self._publish_signed_withdrawal, coordinator,
+                                                        selection_host, child_id, overlap).result(timeout=2)
+                    self._record_signed_withdrawal(coordinator, progress, worker, mode, observation, submitter, path)
+                return progress
+
+            stack.enter_context(patch.object(native_pool.NativePoolCoordinator, "step", observe_step))
+            status, raw, errors = fixture.submit()
+            self.assertEqual((status, errors), (2, ""), (raw, errors))
+            self._assert_signed_withdrawal(json.loads(raw), observation, mode)
+            with self.assertRaises(PrivateArtifactError):
+                selection_host.queue_worker_withdrawal("worker-2")
+
+    @staticmethod
+    def _signed_withdrawal_ready(coordinator, worker, mode, observation):
+        if worker._wire_tokens is None:
+            return False
+        peer = worker.parent.workers["worker-1"]
+        require_peer_terminal = mode not in ("pre-overlap", "partial-debit")
+        if require_peer_terminal and peer.wire.terminal != "completed":
+            return False
+        if mode == "writer":
+            ready = observation["writer_waiting"].is_set()
+        elif mode == "partial-debit":
+            ready = worker.child_id in worker.limits._overlap_debits
+        elif mode == "pre-overlap":
+            ready = worker.child_id in worker.limits._provisional_arrivals
+        else:
+            ready = worker._writer_done
+        if not ready:
+            return False
+        try:
+            episode = json.loads((coordinator.control_file.parent / _EPISODE_FILE).read_bytes())
+        except FileNotFoundError:
+            return False
+        # The file reflects the last scheduler poll, which can precede the peer's terminal notification.
+        eligible = episode["eligible"]
+        return worker.child_id in eligible and (not require_peer_terminal or peer.child_id not in eligible)
+
+    def _publish_signed_withdrawal(self, coordinator, selection_host, child_id, overlap):
+        with self.assertRaisesRegex(DeferredAttestationError, "contained-ordinary-withdrawal-scope-lost"):
+            coordinator.request_worker_withdrawal(child_id)
+        return self._queue_signed_withdrawal(selection_host, child_id, check_peer_unavailable=not overlap)
+
+    def _record_signed_withdrawal(self, coordinator, progress, worker, mode, observation, submitter, path):
+        self.assertIsNone(worker.wire.terminal)
+        self.assertEqual(worker._wire_tokens["total"], 21)
+        if mode == "writer":
+            self.assertTrue(worker.containment._writer.awaiting_writer_release())
+        receipt = json.loads(path.read_bytes())
+        episode = receipt["episode"]
+        self.assertEqual(episode["transaction_id"], worker.parent.plan["transaction_id"])
+        self.assertEqual(episode["contract_sha256"], coordinator.contract["contract_sha256"])
+        self.assertEqual(episode["pool_epoch"], coordinator.contract["pool_epoch"])
+        if mode == "stale":
+            episode["episode"] = "0" * 32
+            path.unlink()
+            with PrivateDirectory.open(path.parent) as directory:
+                directory.write(path.name, json.dumps(receipt, separators=(",", ":")).encode() + b"\n")
+        observation.update(worker=worker, submitter=submitter, coordinator=coordinator)
+        if mode == "hard-first":
+            write_private_artifact(coordinator.control_file, control_request(coordinator.contract, progress["state"]))
+
+    def _advance_stock_withdrawal(self, coordinator, progress, worker, mode, observation):
+        stop = worker._active_ordinary_stop
+        if mode == "stale" and not observation.get("hard_requested"):
+            self.assertIsNone(stop)
+            write_private_artifact(coordinator.control_file, control_request(coordinator.contract, progress["state"]))
+            observation["hard_requested"] = True
+        if stop is None or observation.get("advanced"):
+            return
+        self.assertIsNone(worker.wire.terminal)
+        self.assertFalse(worker.wire.lifetime.provider_network.revoked)
+        observation["advanced"] = True
+        if mode == "hard-stop":
+            write_private_artifact(coordinator.control_file, control_request(coordinator.contract, progress["state"]))
+        elif mode in ("completed", "open-counter"):
+            (worker.spool / "sessions" / "fixture-withdrawal-release").touch()
+        elif mode == "writer":
+            (worker.spool / "sessions" / "fixture-withdrawal-release").touch()
+            observation["resume_writer"].set()
+        elif mode in ("pre-overlap", "partial-debit"):
+            peer = worker.parent.workers["worker-1"]
+            self.assertFalse(worker.limits._tools_released)
+            if mode == "partial-debit":
+                with worker.limits._condition:
+                    observation["peer_released"] = True
+                    worker.limits._condition.notify_all()
+            else:
+                (peer.spool / "sessions" / "fixture-withdrawal-release").touch()
+            (worker.spool / "sessions" / "fixture-withdrawal-release").touch()
+
+    def _hold_signed_peer_debit(self, stack, observation):
+        limits_type = stage.PoolQualificationRunLimits
+        wait_for_proofs, proofs_ready = limits_type._wait_for_original_pending_cohort, limits_type._provisional_cohort_ready
+
+        def remember_peer(limits, child_id, *binding):
+            if child_id == "worker-1":
+                observation["peer_receiver"] = get_ident()
+            return wait_for_proofs(limits, child_id, *binding)
+
+        def stagger_debits(limits):
+            if get_ident() == observation.get("peer_receiver") and not limits._closed:
+                if "peer_released" not in observation:
+                    return False
+                observation["peer_rechecked"] = True
+            return proofs_ready(limits)
+
+        stack.enter_context(patch.object(limits_type, "_wait_for_original_pending_cohort", remember_peer))
+        stack.enter_context(patch.object(limits_type, "_provisional_cohort_ready", stagger_debits))
+
+    def _hold_signed_writer(self, stack, observation):
+        waiting, resume = Event(), Event()
+        observation.update(writer_waiting=waiting, resume_writer=resume)
+        original_release = containment._PoolLifetime._release_writer_gate
+
+        def release(lifetime, call, deadline):
+            worker = call.authorize.worker
+            if worker.child_id == "worker-2":
+                self.assertTrue(lifetime.awaiting_writer_release())
+                waiting.set()
+                self.assertTrue(resume.wait(min(5.0, worker.remaining())), "original writer release was not resumed")
+            return original_release(lifetime, call, deadline)
+
+        stack.enter_context(patch.object(containment._PoolLifetime, "_release_writer_gate", release))
+        stack.callback(resume.set)
+
+    def _queue_signed_withdrawal(self, selection_host, child_id, *, check_peer_unavailable):
+        with self.assertRaisesRegex(ValueError, "ordinary-withdrawal-child-mismatch"):
+            selection_host.queue_worker_withdrawal("unsigned-worker")
+        if check_peer_unavailable:
+            with self.assertRaisesRegex(ValueError, "ordinary-withdrawal-child-unavailable"):
+                selection_host.queue_worker_withdrawal("worker-1")
+        path = selection_host.queue_worker_withdrawal(child_id)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        with self.assertRaisesRegex(ValueError, "ordinary-withdrawal-approval-mismatch"):
+            publish_withdrawal(path.parent, pool_id=selection_host._approved.pool_id,
+                               approval_sha256="0" * 64, child_id=child_id)
+        with self.assertRaisesRegex(PrivateArtifactError, "refusing to overwrite"):
+            selection_host.queue_worker_withdrawal(child_id)
+        return get_ident(), path
+
+    def _assert_signed_withdrawal(self, report, observation, mode):
+        worker, coordinator = observation["worker"], observation["coordinator"]
+        self.assertFalse(report["accepted"])
+        self.assertFalse((coordinator.control_file.parent / _EPISODE_FILE).exists())
+        self.assertNotEqual(observation["submitter"], get_ident())
+        self.assertFalse(coordinator.run()["accepting"])
+        self.assertTrue(worker.wire.lifetime.provider_network.closed)
+        usage = report["ordinary_pool_accounting"]["worker_token_usage"]["workers"]
+        target, = (row for row in usage if row["phase"] == "productive" and row["worker_id"] == worker.child_id)
+        peer, = (row["usage"] for row in usage if row["phase"] == "productive" and row["worker_id"] != worker.child_id)
+        self.assertEqual(target["archive_state"], "archived")
+        overlap = mode in ("pre-overlap", "partial-debit")
+        if overlap:
+            self.assertEqual((peer["state"], peer["tokens"]["total"], peer["reason"]), ("incomplete", 8, "hard-stop"))
+            self.assertFalse(worker.limits._tools_released)
+            self.assertEqual(worker.limits._writer_releases, set())
+        else:
+            self.assertEqual((peer["state"], peer["tokens"]["total"], peer["reason"]), ("complete", 12, None))
+        if mode in ("completed", "writer", "pre-overlap", "partial-debit"):
+            expected = "drained", 33, None
+        else:
+            reason = {"open-counter": "terminal-counter-unobserved", "grace-expired": "grace-expired"}.get(mode, "hard-stop")
+            expected = "incomplete", 21, reason
+        self.assertEqual((target["usage"]["state"], target["usage"]["tokens"]["total"], target["usage"]["reason"]), expected)
+        if mode in ("hard-first", "stale"):
+            self.assertIsNone(worker._ordinary_stop)
+        elif mode in ("grace-expired", "hard-stop"):
+            self.assertTrue(worker.wire.lifetime.provider_network.revoked)
+            self.assertEqual(worker._ordinary_stop._revocation_reason, expected[-1])
+        if mode == "writer" or overlap:
+            self.assertIs(worker.wire._ordinary_refusal.request, worker.wire._pending)
+            self.assertTrue(worker.wire._ordinary_refusal.original_pending)
+            self.assertFalse(worker._writer_done)
 
     def test_signed_n3_settles_exact_writes_and_shared_accounting(self):
         timings = self._exercise_cohort(3, model="gpt-6.1-terra")

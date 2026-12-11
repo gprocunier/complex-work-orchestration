@@ -1809,6 +1809,41 @@ class ReleaseEffectRoutesTests(unittest.TestCase):
         with self.assertRaisesRegex(R.Refused, "full SHA256 required"):
             R.trace(root)
 
+    def test_sparse_manual_decision_columns_preserve_named_routes_and_refuse_bad_rows(self):
+        root, _output, _review = self.example(compact=True)
+        path = root / R.INVENTORY
+        original = R.inventory(root)[0]
+        original["route_columns"] = sorted({key for row in original["routes"] for key in row})
+        original["manual_decisions"] = {
+            "EXAMPLE-a": {"conclusion": "EXAMPLE exact decision", "source": ["entry"]},
+            "EXAMPLE-b": {"reason": "EXAMPLE optional field", "review_evidence": "EXAMPLE pending",
+                          "selected_resources": ["EXAMPLE read"]},
+        }
+        original["contracts"]["EXAMPLE"]["manual_decisions"] = ["EXAMPLE-a", "EXAMPLE-b"]
+        legacy = R.inventory_bytes(original)
+        path.write_bytes(legacy)
+        self.assertEqual(R.inventory_bytes(R.inventory(root)[0]), legacy)
+        before = R.trace(root)
+        columns = ["conclusion", "evidence_contracts", "explicit_constructor_sites", "external_trust_limit",
+                   "later_consumer_bytes", "reason", "review_evidence", "selected_resources", "source"]
+        compact = R.inventory_bytes({**original, "manual_decision_columns": columns})
+        path.write_bytes(compact)
+        stored = json.loads(compact)
+        self.assertTrue(all(type(row) is list for row in stored["manual_decisions"].values()))
+        loaded = R.inventory(root)[0]
+        self.assertEqual(loaded["manual_decisions"], original["manual_decisions"])
+        self.assertEqual(R.inventory_bytes(loaded), compact)
+        self.assertEqual(R.trace(root)["routes"], before["routes"])
+        for changes, error in (
+            ({"manual_decision_columns": columns[::-1]}, "manual decision columns refused"),
+            ({"manual_decisions": {"EXAMPLE-a": [True, "EXAMPLE exact decision"]}}, "route column mask refused"),
+            ({"manual_decisions": {"EXAMPLE-a": [3, "EXAMPLE wrong width"]}}, "route column row width refused"),
+            ({"manual_decisions": {"EXAMPLE-a": {"unknown": "EXAMPLE unbound field"}}}, "route fields outside"),
+        ):
+            path.write_bytes(R._inventory_sections({**stored, **changes}) + b"\n")
+            with self.subTest(changes=changes), self.assertRaisesRegex(R.Refused, error):
+                R.inventory(root)
+
 
 if __name__ == "__main__":
     unittest.main()

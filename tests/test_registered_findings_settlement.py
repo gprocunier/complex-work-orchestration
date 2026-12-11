@@ -37,7 +37,7 @@ class RegisteredFindingsSettlementTests(unittest.TestCase):
     def _worker(self, *, final=None, durable=None, calibration=False, cap=1):
         parent = SimpleNamespace(calibration_only=calibration, _ordinary=SimpleNamespace(selection=_SELECTION),
                                  limits=SimpleNamespace(remaining=lambda: 1, charge_findings_tool=Mock(),
-                                                        ack_findings_tool=Mock()))
+                                                        ack_findings_tool=Mock(), _provisional_withdrawal=None))
         task = {"output_mode": FINDINGS_REPORT, "command_count_cap": cap, "write_path": None, "expected_utf8": None}
         worker = pool._PoolWorker(parent, {"child_id": "worker-sample", "write_paths": []}, task, _ROOT, None, 1)
         worker.thread_id, worker.turn_id = _THREAD, _TURN
@@ -77,8 +77,10 @@ class RegisteredFindingsSettlementTests(unittest.TestCase):
         self.assertEqual(observation["findings_origin"]["turn_id"], _TURN)
         self.assertEqual(observation["findings_origin"]["wire_proofs"], [_WIRE_PROOF])
         self.assertEqual(receipt["report_bytes_sha256"], sha256(_report().encode("utf-8")).hexdigest())
-        self.assertEqual(control.evidence("example-state")["usage"]["tool_calls"], 1)
-        self.assertEqual(control.evidence("example-state")["usage"]["mutations"], 0)
+        evidence = control.evidence("example-state")
+        self.assertEqual(evidence["usage"]["tool_calls"], 1)
+        self.assertEqual(evidence["usage"]["mutations"], 0)
+        self.assertFalse(evidence["protected_fault"])
         verify_findings_receipt(receipt, command_budget=1)
 
     def test_forged_evidence_is_refused_without_exposing_report_text(self):

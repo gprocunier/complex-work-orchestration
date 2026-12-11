@@ -68,6 +68,8 @@ _CALIBRATION_CLOSE_PHASES = (
 )
 _CALIBRATION_CLOSE_MAX_US = 3_600_000_000
 _CALIBRATION_CLOSE_TIMES = ContextVar('calibration_close_times', default=None)
+
+
 _WRITTEN = 'fixed qualification file written\n'
 _WRITER = """import base64,json,os,sys
 flags=os.O_DIRECTORY|os.O_RDONLY|os.O_CLOEXEC|os.O_NOFOLLOW
@@ -282,6 +284,27 @@ def _settle_lifetime(lifetime: n1.RetainedNamespace | None) -> None:
             _close_streams(lifetime.process)
 
 
+class WriterReleaseWithheld(ValueError):
+    """The checked original authorizer withheld its current physical release."""
+
+    def __init__(self, containment: PoolWorkerContainment, authorization: object,
+                 release: Callable[[], None]) -> None:
+        super().__init__('The ordinary stop withheld the original writer gate.')
+        self.containment = containment
+        self.authorization = authorization
+        self.release = release
+
+
+@dataclass(frozen=True, slots=True)
+class WriterRetiredBeforeRelease:
+    """The original unopened writer was reaped and its termination recorded."""
+
+    containment: PoolWorkerContainment
+    lifetime: _PoolLifetime
+    authorization: object
+    pending: PoolWriterRequest
+
+
 class _PoolLoginMount(qualification.ManagedLoginMount):
     """A direct pool-only login bind with leased, operation-local projections."""
 
@@ -452,6 +475,7 @@ class _PoolLifetime(n1.RetainedNamespace):
         self._selected_command = tuple(command)
         self._startup_deadline = startup_deadline
         self.gate_released = False
+        self._withheld_release: WriterReleaseWithheld | None = None
 
     def _terminate_monitor(self):
         with measure_calibration_close_phase('monitor_exit_reap_us'):
@@ -538,17 +562,38 @@ class _PoolLifetime(n1.RetainedNamespace):
     def _release_writer_gate(self, call, deadline):
         owner = get_ident()
         pending = True
+        attempted = False
 
         def release():
+            nonlocal attempted
             require(pending and owner == get_ident(), 'The original callback no longer owns its writer gate.')
+            attempted = True
             self.factory.require_writer(call, deadline)
             self._open_gate()
 
         try:
             call.authorize(release)
+        except WriterReleaseWithheld as failure:
+            if (not attempted and type(failure) is WriterReleaseWithheld and self.role == 'tool'
+                    and not self.gate_released and failure.containment is self.factory
+                    and failure.authorization is call.authorize and failure.release is release
+                    and self.factory._writer is self and self.factory._call is call):
+                self._withheld_release = failure
+            raise
         finally:
             pending = False
         require(self.gate_released, 'The original registered callback did not release its writer.')
+
+    def awaiting_writer_release(self) -> bool:
+        return (self.role == 'tool' and self.namespace_handle is not None and self.receipt is not None
+                and not self.gate_released and not self.contained and self.process is not None
+                and self.process.poll() is None)
+
+    def _confirmed_withheld_retirement(self, failure: WriterReleaseWithheld) -> bool:
+        if self._withheld_release is not failure or self.receipt is None or self.gate_released:
+            return False
+        observations, pending, failed, termination_error, contained, recorded, _ = self.observation_snapshot()
+        return bool(observations and not pending and not failed and not termination_error and contained and recorded)
 
 
 class _WriterCall:
@@ -953,6 +998,7 @@ class PoolWorkerContainment:
             require(type(call_id) is str and _ID.fullmatch(call_id) is not None
                     and self._call is None and self._appserver is not None
                     and type(deadline) in (int, float), 'The original one-shot writer callback is required.')
+            appserver = self._appserver
             self._call = _WriterCall(call_id, authorize)
             try:
                 if self._new_output:
@@ -964,11 +1010,40 @@ class PoolWorkerContainment:
                 return self._run_writer(deadline, self._prepare_patch(
                     pending.params['arguments'], pending.request_sha256, deadline))
             except BaseException as error:
+                if type(error) is WriterReleaseWithheld:
+                    retired = self._retire_unreleased_writer(error, appserver, deadline)
+                    if retired is not None:
+                        return retired
                 self._failed = True
                 if isinstance(error, PoolPatchRefused):
                     self._close_preserving(error, lambda failure=error: authorize.retain_patch_refusal(failure), 'Patch refusal observation')
                 self._close_preserving(error)
                 raise
+
+    def _retire_unreleased_writer(self, error: WriterReleaseWithheld, appserver: _PoolLifetime,
+                                  deadline: float) -> WriterRetiredBeforeRelease | None:
+        writer, call = self._writer, self._call
+        if type(writer) is not _PoolLifetime or call is None:
+            return None
+        retired = None
+
+        def dispose_writer() -> None:
+            nonlocal retired
+            if writer.factory is not self or not writer._confirmed_withheld_retirement(error):
+                return
+            self._settle(writer)
+            if (writer is self._writer and call is self._call and error.authorization is call.authorize
+                    and self._original_appserver_available(appserver, deadline)):
+                writer._withheld_release = None
+                retired = WriterRetiredBeforeRelease(self, writer, call.authorize, call.authorize.pending)
+
+        self._close_preserving(error, dispose_writer, 'Unreleased writer cleanup')
+        return retired
+
+    def _original_appserver_available(self, appserver: _PoolLifetime, deadline: float) -> bool:
+        return (appserver is self._appserver and not self._closed and not self._failed
+                and appserver.gate_released and not appserver._ending and appserver.process is not None
+                and appserver.process.poll() is None and monotonic() < deadline)
 
     def _run_fresh_writer(self, pending: PoolWriterRequest, deadline: float) -> bytes:
         content = pending.params['arguments']['content']

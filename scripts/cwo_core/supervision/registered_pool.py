@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from contextlib import suppress
+from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager, suppress
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -13,14 +13,17 @@ import os
 from pathlib import Path
 import re
 import stat
-from threading import Event, RLock
+from threading import Condition, Event, Lock, RLock, Timer
 from time import monotonic, monotonic_ns, sleep
 from types import MethodType, TracebackType
-from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence, TypeGuard
+from typing import TYPE_CHECKING, Any, Callable, Never, Protocol, Sequence, TypeGuard
 
 from cwo_core import native_live_availability
 from cwo_core import native_pool_qualification_tasks as ordinary_tasks
 from cwo_core.beads import run_bd_structured
+from cwo_core.host_records import (
+    HostRecordError, decode_host_record_json, open_owner_private_directory, read_host_audit_bytes,
+)
 from cwo_core.native_control import build_control_turn_contract
 from cwo_core.native_pool_admission import (
     BeadsClaimAdapter,
@@ -39,13 +42,12 @@ from cwo_core.native_pool_contracts import (
 )
 from cwo_core.native_pool_leases import PoolLeaseRegistry
 from cwo_core.native_pool_preflight import effective_child_packet_sha256, run_pool_preflight
-from cwo_core.native_pool_qualification_errors import PoolPatchRefused, require
+from cwo_core.native_pool_qualification_errors import (
+    OrdinaryWithdrawalDeferred, OrdinaryWithdrawalUnavailable, PoolPatchRefused, require,
+)
 from cwo_core.native_pool_qualification_evidence import WorkerToolObservation, observe_worker_tools
 from cwo_core.native_pool_transaction import (
-
-    AdmittedPoolLaunch,
-    TransactionJournal,
-    TransactionRuntime,
+    AdmittedPoolLaunch, NativePoolTransactionError, TransactionJournal, TransactionRuntime,
 )
 from cwo_core.native_pool_workspace import PoolWorkspaceMonitor, capture_workspace_snapshot
 from cwo_core.native_session_boundary import (
@@ -76,14 +78,22 @@ from cwo_core.worker_findings import (
     FINDINGS_REPORT, MAX_COMMAND_COUNT, FindingsReportError, validate_findings_report, verify_findings_wire_proofs,
 )
 from cwo_core.worker_patch import WHOLE_FILE_OUTPUT
-from .registered_pool_configuration import turn_selectors
+from .registered_pool_configuration import FINITE_TOOL_NAMESPACE, WRITER_TOOL, turn_selectors
 
 if TYPE_CHECKING:
+    from cwo_core.native_pool import NativePoolCoordinator
+    from cwo_core.native_pool_qualification_stage import PoolQualificationRunLimits
+    from cwo_core.supervision.transport.registered_tool_observations import QualifiedCall
+
     from .registered_pool_containment import PoolWorkerContainment
 
-_WorkerWire, _CALIBRATION_REFUSAL = _transport._WorkerWire, _transport.POOL_CALIBRATION_REFUSAL
+_WorkerWire = _transport._WorkerWire
 AppServerError = _transport.AppServerError
 _ROLLOUT_RECHECK_SECONDS = .01
+_ORDINARY_STOP_CLEANUP_SECONDS = .25
+_ORDINARY_STOP_GRACE_SECONDS = 3.0
+_ORDINARY_STOP_MIN_GRACE_SECONDS = .001
+_ORDINARY_STOP_MAX_GRACE_SECONDS = 30.0
 _ORDINARY_SCOPE = "stock-codex-registered-contained-pool"
 _ORDINARY_MODE = "ordinary"
 _CALIBRATION_MODE = ordinary_tasks.CALIBRATION_POOL_MODE
@@ -178,11 +188,15 @@ class _PoolWorker:
         self._usage = incomplete_usage("turn-identity-unobserved")
         self._wire_tokens = None
         self._wire_usage_disqualified = False
+        self._latest_wire_tokens: dict[str, int] | None = None
+        self._wire_counter_regressed = False
         self._model_selection = None
         self._start_ns = self._end_ns = None
         self._writer_done = False
         self._writer_authorization = None
         self._widening_refused = None
+        self._ordinary_stop: _OrdinaryStopController | None = None
+        self._drain_archive_verified = False
 
     @property
     def limits(self):
@@ -355,6 +369,7 @@ class _PoolWorker:
                 "input": [{"type": "text", "text": self.task["prompt"], "text_elements": []}]}
 
     def start_turn(self):
+        self.wire.require_callback_effects()
         self.limits.before_turn(self.child_id, self.thread_id)
         self._start_ns = monotonic_ns()
         result, _ = self.wire.request("turn/start", self.turn_parameters())
@@ -367,6 +382,18 @@ class _PoolWorker:
         self.limits.ack_turn(self.child_id, self.thread_id, turn_id)
         self._turn_ready.set()
         return turn_id
+
+    def _original_turn_is_open(self) -> bool:
+        wire = self.wire
+        return (self._turn_ready.is_set() and not self._resources_closed and not wire.lifetime._ending
+                and wire.terminal is None and wire.process.poll() is None
+                and wire._turn_is_open((self.thread_id, self.turn_id)))
+
+    def _retains_provider_owner(self, owner: object) -> bool:
+        wire, lifetime = self.wire, self.wire.lifetime
+        return (wire.factory is self and self.containment._appserver is lifetime
+                and lifetime.process is wire.process and lifetime.provider_network is owner
+                and callable(getattr(owner, "revoke", None)))
 
     def _capture_active_rollout(self, *, baseline=None, allow_empty=False, observe_growth=False):
         located = locate_unique_session(self.spool, self.thread_id, reported_path=self._rollout)
@@ -475,22 +502,35 @@ class _PoolWorker:
                                     section_names=self.section_names)
 
     def write(self, pending):
+        from .registered_pool_containment import WriterRetiredBeforeRelease
+
         _require(not self.findings_mode, "findings-writer-closed")
         _require(not self.parent.calibration_only, "calibration-writer-closed")
         _require(self._turn_ready.wait(self.remaining()), "turn-acknowledgement-unavailable")
         self._recheck_pending(pending)
         proof = self._attest_turn(pending)
         self.limits.record_provisional_turn_proof(proof)
-        self.limits.charge_tool(self.child_id, self.thread_id, self.turn_id, pending.request_id)
-        self._writer_authorization = _PoolWriterAuthorization(self, pending, proof)
+        if not self.limits.charge_tool(self.child_id, self.thread_id, self.turn_id, pending.request_id):
+            return self._withheld_writer_reply(pending, "ordinary-stop-provisional-writer-drift")
+        authorization = self._writer_authorization = _PoolWriterAuthorization(self, pending, proof)
         try:
             output = self.containment.run_writer(pending.params["callId"],
-                authorize=self._writer_authorization, deadline=self.limits.deadline)
+                authorize=authorization, deadline=self.limits.deadline)
         finally:
             self._writer_authorization = None
+        if type(output) is WriterRetiredBeforeRelease:
+            _require(output.authorization is authorization and output.pending is pending
+                     and output.containment is self.containment and output.lifetime is self.containment._writer,
+                     "ordinary-stop-writer-retirement-drift")
+            return self._withheld_writer_reply(pending, "ordinary-stop-writer-retirement-drift")
         self.limits.ack_tool(self.child_id, self.thread_id, self.turn_id, pending.request_id)
         self._writer_done = True
         return output
+
+    def _withheld_writer_reply(self, pending: _transport.PoolWriterRequest, reason: str) -> _transport.PoolWriterRefusal:
+        stop = self._active_ordinary_stop
+        _require(stop is not None, reason)
+        return _transport.PoolWriterRefusal(request=pending, decision=stop.decision)
 
     def begin_findings_tool(self, pending: _transport.PoolWriterRequest) -> None:
         """Debit an original same-turn read-only tool request before its effect."""
@@ -519,29 +559,14 @@ class _PoolWorker:
         # The non-writing reply is checked under the original request lock at commit.
         return _transport.POOL_CALIBRATION_REFUSAL
 
-    def calibration_writer_refused(self):
-        """Read the original same-turn refusal after its reply and item completion."""
-        _require(self.parent.calibration_only, "calibration-refusal-outside-calibration")
-        wire = self.wire
-        if wire is None or self.turn_id is None:
-            return False
-        with wire.requests.lock:
-            pending = wire._pending
-            if pending is None:
-                return False
-            identity = wire._identity(pending.params)
-            evidence = wire.qualified_tool_evidence
-            call = evidence.calls.get(identity)
-            return (identity[:2] == (self.thread_id, self.turn_id) and call is not None
-                    and call.reply == (False, _transport.POOL_CALIBRATION_REFUSAL.decode("utf-8"))
-                    and evidence.completion(identity) == "committed")
-
     def _recheck_pending(self, pending):
         self.require_effect()
         with self.wire.requests.lock:
             self.wire._require_pending(pending)
 
     def _authorize_writer(self, pending, proof, release):
+        from .registered_pool_containment import WriterReleaseWithheld
+
         self.require_effect()
         _require(not self.parent.calibration_only, "calibration-writer-closed")
         _transport.record_pool_containment(self.containment, "tool-contained", readonly=False, network="isolated", login=False)
@@ -549,11 +574,16 @@ class _PoolWorker:
         assert_prefix_intact(self._rollout, self._writer_prefix)
         source = session_source_identity(self._rollout, self.thread_id)
         with self.wire.requests.lock:
-            self.wire._require_pending(pending)
+            stop = self._ordinary_stop
+            withheld = stop is not None and stop.withholds_writer(pending)
+            if not withheld:
+                self.wire._require_pending(pending)
             _require(stamp == _regular_rollout_stamp(self._rollout) and source == proof.session_source_identity_sha256
                      and self.containment.owner_identity_sha256 == proof.startup.owner_identity_sha256
                      and self.wire.connection_epoch_sha256 == proof.startup.connection_epoch_sha256,
                      "writer-gate-custody-drift")
+            if withheld:
+                raise WriterReleaseWithheld(self.containment, self._writer_authorization, release)
             self.limits.authorize_writer(self.child_id, self.thread_id, self.turn_id, pending.request_id,
                                         pending.request_sha256, release)
 
@@ -565,6 +595,8 @@ class _PoolWorker:
             return None
         with self.wire.requests.lock:
             terminal = self.wire.terminal
+            if self._awaiting_terminal():
+                return None
         if self._result is None:
             self._result = self._verify_result(terminal)
             self._end_ns = monotonic_ns()
@@ -582,7 +614,7 @@ class _PoolWorker:
             payload = rows[terminal["record_index"]]["payload"]
             if self.findings_mode:
                 result.update(self._findings_result(payload))
-            else:
+            elif self.wire._ordinary_stop is None:
                 result["task_completed"] = self._verify_marker(payload)
         if self._model_selection is not None and status == "completed":
             model, effort = context["model"], context.get("effort") or context.get("reasoning_effort")
@@ -653,7 +685,11 @@ class _PoolWorker:
         return trusted_turn_context(rows, turn_id=self.turn_id, model=self.selection[0], effort=self.selection[1])
 
     def interrupt(self):
-        if self.turn_id is None or self.wire.terminal is not None or self.wire.transport_failure is not None:
+        controller = self._active_ordinary_stop
+        unavailable = self.turn_id is None or self.wire.terminal is not None or self.wire.transport_failure is not None
+        if controller is not None and not unavailable:
+            controller.preempt()
+        if unavailable:
             return
         self.wire.requests.cancel_turn(self.thread_id, self.turn_id)
         self.wire.interrupt_turn(self.thread_id, self.turn_id, timeout=min(15, self.remaining(settlement=True)))
@@ -680,8 +716,10 @@ class _PoolWorker:
         archived, rows = _capture_rollout(source.path, self.thread_id, baseline=baseline)
         _require(archived["source_identity_sha256"] == source.source_identity_sha256, "archive-source-replaced")
         _require(stamp == archive_stamp(self.spool, source), "archive-rollout-changed")
-        self._capture_usage(rows)
+        self._capture_usage(rows, stock_terminal_only=self._active_ordinary_stop is not None)
         self._archive_stamp, self._archive_boundary = stamp, archived
+        if self._active_ordinary_stop is not None:
+            self._drain_archive_verified = True
 
     def observe_token_usage(self, params: Mapping[str, Any]) -> None:
         wire = self.wire
@@ -690,21 +728,30 @@ class _PoolWorker:
             return
         usage = params.get("tokenUsage")
         tokens = cumulative_tokens(usage.get("total"), wire=True) if isinstance(usage, Mapping) else None
-        if tokens is not None and (self._wire_tokens is None or tokens["total"] >= self._wire_tokens["total"]):
+        # Malformed scoped evidence supersedes the prior update for exact drain, while a valid maximum remains a lower bound.
+        self._latest_wire_tokens = tokens
+        if tokens is None:
+            return
+        previous = self._wire_tokens
+        # Until a regression, the greatest count is also the latest valid update.
+        if previous is not None and wire.terminal is None and any(count < previous[key] for key, count in tokens.items()):
+            self._wire_counter_regressed = True
+        if previous is None or tokens["total"] >= previous["total"]:
             self._wire_tokens = tokens
 
-    def _capture_usage(self, rows: Sequence[Mapping[str, Any]] = (), *, incomplete_reason: str | None = None) -> None:
-        wire = self.wire
+    def _capture_usage(
+        self, rows: Sequence[Mapping[str, Any]] = (), *, incomplete_reason: str | None = None,
+        stock_terminal_only: bool = False,
+    ) -> None:
         turn_id, status = self.turn_id, None
-        if wire is not None:
+        if (wire := self.wire) is not None:
             status = wire.terminal
             if turn_id is None and (wire_turn := wire._wire_turn) is not None and wire_turn[0] == self.thread_id:
                 turn_id = wire_turn[1]
         wire_counter = None if self._wire_usage_disqualified else self._wire_tokens
         usage, repeated = assess_usage(rows, self.thread_id, turn_id, status, wire_counter,
-                                       incomplete_reason=incomplete_reason)
+                                       incomplete_reason=incomplete_reason, stock_terminal_only=stock_terminal_only)
         if repeated:
-            # Settlement can disqualify a bound already selected from the wire.
             self._wire_usage_disqualified = True
             self._usage = usage
             return
@@ -728,6 +775,7 @@ class _PoolWorker:
             self.thread_id = thread_id
 
     def _retain_retired_archive(self) -> None:
+        self._drain_archive_verified = False
         self._archive_reason = "thread-identity-unobserved"
         try:
             self._recover_rollout_coordinates()
@@ -747,7 +795,10 @@ class _PoolWorker:
             reason = None
             if witness["partial"]:
                 reason = "partial-rollout-tail" if rows else "rollout-counter-unreadable"
-            self._capture_usage(rows, incomplete_reason=reason)
+            drain = self._active_ordinary_stop is not None
+            self._capture_usage(rows, incomplete_reason=reason, stock_terminal_only=drain)
+            if reason is None and drain:
+                self._drain_archive_verified = True
         except ValueError:
             self._capture_usage(incomplete_reason="rollout-counter-unreadable")
 
@@ -781,11 +832,64 @@ class _PoolWorker:
         if self._archived is None:
             self._retain_retired_archive()
         self._archive_final = self._archived is not None
+        self._capture_drained_usage()
+
+    @property
+    def _active_ordinary_stop(self) -> _OrdinaryStopController | None:
+        return stop if (stop := self._ordinary_stop) is not None and stop.latched else None
+
+    def _awaiting_terminal(self) -> bool:
+        return (stop := self._active_ordinary_stop) is not None and stop.awaiting_terminal()
+
+    def _withdrew_provisional_writer(self) -> bool:
+        return (withdrawal := self.limits._provisional_withdrawal) is not None and withdrawal[0][0] == self.child_id
+
+    def _capture_drained_usage(self) -> None:
+        if (stop := self._active_ordinary_stop) is None:
+            return
+        if _signed_deadline_observed(self.limits):
+            stop.fence("hard-deadline")
+        reason = stop._revocation_reason or self._drained_usage_reason(stop)
+        if reason is None:
+            self._confirm_drain_deadline(stop)
+            reason = stop._revocation_reason
+        if reason is None:
+            self._usage = {"state": "drained", "tokens": self._usage["tokens"], "reason": None}
+        else:
+            self._usage = incomplete_usage(reason, self._usage["tokens"])
+
+    def _confirm_drain_deadline(self, stop: _OrdinaryStopController) -> None:
+        # Settlement may follow a signed clock change that no effect has observed yet.
+        try:
+            self.limits._time_left()
+        except NativePoolTransactionError:
+            if not _signed_deadline_observed(self.limits):
+                raise
+            stop.fence("hard-deadline")
+
+    def _drained_usage_reason(self, stop: _OrdinaryStopController) -> str | None:
+        if self.wire.transport_failure is not None:
+            return "original-wire-unconfirmed"
+        if not stop.completed_in_grace:
+            return "terminal-counter-unobserved"
+        if self._archived is None or not self._drain_archive_verified:
+            return "drain-archive-unconfirmed"
+        if self._usage["state"] != "complete":
+            return self._usage["reason"]
+        if self._wire_counter_regressed:
+            return "drain-counter-regressed"
+        if self._usage["tokens"] != self.wire.ordinary_stop_wire_counter:
+            return "wire-counter-unconfirmed"
+        return None
 
     def _reap_after_archive(self, cutoff: float, before_reap: Callable[[], None] | None) -> None:
         from .registered_pool_containment import measure_calibration_close_phase
 
         try:
+            if (controller := self._active_ordinary_stop) is not None:
+                controller.prepare_reap(cutoff)
+                if monotonic() >= cutoff:
+                    return
             if self.wire is not None and self.wire.terminal is not None:
                 with measure_calibration_close_phase("archive_us"):
                     self.archive()
@@ -829,7 +933,13 @@ class _PoolWorker:
 
     def accounting_observation(self) -> dict[str, Any]:
         usage = self._usage
-        if self._hard_stop_reason is not None and usage["state"] == "incomplete":
+        state = usage["state"]
+        stop = self._active_ordinary_stop
+        if stop is not None and stop._revocation_reason is not None:
+            usage = incomplete_usage(stop._revocation_reason, usage["tokens"])
+        elif (state == "drained" and self._archived is None) or (state == "complete" and stop is not None):
+            usage = incomplete_usage("drain-archive-unconfirmed", usage["tokens"])
+        elif state == "incomplete" and self._hard_stop_reason is not None:
             usage = incomplete_usage(self._hard_stop_reason, usage["tokens"])
         return {"session_id": self.thread_id, "usage": deepcopy(usage),
                 "archive_state": "archived" if self._archived is not None else "unconfirmed",
@@ -930,8 +1040,10 @@ class _WorkerControl:
 
     def close(self, **_binding):
         worker = self.worker
-        _require(worker.close(worker.limits.deadline, before_reap=worker.parent.cancel_unreleased_cohort),
-                 "control-close-unconfirmed")
+        if worker._awaiting_terminal():
+            return {"close_wait_required": True}
+        close_gate = None if worker._withdrew_provisional_writer() else worker.parent.cancel_unreleased_cohort
+        _require(worker.close(worker.limits.deadline, before_reap=close_gate), "control-close-unconfirmed")
         if worker.parent.calibration_only or (worker._result or {}).get("task_completed"):
             _require(worker.wire_settled, "control-archive-exchange-unconfirmed")
         return {"ack": "closed"}
@@ -958,9 +1070,13 @@ class _WorkerControl:
         if worker._start_ns is not None:
             elapsed = (worker._end_ns or monotonic_ns()) - worker._start_ns
             usage["runtime_seconds"] = (elapsed + 999_999_999) // 1_000_000_000
-        return {"state_sha256": canonical_sha256({"terminal": result, "archive": worker._archived}),
-                "usage": usage, "protected_fault": False, "control_loss": False, "failure_class": None,
-                "recovery_evidence_sha256": None, "reasons": [],
+        # The signed cohort cannot release its effects after one original callback withdraws.
+        blocked = worker._resources_closed and worker._withdrew_provisional_writer() and not worker.parent._protected_stop_started
+        state = canonical_sha256({"terminal": result, "archive": worker._archived})
+        return {"state_sha256": state, "usage": usage, "protected_fault": blocked, "control_loss": False,
+                "failure_class": "contained-semantic-no-op" if blocked else None,
+                "recovery_evidence_sha256": state if blocked else None,
+                "reasons": ["original-writer-cohort-withdrawn"] if blocked else [],
                 "session_disposition": session_disposition, "artifact_disposition": artifact_disposition}
 
 
@@ -997,6 +1113,29 @@ def _read_authority(path: Path, digest: str, *, single_worker: bool) -> dict[str
     return value
 
 
+def _signed_deadline_observed(limits: PoolQualificationRunLimits) -> bool:
+    return (limits._deadline_observed or limits._refusal == "run-deadline-expired"
+            or monotonic() >= limits.deadline)
+
+
+def _valid_ordinary_stop_grace(value: object) -> TypeGuard[int | float]:
+    return ((type(value) is int or type(value) is float)
+            and _ORDINARY_STOP_MIN_GRACE_SECONDS <= value <= _ORDINARY_STOP_MAX_GRACE_SECONDS)
+
+
+def _read_ordinary_stop_grace(state_root: Path) -> float:
+    try:
+        directory = open_owner_private_directory(state_root)
+        try:
+            settings = decode_host_record_json(read_host_audit_bytes(directory, "pool-stop.json", 128))
+        finally:
+            os.close(directory)
+    except (OSError, HostRecordError):
+        return _ORDINARY_STOP_GRACE_SECONDS
+    grace = settings.get("ordinary_stop_grace_seconds")
+    return float(grace) if len(settings) == 1 and _valid_ordinary_stop_grace(grace) else _ORDINARY_STOP_GRACE_SECONDS
+
+
 def _check_authority_phase(value: dict[str, Any], *, single_worker: bool) -> None:
     # The selection is audit evidence. Older authority records remain readable.
     fields = value.keys() - {"model_selection"}
@@ -1030,14 +1169,11 @@ require_original_pool_admission = _check_admission
 
 
 @dataclass(frozen=True, slots=True)
-class _RetainHardStopFailure:
+class _RetainHardStopFailure(AbstractContextManager):
     """Hold the exact failure from one independently attempted stop operation."""
 
     failures: list[BaseException]
     operation: str
-
-    def __enter__(self) -> None:
-        pass
 
     def __exit__(self, _kind: type[BaseException] | None, failure: BaseException | None,
                  _traceback: TracebackType | None) -> bool:
@@ -1047,6 +1183,435 @@ class _RetainHardStopFailure:
         with suppress(BaseException):
             BaseException.add_note(failure, self.operation)
         return True
+
+
+class _OrdinaryStopOwner(Protocol):
+    def revoke(self) -> None: ...
+
+
+@contextmanager
+def _ordinary_selection_lock(lock: Lock | Condition) -> Iterator[None]:
+    # A writer may hold either lock across durable journaling and gate release.
+    if not lock.acquire(blocking=False):
+        def available() -> bool:
+            if not lock.acquire(blocking=False):
+                return False
+            lock.release()
+            return True
+
+        raise OrdinaryWithdrawalDeferred("pool-qualification-adapter-ordinary-stop-selection-busy", available)
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+@dataclass(frozen=True, slots=True)
+class _OrdinaryStopBinding:
+    transaction_id: str
+    pool_id: str
+    pool_epoch: str
+    contract_sha256: str
+    reservation_sha256: str
+    child_id: str
+    wire_epoch: str
+    turn: tuple[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class _OrdinaryStopDecision:
+    binding: _OrdinaryStopBinding
+    cutoff: float
+
+
+_WriterHold = tuple[_PoolWriterAuthorization, object]
+
+
+class _OrdinaryStopController:
+    """Let the original turn settle with new CWO effects closed."""
+
+    def __init__(self, parent: _PoolParent, coordinator: NativePoolCoordinator,
+                 worker: _PoolWorker, owner: _OrdinaryStopOwner):
+        self.parent, self.coordinator, self.worker, self.owner = parent, coordinator, worker, owner
+        self.wire, self.limits = worker.wire, worker.limits
+        self.lifetime, self.containment = self.wire.lifetime, worker.containment
+        self.signed_deadline = self.limits.deadline
+        self.binding = self._original_binding(worker, owner)
+        self.decision: _OrdinaryStopDecision | None = None
+        self._expired = self._provider_revoked = False
+        self._revocation_lock = Lock()
+        self._revocation_reason: str | None = None
+        self._grace_timer: Timer | None = None
+        self._grace_failures: list[BaseException] = []
+        self._writer_hold: _WriterHold | None = None
+        self._queued_writer: _transport.PoolWriterRequest | None = None
+
+    def _original_binding(self, worker: _PoolWorker, owner: _OrdinaryStopOwner) -> _OrdinaryStopBinding:
+        parent, wire, coordinator = self.parent, self.wire, self.coordinator
+        child_id = worker.child_id
+        _require(worker is self.worker and worker.parent is parent and parent.workers.get(child_id) is worker
+                 and not parent.calibration_only and not worker.findings_mode
+                 and coordinator.pool_callbacks.get("read_child_evidence") == parent._child_evidence
+                 and coordinator._admission_reservation == parent.receipt,
+                 "ordinary-stop-original-controller-required")
+        self._require_retained_provider_owner(worker, owner)
+        _require(worker.limits is self.limits and self.limits.deadline == self.signed_deadline
+                 and worker._turn_ready.is_set() and worker.thread_id == wire.thread_id
+                 and worker.turn_id == self.limits._turns.get(child_id) and wire._wire_turn is not None
+                 and wire._wire_turn[:2] == (worker.thread_id, worker.turn_id),
+                 "ordinary-stop-original-turn-required")
+        contract = coordinator.contract
+        return _OrdinaryStopBinding(parent.plan["transaction_id"], contract["pool_id"], contract["pool_epoch"],
+                                    contract["contract_sha256"], parent.receipt["reservation_sha256"], child_id,
+                                    wire.connection_epoch_sha256, (worker.thread_id, worker.turn_id))
+
+    def _require_retained_provider_owner(self, worker: _PoolWorker, owner: _OrdinaryStopOwner) -> None:
+        wire = self.wire
+        _require(worker.wire is wire and worker.containment is self.containment and wire.lifetime is self.lifetime
+                 and owner is self.owner and worker._retains_provider_owner(owner),
+                 "ordinary-stop-original-provider-owner-required")
+
+    def _require_bound(self, worker: _PoolWorker, owner: _OrdinaryStopOwner) -> None:
+        binding = self._original_binding(worker, owner)
+        _require(binding == self.binding and worker._ordinary_stop is self, "ordinary-stop-binding-drift")
+
+    def _require_available(self, worker: _PoolWorker,
+                           owner: _OrdinaryStopOwner) -> _WriterHold | _transport.PoolWriterRequest | None:
+        self._require_bound(worker, owner)
+        if self.latched:
+            return None
+        progress = self.coordinator.progress()
+        if not (progress["status"] in {"admitting", "running", "draining"}
+                and worker.child_id in progress["state"]["active_children"]
+                and worker._original_turn_is_open()):
+            raise OrdinaryWithdrawalUnavailable("pool-qualification-adapter-ordinary-stop-original-turn-unavailable")
+        if self.limits._provisional_withdrawal is not None:
+            raise OrdinaryWithdrawalUnavailable("pool-qualification-adapter-original-writer-cohort-withdrawn")
+        return self._require_writer_boundary()
+
+    def _require_writer_boundary(self) -> _WriterHold | _transport.PoolWriterRequest | None:
+        # A request marks the cohort barrier. A hold identifies the physical gate.
+        worker, wire, limits = self.worker, self.wire, self.limits
+        pending = wire._pending
+        _require(self._queued_writer is None or pending is self._queued_writer, "ordinary-stop-original-writer-unsettled")
+        if pending is None:
+            _require(self._before_writer_request(), "ordinary-stop-original-writer-unsettled")
+            return None
+        identity, receipt = self._require_original_writer_reply(pending)
+        key = worker.child_id, pending.request_id
+        if key in limits._writer_releases:
+            self._require_released_writer(pending, key, identity, receipt)
+            return None
+        if (hold := self._original_writer_hold(pending)) is not None:
+            return hold
+        _require(not worker._writer_done and not self._child_writer_released()
+                 and self._writer_reply_pending(receipt, False) and self._original_writer_item(pending)
+                 and self._preparing_writer_lifetime(pending), "ordinary-stop-original-writer-unsettled")
+        if self._at_unreleased_writer_barrier(pending):
+            return pending
+        self._wait_for_original_writer(pending)
+
+    def _at_unreleased_writer_barrier(self, pending: _transport.PoolWriterRequest) -> bool:
+        limits = self.limits
+        child_id = self.worker.child_id
+        if limits._provisional_withdrawal is not None or limits._tools_released or child_id not in limits._provisional_arrivals:
+            return False
+        if not limits._tools:
+            return not limits._provisional_cohort_ready()
+        return (limits._provisional_arrivals == limits._children and limits._tools.get((child_id, pending.request_id)) is False
+                and bool(limits._overlap_debits.get(child_id)) and not limits._tool_overlap_ready())
+
+    def _before_writer_request(self) -> bool:
+        worker, wire, containment = self.worker, self.wire, self.containment
+        # The request reader takes the same lock before admitting the callback.
+        return (wire._ordinary_refusal is None and not worker._writer_done and worker._writer_authorization is None
+                and containment._writer is None and containment._call is None and not wire.qualified_tool_evidence.calls
+                and not self._child_tool_debits() and not self._child_writer_released() and self._original_writer_item())
+
+    def _original_writer_item(self, pending: _transport.PoolWriterRequest | None = None) -> bool:
+        wire, worker = self.wire, self.worker
+        items = [(identity, item) for identity, item in wire._items.items() if item.get("type") == "dynamicToolCall"]
+        if len(items) != 1:
+            return not items and pending is None
+        identity, item = items[0]
+        return (identity == (*self.binding.turn, item.get("id"))
+                and identity not in wire.requests.completed_items and item.get("status") == "inProgress"
+                and (item.get("namespace"), item.get("tool")) == (FINITE_TOOL_NAMESPACE, WRITER_TOOL)
+                and (pending is None or wire._matches_writer_item(identity, item, pending.params))
+                and _transport.writer_arguments_match(item.get("arguments"), patch_mode=worker.patch_mode,
+                    whole_file=worker.whole_file, section_names=worker.section_names))
+
+    def _child_tool_debits(self) -> dict[tuple[str, int | str], bool]:
+        return {key: debit for key, debit in self.limits._tools.copy().items() if key[0] == self.worker.child_id}
+
+    def _child_writer_released(self) -> bool:
+        return any(child_id == self.worker.child_id for child_id, _ in self.limits._writer_releases.copy())
+
+    def _preparing_writer_lifetime(self, pending: _transport.PoolWriterRequest) -> bool:
+        worker, containment = self.worker, self.containment
+        # Before release, custody advances from authorization to call to lifetime.
+        writer, call, authorization = containment._writer, containment._call, worker._writer_authorization
+        debits = self._child_tool_debits()
+        if debits and (len(debits) != 1 or debits.get((worker.child_id, pending.request_id)) is not False):
+            return False
+        if authorization is None:
+            return call is None and writer is None
+        if not debits or not self._authorizes_writer(authorization, pending) or not self.limits._tools_released:
+            return False
+        if call is None:
+            return writer is None
+        return call.authorize is authorization and (writer is None or (writer.factory is containment
+                and not writer.gate_released and not writer.contained and not writer.termination_recorded))
+
+    def _wait_for_original_writer(self, pending: _transport.PoolWriterRequest) -> Never:
+        self._queued_writer = pending
+        raise OrdinaryWithdrawalDeferred("pool-qualification-adapter-ordinary-stop-original-writer-busy",
+                                         self._writer_boundary_ready)
+
+    def _writer_boundary_ready(self) -> bool:
+        wire = self.wire
+        if not wire.requests.lock.acquire(blocking=False):
+            return False
+        try:
+            if not wire._turn_is_open(self.binding.turn):
+                return False
+            self._require_writer_boundary()
+        except OrdinaryWithdrawalDeferred:
+            return False
+        except PoolQualificationAdapterError:
+            # The coordinator checks hard control before revalidating withdrawal.
+            return True
+        finally:
+            wire.requests.lock.release()
+        return True
+
+    def _authorizes_writer(self, authorization: object, pending: _transport.PoolWriterRequest) -> TypeGuard[_PoolWriterAuthorization]:
+        return (type(authorization) is _PoolWriterAuthorization and authorization.worker is self.worker
+                and authorization.pending is pending)
+
+    def _original_writer_hold(self, pending: _transport.PoolWriterRequest) -> _WriterHold | None:
+        worker, containment, limits = self.worker, self.containment, self.limits
+        authorization, writer, call = worker._writer_authorization, containment._writer, containment._call
+        key = worker.child_id, pending.request_id
+        if (pending is self.wire._pending and self._authorizes_writer(authorization, pending)
+                and writer is not None and call is not None and call.authorize is authorization
+                and writer.factory is containment and not worker._writer_done and limits._tools_released
+                and limits._tools.get(key) is False and key not in limits._writer_releases
+                and writer.awaiting_writer_release()):
+            return authorization, writer
+        return None
+
+    def withholds_writer(self, pending: _transport.PoolWriterRequest) -> bool:
+        """Recheck the original unopened effect while the wire release lock is held."""
+        decision = self.decision
+        original = self._writer_hold
+        if decision is None or original is None or not self.latched:
+            return False
+        current = self._original_writer_hold(pending)
+        return (current is not None and original[0] is current[0] and original[1] is current[1]
+                and monotonic() < decision.cutoff and self.wire._turn_is_open(self.binding.turn))
+
+    def _require_released_writer(self, pending: _transport.PoolWriterRequest, key: tuple[str, int | str],
+                                 identity: tuple[str, str, str], receipt: QualifiedCall) -> None:
+        worker, containment = self.worker, self.containment
+        writer, call = containment._writer, containment._call
+        _require(self.limits._tools_released and writer is not None and writer.factory is containment
+                 and writer.gate_released and call is not None
+                 and self._authorizes_writer(call.authorize, pending),
+                 "ordinary-stop-original-writer-unsettled")
+        if (worker._writer_authorization is call.authorize and not worker._writer_done
+                and self.limits._tools.get(key) is False and self.wire.transport_failure is None):
+            self._wait_for_original_writer(pending)
+        _require(worker._writer_authorization is None and writer.contained and writer.termination_recorded,
+                 "ordinary-stop-original-writer-unsettled")
+        self._require_retired_writer_reply(pending, key, identity, receipt)
+
+    def _require_retired_writer_reply(self, pending: _transport.PoolWriterRequest, key: tuple[str, int | str],
+                                      identity: tuple[str, str, str], receipt: QualifiedCall) -> None:
+        # The callback acknowledges the debit before it marks the writer done.
+        writer_done = self.worker._writer_done
+        debit = self.limits._tools.get(key)
+        item_completed = identity in self.wire.requests.completed_items
+        if (writer_done and debit is True and receipt.reply is not None and receipt.reply[0]
+                and receipt.reply_sent and receipt.completed and item_completed):
+            return
+        if ((debit is True or debit is False and not writer_done) and not item_completed
+                and self._writer_reply_pending(receipt, writer_done)):
+            self._wait_for_original_writer(pending)
+        _require(False, "ordinary-stop-original-writer-unsettled")
+
+    def _require_original_writer_reply(self, pending: _transport.PoolWriterRequest) -> tuple[tuple[str, str, str], QualifiedCall]:
+        wire = self.wire
+        identity = wire._identity(pending.params)
+        call = wire.qualified_tool_evidence.calls.get(identity)
+        _require(identity[:2] == self.binding.turn and call is not None and call.epoch == wire.connection_epoch_sha256
+                 and call.request_key == _transport._registered_protocol().request_id_key(pending.request_id)
+                 and call.request_sha256 == pending.request_sha256 and not call.reply_failed,
+                 "ordinary-stop-original-writer-unsettled")
+        return identity, call
+
+    @staticmethod
+    def _writer_reply_pending(call: QualifiedCall, writer_done: bool) -> bool:
+        return ((not call.reply_sent and not call.completed) if call.reply is None
+                else writer_done and call.reply_sent and call.reply[0])
+
+    def decide(self, *, grace_seconds: float = _ORDINARY_STOP_GRACE_SECONDS) -> _OrdinaryStopDecision:
+        self.worker.require_effect()
+        with _ordinary_selection_lock(self.wire.requests.lock):
+            self._require_available(self.worker, self.owner)
+            if self.decision is None:
+                _require(_valid_ordinary_stop_grace(grace_seconds), "ordinary-stop-invalid-grace")
+                now = monotonic()
+                signed_deadline = min(self.signed_deadline, now + self.worker.remaining())
+                cutoff = min(now + grace_seconds, signed_deadline - _ORDINARY_STOP_CLEANUP_SECONDS)
+                if cutoff <= now:
+                    raise OrdinaryWithdrawalUnavailable("pool-qualification-adapter-ordinary-stop-signed-grace-unavailable")
+                self.decision = _OrdinaryStopDecision(self.binding, cutoff)
+            return self.decision
+
+    def apply(self, decision: _OrdinaryStopDecision, worker: _PoolWorker, owner: _OrdinaryStopOwner) -> float:
+        self.worker.require_effect()
+        with self._apply_locks():
+            _require(decision is not None and decision is self.decision, "ordinary-stop-original-decision-required")
+            boundary = self._require_available(worker, owner)
+            self.limits.remaining()
+            if self.latched:
+                return decision.cutoff
+            self.wire.require_callback_effects()
+            self.coordinator._register_ordinary_grace(worker.child_id, int(decision.cutoff * 1_000_000_000) + 1,
+                                                     self.expire, preempt=self.preempt)
+            if monotonic() >= decision.cutoff:
+                self.coordinator._discard_ordinary_grace(worker.child_id)
+                raise OrdinaryWithdrawalDeferred("pool-qualification-adapter-ordinary-stop-grace-expired", lambda: True)
+            self._writer_hold = boundary if isinstance(boundary, tuple) else None
+            self.wire._ordinary_stop = decision
+            if type(boundary) is _transport.PoolWriterRequest:
+                self.limits._provisional_withdrawal = (worker.child_id, boundary.request_id), True
+                self.limits._condition.notify_all()
+        self._arm_grace_timer(decision.cutoff)
+        return decision.cutoff
+
+    @contextmanager
+    def _apply_locks(self) -> Iterator[None]:
+        try:
+            with _ordinary_selection_lock(self.wire.requests.lock), _ordinary_selection_lock(self.limits._condition):
+                yield
+        except OrdinaryWithdrawalDeferred:
+            # A deferred selection uses fresh grace until it latches.
+            if not self.latched:
+                self.decision = None
+            raise
+
+    @property
+    def latched(self) -> bool:
+        return self.decision is not None and self.wire._ordinary_stop is self.decision
+
+    @property
+    def accepts_refusal(self) -> bool:
+        return self.latched and not self.parent._protected_stop_started and self._revocation_reason is None
+
+    def _terminal_before(self, cutoff: float) -> bool:
+        observed_at = self.wire.terminal_observed_at
+        return self.wire.terminal is not None and observed_at is not None and observed_at < cutoff
+
+    @property
+    def completed_in_grace(self) -> bool:
+        return (self._revocation_reason is None and self.decision is not None
+                and self.wire.terminal == "completed" and self._terminal_before(self.decision.cutoff))
+
+    def _arm_grace_timer(self, cutoff: float) -> None:
+        with self._revocation_lock:
+            if not self.accepts_refusal:
+                return
+            timer = self._grace_timer = Timer(max(0, cutoff - monotonic()), self._revoke_at_cutoff, args=(cutoff,))
+            timer.daemon = True
+        timer.start()
+
+    def _revoke_at_cutoff(self, cutoff: float) -> None:
+        # A synchronous peer callback can outlast grace. The scheduler still owns the child transition.
+        with self._revocation_lock, _RetainHardStopFailure(self._grace_failures, "Provider grace cutoff failed"):
+            if monotonic() >= cutoff and not self._terminal_before(cutoff):
+                self._revoke_locked(self._expiry_reason())
+
+    def expire(self) -> bool:
+        decision = self.decision
+        if not self.latched or decision is None or monotonic() < decision.cutoff:
+            return False
+        with self._revocation_lock:
+            if self._expired:
+                return True
+            if (self._revocation_reason not in {"grace-expired", "hard-deadline"}
+                    and self._terminal_before(decision.cutoff)):
+                return False
+            _require(self._original_binding(self.worker, self.owner) == self.binding,
+                     "ordinary-stop-binding-drift")
+            failures = self._grace_failures
+            try:
+                with _RetainHardStopFailure(failures, "Provider grace cutoff retry failed"):
+                    self._revoke_locked(self._expiry_reason())
+                if failures:
+                    raise BaseExceptionGroup("Pool grace cutoff failed", failures)
+            finally:
+                self._expired = True
+                self.coordinator._interrupt_expired_withdrawal(self.worker.child_id)
+            return True
+
+    def _expiry_reason(self) -> str:
+        return "hard-deadline" if _signed_deadline_observed(self.limits) else "grace-expired"
+
+    def awaiting_terminal(self) -> bool:
+        decision = self.decision
+        return (self.latched and decision is not None and self._revocation_reason is None
+                and self.wire.transport_failure is None and not _signed_deadline_observed(self.limits)
+                and not self._terminal_before(decision.cutoff))
+
+    def prepare_reap(self, cutoff: float) -> None:
+        decision = self.decision
+        if decision is None:
+            return
+        deadline = min(cutoff, decision.cutoff)
+        while self.awaiting_terminal() and (remaining := deadline - monotonic()) > 0:
+            sleep(min(_ROLLOUT_RECHECK_SECONDS, remaining))
+        if _signed_deadline_observed(self.limits):
+            self.preempt(reason="hard-deadline")
+        elif self._revocation_reason is not None:
+            self.preempt()
+        elif self.wire.transport_failure is not None:
+            self.preempt(reason="original-wire-unconfirmed")
+        elif self._terminal_before(deadline):
+            self._cancel_grace_timer()
+        else:
+            self.preempt(reason=self._expiry_reason() if deadline == decision.cutoff else "hard-stop")
+
+    def preempt(self, *, reason: str = "hard-stop") -> None:
+        """Revoke the retained provider connection even after the wire reports terminal."""
+        with self._revocation_lock:
+            self._revoke_locked(reason)
+
+    def confirm_protected_revocation(self) -> None:
+        with self._revocation_lock:
+            self._provider_revoked = True
+            self._cancel_grace_timer()
+
+    def _cancel_grace_timer(self) -> None:
+        if self._grace_timer is not None:
+            self._grace_timer.cancel()
+
+    def _revoke_locked(self, reason: str) -> None:
+        if self._provider_revoked:
+            return
+        # Fence settlement before provider shutdown. Cohort preemption must reach
+        # every provider before interrupt or retirement takes a wire request lock.
+        try:
+            self.fence(reason)
+        finally:
+            self.owner.revoke()
+        self._provider_revoked = True
+        self._cancel_grace_timer()
+
+    def fence(self, reason: str) -> None:
+        with self.wire._transport_failure_lock:
+            self._revocation_reason = self._revocation_reason or reason
 
 
 class _PoolParent:
@@ -1069,6 +1634,7 @@ class _PoolParent:
         self.claim_adapter = BeadsClaimAdapter(**self.authority["beads"])
         self.workers, self.controls = {}, {}
         self.limits = None
+        self._ordinary_stop_grace_seconds: float | None = None
         self._started = 0
         self._prepare_paths()
         self._prepare_children()
@@ -1167,6 +1733,59 @@ class _PoolParent:
         with limits._condition:
             if not limits._tools_released:
                 limits._close_locked()
+
+    def _ordinary_stop_controller(self, coordinator: NativePoolCoordinator,
+                                  worker: _PoolWorker, owner: _OrdinaryStopOwner) -> _OrdinaryStopController:
+        from cwo_core.native_pool import NativePoolCoordinator
+
+        _require(type(coordinator) is NativePoolCoordinator and type(worker) is _PoolWorker
+                 and worker.parent is self and self.workers.get(worker.child_id) is worker
+                 and type(worker.wire) is _WorkerWire, "ordinary-stop-original-controller-required")
+        with _ordinary_selection_lock(worker.wire.requests.lock):
+            if worker._ordinary_stop is None:
+                worker._ordinary_stop = _OrdinaryStopController(self, coordinator, worker, owner)
+            controller = worker._ordinary_stop
+            _require(controller.coordinator is coordinator and controller.owner is owner,
+                     "ordinary-stop-original-controller-required")
+            return controller
+
+    def bind_withdrawal_eligibility(self, coordinator: NativePoolCoordinator) -> Callable[[frozenset[str]], frozenset[str]] | None:
+        """Retain the original live-session provider owners before publishing selections."""
+        _require(coordinator.pool_callbacks.get("read_child_evidence") == self._child_evidence
+                 and coordinator._admission_reservation == self.receipt, "ordinary-stop-original-controller-required")
+        candidates = {}
+        for child_id, worker in self.workers.items():
+            owner = worker.wire.lifetime.provider_network
+            if worker._retains_provider_owner(owner):
+                candidates[child_id] = worker, owner
+
+        def available(active: frozenset[str]) -> frozenset[str]:
+            if (self.limits._provisional_withdrawal is not None
+                    or self.limits._seconds_left() <= _ORDINARY_STOP_CLEANUP_SECONDS):
+                return frozenset()
+            return frozenset(child_id for child_id in active.intersection(candidates)
+                             if self._withdrawal_eligible(*candidates[child_id]))
+
+        return available if candidates else None
+
+    def _withdrawal_eligible(self, worker: _PoolWorker, owner: _OrdinaryStopOwner) -> bool:
+        wire = worker.wire
+        return (worker.parent is self and self.workers.get(worker.child_id) is worker and worker._retains_provider_owner(owner)
+                and worker.limits is self.limits and wire._ordinary_stop is None and worker._original_turn_is_open()
+                and worker.thread_id == wire.thread_id and worker.turn_id == self.limits._turns.get(worker.child_id))
+
+    def withdraw_worker(self, coordinator: NativePoolCoordinator, child_id: str) -> float:
+        """Use the running child's original provider owner and wire turn."""
+        worker = self.workers.get(child_id) if type(child_id) is str else None
+        _require(worker is not None and worker.wire is not None and worker.wire.lifetime is not None,
+                 "ordinary-stop-original-worker-required")
+        worker.require_effect()
+        owner = worker.wire.lifetime.provider_network
+        controller = self._ordinary_stop_controller(coordinator, worker, owner)
+        if self._ordinary_stop_grace_seconds is None:
+            _require(worker.containment is not None, "ordinary-stop-original-worker-required")
+            self._ordinary_stop_grace_seconds = _read_ordinary_stop_grace(worker.containment.host_records.state_root)
+        return controller.apply(controller.decide(grace_seconds=self._ordinary_stop_grace_seconds), worker, owner)
 
     def read_bead(self, bead_id):
         native_live_availability.require_registered_contained_pool_live()
@@ -1353,8 +1972,9 @@ class _PoolParent:
             lifetime = worker.wire.lifetime
             _require(worker.parent is self and worker.child_id == child_id and lifetime is worker.containment._appserver
                      and worker.wire.process is lifetime.process, "protected-stop-original-lifetime-required")
-            if lifetime.provider_network is not None:
-                revocations.append((child_id, lifetime.provider_network.revoke))
+            provider = lifetime.provider_network
+            if provider is not None:
+                revocations.append((worker, provider, provider.revoke))
         self.limits._contained_admission.bind_protected_stop(partial(self._stop_protected_cohort, tuple(revocations)))
 
     def _require_original_cohort(self, plan, allocations):
@@ -1388,47 +2008,63 @@ class _PoolParent:
             row.update(session_id=thread_id, agent_id=thread_id)
         return request
 
-    def _record_hard_stop_usage(self, *, deadline_expired: bool = False) -> None:
-        if self.limits is not None:
-            deadline_expired = (deadline_expired or self.limits._deadline_observed
-                                or self.limits._refusal == "run-deadline-expired"
-                                or monotonic() >= self.limits.deadline)
-        reason = "hard-deadline" if deadline_expired else "hard-stop"
-        for worker in self.workers.values():
-            if not worker._resources_closed and (worker.wire is None or worker.wire.terminal is None):
-                worker._hard_stop_reason = worker._hard_stop_reason or reason
+    def _record_hard_stop_usage(self, failures: list[BaseException], *, deadline_expired: bool = False) -> None:
+        limits = self.limits
+        expired = deadline_expired or (limits is not None and _signed_deadline_observed(limits))
+        reason = "hard-deadline" if expired else "hard-stop"
+        for child_id, worker in self.workers.items():
+            with _RetainHardStopFailure(failures, f"Original pool worker {child_id} hard-stop accounting failed"):
+                if worker._resources_closed:
+                    continue
+                if (controller := worker._active_ordinary_stop) is not None:
+                    controller.fence(reason)
+                elif worker.wire is None or worker.wire.terminal is None:
+                    worker._hard_stop_reason = worker._hard_stop_reason or reason
 
-    def _hard_cleanup(self, cutoff: float, *, deadline_expired: bool = False) -> bool:
+    def _close_stop_authority(self, failures: list[BaseException]) -> None:
+        with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
+            if self.limits is not None:
+                self.limits._close()
+
+    def _begin_hard_stop(self, *, deadline_expired: bool = False) -> list[BaseException]:
         failures: list[BaseException] = []
-        if self.limits is not None:
-            with _RetainHardStopFailure(failures, "Original pool effect authority latch failed"):
+        with _RetainHardStopFailure(failures, "Original pool effect authority latch failed"):
+            if self.limits is not None:
                 self.limits._latch_protected_stop()
         with _RetainHardStopFailure(failures, "Original pool hard-stop accounting failed"):
-            self._record_hard_stop_usage(deadline_expired=deadline_expired)
+            self._record_hard_stop_usage(failures, deadline_expired=deadline_expired)
+        return failures
+
+    def _hard_cleanup(self, cutoff: float, *, deadline_expired: bool = False) -> bool:
+        failures = self._begin_hard_stop(deadline_expired=deadline_expired)
         for child_id, worker in self.workers.items():
             if worker.containment is not None:
                 with _RetainHardStopFailure(failures, f"Original pool worker {child_id} provider revocation failed"):
-                    worker.containment.revoke_provider_network()
-        if self.limits is not None:
-            with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
-                self.limits._close()
+                    if (controller := worker._active_ordinary_stop) is not None:
+                        controller.preempt()
+                    else:
+                        worker.containment.revoke_provider_network()
+        self._close_stop_authority(failures)
         if not failures:
             return self.cleanup(cutoff)
         with _RetainHardStopFailure(failures, "Original pool worker settlement failed"):
             self.cleanup(cutoff)
         raise BaseExceptionGroup("Pool hard stop failed", failures)
 
-    def _stop_protected_cohort(self, revocations: tuple[tuple[str, Callable[[], None]], ...]) -> None:
+    def _stop_protected_cohort(self, revocations: tuple[tuple[_PoolWorker, object, Callable[[], None]], ...]) -> None:
         self._protected_stop_started = True
-        self.limits._latch_protected_stop()
-        failures: list[BaseException] = []
-        with _RetainHardStopFailure(failures, "Original pool hard-stop accounting failed"):
-            self._record_hard_stop_usage()
-        for child_id, revoke in revocations:
-            with _RetainHardStopFailure(failures, f"Original pool worker {child_id} provider revocation failed"):
+        failures = self._begin_hard_stop()
+        revoked = []
+        for worker, provider, revoke in revocations:
+            with _RetainHardStopFailure(failures, f"Original pool worker {worker.child_id} provider revocation failed"):
                 revoke()
-        with _RetainHardStopFailure(failures, "Original pool effect authority closure failed"):
-            self.limits._close()
+                revoked.append((worker, provider))
+        for worker, provider in revoked:
+            with _RetainHardStopFailure(failures, f"Original pool worker {worker.child_id} revocation recording failed"):
+                if (controller := worker._active_ordinary_stop) is not None:
+                    _require(controller.owner is provider, "protected-stop-original-provider-owner-required")
+                    controller.confirm_protected_revocation()
+        self._close_stop_authority(failures)
         if failures:
             raise BaseExceptionGroup("Pool hard stop failed", failures)
 
@@ -1468,9 +2104,8 @@ class _PoolParent:
         accepted = settled and pool_receipt.get("accepting") is True
         accepted = accepted and len(workers) == len(self.children) and all(row["task_completed"] and row["wire_settled"]
                                                                           for row in workers.values())
-        validation = {"accepted": accepted, "healthy_evidence_retained": settled, "atomic_promotion_authorized": False,
-                      "worker_observations": workers}
-        return validation
+        return {"accepted": accepted, "healthy_evidence_retained": settled, "atomic_promotion_authorized": False,
+                "worker_observations": workers}
 
     @staticmethod
     def _settlement(worker):

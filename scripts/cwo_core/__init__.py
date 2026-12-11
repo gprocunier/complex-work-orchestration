@@ -86,6 +86,7 @@ __all__ = [
     "native_pool_qualification_evidence",
     "native_pool_qualification_stage",
     "native_pool_transaction",
+    "native_pool_withdrawal_receipt",
     "native_pool_leases",
     "native_pool_workspace",
     "native_pool",

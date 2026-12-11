@@ -35,7 +35,7 @@ def incomplete_usage(reason: str, tokens: dict[str, int] | None = None) -> dict[
 
 def worker_token_summary(workers: list[dict[str, Any]]) -> dict[str, Any]:
     totals = [row["usage"]["tokens"]["total"] for row in workers if row["usage"]["tokens"] is not None]
-    complete = bool(workers) and all(row["usage"]["state"] == "complete" for row in workers)
+    complete = bool(workers) and all(row["usage"]["state"] in {"complete", "drained"} for row in workers)
     return {"state": "complete" if complete else "incomplete", "known_total_tokens": sum(totals) if totals else None,
             "workers": workers}
 
@@ -168,7 +168,7 @@ def choose_usage(
 
 def assess_usage(
     rows: Sequence[Mapping[str, Any]], thread_id: str | None, turn_id: str | None, wire_status: str | None,
-    wire_counter: dict[str, int] | None, *, incomplete_reason: str | None = None,
+    wire_counter: dict[str, int] | None, *, incomplete_reason: str | None = None, stock_terminal_only: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     """Select usage and report whether a repeated response invalidates wire evidence."""
     if thread_id is None or turn_id is None:
@@ -183,7 +183,7 @@ def assess_usage(
     if incomplete_reason is not None:
         return incomplete_usage(incomplete_reason, lower_bound), repeated
     usage = _assess_terminal_usage(rows, observed, provider_totals, providers, turn_id, wire_status, lower_bound,
-                                  repeated=repeated)
+                                  repeated=repeated, stock_terminal_only=stock_terminal_only)
     return usage, repeated
 
 
@@ -207,7 +207,7 @@ def _cumulative_counter_regressed(counters: Iterable[Mapping[str, int]]) -> bool
 def _assess_terminal_usage(
     rows: Sequence[Mapping[str, Any]], observed: list[tuple[int, dict[str, int]]],
     provider_totals: Sequence[Mapping[str, int]], providers: Mapping[int, Mapping[str, Any]],
-    turn_id: str, wire_status: str | None, lower_bound: dict[str, int], *, repeated: bool,
+    turn_id: str, wire_status: str | None, lower_bound: dict[str, int], *, repeated: bool, stock_terminal_only: bool,
 ) -> dict[str, Any]:
     try:
         terminal = trusted_terminal_event(rows, turn_id=turn_id)
@@ -216,8 +216,9 @@ def _assess_terminal_usage(
     if _cumulative_counter_regressed(counter for _, counter in observed) or _cumulative_counter_regressed(provider_totals):
         return incomplete_usage("cumulative-counter-regressed", lower_bound)
     if not repeated and terminal is not None and wire_status in {None, terminal["status"]}:
-        terminal_index = terminal["record_index"]
-        through_terminal = [(index, counter) for index, counter in observed if index <= terminal_index]
+        # Stock terminal events do not provide their own cumulative usage.
+        counter_end = terminal["record_index"] + (0 if stock_terminal_only else 1)
+        through_terminal = [(index, counter) for index, counter in observed if index < counter_end]
         if _has_terminal_counter(rows, through_terminal, terminal, providers, turn_id, lower_bound):
             return {"state": "complete", "tokens": lower_bound, "reason": None}
     return incomplete_usage("terminal-counter-unobserved", lower_bound)

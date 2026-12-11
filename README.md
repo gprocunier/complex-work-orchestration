@@ -383,6 +383,16 @@ matching identity.
 If terminal usage is missing or an archived counter regresses, the report shows
 any verified lower bound and the reason usage is incomplete.
 If a hard stop or deadline interrupted the worker, the report includes that cause.
+
+An eligible worker in a running pool can be withdrawn with
+`cwo delegate-pool --pool-request PATH --withdraw-worker CHILD`. The
+controller gives the current turn bounded grace to settle and archives the
+worker before cleanup. Hard stops take precedence. On published Codex
+0.172.0 and 0.174.0, a stop that interrupts a model request reports the
+verified retained lower bound when available. An exact total requires
+closed turn and archive evidence.
+[Contained pool execution](references/native-supervision-pools.md#contained-pool-execution)
+
 When the host must contain the pool, it closes effect authority and revokes all
 worker provider connections before waiting for the writer lock, collecting
 archives or cleaning up individual workers.

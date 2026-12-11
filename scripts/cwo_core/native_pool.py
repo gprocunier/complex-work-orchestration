@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
 import copy
 import datetime as dt
 import fcntl
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -35,6 +37,8 @@ from .native_pool_contracts import (
     VERSION,
     DEFAULT_COMPLETION_POLICY,
     canonical_sha256,
+    child_disposition_accepted,
+    implementation_bead_close_allowed,
     seal_artifact,
     sum_available_pool_tokens,
     validate_capability_receipt,
@@ -91,9 +95,11 @@ from .native_pool_admission import (
     NativePoolAdmissionError,
     build_dispatch_context,
     consume_pool_admission,
+    validate_dispatch_receipt,
     validate_reservation_receipt,
 )
 from .native_pool_deferred_context import ContainedPoolAdmission, require_contained_pool_dispatch
+from .native_pool_qualification_errors import OrdinaryWithdrawalDeferred, OrdinaryWithdrawalUnavailable
 from .native_pool_preflight import (
     ADMITTED_PREFLIGHT_VERSION,
     run_pool_preflight,
@@ -156,6 +162,17 @@ ARTIFACT_DISPOSITIONS = {
 _ADMITTED_POOL_BRIDGE_TOKEN = object()
 
 
+_WORKSPACE_CLEAN_FIELDS = ("integration_root_clean", "shared_read_only_clean", "child_worktrees_clean")
+_POOL_BINDING_FIELDS = ("pool_id", "pool_epoch", "contract_sha256")
+_INTERRUPTING_PHASES = {"interrupt", "finalize-interrupt", "close-interrupt", "finalize-close"}
+_WAITING_CLOSE_INTERRUPT = "waiting-close-interrupt"
+_PROTECTED_INTERRUPT_PHASES = _INTERRUPTING_PHASES | {_WAITING_CLOSE_INTERRUPT, "finalize-control-failed"}
+
+
+def _workspace_clean(mutation: Mapping[str, Any]) -> bool:
+    return all(mutation[field] for field in _WORKSPACE_CLEAN_FIELDS)
+
+
 def _read_only_fast_path_child_ids(
     children: Sequence[Mapping[str, Any]],
 ) -> frozenset[str]:
@@ -173,6 +190,12 @@ def _read_only_fast_path_child_ids(
     )
 
 
+_CONTINUATION_BY_SCOPE = {
+    "cohort": ("retry-cohort", ("fault-remediated", "new-pool-epoch")),
+    "execution-path": ("alternate-execution-path", ("independent-validation",)),
+    "complete-task": ("task-remediation", ("architect-approved-remediation",)),
+    "publication": ("operator-adjudication", ("new-verified-operator-directive",)),
+}
 FAULT_SCOPE_POLICY_CAPS = {
     "child-fault": "child",
     "cohort-budget": "cohort",
@@ -269,29 +292,19 @@ def _normalize_child_evidence(value: Any) -> dict[str, Any]:
     if not _is_sha256(value.get("state_sha256")):
         raise NativePoolError("child-evidence-state-sha256-invalid")
     usage = normalize_usage(value.get("usage"))
-    if not isinstance(value.get("protected_fault"), bool):
-        raise NativePoolError("child-evidence-protected-fault-invalid")
-    if not isinstance(value.get("control_loss"), bool):
-        raise NativePoolError("child-evidence-control-loss-invalid")
+    for field in ("protected_fault", "control_loss"):
+        if not isinstance(value.get(field), bool):
+            raise NativePoolError(f"child-evidence-{field.replace('_', '-')}-invalid")
     failure_class = value.get("failure_class")
-    if (
-        failure_class is not None
-        and failure_class not in CHILD_EVIDENCE_FAILURE_CLASSES
-    ):
+    if failure_class is not None and failure_class not in CHILD_EVIDENCE_FAILURE_CLASSES:
         raise NativePoolError("child-evidence-failure-class-invalid")
     recovery_evidence_sha256 = value.get("recovery_evidence_sha256")
-    if recovery_evidence_sha256 is not None and not _is_sha256(
-        recovery_evidence_sha256
-    ):
+    if recovery_evidence_sha256 is not None and not _is_sha256(recovery_evidence_sha256):
         raise NativePoolError("child-evidence-recovery-sha256-invalid")
     faulted = value["protected_fault"] or value["control_loss"]
-    if faulted and (
-        failure_class is None or recovery_evidence_sha256 is None
-    ):
+    if faulted and (failure_class is None or recovery_evidence_sha256 is None):
         raise NativePoolError("child-evidence-fault-correlation-required")
-    if not faulted and (
-        failure_class is not None or recovery_evidence_sha256 is not None
-    ):
+    if not faulted and (failure_class is not None or recovery_evidence_sha256 is not None):
         raise NativePoolError("child-evidence-fault-correlation-without-fault")
     if value["control_loss"] and failure_class != "control-security-failure":
         raise NativePoolError("child-evidence-control-loss-class-mismatch")
@@ -379,16 +392,12 @@ class NativePoolCoordinator:
         )
         if contract_errors:
             raise NativePoolError("pool-contract-invalid:" + ";".join(contract_errors))
-        if not self.capacity_limits.is_released(
-            contract.get("max_active_workers")
-        ):
+        if not self.capacity_limits.is_released(contract.get("max_active_workers")):
             raise NativePoolError("requested-capacity-not-released")
         # Keep the validated admission artifact isolated from caller mutation.
         # The fast-path cohort below must never widen after admission.
         self.contract = copy.deepcopy(dict(contract))
-        self.completion_policy = self.contract.get(
-            "completion_policy", DEFAULT_COMPLETION_POLICY
-        )
+        self.completion_policy = self.contract.get("completion_policy", DEFAULT_COMPLETION_POLICY)
         recovery_items = (
             recovery_authority_store,
             recovery_controller_root,
@@ -407,12 +416,8 @@ class NativePoolCoordinator:
         self._recovery_action_resolver = recovery_action_resolver
         self.children = [dict(child) for child in self.contract["children"]]
         self.child_ids = [str(child["child_id"]) for child in self.children]
-        self._read_only_fast_path_children = _read_only_fast_path_child_ids(
-            self.children
-        )
-        self._invalidated_read_only_fast_path_children: frozenset[str] = (
-            frozenset()
-        )
+        self._read_only_fast_path_children = _read_only_fast_path_child_ids(self.children)
+        self._invalidated_read_only_fast_path_children: frozenset[str] = frozenset()
         self._deferred_read_only_workspace_check = False
         if set(child_contracts) != set(self.child_ids):
             raise NativePoolError("child-control-contract-set-mismatch")
@@ -427,13 +432,18 @@ class NativePoolCoordinator:
         if not owner_identity_is_live(self.contract["owner"]):
             raise NativePoolError("pool-owner-identity-not-live")
         self.pool_callbacks = dict(pool_callbacks)
+        self._ordinary_grace: dict[str, tuple[int, Callable[[], bool]]] = {}
+        self._ordinary_preemptions: dict[str, Callable[[], None]] = {}
+        self._ordinary_withdrawal: Callable[[NativePoolCoordinator, str], float] | None = None
+        self._ordinary_withdrawal_scope: Callable[[], AbstractContextManager[Callable[[frozenset[str]], str | None] | None]] = nullcontext
+        self._ordinary_withdrawal_poll: Callable[[frozenset[str]], str | None] | None = None
+        self._deferred_ordinary_withdrawals: dict[str, Callable[[], bool]] = {}
         self.lease_registry = lease_registry
         self.capability_receipt = dict(capability_receipt) if capability_receipt is not None else None
         self.state_file = Path(state_file).absolute() if state_file is not None else None
         self.decision_file = Path(decision_file).absolute() if decision_file is not None else None
         self.control_file = Path(control_file).absolute() if control_file is not None else None
         self._state_lock_handle: Any = None
-        self._consumed_control_request_ids: set[str] = set()
         self._control_request_seen = False
         self._task_inputs = dict(task_inputs)
         self._callback_count = 0
@@ -445,37 +455,21 @@ class NativePoolCoordinator:
         self._poll_order: list[str] = []
         self._admission_order: list[str] = []
         self._terminal_order: list[str] = []
-        self._submission_ns: dict[str, int | None] = {
-            child_id: None for child_id in self.child_ids
-        }
+        self._submission_ns: dict[str, int | None] = {child_id: None for child_id in self.child_ids}
         self._last_poll_ns: dict[str, int | None] = {child_id: None for child_id in self.child_ids}
         self._max_poll_gap_ms = 0.0
-        from .native_pool_admission import (
-            validate_dispatch_receipt,
-            validate_reservation_receipt,
-        )
-
         dispatch = _admission_evidence.get("dispatch")
         reservation_errors = validate_reservation_receipt(reservation)
-        dispatch_errors = validate_dispatch_receipt(
-            dispatch,
-            reservation_receipt=reservation,
-        )
+        dispatch_errors = validate_dispatch_receipt(dispatch, reservation_receipt=reservation)
         if reservation_errors:
-            raise NativePoolError(
-                "admitted-reservation-invalid:" + ";".join(reservation_errors)
-            )
+            raise NativePoolError("admitted-reservation-invalid:" + ";".join(reservation_errors))
         if dispatch_errors:
-            raise NativePoolError(
-                "admitted-dispatch-invalid:" + ";".join(dispatch_errors)
-            )
+            raise NativePoolError("admitted-dispatch-invalid:" + ";".join(dispatch_errors))
         assert isinstance(reservation, Mapping)
         assert isinstance(dispatch, Mapping)
         if (
-            dispatch.get("pool_contract_sha256")
-            != self.contract["contract_sha256"]
-            or dispatch.get("reservation_sha256")
-            != reservation.get("reservation_sha256")
+            dispatch.get("pool_contract_sha256") != self.contract["contract_sha256"]
+            or dispatch.get("reservation_sha256") != reservation.get("reservation_sha256")
         ):
             raise NativePoolError("admitted-dispatch-binding-mismatch")
         leases = [copy.deepcopy(dict(lease)) for lease in _preacquired_leases]
@@ -487,9 +481,7 @@ class NativePoolCoordinator:
                 raise NativePoolError("admitted-lease-set-invalid")
         if dispatch.get("lease_set_sha256") != canonical_sha256({"leases": leases}):
             raise NativePoolError("admitted-lease-set-sha256-mismatch")
-        registry_by_id = {
-            str(lease["lease_id"]): lease for lease in self.lease_registry.snapshot()
-        }
+        registry_by_id = {str(lease["lease_id"]): lease for lease in self.lease_registry.snapshot()}
         if any(registry_by_id.get(str(lease["lease_id"])) != lease for lease in leases):
             raise NativePoolError("admitted-lease-set-registry-mismatch")
         self._leases = {str(lease["child_id"]): lease for lease in leases}
@@ -533,14 +525,7 @@ class NativePoolCoordinator:
         self._wait_started_ns: int | None = None
         self._timing_frozen = False
         self._last_mutation_evidence = self._compare_workspaces("create")
-        self._initial_mutation_fault = not all(
-            self._last_mutation_evidence[field]
-            for field in (
-                "integration_root_clean",
-                "shared_read_only_clean",
-                "child_worktrees_clean",
-            )
-        )
+        self._initial_mutation_fault = not _workspace_clean(self._last_mutation_evidence)
         self._poll_overhead_seconds = 0.0
         self._terminal_comparison_complete = False
         self._receipt: dict[str, Any] | None = None
@@ -564,12 +549,8 @@ class NativePoolCoordinator:
         if self.capacity_limits.requires_capability_receipt(configured_capacity):
             if self.capability_receipt is None:
                 raise NativePoolError("concurrent-capability-receipt-required")
-            capability_errors = validate_capability_receipt(
-                self.capability_receipt,
-                expected_contract=self.contract,
-                now=_normalize_now(self.pool_callbacks["now_utc"]()),
-                capacity_limits=self.capacity_limits,
-            )
+            now = _normalize_now(self.pool_callbacks["now_utc"]())
+            capability_errors = self._validate_capability(now)
             if capability_errors:
                 raise NativePoolError("capability-receipt-invalid:" + ";".join(capability_errors))
             certification = self.capability_receipt["certification"]
@@ -577,26 +558,16 @@ class NativePoolCoordinator:
             self._certified_scheduler_overhead_ms = float(
                 certification["certified_scheduler_overhead_ms"]
             )
-            self._slack_warning_fraction = float(
-                certification["slack_warning_fraction"]
-            )
+            self._slack_warning_fraction = float(certification["slack_warning_fraction"])
             try:
                 self._schedulability_proof = scheduling_budget_proof(
                     requested_workers=configured_capacity,
-                    certified_callback_max_ms=(
-                        self._certified_callback_max_ms
-                    ),
-                    certified_scheduler_overhead_ms=(
-                        self._certified_scheduler_overhead_ms
-                    ),
-                    poll_interval_ms=self.contract["scheduler"][
-                        "poll_interval_ms"
-                    ],
+                    certified_callback_max_ms=self._certified_callback_max_ms,
+                    certified_scheduler_overhead_ms=self._certified_scheduler_overhead_ms,
+                    poll_interval_ms=self.contract["scheduler"]["poll_interval_ms"],
                 )
             except PoolSchedulabilityError as error:
-                raise NativePoolError(
-                    f"pool-schedulability-input-invalid:{error}"
-                ) from error
+                raise NativePoolError(f"pool-schedulability-input-invalid:{error}") from error
             if not self._schedulability_proof.accepted:
                 raise NativePoolError("pool-schedulability-proof-rejected")
         elif self.capability_receipt is not None:
@@ -607,16 +578,9 @@ class NativePoolCoordinator:
             control_contract = dict(child_contracts[child_id])
             control_errors = validate_control_turn_contract(control_contract)
             if control_errors:
-                raise NativePoolError(
-                    f"child-control-contract-invalid:{child_id}:" + ";".join(control_errors)
-                )
-            bindings = {
-                "state_file": child["state_file"],
-                "agent_id": child["agent_id"],
-                "control_turn_id": child["control_turn_id"],
-                "control_contract_sha256": control_contract["contract_sha256"],
-            }
-            if any(control_contract[key] != value for key, value in bindings.items() if key != "control_contract_sha256"):
+                raise NativePoolError(f"child-control-contract-invalid:{child_id}:" + ";".join(control_errors))
+            binding_fields = ("state_file", "agent_id", "control_turn_id")
+            if any(control_contract[key] != child[key] for key in binding_fields):
                 raise NativePoolError(f"child-control-contract-binding-mismatch:{child_id}")
             if child["control_contract_sha256"] != control_contract["contract_sha256"]:
                 raise NativePoolError(f"child-control-contract-sha256-mismatch:{child_id}")
@@ -687,41 +651,36 @@ class NativePoolCoordinator:
             if stat.st_uid != os.geteuid() or stat.st_mode & 0o077:
                 raise NativePoolError("pool-control-file-permissions-invalid")
             request = json.loads(self.control_file.read_text(encoding="utf-8"))
-            errors = validate_pool_control_request(
-                request,
-                contract=self.contract,
-                state=self._state,
-            )
+            errors = validate_pool_control_request(request, contract=self.contract, state=self._state)
             if errors:
                 raise NativePoolError("pool-control-request-invalid:" + ";".join(errors))
             request_id = str(request["request_id"])
-            if request_id in self._consumed_control_request_ids:
-                return False
-            self._consumed_control_request_ids.add(request_id)
             reason_hash = canonical_sha256({"reason": request["reason"]})
-            self._enter_fault(
-                f"external-control-request:{request_id}:{reason_hash}",
-                control_failed=False,
-                requested_stop_scope="cohort",
-                scope_policy_rule="cohort-control",
-            )
-            return True
+            self._enter_control_fault(f"external-control-request:{request_id}:{reason_hash}")
         except NativePoolError as exc:
-            self._enter_fault(
-                f"pool-control-request-failed:{type(exc).__name__}:{exc}",
-                control_failed=False,
-                requested_stop_scope="cohort",
-                scope_policy_rule="cohort-control",
-            )
-            return True
+            self._enter_control_fault(f"pool-control-request-failed:{type(exc).__name__}:{exc}")
         except (OSError, json.JSONDecodeError, TypeError) as exc:
-            self._enter_fault(
-                f"pool-control-request-failed:{type(exc).__name__}",
-                control_failed=False,
-                requested_stop_scope="cohort",
-                scope_policy_rule="cohort-control",
-            )
-            return True
+            self._enter_control_fault(f"pool-control-request-failed:{type(exc).__name__}")
+        return True
+
+    def _enter_control_fault(self, reason: str, *, control_failed: bool = False) -> None:
+        self._enter_fault(reason, control_failed=control_failed, requested_stop_scope="cohort", scope_policy_rule="cohort-control")
+
+    def _enter_execution_fault(
+        self, reason: str, *, control_failed: bool, affected_child_id: str | None = None,
+    ) -> None:
+        self._enter_fault(reason, control_failed=control_failed, affected_child_id=affected_child_id,
+                          requested_stop_scope="execution-path", scope_policy_rule="execution-integrity")
+
+    def _interrupt_for_control_request(self) -> bool:
+        if not self._consume_control_request():
+            return False
+        self._record_interrupt()
+        return True
+
+    def _record_interrupt(self, child_id: str | None = None, *, status: str | None = None) -> None:
+        self._refresh_state(self._status_after_action() if status is None else status)
+        self._decision_for(decision="interrupt", selected_child_id=child_id, actions=["interrupt"])
 
     def _monotonic_ns(self) -> int:
         value = self.pool_callbacks["monotonic_ns"]()
@@ -810,17 +769,9 @@ class NativePoolCoordinator:
         """Contain the optimized cohort and revoke its fast path for this run."""
 
         optimized_children = self._read_only_fast_path_children
-        self._invalidated_read_only_fast_path_children = (
-            self._invalidated_read_only_fast_path_children | optimized_children
-        )
+        self._invalidated_read_only_fast_path_children |= optimized_children
         for child_id in optimized_children:
-            self._dispositions[child_id] = {
-                "runtime_disposition": self._dispositions[child_id][
-                    "runtime_disposition"
-                ],
-                "session_disposition": "quarantined",
-                "artifact_disposition": "rejected",
-            }
+            self._quarantine_child(child_id)
         self._read_only_fast_path_children = frozenset()
         self._deferred_read_only_workspace_check = False
 
@@ -831,34 +782,27 @@ class NativePoolCoordinator:
             self._compare_terminal_workspaces(on_control_failure=True)
 
     def _compare_terminal_workspaces(self, *, on_control_failure: bool) -> None:
-        try:
-            self._last_mutation_evidence = self._compare_workspaces("close")
-            if not all(
-                self._last_mutation_evidence[field]
-                for field in (
-                    "integration_root_clean",
-                    "shared_read_only_clean",
-                    "child_worktrees_clean",
-                )
-            ):
-                if on_control_failure or self._read_only_fast_path_children:
-                    self._invalidate_read_only_fast_path()
-                self._enter_fault(
-                    "terminal-workspace-comparison-failed",
-                    control_failed=on_control_failure,
-                    requested_stop_scope="execution-path",
-                    scope_policy_rule="execution-integrity",
-                )
+        clean = self._check_workspaces(
+            "close", "terminal-workspace-comparison-failed", on_control_failure=on_control_failure,
+        )
+        if clean is not None:
             self._terminal_comparison_complete = True
+
+    def _check_workspaces(self, phase: str, fault: str, *, on_control_failure: bool = False) -> bool | None:
+        try:
+            self._last_mutation_evidence = self._compare_workspaces(phase)
+            if _workspace_clean(self._last_mutation_evidence):
+                return True
+            self._record_workspace_fault(fault, control_failed=on_control_failure, invalidate=on_control_failure)
+            return False
         except NativePoolError as exc:
-            if on_control_failure or self._read_only_fast_path_children:
-                self._invalidate_read_only_fast_path()
-            self._enter_fault(
-                str(exc),
-                control_failed=True,
-                requested_stop_scope="execution-path",
-                scope_policy_rule="execution-integrity",
-            )
+            self._record_workspace_fault(str(exc), control_failed=True, invalidate=on_control_failure)
+            return None
+
+    def _record_workspace_fault(self, reason: str, *, control_failed: bool, invalidate: bool) -> None:
+        if invalidate or self._read_only_fast_path_children:
+            self._invalidate_read_only_fast_path()
+        self._enter_execution_fault(reason, control_failed=control_failed)
 
     def _wrap_callbacks(
         self,
@@ -903,14 +847,15 @@ class NativePoolCoordinator:
             wrapped[name] = timed
         return wrapped
 
+    def _pool_binding(self) -> dict[str, Any]:
+        return {field: self.contract[field] for field in _POOL_BINDING_FIELDS}
+
     def _new_state(self) -> dict[str, Any]:
         state = {
             "state_type": POOL_STATE_TYPE,
             "version": VERSION,
             "schema": POOL_STATE_SCHEMA,
-            "pool_id": self.contract["pool_id"],
-            "pool_epoch": self.contract["pool_epoch"],
-            "contract_sha256": self.contract["contract_sha256"],
+            **self._pool_binding(),
             "state_sequence": 0,
             "status": "created",
             "owner": self.contract["owner"],
@@ -1041,9 +986,7 @@ class NativePoolCoordinator:
                 "decision_type": POOL_DECISION_TYPE,
                 "version": VERSION,
                 "schema": POOL_DECISION_SCHEMA,
-                "pool_id": self.contract["pool_id"],
-                "pool_epoch": self.contract["pool_epoch"],
-                "contract_sha256": self.contract["contract_sha256"],
+                **self._pool_binding(),
                 "state_sha256": self._state["state_sha256"],
                 "decision_sequence": self._state["state_sequence"],
                 "decision": decision,
@@ -1101,9 +1044,7 @@ class NativePoolCoordinator:
     ) -> None:
         if requested_stop_scope not in STOP_SCOPE_RANK:
             raise NativePoolError("fault-stop-scope-invalid")
-        if scope_authority is not None and not isinstance(
-            scope_authority, VerifiedScopeAuthority
-        ):
+        if scope_authority is not None and not isinstance(scope_authority, VerifiedScopeAuthority):
             raise NativePoolError("verified-scope-authority-required")
         if scope_authority is None:
             policy_cap = FAULT_SCOPE_POLICY_CAPS.get(scope_policy_rule)
@@ -1112,22 +1053,13 @@ class NativePoolCoordinator:
             scope_authority = policy_scope_authority(
                 f"native-pool-fault-policy:{scope_policy_rule}",
                 authorized_scope=policy_cap,
-                source_sha256=canonical_sha256(
-                    {
-                        "reason": reason,
-                        "requested_stop_scope": requested_stop_scope,
-                        "scope_policy_rule": scope_policy_rule,
-                        "operation": operation,
-                        "affected_child_id": affected_child_id,
-                    }
-                ),
+                source_sha256=canonical_sha256({
+                    "reason": reason, "requested_stop_scope": requested_stop_scope,
+                    "scope_policy_rule": scope_policy_rule, "operation": operation,
+                    "affected_child_id": affected_child_id,
+                }),
             )
-        continuation_scope = STOP_SCOPES[
-            min(
-                STOP_SCOPE_RANK[requested_stop_scope],
-                STOP_SCOPE_RANK[scope_authority.authorized_scope],
-            )
-        ]
+        continuation_scope = min(requested_stop_scope, scope_authority.authorized_scope, key=STOP_SCOPE_RANK.__getitem__)
         if authorized_continuation_paths is None:
             if continuation_scope == "child":
                 authorized_continuation_paths = [
@@ -1141,102 +1073,80 @@ class NativePoolCoordinator:
                         conditions=["healthy-peer-evidence-preserved"],
                     ),
                 ]
-            elif continuation_scope == "cohort":
-                authorized_continuation_paths = [
-                    continuation_path(
-                        "retry-cohort",
-                        conditions=["fault-remediated", "new-pool-epoch"],
-                    )
-                ]
-            elif continuation_scope == "execution-path":
-                authorized_continuation_paths = [
-                    continuation_path(
-                        "alternate-execution-path",
-                        conditions=["independent-validation"],
-                    )
-                ]
-            elif continuation_scope == "complete-task":
-                authorized_continuation_paths = [
-                    continuation_path(
-                        "task-remediation",
-                        conditions=["architect-approved-remediation"],
-                    )
-                ]
             else:
-                authorized_continuation_paths = [
-                    continuation_path(
-                        "operator-adjudication",
-                        conditions=["new-verified-operator-directive"],
-                    )
-                ]
+                path, conditions = _CONTINUATION_BY_SCOPE[continuation_scope]
+                authorized_continuation_paths = [continuation_path(path, conditions=list(conditions))]
         incoming_stop = build_stop_metadata(
             requested_stop_scope,
             authority=scope_authority,
             authorized_continuation_paths=authorized_continuation_paths,
         )
         self._stop_metadata = merge_stop_metadata(self._stop_metadata, incoming_stop)
-        if self._first_protected_fault is None:
-            state_sequence = self._state["state_sequence"] if hasattr(self, "_state") else 0
-            self._first_protected_fault = {
-                "code": reason,
-                "operation": operation,
-                "observed_callback_latency_ms": observed_callback_latency_ms,
-                "certified_callback_max_ms": certified_callback_max_ms,
-                "latched_state_sequence": state_sequence,
-            }
+        self._remember_protected_fault(reason, operation, observed_callback_latency_ms, certified_callback_max_ms)
         self._latch_protected_cohort_fault(reason, control_failed=control_failed)
         self._rejected_children.update(self.child_ids)
         if affected_child_id is not None:
             self._classified_fault_children.add(affected_child_id)
         for child_id in self.child_ids:
             current_runtime = self._dispositions[child_id]["runtime_disposition"]
-            runtime_disposition = (
-                "failed-ambiguous"
-                if child_id == affected_child_id
-                else (
-                    current_runtime
-                    if current_runtime == "completed"
-                    else "interrupted"
-                )
-            )
-            self._dispositions[child_id] = {
-                "runtime_disposition": runtime_disposition,
-                "session_disposition": "quarantined",
-                "artifact_disposition": "rejected",
-            }
+            runtime_disposition = "completed" if current_runtime == "completed" else "interrupted"
+            if child_id == affected_child_id:
+                runtime_disposition = "failed-ambiguous"
+            self._quarantine_child(child_id, runtime_disposition)
             if runtime_disposition != "failed-contained":
                 self._child_state(child_id)["recovery_projection"] = None
         for child_id in self.child_ids:
             progress = self._progress[child_id]
             if progress["status"] == "pending":
-                progress.update(
-                    {
-                        "status": "terminal",
-                        "phase": "terminal",
-                        "wait_required": False,
-                        "receipt": {
-                            "terminal_state": "control-failed",
-                            "errors": [f"pool-not-admitted:{reason}"],
-                        },
-                    }
-                )
-                child = self._child_state(child_id)
-                child["status"] = "control-failed"
-                child["child_receipt_sha256"] = canonical_sha256(progress["receipt"])
-                if child_id not in self._terminal_order:
-                    self._terminal_order.append(child_id)
-            elif progress["status"] != "terminal" and progress.get("phase") not in {
-                "interrupt",
-                "finalize-interrupt",
-                "waiting-close-interrupt",
-                "close-interrupt",
-                "finalize-close",
-                "finalize-control-failed",
-            }:
+                receipt = self._fail_child_progress(child_id, f"pool-not-admitted:{reason}")
+                self._child_state(child_id)["status"] = "control-failed"
+                self._record_terminal_child(child_id, receipt)
+            elif progress["status"] != "terminal" and progress.get("phase") not in _PROTECTED_INTERRUPT_PHASES:
                 try:
                     progress.update(self._turns[child_id].request_interrupt(reason))
                 except ValueError:
                     self._control_failed = True
+        self._preempt_ordinary_withdrawals()
+
+    def _remember_protected_fault(
+        self, reason: str, operation: str | None = None, observed_callback_latency_ms: float | None = None,
+        certified_callback_max_ms: int | None = None,
+    ) -> None:
+        if self._first_protected_fault is None:
+            self._first_protected_fault = {
+                "code": reason,
+                "operation": operation,
+                "observed_callback_latency_ms": observed_callback_latency_ms,
+                "certified_callback_max_ms": certified_callback_max_ms,
+                "latched_state_sequence": self._state["state_sequence"] if hasattr(self, "_state") else 0,
+            }
+
+    def _record_terminal_child(self, child_id: str, receipt: object) -> None:
+        self._child_state(child_id)["child_receipt_sha256"] = canonical_sha256(receipt)
+        if child_id not in self._terminal_order:
+            self._terminal_order.append(child_id)
+
+    def _fail_child_progress(self, child_id: str, reason: str) -> dict[str, Any]:
+        receipt = {"terminal_state": "control-failed", "errors": [reason]}
+        self._progress[child_id].update(
+            status="terminal", phase="terminal", wait_required=False, wait_seconds=None, receipt=receipt,
+        )
+        return receipt
+
+    def _quarantine_child(self, child_id: str, runtime_disposition: str | None = None) -> None:
+        disposition = self._dispositions[child_id]
+        if runtime_disposition is not None:
+            disposition["runtime_disposition"] = runtime_disposition
+        disposition.update(session_disposition="quarantined", artifact_disposition="rejected")
+
+    def _record_recovery_scope(
+        self, scope: str, policy_id: str, source_sha256: str, path: str, *, conditions: list[str],
+    ) -> None:
+        authority = policy_scope_authority(policy_id, authorized_scope=scope, source_sha256=source_sha256)
+        metadata = build_stop_metadata(
+            scope, authority=authority, authorized_continuation_paths=[continuation_path(path, conditions=conditions)],
+        )
+        self._stop_metadata = merge_stop_metadata(self._stop_metadata, metadata)
 
     def _record_contained_fault(
         self,
@@ -1244,55 +1154,24 @@ class NativePoolCoordinator:
         reason: str,
         projection: Mapping[str, Any],
     ) -> None:
-        if self._first_protected_fault is None:
-            self._first_protected_fault = {
-                "code": reason,
-                "operation": None,
-                "observed_callback_latency_ms": None,
-                "certified_callback_max_ms": None,
-                "latched_state_sequence": self._state["state_sequence"],
-            }
+        preempt = self._ordinary_preemptions.get(child_id)
+        if preempt is not None:
+            preempt()
+        self._discard_ordinary_grace(child_id)
+        self._remember_protected_fault(reason)
         self._add_reason(reason)
         self._contained_fault_children.add(child_id)
         self._classified_fault_children.add(child_id)
         self._rejected_children.add(child_id)
-        self._dispositions[child_id] = {
-            "runtime_disposition": "failed-contained",
-            "session_disposition": "quarantined",
-            "artifact_disposition": "rejected",
-        }
-        self._child_state(child_id)["recovery_projection"] = copy.deepcopy(
-            dict(projection)
-        )
-        authority = policy_scope_authority(
-            "native-pool-verified-fixed-cohort-recovery-v1",
-            authorized_scope="child",
-            source_sha256=str(projection["audit_projection_sha256"]),
-        )
-        contained_stop = build_stop_metadata(
-            "child",
-            authority=authority,
-            authorized_continuation_paths=[
-                continuation_path(
-                    "continue-cohort",
-                    conditions=[
-                        "failed-child-closed",
-                        "fixed-cohort-no-refill",
-                        "verified-containment-consumed",
-                    ],
-                )
-            ],
-        )
-        self._stop_metadata = merge_stop_metadata(
-            self._stop_metadata, contained_stop
+        self._quarantine_child(child_id, "failed-contained")
+        self._child_state(child_id)["recovery_projection"] = copy.deepcopy(dict(projection))
+        self._record_recovery_scope(
+            "child", "native-pool-verified-fixed-cohort-recovery-v1", str(projection["audit_projection_sha256"]),
+            "continue-cohort",
+            conditions=["failed-child-closed", "fixed-cohort-no-refill", "verified-containment-consumed"],
         )
         progress = self._progress[child_id]
-        if progress["status"] != "terminal" and progress.get("phase") not in {
-            "interrupt",
-            "finalize-interrupt",
-            "close-interrupt",
-            "finalize-close",
-        }:
+        if progress["status"] != "terminal" and progress.get("phase") not in _INTERRUPTING_PHASES:
             try:
                 progress.update(self._turns[child_id].request_interrupt(reason))
             except ValueError:
@@ -1417,8 +1296,7 @@ class NativePoolCoordinator:
             requested_stop_scope=stop_scope,
             scope_authority=scope_authority,
         )
-        self._refresh_state("interrupt-pending")
-        self._decision_for(decision="interrupt", selected_child_id=None, actions=["interrupt"])
+        self._record_interrupt(status="interrupt-pending")
         return self.progress()
 
     def _read_evidence(self, child_id: str) -> None:
@@ -1443,13 +1321,8 @@ class NativePoolCoordinator:
                 child_id not in self._invalidated_read_only_fast_path_children
                 and child_id not in self._rejected_children
             ):
-                self._dispositions[child_id] = {
-                    "runtime_disposition": self._dispositions[child_id][
-                        "runtime_disposition"
-                    ],
-                    "session_disposition": evidence["session_disposition"],
-                    "artifact_disposition": evidence["artifact_disposition"],
-                }
+                self._dispositions[child_id].update(session_disposition=evidence["session_disposition"],
+                                                    artifact_disposition=evidence["artifact_disposition"])
             for reason in evidence["reasons"]:
                 self._add_reason(reason)
             budget_reasons = exhausted_budget(observation.aggregate, self.contract["aggregate_hard_budget"])
@@ -1469,19 +1342,13 @@ class NativePoolCoordinator:
                     affected_child_id=child_id,
                 )
             elif evidence["protected_fault"]:
-                first_reason = (
-                    evidence["reasons"][0]
-                    if evidence["reasons"]
-                    else "reason-unavailable"
-                )
+                first_reason = evidence["reasons"][0] if evidence["reasons"] else "reason-unavailable"
                 reason = f"child-protected-fault:{first_reason}"
                 if not self._try_contain_child_fault(
                     child_id,
                     reason,
                     failure_class=evidence["failure_class"],
-                    recovery_evidence_sha256=evidence[
-                        "recovery_evidence_sha256"
-                    ],
+                    recovery_evidence_sha256=evidence["recovery_evidence_sha256"],
                 ):
                     self._enter_fault(
                         reason,
@@ -1499,26 +1366,13 @@ class NativePoolCoordinator:
         child = self._child_state(child_id)
         previous = self._last_poll_ns[child_id]
         if previous is None:
-            submission_ns = self._submission_ns[child_id]
-            if submission_ns is None:
-                self._enter_fault(
-                    "first-poll-before-submission",
-                    control_failed=True,
-                    requested_stop_scope="execution-path",
-                    scope_policy_rule="execution-integrity",
-                    affected_child_id=child_id,
-                )
-                submission_ns = now_ns
-            gap_ms = (now_ns - submission_ns) / 1_000_000
-        else:
-            gap_ms = (now_ns - previous) / 1_000_000
+            previous = self._submission_ns[child_id]
+            if previous is None:
+                self._enter_execution_fault("first-poll-before-submission", control_failed=True, affected_child_id=child_id)
+                previous = now_ns
+        gap_ms = (now_ns - previous) / 1_000_000
         if gap_ms < 0:
-            self._enter_fault(
-                "nonmonotonic-poll-clock",
-                control_failed=True,
-                requested_stop_scope="execution-path",
-                scope_policy_rule="execution-integrity",
-            )
+            self._enter_execution_fault("nonmonotonic-poll-clock", control_failed=True)
             gap_ms = 0.0
         self._max_poll_gap_ms = max(self._max_poll_gap_ms, gap_ms)
         maximum = (
@@ -1526,14 +1380,8 @@ class NativePoolCoordinator:
             + self.contract["scheduler"]["poll_lag_tolerance_ms"]
         )
         if gap_ms > maximum:
-            self._enter_fault(
-                "maximum-poll-gap-exceeded",
-                control_failed=False,
-                requested_stop_scope="cohort",
-                scope_policy_rule="cohort-control",
-            )
-        child["last_deadline_ns"] = child["next_deadline_ns"] if child["next_deadline_ns"] is not None else now_ns
-        child["next_deadline_ns"] = now_ns + self.contract["scheduler"]["poll_interval_ms"] * 1_000_000
+            self._enter_control_fault("maximum-poll-gap-exceeded")
+        self._reschedule_child_poll(child, now_ns, initial_deadline=now_ns)
         self._last_poll_ns[child_id] = now_ns
         self._poll_order.append(child_id)
         if not self._first_poll[child_id]:
@@ -1543,19 +1391,21 @@ class NativePoolCoordinator:
                 try:
                     self._leases[child_id] = self.lease_registry.hold(child["lease_id"])
                 except PoolLeaseError as error:
-                    self._record_lease_failure(
-                        child_id,
-                        "hold",
-                        "held",
-                        error,
-                        control_failed=True,
-                    )
+                    self._record_lease_failure(child_id, "hold", "held", error, control_failed=True)
 
     def _first_poll_deadline(self, child_id: str) -> int | None:
         submitted = self._submission_ns[child_id]
-        if submitted is None:
-            return None
-        return submitted + self.contract["scheduler"]["poll_interval_ms"] * 1_000_000
+        return self._next_poll_deadline(submitted) if submitted is not None else None
+
+    def _next_poll_deadline(self, now_ns: int) -> int:
+        return now_ns + self.contract["scheduler"]["poll_interval_ms"] * 1_000_000
+
+    def _reschedule_child_poll(
+        self, child: dict[str, Any], now_ns: int, *, initial_deadline: int | None = None,
+    ) -> None:
+        previous = child["next_deadline_ns"]
+        child["last_deadline_ns"] = previous if previous is not None else initial_deadline
+        child["next_deadline_ns"] = self._next_poll_deadline(now_ns)
 
     def _update_child_progress(self, child_id: str, progress: Mapping[str, Any]) -> None:
         self._progress[child_id] = dict(progress)
@@ -1575,24 +1425,18 @@ class NativePoolCoordinator:
                     else "interrupted"
                 )
             child["next_deadline_ns"] = None
-            child["child_receipt_sha256"] = canonical_sha256(receipt)
-            if child_id not in self._terminal_order:
-                self._terminal_order.append(child_id)
+            self._record_terminal_child(child_id, receipt)
             if terminal_state == "control-failed":
                 self._enter_fault(
                     "child-control-turn-failed",
                     control_failed=True,
                     affected_child_id=child_id,
                 )
+            else:
+                self._discard_ordinary_grace(child_id)
         elif phase in {"send-input", "mark-dispatched"}:
             child["status"] = "armed"
-        elif phase in {
-            "interrupt",
-            "finalize-interrupt",
-            "waiting-close-interrupt",
-            "close-interrupt",
-            "finalize-close",
-        }:
+        elif phase in _INTERRUPTING_PHASES or phase == _WAITING_CLOSE_INTERRUPT:
             child["status"] = "interrupt-pending" if phase != "finalize-close" else "interrupt-confirmed"
         elif phase in {
             "finalize-complete",
@@ -1621,19 +1465,15 @@ class NativePoolCoordinator:
         try:
             if progress["status"] == "pending":
                 result = turn.step(self._task_inputs[child_id])
-            elif poll and progress.get("wait_required"):
-                turn.resume_after_wait()
-                result = turn.step()
             else:
+                if poll and progress.get("wait_required"):
+                    turn.resume_after_wait()
                 result = turn.step()
         finally:
             ended = self._monotonic_ns()
             callback_ns = self._callback_ns - callback_started_ns
             if not self._timing_frozen:
-                self._noncallback_invoke_ns += max(
-                    0,
-                    ended - started - callback_ns,
-                )
+                self._noncallback_invoke_ns += max(0, ended - started - callback_ns)
         if self._callback_count > 1:
             self._enter_fault("more-than-one-adapter-callback-in-step", control_failed=True)
         self._update_child_progress(child_id, result)
@@ -1644,33 +1484,23 @@ class NativePoolCoordinator:
                 # admission, and peer pre-arming are not observable worker
                 # runtime and must not consume the post-submission deadline.
                 self._submission_ns[child_id] = ended
-            if (
-                self._schedulability_proof is not None
-                and self._last_callback_latency_ms is not None
-            ):
-                warning_threshold = CALLBACK_WARNING_THRESHOLD_MS.get(
-                    self._last_callback_name or ""
-                )
+            if self._schedulability_proof is not None and self._last_callback_latency_ms is not None:
+                warning_threshold = CALLBACK_WARNING_THRESHOLD_MS.get(self._last_callback_name or "")
                 if warning_threshold is not None:
                     # send_input has an explicit nominal/hard contract: the
                     # nominal 250 ms boundary warns, while the separately
                     # certified 275 ms maximum remains fail-closed.  Equality
                     # is accepted at both boundaries.
-                    self._slack_warning_active = (
-                        self._last_callback_latency_ms > warning_threshold
-                    )
+                    self._slack_warning_active = self._last_callback_latency_ms > warning_threshold
                 else:
-                    self._slack_warning_active = (
-                        latency_consumes_slack_fraction(
-                            self._schedulability_proof,
-                            observed_latency_ms=self._last_callback_latency_ms,
-                            warning_fraction=self._slack_warning_fraction,
-                        )
+                    self._slack_warning_active = latency_consumes_slack_fraction(
+                        self._schedulability_proof, observed_latency_ms=self._last_callback_latency_ms,
+                        warning_fraction=self._slack_warning_fraction,
                     )
             deferred_archive_transition = (
                 self._last_callback_name in {"finalize", "close"}
                 and result.get("phase")
-                in {"waiting-close-complete", "waiting-close-interrupt"}
+                in {"waiting-close-complete", _WAITING_CLOSE_INTERRUPT}
             )
             if deferred_archive_transition:
                 # The adapter has started its single asynchronous archive
@@ -1680,13 +1510,7 @@ class NativePoolCoordinator:
                 # archived terminal state. Clearing this deadline strands the
                 # nonterminal child and makes the outer blocking wrapper spin
                 # forever with no selectable work.
-                child = self._child_state(child_id)
-                child["last_deadline_ns"] = child["next_deadline_ns"]
-                child["next_deadline_ns"] = (
-                    ended
-                    + self.contract["scheduler"]["poll_interval_ms"]
-                    * 1_000_000
-                )
+                self._reschedule_child_poll(self._child_state(child_id), ended)
             pre_observation_transition = self._last_callback_name in {
                 "arm",
                 "send_input",
@@ -1712,55 +1536,18 @@ class NativePoolCoordinator:
                     observed_callback_latency_ms=detail.get("observed_callback_latency_ms"),
                     certified_callback_max_ms=detail.get("certified_callback_max_ms"),
                 )
+            # Keep pre-observation transitions within the first poll budget.
             if pre_observation_transition:
-                # Initial snapshots and leases are already established. Keep
-                # send-input -> mark-dispatched -> first-check inside the poll
-                # budget, then perform the full workspace comparison at that
-                # first trusted observation. Any worker or external mutation
-                # remains attributable and fail-closed at the check boundary.
-                pass
-            elif child_id in self._read_only_fast_path_children:
+                return
+            if child_id in self._read_only_fast_path_children:
                 self._deferred_read_only_workspace_check = True
-            else:
-                try:
-                    mutation = self._compare_workspaces(
-                        f"after-{child_id}-{self._last_callback_name}"
-                    )
-                    self._last_mutation_evidence = mutation
-                    if not all(
-                        mutation[field]
-                        for field in (
-                            "integration_root_clean",
-                            "shared_read_only_clean",
-                            "child_worktrees_clean",
-                        )
-                    ):
-                        if self._read_only_fast_path_children:
-                            self._invalidate_read_only_fast_path()
-                        self._enter_fault(
-                            "workspace-mutation-attribution-failed",
-                            control_failed=False,
-                            requested_stop_scope="execution-path",
-                            scope_policy_rule="execution-integrity",
-                        )
-                    else:
-                        self._deferred_read_only_workspace_check = False
-                except NativePoolError as exc:
-                    if self._read_only_fast_path_children:
-                        self._invalidate_read_only_fast_path()
-                    self._enter_fault(
-                        str(exc),
-                        control_failed=True,
-                        requested_stop_scope="execution-path",
-                        scope_policy_rule="execution-integrity",
-                    )
+            elif self._check_workspaces(f"after-{child_id}-{self._last_callback_name}", "workspace-mutation-attribution-failed"):
+                self._deferred_read_only_workspace_check = False
 
     def _ready_lifecycle_child(self) -> str | None:
         for child_id in self.child_ids:
             progress = self._progress[child_id]
-            if progress["status"] == "pending" or (
-                progress["status"] != "terminal" and not progress.get("wait_required")
-            ):
+            if progress["status"] == "pending" or (progress["status"] != "terminal" and not progress.get("wait_required")):
                 return child_id
         return None
 
@@ -1813,19 +1600,17 @@ class NativePoolCoordinator:
             return None, False, 0.0
         return None, False, wait_seconds(now_ns, earliest.deadline_ns)
 
-    def _all_terminal(self) -> bool:
-        return all(self._progress[child_id]["status"] == "terminal" for child_id in self.child_ids)
-
     def _status_after_action(self) -> str:
-        if self._protected_fault and not self._all_terminal():
-            return "interrupt-pending"
-        if self._all_terminal():
+        terminal_count = sum(self._progress[child_id]["status"] == "terminal" for child_id in self.child_ids)
+        if terminal_count == len(self.child_ids):
             return "control-failed" if self._control_failed else "completed"
+        if self._protected_fault:
+            return "interrupt-pending"
         if self._contained_fault_children:
             return "partial-drain"
         if not all(self._first_poll.values()):
             return "admitting"
-        if any(self._progress[child_id]["status"] == "terminal" for child_id in self.child_ids):
+        if terminal_count:
             return "draining"
         return "running"
 
@@ -1902,35 +1687,29 @@ class NativePoolCoordinator:
                 if self._release_lease(child_id, terminal_state=self._state):
                     return True
             except PoolLeaseError as error:
-                self._record_lease_failure(
-                    child_id,
-                    "release",
-                    "released",
-                    error,
-                    control_failed=True,
-                )
+                self._record_release_lease_failure(child_id, error)
         return attempted
 
-    def _record_pending_lease_failure(self, child_id: str, error: PoolLeaseError) -> None:
-        self._record_lease_failure(
-            child_id, "mark-release-pending", "release-pending", error, control_failed=True,
-        )
+    def _record_release_lease_failure(self, child_id: str, error: PoolLeaseError) -> None:
+        self._record_lease_failure(child_id, "release", "released", error, control_failed=True)
 
-    def _finish_control_failed(self) -> None:
+    def _record_pending_lease_failure(self, child_id: str, error: PoolLeaseError) -> None:
+        self._record_lease_failure(child_id, "mark-release-pending", "release-pending", error, control_failed=True)
+
+    def _finish_control_failed(self, selected_child_id: str | None = None) -> None:
         self._compare_deferred_workspace_on_control_failure()
         terminal_hash = self._state["state_sha256"]
         for child_id in self.child_ids:
             try:
                 self._mark_lease_release_pending(
-                    child_id,
-                    terminal_evidence_sha256=terminal_hash,
-                    reason="pool-control-failed",
+                    child_id, terminal_evidence_sha256=terminal_hash, reason="pool-control-failed",
                 )
             except PoolLeaseError as error:
                 self._record_pending_lease_failure(child_id, error)
         self._refresh_state("control-failed", freeze_timing=True)
         self._receipt = self._build_receipt()
         self._release_state_lock()
+        self._decision_for(decision="control-lost", selected_child_id=selected_child_id, actions=[])
 
     def _record_crash_cleanup_error(
         self,
@@ -1993,38 +1772,16 @@ class NativePoolCoordinator:
         crash_reason: str,
         affected_child_ids: Sequence[str],
     ) -> None:
-        crash_authority = policy_scope_authority(
-            "native-pool-coordinator-crash-v1",
-            authorized_scope="execution-path",
-            source_sha256=canonical_sha256(
-                {
-                    "crash_reason": crash_reason,
-                    "exception_type": type(original_error).__name__,
-                    "affected_child_ids": list(affected_child_ids),
-                }
-            ),
+        source_sha256 = canonical_sha256({
+            "crash_reason": crash_reason,
+            "exception_type": type(original_error).__name__,
+            "affected_child_ids": list(affected_child_ids),
+        })
+        self._record_recovery_scope(
+            "execution-path", "native-pool-coordinator-crash-v1", source_sha256, "alternate-execution-path",
+            conditions=["coordinator-remediated", "independent-validation"],
         )
-        self._stop_metadata = merge_stop_metadata(
-            self._stop_metadata,
-            build_stop_metadata(
-                "execution-path",
-                authority=crash_authority,
-                authorized_continuation_paths=[
-                    continuation_path(
-                        "alternate-execution-path",
-                        conditions=["coordinator-remediated", "independent-validation"],
-                    )
-                ],
-            ),
-        )
-        if self._first_protected_fault is None:
-            self._first_protected_fault = {
-                "code": crash_reason,
-                "operation": None,
-                "observed_callback_latency_ms": None,
-                "certified_callback_max_ms": None,
-                "latched_state_sequence": self._state["state_sequence"],
-            }
+        self._remember_protected_fault(crash_reason)
         self._add_reason(crash_reason)
         affected = ",".join(affected_child_ids) if affected_child_ids else "none"
         self._add_reason(f"coordinator-crash-affected-children:{affected}")
@@ -2033,22 +1790,9 @@ class NativePoolCoordinator:
         self._receipt = None
         self._decision = None
         for child_id in self.child_ids:
-            progress = self._progress[child_id]
             child = self._child_state(child_id)
-            if progress["status"] != "terminal":
-                receipt = {
-                    "terminal_state": "control-failed",
-                    "errors": [f"coordinator-crash:{type(original_error).__name__}"],
-                }
-                progress.update(
-                    {
-                        "status": "terminal",
-                        "phase": "terminal",
-                        "wait_required": False,
-                        "wait_seconds": None,
-                        "receipt": receipt,
-                    }
-                )
+            if self._progress[child_id]["status"] != "terminal":
+                receipt = self._fail_child_progress(child_id, f"coordinator-crash:{type(original_error).__name__}")
                 child["child_receipt_sha256"] = canonical_sha256(receipt)
             if child["status"] not in {"closed", "control-failed"}:
                 child["status"] = "control-failed"
@@ -2088,46 +1832,30 @@ class NativePoolCoordinator:
         for child_id in self.child_ids:
             try:
                 self._mark_lease_release_pending(
-                    child_id,
-                    terminal_evidence_sha256=terminal_hash,
-                    reason="coordinator-crash",
+                    child_id, terminal_evidence_sha256=terminal_hash, reason="coordinator-crash",
                 )
             except PoolLeaseError as error:
                 self._record_pending_lease_failure(child_id, error)
             except BaseException as error:
-                self._record_crash_cleanup_error(
-                    "mark-release-pending", error, child_id=child_id
-                )
+                self._record_crash_cleanup_error("mark-release-pending", error, child_id=child_id)
 
         for child_id in self.child_ids:
             try:
-                self._release_lease(
-                    child_id,
-                    terminal_state=self._state,
-                    reason="coordinator-crash",
-                )
+                self._release_lease(child_id, terminal_state=self._state, reason="coordinator-crash")
             except PoolLeaseError as error:
-                self._record_lease_failure(
-                    child_id,
-                    "release",
-                    "released",
-                    error,
-                    control_failed=True,
-                )
+                self._record_release_lease_failure(child_id, error)
             except BaseException as error:
                 self._record_crash_cleanup_error("release-lease", error, child_id=child_id)
 
         persisted = self._persist_crash_state()
-        try:
-            self._release_state_lock()
-        except BaseException as error:
-            self._record_crash_cleanup_error("release-state-lock", error)
-            persisted = self._persist_crash_state()
+        for stage in ("release-state-lock", "release-state-lock-retry"):
             try:
                 self._release_state_lock()
-            except BaseException as retry_error:
-                self._record_crash_cleanup_error("release-state-lock-retry", retry_error)
+            except BaseException as error:
+                self._record_crash_cleanup_error(stage, error)
                 persisted = self._persist_crash_state()
+            else:
+                break
         leases_contained = all(
             lease["lifecycle_state"] in {"release-pending", "released"}
             for lease in self._leases.values()
@@ -2152,55 +1880,19 @@ class NativePoolCoordinator:
             receipt_hash = child.get("child_receipt_sha256") or canonical_sha256(
                 {"child_id": child_id, "terminal_state": "control-failed", "reason": "not-admitted"}
             )
-            child_receipt = {
-                "child_id": child_id,
-                "receipt_sha256": receipt_hash,
-            }
-            disposition = {"child_id": child_id, **self._dispositions[child_id]}
-            child_receipt.update(
-                {
-                    field: child_contract[field]
-                    for field in (
-                        "bead_id",
-                        "work_unit_id",
-                        "packet_sha256",
-                        "admitted_child_sha256",
-                    )
-                }
-            )
-            child_receipt["control_receipt"] = control_receipt
-            implementation_close = (
-                disposition["runtime_disposition"] == "completed"
-                and disposition["session_disposition"]
-                in {"accepted", "accepted-with-warning"}
-                and disposition["artifact_disposition"] == "accepted"
-                and isinstance(control_receipt, Mapping)
-                and control_receipt.get("terminal_state") == "completed"
-                and control_receipt.get("errors") == []
-            )
-            disposition.update(
-                {
-                    field: child_contract[field]
-                    for field in (
-                        "bead_id",
-                        "work_unit_id",
-                        "packet_sha256",
-                        "admitted_child_sha256",
-                    )
-                }
-            )
-            disposition.update(
-                {
-                    "recovery_projection": copy.deepcopy(
-                        child["recovery_projection"]
-                    ),
-                    "implementation_bead_close_authorized": implementation_close,
-                    "parent_close_authorized": False,
-                    "publication_close_authorized": False,
-                }
-            )
-            child_receipts.append(child_receipt)
-            dispositions.append(disposition)
+            binding = {field: child_contract[field] for field in (
+                "bead_id", "work_unit_id", "packet_sha256", "admitted_child_sha256",
+            )}
+            child_receipts.append({"child_id": child_id, "receipt_sha256": receipt_hash,
+                                   **binding, "control_receipt": control_receipt})
+            disposition = self._dispositions[child_id]
+            dispositions.append({
+                "child_id": child_id, **disposition, **binding,
+                "recovery_projection": copy.deepcopy(child["recovery_projection"]),
+                "implementation_bead_close_authorized": implementation_bead_close_allowed(disposition, control_receipt),
+                "parent_close_authorized": False,
+                "publication_close_authorized": False,
+            })
         lease_evidence = [
             {
                 "lease_id": self._leases[child_id]["lease_id"],
@@ -2210,10 +1902,7 @@ class NativePoolCoordinator:
             for child_id in self.child_ids
             if child_id in self._leases
         ]
-        clean = all(
-            self._last_mutation_evidence[field]
-            for field in ("integration_root_clean", "shared_read_only_clean", "child_worktrees_clean")
-        )
+        clean = _workspace_clean(self._last_mutation_evidence)
         accepting = (
             self._state["status"] == "closed"
             and not self._reasons
@@ -2222,13 +1911,7 @@ class NativePoolCoordinator:
             and clean
             and len(lease_evidence) == len(self.child_ids)
             and all(item["lifecycle_state"] == "released" for item in lease_evidence)
-            and all(
-                item["runtime_disposition"] == "completed"
-                and item["session_disposition"]
-                in {"accepted", "accepted-with-warning"}
-                and item["artifact_disposition"] == "accepted"
-                for item in dispositions
-            )
+            and all(map(child_disposition_accepted, dispositions))
         )
         accepted_children = sum(
             item["artifact_disposition"] == "accepted" for item in dispositions
@@ -2248,9 +1931,7 @@ class NativePoolCoordinator:
             "schema": ADMITTED_POOL_RECEIPT_SCHEMA,
             "reservation_sha256": self._admission_reservation["reservation_sha256"],
             "dispatch_sha256": self._dispatch_receipt["dispatch_sha256"],
-            "pool_id": self.contract["pool_id"],
-            "pool_epoch": self.contract["pool_epoch"],
-            "contract_sha256": self.contract["contract_sha256"],
+            **self._pool_binding(),
             "terminal_state_sha256": self._state["state_sha256"],
             "capability_receipt_sha256": self.contract["capability_receipt_sha256"],
             "admission_order": list(self._admission_order),
@@ -2269,10 +1950,7 @@ class NativePoolCoordinator:
             "accepting": accepting,
             **self._stop_metadata,
         }
-        value = seal_artifact(
-            receipt_body,
-            "receipt_sha256",
-        )
+        value = seal_artifact(receipt_body, "receipt_sha256")
         errors = validate_pool_receipt(
             value,
             contract=self.contract,
@@ -2284,18 +1962,6 @@ class NativePoolCoordinator:
         if errors:
             raise NativePoolError("pool-receipt-invalid:" + ";".join(errors))
         return value
-
-    def _contain_state_watermark_failure(self, error: NativePoolError) -> dict[str, Any]:
-        self._enter_fault(
-            str(error),
-            control_failed=False,
-            requested_stop_scope="execution-path",
-            scope_policy_rule="execution-integrity",
-        )
-        status = self._status_after_action()
-        self._refresh_state(status)
-        self._decision_for(decision="interrupt", selected_child_id=None, actions=["interrupt"])
-        return self.progress()
 
     def _runtime_capability_errors(self) -> list[str]:
         """Revalidate concurrent execution authority before the next pool step."""
@@ -2310,60 +1976,55 @@ class NativePoolCoordinator:
             now = _normalize_now(self.pool_callbacks["now_utc"]())
         except (KeyError, NativePoolError):
             return ["capability-now-utc-invalid"]
-        return validate_capability_receipt(
-            self.capability_receipt,
-            expected_contract=self.contract,
-            now=now,
-            capacity_limits=self.capacity_limits,
-        )
+        return self._validate_capability(now)
+
+    def _validate_capability(self, now: dt.datetime) -> list[str]:
+        return validate_capability_receipt(self.capability_receipt, expected_contract=self.contract,
+                                           now=now, capacity_limits=self.capacity_limits)
+
+    def _step_completed(self) -> dict[str, Any]:
+        if not self._terminal_comparison_complete:
+            self._compare_terminal_workspaces(on_control_failure=False)
+        elif not self._release_next():
+            self._refresh_state("closed", freeze_timing=True)
+            self._receipt = self._build_receipt()
+            self._decision_for(decision="complete", selected_child_id=None, actions=["finalize"])
+            self._release_state_lock()
+            return self.progress()
+        if self._control_failed:
+            self._refresh_state("control-failed")
+            self._finish_control_failed()
+        else:
+            self._refresh_state("completed")
+            self._decision_for(decision="continue", selected_child_id=None, actions=["release-leases"])
+        return self.progress()
 
     def _step_once(self) -> dict[str, Any]:
-        """Advance one deterministic pool step and never sleep."""
         if self._state["status"] == "closed":
             return self.progress()
         if self._state["status"] == "control-failed":
             if self._receipt is None:
                 self._finish_control_failed()
-                self._decision_for(decision="control-lost", selected_child_id=None, actions=[])
             return self.progress()
         try:
             self._verify_state_watermark()
         except NativePoolError as exc:
-            return self._contain_state_watermark_failure(exc)
+            self._enter_execution_fault(str(exc), control_failed=False)
+            self._record_interrupt()
+            return self.progress()
         if not self._protected_fault:
             capability_errors = self._runtime_capability_errors()
             if capability_errors:
-                self._enter_fault(
-                    "capability-receipt-invalid:" + ";".join(capability_errors),
-                    control_failed=False,
-                    requested_stop_scope="cohort",
-                    scope_policy_rule="cohort-control",
-                )
-                self._refresh_state(self._status_after_action())
-                self._decision_for(
-                    decision="interrupt",
-                    selected_child_id=None,
-                    actions=["interrupt"],
-                )
+                self._enter_control_fault("capability-receipt-invalid:" + ";".join(capability_errors))
+                self._record_interrupt()
                 return self.progress()
-        if self._consume_control_request():
-            self._refresh_state(self._status_after_action())
-            self._decision_for(
-                decision="interrupt",
-                selected_child_id=None,
-                actions=["interrupt"],
-            )
+        if self._interrupt_for_control_request():
             return self.progress()
+        self._expire_ordinary_grace()
         if self._state["status"] == "created":
             if self._initial_mutation_fault:
-                self._enter_fault(
-                    "initial-workspace-comparison-failed",
-                    control_failed=False,
-                    requested_stop_scope="execution-path",
-                    scope_policy_rule="execution-integrity",
-                )
-                self._refresh_state(self._status_after_action())
-                self._decision_for(decision="interrupt", selected_child_id=None, actions=["interrupt"])
+                self._enter_execution_fault("initial-workspace-comparison-failed", control_failed=False)
+                self._record_interrupt()
                 return self.progress()
             status = (
                 "capability-validated"
@@ -2377,76 +2038,127 @@ class NativePoolCoordinator:
             return self.progress()
 
         if self._state["status"] == "completed":
-            if not self._terminal_comparison_complete:
-                self._compare_terminal_workspaces(on_control_failure=False)
-            elif not self._release_next():
-                self._refresh_state("closed", freeze_timing=True)
-                self._receipt = self._build_receipt()
-                self._decision_for(decision="complete", selected_child_id=None, actions=["finalize"])
-                self._release_state_lock()
-                return self.progress()
-            if self._control_failed:
-                self._refresh_state("control-failed")
-                self._finish_control_failed()
-                self._decision_for(decision="control-lost", selected_child_id=None, actions=[])
-            else:
-                self._refresh_state("completed")
-                self._decision_for(
-                    decision="continue",
-                    selected_child_id=None,
-                    actions=["release-leases"],
-                )
-            return self.progress()
+            return self._step_completed()
 
         if not self._protected_fault and len(self._leases) != len(self.child_ids):
-            self._enter_fault(
-                "partial-cohort-lease-set-forbidden",
-                control_failed=True,
-                requested_stop_scope="cohort",
-                scope_policy_rule="cohort-control",
-            )
-            self._refresh_state(self._status_after_action())
-            self._decision_for(decision="interrupt", selected_child_id=self.child_ids[0], actions=["interrupt"])
+            self._enter_control_fault("partial-cohort-lease-set-forbidden", control_failed=True)
+            self._record_interrupt(self.child_ids[0])
             return self.progress()
 
-        now_ns = self._monotonic_ns()
-        selected, poll, wait_for = self._next_lifecycle_child(now_ns)
-        if selected is None:
-            if self._all_terminal():
-                status = self._status_after_action()
-                self._refresh_state(status)
-                if status == "control-failed":
-                    self._finish_control_failed()
-                    self._decision_for(decision="control-lost", selected_child_id=None, actions=[])
-                else:
-                    self._decision_for(decision="complete", selected_child_id=None, actions=["release-leases"])
-                return self.progress()
-            self._refresh_state(self._status_after_action())
-            self._decision_for(decision="continue", selected_child_id=None, actions=["step"])
-            progress = self.progress()
-            progress["wait_required"] = True
-            progress["wait_seconds"] = wait_for
-            return progress
-
-        self._invoke_child(selected, poll=poll)
+        if self._poll_ordinary_withdrawal():
+            return self.progress()
+        selected, poll, wait_for = self._next_lifecycle_child(self._monotonic_ns())
+        if selected is not None:
+            self._invoke_child(selected, poll=poll)
         status = self._status_after_action()
         self._refresh_state(status)
+        if selected is None and status not in {"completed", "control-failed"}:
+            self._decision_for(decision="continue", selected_child_id=None, actions=["step"])
+            return {**self.progress(), "wait_required": True, "wait_seconds": wait_for}
         if status == "control-failed":
-            self._finish_control_failed()
-            self._decision_for(decision="control-lost", selected_child_id=selected, actions=[])
+            self._finish_control_failed(selected)
             return self.progress()
-        decision = (
-            "interrupt"
-            if status == "interrupt-pending"
-            else "complete"
-            if status == "completed"
-            else "warn"
-            if self._reasons or self._slack_warning_active
-            else "continue"
-        )
-        actions = ["interrupt"] if status == "interrupt-pending" else ["release-leases"] if status == "completed" else ["step"]
-        self._decision_for(decision=decision, selected_child_id=selected, actions=actions)
+        if status == "interrupt-pending":
+            decision, action = "interrupt", "interrupt"
+        elif status == "completed":
+            decision, action = "complete", "release-leases"
+        else:
+            decision, action = ("warn" if self._reasons or self._slack_warning_active else "continue"), "step"
+        self._decision_for(decision=decision, selected_child_id=selected, actions=[action])
         return self.progress()
+
+    def request_worker_withdrawal(self, child_id: str) -> float:
+        """Begin draining an original worker and return the accepted cutoff."""
+        withdraw = self._require_ordinary_withdrawal()
+        self._verify_state_watermark()
+        if self._runtime_capability_errors():
+            raise NativePoolError("ordinary-withdrawal-pool-capability-unavailable")
+        return withdraw(self, child_id)
+
+    def _require_ordinary_withdrawal(self) -> Callable[[NativePoolCoordinator, str], float]:
+        withdraw = self._ordinary_withdrawal
+        if withdraw is None:
+            raise NativePoolError("ordinary-withdrawal-unbound")
+        if not self._ordinary_withdrawal_available():
+            raise NativePoolError("ordinary-withdrawal-pool-unavailable")
+        return withdraw
+
+    def _ordinary_withdrawal_available(self) -> bool:
+        return not self._protected_fault and self._state["status"] in {"admitting", "running", "draining"}
+
+    def _poll_ordinary_withdrawal(self) -> bool:
+        """Poll for ordinary withdrawal and return whether hard control interrupted this step."""
+        poll = self._ordinary_withdrawal_poll
+        if poll is None:
+            return False
+        if not self._ordinary_withdrawal_available():
+            self._deferred_ordinary_withdrawals.clear()
+            poll(frozenset())
+            return self._interrupt_for_control_request()
+        active = frozenset(child_id for child_id in self._state["active_children"]
+                           if self._progress[child_id]["phase"] in {"check", "waiting"})
+        waiting = self._deferred_ordinary_withdrawals = {
+            child_id: ready for child_id, ready in self._deferred_ordinary_withdrawals.items() if child_id in active
+        }
+        if (child_id := poll(active)) is None:
+            child_id = next((child_id for child_id, ready in waiting.items() if ready()), None)
+        if self._interrupt_for_control_request():
+            return True
+        if child_id is None:
+            return False
+        waiting.pop(child_id, None)
+        # This step verified the watermark and capability before expiring older grace periods.
+        withdraw = self._require_ordinary_withdrawal()
+        try:
+            withdraw(self, child_id)
+        except OrdinaryWithdrawalDeferred as error:
+            waiting[child_id] = error.ready
+        except OrdinaryWithdrawalUnavailable:
+            pass
+        return False
+
+    def _register_ordinary_grace(
+        self, child_id: str, deadline_ns: int, expire: Callable[[], bool], *, preempt: Callable[[], None] | None = None,
+    ) -> None:
+        """Keep the original controller's deadline in the scheduler's wait bound."""
+        if child_id not in self.child_ids or child_id in self._ordinary_grace:
+            raise NativePoolError("ordinary-grace-child-unavailable")
+        self._ordinary_grace[child_id] = (deadline_ns, expire)
+        if preempt is not None:
+            self._ordinary_preemptions[child_id] = preempt
+
+    def _discard_ordinary_grace(self, child_id: str) -> None:
+        self._ordinary_grace.pop(child_id, None)
+        self._ordinary_preemptions.pop(child_id, None)
+
+    def _preempt_ordinary_withdrawals(self) -> None:
+        preemptions, self._ordinary_preemptions = self._ordinary_preemptions, {}
+        self._ordinary_grace.clear()
+        self._deferred_ordinary_withdrawals.clear()
+        with ExitStack() as revoke:
+            for preempt in reversed(tuple(preemptions.values())):
+                revoke.callback(preempt)
+        if self._ordinary_withdrawal_poll is not None:
+            self._ordinary_withdrawal_poll(frozenset())
+
+    def _expire_ordinary_grace(self) -> None:
+        if not self._ordinary_grace:
+            return
+        now_ns = self._monotonic_ns()
+        for child_id, (deadline_ns, expire) in tuple(self._ordinary_grace.items()):
+            if now_ns >= deadline_ns:
+                del self._ordinary_grace[child_id]
+                if not self._protected_fault:
+                    expire()
+
+    def _interrupt_expired_withdrawal(self, child_id: str) -> bool:
+        if self._protected_fault or self._progress[child_id]["status"] == "terminal":
+            return False
+        self._rejected_children.add(child_id)
+        self._quarantine_child(child_id)
+        self._update_child_progress(child_id, self._turns[child_id].request_interrupt("grace-expired"))
+        self._child_state(child_id)["next_deadline_ns"] = None
+        return True
 
     def step(self) -> dict[str, Any]:
         """Advance one deterministic pool step and never sleep."""
@@ -2454,6 +2166,9 @@ class NativePoolCoordinator:
         progress = self._step_once()
         if progress["wait_required"] and not self._timing_frozen:
             self._wait_started_ns = self._monotonic_ns()
+            if self._ordinary_grace:
+                first_cutoff = min(deadline for deadline, _ in self._ordinary_grace.values())
+                progress["wait_seconds"] = min(progress["wait_seconds"], wait_seconds(self._wait_started_ns, first_cutoff))
         return progress
 
     def _run_with_protected_stop(self, action: Callable[[], None] | None) -> dict[str, Any]:
@@ -2463,32 +2178,29 @@ class NativePoolCoordinator:
     def run(self) -> dict[str, Any]:
         """Blocking compatibility wrapper; only this method sleeps."""
         crashed = False
+        scope, self._ordinary_withdrawal_scope = self._ordinary_withdrawal_scope, nullcontext
         try:
-            progress = self.step()
-            while progress["status"] not in {"closed", "control-failed"}:
-                if progress["wait_required"]:
-                    self.pool_callbacks["sleep"](seconds=progress["wait_seconds"])
-                progress = self.step()
-            if self._receipt is None:
-                self._receipt = self._build_receipt()
-            return dict(self._receipt)
+            with scope() as poll:
+                self._ordinary_withdrawal_poll = poll
+                while (progress := self.step())["status"] not in {"closed", "control-failed"}:
+                    if progress["wait_required"]:
+                        self.pool_callbacks["sleep"](seconds=progress["wait_seconds"])
+                if self._receipt is None:
+                    self._receipt = self._build_receipt()
+                return dict(self._receipt)
         except BaseException as error:
             crashed = True
-            try:
+            # Preserve the root failure and let finally make a last lock-release attempt.
+            with suppress(BaseException):
                 self._cleanup_on_crash(error)
-            except BaseException:
-                # A cleanup defect must not replace the root failure. The
-                # finally block still makes one last lock-release attempt.
-                pass
             raise
         finally:
+            self._ordinary_withdrawal_poll = None
+            self._deferred_ordinary_withdrawals.clear()
             if crashed and self._state_lock_handle is not None:
-                try:
+                # Cleanup evidence already records the primary lock-release failure.
+                with suppress(BaseException):
                     self._release_state_lock()
-                except BaseException:
-                    # Cleanup evidence already records the primary lock-release
-                    # failure; this guard must never replace the root exception.
-                    pass
 
     def progress(self) -> dict[str, Any]:
         next_deadline = min(
@@ -2503,11 +2215,7 @@ class NativePoolCoordinator:
         waiting = (
             self._state["status"] not in {"closed", "control-failed"}
             and next_deadline is not None
-            and not any(
-                progress["status"] == "pending"
-                or (progress["status"] != "terminal" and not progress.get("wait_required"))
-                for progress in self._progress.values()
-            )
+            and self._ready_lifecycle_child() is None
         )
         return {
             "status": self._state["status"],
@@ -2538,10 +2246,12 @@ def _build_admitted_pool_coordinator(
     recovery_authority_store: FixedCohortRecoveryActionStore | None = None,
     recovery_controller_root: FixedCohortControllerRoot | None = None,
     recovery_action_resolver: Callable[..., object] | None = None,
+    contained_admission: ContainedPoolAdmission | None = None,
 ) -> NativePoolCoordinator:
     """Internal bridge used only after admitted authority has been consumed."""
 
-    return NativePoolCoordinator(
+    withdrawal = None if contained_admission is None else contained_admission.prepare_ordinary_withdrawal()
+    coordinator = NativePoolCoordinator(
         contract,
         child_contracts,
         task_inputs,
@@ -2563,6 +2273,10 @@ def _build_admitted_pool_coordinator(
             "dispatch": dispatch_receipt,
         },
     )
+    if withdrawal is not None:
+        coordinator._ordinary_withdrawal, scope = withdrawal
+        coordinator._ordinary_withdrawal_scope = partial(scope, coordinator)
+    return coordinator
 
 
 def run_admitted_native_pool(
@@ -2671,8 +2385,7 @@ def run_admitted_native_pool(
         def commit(dispatch_receipt: Mapping[str, Any]) -> None:
             nonlocal lease_ownership_transferred
             require_contained_pool_dispatch(_contained_admission, activation_capability, contained_inputs)
-            coordinator = _build_admitted_pool_coordinator(
-                contract,
+            coordinator = _build_admitted_pool_coordinator(contract,
                 child_contracts,
                 task_inputs,
                 child_callbacks,
@@ -2689,6 +2402,7 @@ def run_admitted_native_pool(
                 recovery_authority_store=recovery_authority_store,
                 recovery_controller_root=recovery_controller_root,
                 recovery_action_resolver=recovery_action_resolver,
+                contained_admission=_contained_admission,
             )
             lease_ownership_transferred = True
             terminal["pool_receipt"] = coordinator._run_with_protected_stop(protected_stop)

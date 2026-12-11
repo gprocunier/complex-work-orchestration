@@ -216,6 +216,7 @@ class AdapterImplementationDigestTests(unittest.TestCase):
                 "scripts/cwo_core/native_pool_qualification_patch.py",
                 "scripts/cwo_core/native_pool_qualification_tasks.py",
                 "scripts/cwo_core/native_pool_scheduler.py",
+                "scripts/cwo_core/native_pool_withdrawal_receipt.py",
                 "scripts/cwo_core/supervision/callback_timing.py",
                 "scripts/cwo_core/supervision/offline_host_files.py",
                 "scripts/cwo_core/supervision/registered_containment.py",

@@ -108,6 +108,7 @@ REGISTERED_POOL_ADAPTER_SOURCES = (
     "cwo_core/native_pool_qualification_patch.py",
     "cwo_core/native_pool_qualification_tasks.py",
     "cwo_core/native_pool_scheduler.py",
+    "cwo_core/native_pool_withdrawal_receipt.py",
     "cwo_core/supervision/callback_timing.py",
     "cwo_core/supervision/offline_host_files.py",
     "cwo_core/supervision/registered_containment.py",

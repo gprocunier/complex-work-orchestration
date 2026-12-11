@@ -248,8 +248,10 @@
   "supervision.registered_pool": [
     "accepted_tool_library",
     "beads",
+    "host_records",
     "native_control",
     "native_live_availability",
+    "native_pool",
     "native_pool_admission",
     "native_pool_config",
     "native_pool_contracts",
@@ -1051,10 +1053,16 @@
     "native_pool_deferred_context",
     "native_pool_leases",
     "native_pool_transaction",
+    "native_pool_withdrawal_receipt",
     "native_tool_isolation",
     "policy_schema",
     "supervision.registered_pool_approval",
     "workspace_capture"
+  ],
+  "native_pool_withdrawal_receipt": [
+    "native_authority",
+    "policy_schema",
+    "private_artifact"
   ],
   "native_pool_transaction": [
     "maintenance_authority",
@@ -1083,6 +1091,7 @@
     "native_pool_deferred_context",
     "native_pool_leases",
     "native_pool_preflight",
+    "native_pool_qualification_errors",
     "native_pool_schedulability",
     "native_pool_scheduler",
     "native_recovery_authority",

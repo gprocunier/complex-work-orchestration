@@ -38,6 +38,7 @@ from cwo_core.findings_follow_up import plan_findings_follow_up
 from cwo_core.native_authority import canonical_authority_sha256, verify_operator_directive
 from cwo_core.model_identities import resolve_model
 from cwo_core import native_pool_qualification_stage as pool_stage
+from cwo_core.native_pool_withdrawal_receipt import open_withdrawal_receipts
 from cwo_core.native_pool_qualification_patch import require_patch_preimage
 from cwo_core.native_pool_qualification_tasks import FINDINGS_CALIBRATION_PROMPT, _ordinary_task
 from cwo_core.native_tool_isolation import CONTAINED_FINDINGS_TOOLS
@@ -468,6 +469,81 @@ class OrdinaryPoolIngressTests(unittest.TestCase):
         self.assertEqual(client.submit(request("validate-only"))["authority_validated"], False)
         with self.assertRaisesRegex(ValueError, "registered-pool-host-required"):
             client.submit(request())
+
+    def test_delegate_pool_refuses_withdrawal_fields_before_authority_lookup(self):
+        from everyday_pool_delegation import main
+
+        with TemporaryDirectory() as directory, patch.object(contained, "open_approved_pool") as open_pool:
+            path = Path(directory) / "request.json"
+            for field in ("withdrawal", "_withdrawal_signal"):
+                with self.subTest(field=field), redirect_stderr(StringIO()) as stderr:
+                    path.write_text(json.dumps({**request(), field: {"child_id": "one"}}), encoding="utf-8")
+                    self.assertEqual(main(["--pool-request", str(path)]), 2)
+                    self.assertIn("Only structural pool client fields are supported", stderr.getvalue())
+            open_pool.assert_not_called()
+
+    def test_delegate_pool_withdrawal_is_exclusive_with_validation(self):
+        from everyday_pool_delegation import main
+
+        with (patch.object(contained, "open_approved_pool") as open_pool,
+              redirect_stderr(StringIO()), self.assertRaises(SystemExit) as status):
+            main(["--pool-request", "request.json", "--withdraw-worker", "one", "--validate-only"])
+        self.assertEqual(status.exception.code, 2)
+        open_pool.assert_not_called()
+
+    def test_delegate_pool_withdrawal_uses_the_original_running_approval(self):
+        with hosted._pool_test_directory() as directory, ExitStack() as stack:
+            stack.enter_context(patch.object(hosted, "_LAUNCHER", Path("/usr/bin/true")))
+            fixture = hosted._HostedPoolFixture(directory, 2, stack, patch_slots=(1, 2))
+            admit = stack.enter_context(patch.object(contained, "_admit"))
+            root = fixture.request_path.parent
+            control = root / "ordinary" / "control"
+            control.parent.mkdir(mode=0o700)
+            control.mkdir(mode=0o700)
+            first, target = fixture.request["workers"]
+            assigned = fixture.scope["children"][1]
+            path, _, approved_output, _ = fixture.patches[2]
+            (Path(assigned["worktree"]) / path).write_bytes(approved_output)
+            status, raw, errors = fixture.submit("--validate-only")
+            self.assertEqual((status, raw), (2, ""))
+            self.assertIn("preimage changed", errors)
+
+            eligible = frozenset({target})
+            with open_withdrawal_receipts(control, pool_id=fixture.request["pool_id"],
+                    approval_sha256=canonical_authority_sha256(fixture.scope), transaction_id="original-transaction",
+                    pool_epoch="original-epoch", contract_sha256="b" * 64, child_ids=(first, target)) as poll:
+                assert poll is not None
+                self.assertIsNone(poll(eligible))
+                for changed, message in ((dict(fixture.request, workers=[target, first]), "exact signed pool cohort"),
+                                         (dict(fixture.request, mode="validate-only"), "approved execute request")):
+                    fixture.request_path.write_text(json.dumps(changed), encoding="utf-8")
+                    status, raw, errors = fixture.submit("--withdraw-worker", target)
+                    self.assertEqual((status, raw), (2, ""))
+                    self.assertIn(message, errors)
+                fixture.request_path.write_text(json.dumps(fixture.request), encoding="utf-8")
+                for child, message in ((first, "child-unavailable"), ("unsigned", "child-mismatch")):
+                    status, raw, errors = fixture.submit("--withdraw-worker", child)
+                    self.assertEqual((status, raw), (2, ""))
+                    self.assertIn(f"ordinary-withdrawal-{message}", errors)
+                self.assertIsNone(poll(eligible))
+
+                status, raw, errors = fixture.submit("--withdraw-worker", target)
+                self.assertEqual((status, errors), (0, ""), errors)
+                result = json.loads(raw)
+                receipt = Path(result["receipt"])
+                self.assertEqual((result["status"], result["child_id"], receipt.parent),
+                                 ("withdrawal-queued", target, control))
+                self.assertEqual(json.loads(receipt.read_bytes())["child_id"], target)
+                self.assertEqual(poll(eligible), target)
+                self.assertIsNone(poll(eligible))
+
+            status, raw, errors = fixture.submit("--withdraw-worker", target)
+            self.assertEqual((status, raw), (2, ""))
+            self.assertIn("ordinary-withdrawal-episode.json", errors)
+            self.assertFalse((root / "execution-intent.json").exists())
+            self.assertFalse(fixture.database.commands.claim_order)
+            fixture.schema_probe.assert_not_called()
+            admit.assert_not_called()
 
     def test_settled_contained_refusal_exits_two_and_retains_the_report(self):
         with TemporaryDirectory() as directory:

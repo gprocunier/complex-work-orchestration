@@ -555,6 +555,13 @@ finish, but the pool remains partial and non-accepting. Leases remain blocking
 until valid terminal evidence exists; dead-owner cleanup does not infer a safe
 terminal.
 
+Ordinary pool withdrawal gives the selected worker's current turn bounded
+grace to settle on the original published Codex connection. An already
+released writer and its reply settle before grace begins. A hard deadline,
+explicit interrupt or containment fault preempts ordinary withdrawal. On
+grace expiry the controller revokes the selected worker's provider connection.
+An interrupted model request can leave only a verified usage lower bound.
+
 See [Native Supervision Pools](native-supervision-pools.md) for topology,
 admission, scheduling, inspection, lease, and rollback details.
 
