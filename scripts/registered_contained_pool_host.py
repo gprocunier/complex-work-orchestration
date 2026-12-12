@@ -13,6 +13,7 @@ from cwo_core.beads_ready_set import (
     read_ready_set_admission_metadata as _admission_metadata,
 )
 from cwo_core.invocation_ledger import MAX_UNITS
+from cwo_core.native_authority import is_sha256
 from cwo_core.native_pool_admission import AdmissionCandidate, BeadsClaimAdapter, build_admission_child_binding, reserve_pool_cohort
 from cwo_core.native_pool_preflight import effective_child_packet_sha256
 from cwo_core.native_pool_proportionality import pool_proportionality_check
@@ -41,7 +42,6 @@ from registered_delegation_entry import bind_pool_signature
 from registered_native_pool_client import CONTAINED_EXECUTION_ROUTE, validate_structure
 from registered_pool_configuration import CATALOG_NAME, MAX_CATALOG_BYTES, require_trimmed_model_catalog
 from registered_worker_selection import configure_assignment_model_catalog, pool_worker_catalog_verifier
-
 
 REQUEST_FILE = "request.json"
 actor = approval.project_controller_actor
@@ -424,9 +424,16 @@ def read_pool_approval(project: Path, pool_id: str) -> tuple[Path, host_records.
     require(type(envelope) is dict and set(envelope) == {"manifest", "directive"},
             "The original signed ordinary pool approval is required.")
     scope = envelope["manifest"]
-    require(type(scope) is dict and scope.get("pool_id") == pool_id and scope.get("project") == str(project)
-            and scope.get("database") == database,
-            "The signed pool belongs to another project or Beads database.")
+    scope_mismatch = "The signed pool belongs to another project or Beads database."
+    require(type(scope) is dict and scope.get("pool_id") == pool_id and scope.get("project") == str(project), scope_mismatch)
+    original_database = scope.get("database")
+    if original_database != database and type(original_database) is dict:
+        original_digest = original_database.get("sha256")
+        if is_sha256(original_digest) and original_database == {**database, "sha256": original_digest}:
+            raise ValueError("The signed pool's Beads storage identity does not match. If you restored this project's Beads "
+                             "database, confirm that Beads selects the intended database, then submit a fresh "
+                             "cwo-delegation.authorize_pool request in cwo-codex from the original checkout.")
+    require(original_database == database, scope_mismatch)
     signature = bind_pool_signature(store, project, database["sha256"], scope, envelope["directive"])
     return root, store, envelope, raw, signature
 

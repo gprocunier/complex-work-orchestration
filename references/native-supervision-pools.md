@@ -245,6 +245,25 @@ claiming any Bead. Use `authorize_pool` to approve the assignment against the
 installed sources. The callback digest also changes when bound source is
 refactored with the same validation rules.
 
+### Recover a pool after a Beads restore
+
+A signed pool approval binds the original project, the Beads selector and
+storage paths, and the storage device and inode. This prevents a copied or
+replaced database from using an existing approval. Before claiming Beads, the
+controller records execution intent in its protected state, outside Beads.
+
+A copy renamed into place or a migration to another disk changes the storage
+identity. From the original checkout, confirm that Beads selects the intended
+restored database. Open `cwo-codex -C "$PWD"`, submit a fresh
+`cwo-delegation.authorize_pool` request for the intended ready, unassigned
+assignments, and approve it in the foreground. Use the newly returned command and
+keep the original controller approval and execution records.
+
+An in-place restore that preserves the storage path, device and inode preserves
+the binding. The approval still expires at its original time, and any approval
+with a retained execution intent still refuses execution. A different project
+or database at another path cannot use the original approval.
+
 ## Edit sections of a large file
 
 Use `section-replacements` when an existing file exceeds the whole-file
