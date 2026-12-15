@@ -653,5 +653,6 @@ contained pool requires original admission and fresh callback evidence on the
 same host. Outside review, local models and alternate agent tools are optional,
 and each needs its own access, permission and availability checks.
 
-Code is licensed under [GPL-3.0](LICENSE). Passing local checks does not authorize
+CWO is licensed under [Apache-2.0](LICENSE). Third-party materials retain their
+own terms. Passing local checks does not authorize
 committing, pushing, deployment or changing a live skill installation.
