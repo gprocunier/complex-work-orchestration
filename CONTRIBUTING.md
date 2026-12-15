@@ -4,6 +4,17 @@ Start with [AGENTS.md](AGENTS.md) for repository rules. Runtime helpers remain
 stdlib-only. Documentation or test dependencies must not become prerequisites
 for using the installed skill.
 
+## Licensing contributions
+
+You must have authority to submit your contribution under the applicable terms.
+Retain all applicable third-party copyright and licence notices.
+
+Under Section 5 of the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`),
+unless you explicitly state otherwise, contributions you intentionally submit
+for inclusion in CWO are licensed under Apache-2.0 without additional terms or
+conditions. Any separate licence agreement you have with the licensor covering
+those contributions remains in effect.
+
 ## Release train
 
 Feature and fix PRs add their changelog entries under `## Unreleased` and leave

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Change CWO's licence from GPL-3.0 to Apache-2.0. Previously distributed releases retain their original terms.
 - Guide operators to request a fresh signed pool approval when a Beads restore changes the storage identity at the original path.
 
 ## 1.57.0 - 2026-12-11
